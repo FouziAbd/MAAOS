@@ -35,6 +35,7 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 | T2b | 1 | Route A after G0 (owner, 2026-11-07): a 40-pair training corpus and a DSPy optimizer ladder (zero-shot, few-shot, BootstrapFewShot, GEPA) on gemma4:e4b, `docs/thesis/spikes/g0_dspy/` | measured valid-model rate on CoopGrid-Jam-PO | **done 2026-11-08; prompt optimization alone: 0/50 valid; Route B (LoRA) pending the owner** |
 | T2c | 1 | Route B (owner, 2026-11-08): QLoRA fine-tuning of `google/gemma-4-e4b-it` (the base of gemma4:e4b) on 277 corpus examples, evaluated against the untrained base in the same runtime, `docs/thesis/spikes/g0_lora/` | valid-model rate on CoopGrid-Jam-PO | **done 2026-11-08; format fixed and structure nearly right (test rubric 9.8/12), 0/10 strictly valid; next step pending the owner** |
 | T2d | 1 | G0 completion: the T2 test with the stronger model gemma4:31b through Ollama cloud (owner's subscription), same prompt, seeds and rubric, `docs/thesis/spikes/g0_structure/` | G0 | **done 2026-12-04; 7/10 valid models zero-shot in free text, mean 11.6/12; G0 decided** |
+| T2e | 1 | Validator-feedback round for gemma4:31b (owner, 2026-12-04): each invalid T2d reply gets the checker's error list back, up to 3 rounds, `docs/thesis/spikes/g0_feedback/` | valid-model rate | **done 2026-12-04; 20/20 valid after one round** |
 | T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | planned |
 | T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | planned |
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | planned |
@@ -378,3 +379,33 @@ run_spike.py --models gemma4:31b-cloud --seeds 10 [--free-text]`, `python score.
 `python -B -m unittest discover -s tests -t .` gave `Ran 1032 tests ... OK (skipped=1)`, unchanged.
 Behavior differences: none. Debt: none new. Next: the owner's choice between a validator-feedback
 round and T3.
+
+## Phase T2e — done 2026-12-04 (branch `thesis/t2e-feedback`)
+
+One cheap repair step on top of T2d: for each of gemma4:31b-cloud's 20 stored first replies that
+was not valid against the T1 rules, the model got back its prompt, its own reply and the checker's
+exact error list, with the instruction to fix only those problems (up to 3 rounds, same seed,
+temperature 0.7 and mode). The feedback message also repeats three fixed reminders of the commonest
+rules: a decision list ends in an unconditional case, `equals` is an atom, and where `*` is allowed.
+Files: `docs/thesis/spikes/g0_feedback/`.
+
+| model and mode | seeds | valid at first | valid after round 1 | after rounds 2-3 | mean rubric, first | mean rubric, final |
+|---|---|---|---|---|---|---|
+| gemma4:31b-cloud, JSON mode | 10 | 4 | 10 | 10 | 9.9 | 11.8 |
+| gemma4:31b-cloud, free text | 10 | 7 | 10 | 10 | 11.6 | 11.9 |
+
+- **Every reply is valid after a single feedback round**: the 9 invalid ones were each repaired in
+  one call (5.5-8.1 s); rounds 2 and 3 were never needed.
+- **Valid is not the same as true**: 3 of the 20 final models (2 in JSON mode, 1 in free text) pass
+  every rule but omit the two corridor refusals of `Goto` (rubric 11 of 12). The checker enforces
+  the rules, not agreement with the backend; that is what the T5 comparison of the compiled tables
+  with the seeded environment's frequencies measures, and what the fitter and repair work of weeks 6-8
+  address.
+
+Consequence for the plan: the generation pipeline of weeks 6-8 is "generate, check, feed the
+checker's errors back once", which turns the strong model's 55% first-try validity (11 of 20 across
+both modes) into 100% here. The small fine-tuned model was not rerun with feedback.
+
+Tests added/changed: none. Commands and results: the table above (`python feedback_round.py
+--summary`); `python -B -m unittest discover -s tests -t .` gave `Ran 1032 tests ... OK (skipped=1)`,
+unchanged. Behavior differences: none. Debt: none new. Next: the owner's go for T3.
