@@ -1,0 +1,9 @@
+{
+ "model": "gemma4:31b-cloud (free text)",
+ "seed": 2,
+ "temperature": 0.7,
+ "seconds": 7.6,
+ "error": null,
+ "eval_count": 3228,
+ "prompt_eval_count": 2012
+}

@@ -1,0 +1,602 @@
+```json
+{
+  "domain": {
+    "name": "cooperative-door",
+    "model_version": "1.0",
+    "types": [
+      "agent",
+      "place",
+      "door"
+    ],
+    "constants": [
+      {
+        "name": "handle_left",
+        "type": "place"
+      },
+      {
+        "name": "handle_right",
+        "type": "place"
+      },
+      {
+        "name": "goal_room",
+        "type": "place"
+      },
+      {
+        "name": "hall",
+        "type": "place"
+      },
+      {
+        "name": "door_1",
+        "type": "door"
+      }
+    ],
+    "parameters": [
+      {
+        "name": "jam_prior",
+        "prior": {
+          "beta": [
+            "1",
+            "1"
+          ]
+        }
+      },
+      {
+        "name": "pull_success",
+        "prior": {
+          "beta": [
+            "1",
+            "1"
+          ]
+        }
+      },
+      {
+        "name": "clear_success",
+        "prior": {
+          "beta": [
+            "1",
+            "1"
+          ]
+        }
+      },
+      {
+        "name": "rattle_accuracy",
+        "prior": {
+          "beta": [
+            "1",
+            "1"
+          ]
+        }
+      }
+    ],
+    "observation_channels": [
+      {
+        "name": "status",
+        "symbols": [
+          "none",
+          "ok",
+          "fail"
+        ]
+      },
+      {
+        "name": "rattle",
+        "symbols": [
+          "none",
+          "rattle_jam",
+          "rattle_free"
+        ]
+      }
+    ],
+    "predicates": [
+      {
+        "name": "at",
+        "param_types": [
+          "agent",
+          "place"
+        ],
+        "fluent": true
+      },
+      {
+        "name": "door_open",
+        "param_types": [
+          "door"
+        ],
+        "fluent": true
+      },
+      {
+        "name": "jammed",
+        "param_types": [
+          "door"
+        ],
+        "fluent": true,
+        "observable": false
+      }
+    ],
+    "skills": [
+      {
+        "name": "Goto",
+        "parameters": [
+          "agent",
+          "place"
+        ],
+        "parameter_types": [
+          "agent",
+          "place"
+        ],
+        "preconditions": [],
+        "negative_preconditions": [
+          {
+            "name": "at",
+            "args": [
+              "agent",
+              "place"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "label": "moved",
+            "effects": [
+              {
+                "predicate": {
+                  "name": "at",
+                  "args": [
+                    "agent",
+                    "*"
+                  ]
+                },
+                "positive": false
+              },
+              {
+                "predicate": {
+                  "name": "at",
+                  "args": [
+                    "agent",
+                    "place"
+                  ]
+                },
+                "positive": true
+              }
+            ]
+          },
+          {
+            "label": "blocked",
+            "effects": []
+          }
+        ],
+        "outcome_cases": [
+          {
+            "when": [
+              {
+                "literal": {
+                  "name": "at",
+                  "args": [
+                    "agent",
+                    "handle_left"
+                  ]
+                },
+                "positive": true
+              },
+              {
+                "literal": {
+                  "name": "at",
+                  "args": [
+                    "partner",
+                    "handle_left"
+                  ]
+                },
+                "positive": true
+              }
+            ],
+            "distribution": {
+              "deterministic": "blocked"
+            }
+          },
+          {
+            "when": [],
+            "distribution": {
+              "deterministic": "moved"
+            }
+          }
+        ],
+        "observation_cases": {
+          "status": [
+            {
+              "when": [
+                {
+                  "literal": {
+                    "name": "at",
+                    "args": [
+                      "agent",
+                      "place"
+                    ]
+                  },
+                  "positive": true
+                }
+              ],
+              "distribution": {
+                "deterministic": "ok"
+              }
+            },
+            {
+              "when": [],
+              "distribution": {
+                "deterministic": "fail"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "Enter",
+        "parameters": [
+          "agent",
+          "door"
+        ],
+        "parameter_types": [
+          "agent",
+          "door"
+        ],
+        "preconditions": [
+          {
+            "name": "door_open",
+            "args": [
+              "door"
+            ]
+          }
+        ],
+        "effects": [
+          {
+            "predicate": {
+              "name": "at",
+              "args": [
+                "agent",
+                "*"
+              ]
+            },
+            "positive": false
+          },
+          {
+            "predicate": {
+              "name": "at",
+              "args": [
+                "agent",
+                "goal_room"
+              ]
+            },
+            "positive": true
+          }
+        ],
+        "outcome_label": "entered",
+        "observation_cases": {
+          "status": [
+            {
+              "when": [],
+              "distribution": {
+                "deterministic": "ok"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "CooperateOpen",
+        "parameters": [
+          "agent",
+          "door",
+          "partner"
+        ],
+        "parameter_types": [
+          "agent",
+          "door",
+          "agent"
+        ],
+        "preconditions": [
+          {
+            "name": "at",
+            "args": [
+              "agent",
+              "handle_left"
+            ]
+          },
+          {
+            "name": "at",
+            "args": [
+              "partner",
+              "handle_right"
+            ]
+          }
+        ],
+        "negative_preconditions": [
+          {
+            "name": "door_open",
+            "args": [
+              "door"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "label": "opened",
+            "effects": [
+              {
+                "predicate": {
+                  "name": "door_open",
+                  "args": [
+                    "door"
+                  ]
+                },
+                "positive": true
+              }
+            ]
+          },
+          {
+            "label": "failed",
+            "effects": []
+          }
+        ],
+        "outcome_label": "opened",
+        "outcome_cases": [
+          {
+            "when": [
+              {
+                "literal": {
+                  "name": "jammed",
+                  "args": [
+                    "door"
+                  ]
+                },
+                "positive": true
+              }
+            ],
+            "distribution": {
+              "deterministic": "failed"
+            }
+          },
+          {
+            "when": [],
+            "distribution": {
+              "bernoulli": {
+                "p": {
+                  "parameter": "pull_success"
+                },
+                "then": "opened",
+                "else": "failed"
+              }
+            }
+          }
+        ],
+        "observation_cases": {
+          "status": [
+            {
+              "when": [
+                {
+                  "literal": {
+                    "name": "door_open",
+                    "args": [
+                      "door"
+                    ]
+                  },
+                  "positive": true
+                }
+              ],
+              "distribution": {
+                "deterministic": "ok"
+              }
+            },
+            {
+              "when": [],
+              "distribution": {
+                "deterministic": "fail"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "ClearJam",
+        "parameters": [
+          "agent",
+          "place",
+          "door"
+        ],
+        "parameter_types": [
+          "agent",
+          "place",
+          "door"
+        ],
+        "preconditions": [
+          {
+            "name": "at",
+            "args": [
+              "agent",
+              "place"
+            ]
+          }
+        ],
+        "negative_preconditions": [
+          {
+            "name": "door_open",
+            "args": [
+              "door"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "label": "cleared",
+            "effects": [
+              {
+                "predicate": {
+                  "name": "jammed",
+                  "args": [
+                    "door"
+                  ]
+                },
+                "positive": false
+              }
+            ]
+          },
+          {
+            "label": "still_jammed",
+            "effects": []
+          }
+        ],
+        "outcome_label": "cleared",
+        "outcome_cases": [
+          {
+            "when": [
+              {
+                "literal": {
+                  "name": "jammed",
+                  "args": [
+                    "door"
+                  ]
+                },
+                "positive": false
+              }
+            ],
+            "distribution": {
+              "deterministic": "still_jammed"
+            }
+          },
+          {
+            "when": [],
+            "distribution": {
+              "bernoulli": {
+                "p": {
+                  "parameter": "clear_success"
+                },
+                "then": "cleared",
+                "else": "still_jammed"
+              }
+            }
+          }
+        ],
+        "observation_cases": {
+          "status": [
+            {
+              "when": [],
+              "distribution": {
+                "deterministic": "ok"
+              }
+            }
+          ],
+          "rattle": [
+            {
+              "when": [
+                {
+                  "literal": {
+                    "name": "jammed",
+                    "args": [
+                      "door"
+                    ]
+                  },
+                  "positive": true
+                }
+              ],
+              "distribution": {
+                "bernoulli": {
+                  "p": {
+                    "parameter": "rattle_accuracy"
+                  },
+                  "then": "rattle_jam",
+                  "else": "rattle_free"
+                }
+              }
+            },
+            {
+              "when": [
+                {
+                  "literal": {
+                    "name": "jammed",
+                    "args": [
+                      "door"
+                    ]
+                  },
+                  "positive": false
+                }
+              ],
+              "distribution": {
+                "bernoulli": {
+                  "p": {
+                    "parameter": "rattle_accuracy"
+                  },
+                  "then": "rattle_free",
+                  "else": "rattle_jam"
+                }
+              }
+            },
+            {
+              "when": [],
+              "distribution": {
+                "deterministic": "none"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "provenance": {
+      "source": "ENVIRONMENT DESCRIPTION"
+    }
+  },
+  "problem": {
+    "name": "cooperative-door-problem",
+    "domain": "cooperative-door",
+    "objects": [],
+    "init": [
+      {
+        "name": "at",
+        "args": [
+          "A",
+          "hall"
+        ]
+      },
+      {
+        "name": "at",
+        "args": [
+          "B",
+          "hall"
+        ]
+      }
+    ],
+    "hidden_prior": [
+      {
+        "literal": {
+          "name": "jammed",
+          "args": [
+            "door_1"
+          ]
+        },
+        "p": {
+          "parameter": "jam_prior"
+        }
+      }
+    ],
+    "goal": [
+      {
+        "name": "at",
+        "args": [
+          "A",
+          "goal_room"
+        ]
+      },
+      {
+        "name": "at",
+        "args": [
+          "B",
+          "goal_room"
+        ]
+      }
+    ],
+    "rewards": {
+      "step": "-2/100",
+      "skills": {
+        "ClearJam": "-5/100"
+      },
+      "goal": "2"
+    },
+    "discount": "19/20"
+  }
+}
+```
