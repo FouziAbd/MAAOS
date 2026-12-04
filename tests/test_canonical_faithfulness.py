@@ -43,6 +43,7 @@ for instance — are the opposite property and are asserted where that exclusion
 excluded is checked to be insensitive, so the exclusion cannot silently reverse either.
 """
 import unittest
+from fractions import Fraction
 
 from domain.box_push_v1 import (
     AGENT_0,
@@ -77,7 +78,25 @@ from shared.orchestration_config import (
 )
 from shared.planner_result import NoPlan, PlanFound, PlannerFailure
 from shared.reports import ConfidenceReport, CoverageReport
-from shared.skill_ir import Effect, Predicate
+from shared.skill_ir import (
+    Bernoulli,
+    BetaPrior,
+    ChannelObservations,
+    Deterministic,
+    Effect,
+    HiddenPrior,
+    LiftedLiteral,
+    ObjectDecl,
+    ObservationCase,
+    ObservationChannelDecl,
+    Outcome,
+    OutcomeCase,
+    ParameterDecl,
+    ParameterEquals,
+    Predicate,
+    ProblemIR,
+    RewardModel,
+)
 from shared.skills import GroundedSkillCall, SkillName, ValidatedCall
 from shared.state_snapshot import (
     AgentSnapshot,
@@ -157,6 +176,27 @@ def _trace(**overrides):
     )
     kwargs.update(overrides)
     return TraceEntry(**kwargs)
+
+
+# ── Thesis T3 fixtures for the declared-domain records ──
+_T3_AT = Predicate("at", ("agent", "place"))
+_T3_OPEN = Predicate("open", ("door",))
+_T3_JAMMED = Predicate("jammed", ("door",))
+
+
+def _t3_problem(**overrides):
+    kwargs = dict(
+        name="both-reach-goal",
+        domain="cooperative-grid-jam-po",
+        objects=(),
+        init=(Predicate("handle", ("handle_left",)),),
+        hidden_prior=(HiddenPrior(_T3_JAMMED, "jam_prior"),),
+        goal=(Predicate("at", ("A", "goal")), Predicate("at", ("B", "goal"))),
+        rewards=RewardModel(step=Fraction(-1, 50), goal=Fraction(2)),
+        discount=Fraction(19, 20),
+    )
+    kwargs.update(overrides)
+    return ProblemIR(**kwargs)
 
 
 #: Types whose canonical form is pinned by a dedicated module, with the reason. Single source of
@@ -568,6 +608,119 @@ CASES = [
             "discrepancies": _trace(discrepancies=()),
             "divergences": _trace(divergences=()),
             "faults": _trace(faults=()),
+        },
+    ),
+    # ── Thesis T3 declared-domain records (ADR T1_PROBABILISTIC_SKILL_IR) ──
+    (
+        "ObjectDecl",
+        ObjectDecl("A", "agent"),
+        {"name": ObjectDecl("B", "agent"), "type": ObjectDecl("A", "place")},
+    ),
+    (
+        "BetaPrior",
+        BetaPrior(1, 2),
+        {"beta": BetaPrior(1, 3)},
+    ),
+    (
+        "ParameterDecl",
+        ParameterDecl("q", BetaPrior(1, 1), Fraction(1, 2), note="why"),
+        {
+            "name": ParameterDecl("r", BetaPrior(1, 1), Fraction(1, 2), note="why"),
+            "prior": ParameterDecl("q", BetaPrior(2, 1), Fraction(1, 2), note="why"),
+            "value": ParameterDecl("q", BetaPrior(1, 1), Fraction(1, 3), note="why"),
+            "note": ParameterDecl("q", BetaPrior(1, 1), Fraction(1, 2), note="because"),
+        },
+    ),
+    (
+        "ObservationChannelDecl",
+        ObservationChannelDecl("status", ("none", "ok")),
+        {
+            "name": ObservationChannelDecl("rattle", ("none", "ok")),
+            "symbols": ObservationChannelDecl("status", ("none", "fail")),
+        },
+    ),
+    (
+        "LiftedLiteral",
+        LiftedLiteral(_T3_AT, True),
+        {"literal": LiftedLiteral(_T3_OPEN, True), "positive": LiftedLiteral(_T3_AT, False)},
+    ),
+    (
+        "ParameterEquals",
+        ParameterEquals("agent", "A"),
+        {"equals": ParameterEquals("agent", "B")},
+    ),
+    (
+        "Deterministic",
+        Deterministic("ok"),
+        {"deterministic": Deterministic("fail")},
+    ),
+    (
+        "Bernoulli",
+        Bernoulli("q", "a", "b"),
+        {"bernoulli": Bernoulli("q", "b", "a")},
+    ),
+    (
+        "Outcome",
+        Outcome("moved", (Effect(_T3_AT),)),
+        {"label": Outcome("stuck", (Effect(_T3_AT),)), "effects": Outcome("moved", ())},
+    ),
+    (
+        "OutcomeCase",
+        OutcomeCase((LiftedLiteral(_T3_AT),), Deterministic("moved")),
+        {
+            "when": OutcomeCase((LiftedLiteral(_T3_OPEN),), Deterministic("moved")),
+            "distribution": OutcomeCase((LiftedLiteral(_T3_AT),), Deterministic("stuck")),
+        },
+    ),
+    (
+        "ObservationCase",
+        ObservationCase((LiftedLiteral(_T3_AT),), Deterministic("ok")),
+        {
+            "when": ObservationCase((LiftedLiteral(_T3_OPEN),), Deterministic("ok")),
+            "distribution": ObservationCase((LiftedLiteral(_T3_AT),), Deterministic("fail")),
+        },
+    ),
+    (
+        "ChannelObservations",
+        ChannelObservations("status", (ObservationCase((), Deterministic("ok")),)),
+        {
+            "observation_channel": ChannelObservations(
+                "rattle", (ObservationCase((), Deterministic("ok")),)),
+            "cases": ChannelObservations("status", (ObservationCase((), Deterministic("fail")),)),
+        },
+    ),
+    (
+        "HiddenPrior",
+        HiddenPrior(_T3_JAMMED, "jam_prior"),
+        {
+            "literal": HiddenPrior(Predicate("jammed", ("gate",)), "jam_prior"),
+            "p": HiddenPrior(_T3_JAMMED, Fraction(1, 2)),
+        },
+    ),
+    (
+        "RewardModel",
+        RewardModel(step=Fraction(-1, 50), skills=(("ClearJam", Fraction(-1, 20)),),
+                    goal=Fraction(2)),
+        {
+            "step": RewardModel(step=Fraction(-1, 10), skills=(("ClearJam", Fraction(-1, 20)),),
+                                goal=Fraction(2)),
+            "skills": RewardModel(step=Fraction(-1, 50), goal=Fraction(2)),
+            "goal": RewardModel(step=Fraction(-1, 50), skills=(("ClearJam", Fraction(-1, 20)),),
+                                goal=Fraction(3)),
+        },
+    ),
+    (
+        "ProblemIR",
+        _t3_problem(),
+        {
+            "name": _t3_problem(name="other"),
+            "domain": _t3_problem(domain="other-domain"),
+            "objects": _t3_problem(objects=(ObjectDecl("C", "agent"),)),
+            "init": _t3_problem(init=()),
+            "hidden_prior": _t3_problem(hidden_prior=()),
+            "goal": _t3_problem(goal=(Predicate("at", ("B", "goal")),)),
+            "rewards": _t3_problem(rewards=RewardModel(step=Fraction(-1, 10))),
+            "discount": _t3_problem(discount=Fraction(9, 10)),
         },
     ),
 ]

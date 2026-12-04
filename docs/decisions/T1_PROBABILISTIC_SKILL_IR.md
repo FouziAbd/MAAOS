@@ -1,6 +1,8 @@
 # ADR-T1 — Probabilistic, domain-generic skill IR
 
 - Status: Accepted (owner, 2026-11-07: PR #26 merged and phase T2 started on it)
+- Implementation: phase T3, 2026-12-04 (`shared/skill_ir.py`). The decisions this ADR left open
+  are recorded under "Phase T3" in `docs/thesis/THESIS_IMPLEMENTATION.md`.
 - Date: 2026-11-07
 - Scope: thesis phase T1 (design only; implemented in T3, consumed by T4 and T5). Covered by the
   "Thesis exception" in `.claude/rules/v1-scope.md`.
