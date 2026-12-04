@@ -36,7 +36,7 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 | T2c | 1 | Route B (owner, 2026-11-08): QLoRA fine-tuning of `google/gemma-4-e4b-it` (the base of gemma4:e4b) on 277 corpus examples, evaluated against the untrained base in the same runtime, `docs/thesis/spikes/g0_lora/` | valid-model rate on CoopGrid-Jam-PO | **done 2026-11-08; format fixed and structure nearly right (test rubric 9.8/12), 0/10 strictly valid; next step pending the owner** |
 | T2d | 1 | G0 completion: the T2 test with the stronger model gemma4:31b through Ollama cloud (owner's subscription), same prompt, seeds and rubric, `docs/thesis/spikes/g0_structure/` | G0 | **done 2026-12-04; 7/10 valid models zero-shot in free text, mean 11.6/12; G0 decided** |
 | T2e | 1 | Validator-feedback round for gemma4:31b (owner, 2026-12-04): each invalid T2d reply gets the checker's error list back, up to 3 rounds, `docs/thesis/spikes/g0_feedback/` | valid-model rate | **done 2026-12-04; 20/20 valid after one round** |
-| T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | planned |
+| T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | **done 2026-12-04; gate passed, V1 byte-identical** |
 | T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | planned |
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | planned |
 
@@ -409,3 +409,137 @@ both modes) into 100% here. The small fine-tuned model was not rerun with feedba
 Tests added/changed: none. Commands and results: the table above (`python feedback_round.py
 --summary`); `python -B -m unittest discover -s tests -t .` gave `Ran 1032 tests ... OK (skipped=1)`,
 unchanged. Behavior differences: none. Debt: none new. Next: the owner's go for T3.
+
+## Phase T3 — done 2026-12-04 (branch `thesis/t3-skill-ir`)
+
+ADR T1 is implemented in `shared/skill_ir.py`, in place. The module now holds two kinds of domain:
+
+- **Registry domain (BoxPush, unchanged).** Every skill uses the frozen `REGISTRY` signature
+  object. The V1 checks run exactly as before, and the new fields are refused with `ValueError`:
+  constants, parameters, observation channels, hidden predicates, a type universe other than
+  agent/box/zone, and the four new skill fields.
+- **Declared domain (new).** Every skill uses an `ActionSignature(name, cost)`. The domain declares
+  its own types, constants, Beta-prior parameters, observation channels and hidden predicates. A
+  skill may have negative preconditions, named outcomes chosen by an outcome decision list, and
+  one observation decision list per channel. Each decision list holds `Deterministic` or
+  `Bernoulli` distributions.
+
+`ProblemIR` states a problem over a declared domain: objects, observable `init`, independent
+hidden priors, goal, rational rewards and discount. Canonical JSON is the exchange form in both
+directions: `canonical()` writes it, and `DomainIR.from_canonical` and `ProblemIR.from_canonical`
+read it. The module validates the model and serializes it; it does not evaluate it. The compiler
+and the reference evaluator are T4.
+
+New public names, all exported from `shared`:
+
+- `WILDCARD`, `ActionSignature`, `ObjectDecl`;
+- `BetaPrior`, `ParameterDecl`, `ObservationChannelDecl`;
+- `LiftedLiteral`, `ParameterEquals`, `Deterministic`, `Bernoulli`;
+- `Outcome`, `OutcomeCase`, `ObservationCase`, `ChannelObservations`;
+- `HiddenPrior`, `RewardModel`, `ProblemIR`.
+
+Also new: `SkillIR.bind_values`, `SkillIR.is_declared`, `DomainIR.is_registry_domain` and
+`PredicateDecl.observable`. On a declared skill, `bind` and `unbind` raise `TypeError`. On a
+declared domain, `resolve()` returns the skill or raises `KeyError`; it never consults the registry.
+
+### Decisions the ADR left open
+
+These were settled during the implementation:
+
+1. **Domain kind.** A domain is declared exactly when its skills use `ActionSignature`. A domain
+   with no skills is a registry domain. Mixing the two kinds raises.
+2. **Name resolution.** A lifted argument resolves to a skill parameter first, then to a domain
+   constant. In other words, a parameter shadows a constant of the same name.
+   CoopGrid-Jam-PO's `ClearJam(agent, place, door)` and the constant `door` rely on this; the
+   only door object is `door`, so both readings agree.
+3. **Problem checks.** `ProblemIR` names its domain rather than holding it. Construction checks
+   what the record alone determines: the discount, a non-empty goal, ground literals, and
+   unique objects and prior literals. The checks that need the domain run in
+   `ProblemIR.validate(domain)`: a hidden literal in `init`, a hidden prior on an observable
+   predicate, undeclared parameters, objects, types and skills. `ProblemIR` is keyword-only.
+4. **A strict canonical reader.**
+   - Unknown keys raise. A typo such as `negative_precondition` would otherwise drop a
+     precondition and still pass as valid.
+   - Rationals must be strings, as the ADR says.
+   - `model_version` must have the form `label.rN`.
+   - A declared skill may omit `cost` (default 1), `effects`, `dependencies`, `observations` and
+     `predicted_world_effects` (default empty), and `provenance` (default: the domain's).
+   - A registry form's `cost` must equal the registry's.
+5. **Smaller choices.**
+   - `ParameterDecl.note` is written only when it is non-empty, following the ADR rule that a new
+     key appears only when it is not the default.
+   - Names must match `[A-Za-z_][A-Za-z0-9_-]*`.
+   - A channel needs two or more distinct symbols, as in the T2 checker.
+   - A float probability raises `TypeError`.
+   - `RewardModel(step, skills, goal)` sorts its skill entries, and `goal` defaults to 0.
+6. **`ChannelObservations.canonical()` uses the key `observation_channel`.** The key `channel` is
+   the evidence-channel tag of the contract records, and
+   `tests/test_canonical_faithfulness.py` pins it to those records. A skill's own canonical form
+   is unaffected: it is the ADR's object keyed by channel name.
+
+### Agreement with the T2 checker
+
+`docs/thesis/spikes/g0_structure/ir_agreement.py` reads all 209 committed replies of T2-T2e and
+compares the spike checker's verdict with the IR's. 114 replies parse to a document with both a
+domain and a problem.
+
+- **With the bookkeeping fields normalized** (`--normalize`), the two agree on all 114 documents:
+  41 valid, 73 invalid.
+- **As written,** the IR accepts 10 of the checker's 41 valid documents. The other 31 differ only
+  in bookkeeping:
+  - each writes the domain's `provenance` without `model_version`;
+  - 7 of them also write `"model_version": "1.0"`.
+
+  The T2 checker never read these two fields.
+
+**Consequence for the generator of weeks 6-8:** it stamps `model_version` and `provenance` itself
+instead of trusting the model's output.
+
+### Tests and evidence
+
+- **`tests/test_t3_skill_ir.py` (new, 39 tests).** It covers the ADR's T3 acceptance list:
+  - BoxPush has none of the new keys, round-trips by digest, and keeps the registry signature
+    objects;
+  - every way a registry domain could use a new feature raises, and so does a mixed domain;
+  - the `provenance` rules of the two `from_canonical` paths;
+  - the CoopGrid-Jam-PO true model builds, round-trips, and equals the committed G0 document by
+    digest;
+  - all 40 T2b corpus models load, validate and round-trip;
+  - a 60-row rejection table: each row breaks one T1 rule in an otherwise valid document, and
+    each was checked to fail with its own message;
+  - four rules that only the typed constructors can break;
+  - `bind_values`, and `bind`/`unbind` raising `TypeError`;
+  - a hidden static `heavy(box)` in the BoxPush-PO-lite shape;
+  - per-key sensitivity of the new canonical keys, plus value pins.
+- **`tests/fixture_ir_coopgrid_jam_po.py` (new).** The true model of ADR T1 decision 7, built with
+  the typed constructors, for T4 to reuse.
+- **`tests/test_canonical_faithfulness.py`.** 15 new `CASES` entries, one per new record type with
+  a `canonical()`.
+- **`docs/refactor/REFACTOR_STATUS.md`.** The suite-count pin is updated from 1032 to 1071.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `python -B -m unittest discover -s tests -t .` | `Ran 1071 tests ... OK (skipped=1)` |
+| `ruff check shared runtime app kit domains maaos` | clean |
+| `mypy` | `Success: no issues found in 61 source files` |
+| `python -m maaos validate-domain box_push` | 28 PASS, 0 FAIL |
+| Both demos, headless as the baselines were captured (`SDL_VIDEODRIVER=dummy python box_push_v1_run.py --headless --policy ...`) | byte-identical to `docs/refactor/baseline/demo_*.txt` |
+
+The golden digest, the acceptance traces and the PDDL artifacts are pinned by the suite and
+unchanged.
+
+### Verdict
+
+**Gate passed.** Behavior differences: none for any V1 path. `DomainIR.resolve` builds its typed
+result with `SkillName(name)`, which is the identical object for a `SkillName` argument.
+
+**Debt.** DEBT-T3-REGISTRY now exists in code: there are two validation paths, in `SkillIR` and in
+`DomainIR`. Its cleanup is unchanged. The ADR's "T4 adds" checks stay with T4:
+
+- identical compiled lists for two parameter values;
+- policy replay raising on a mismatched list or digest;
+- the enumerator treating a hidden static literal as a state variable.
+
+**Next:** T4, the `pomdp/` package. It needs the owner's go.

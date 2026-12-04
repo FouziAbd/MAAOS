@@ -51,6 +51,23 @@ from shared.skill_ir import (
     Effect,
     SkillIR,
     DomainIR,
+    WILDCARD,
+    ActionSignature,
+    ObjectDecl,
+    BetaPrior,
+    ParameterDecl,
+    ObservationChannelDecl,
+    LiftedLiteral,
+    ParameterEquals,
+    Deterministic,
+    Bernoulli,
+    Outcome,
+    OutcomeCase,
+    ObservationCase,
+    ChannelObservations,
+    HiddenPrior,
+    RewardModel,
+    ProblemIR,
 )
 from shared.execution import (
     RawLabel,
@@ -116,6 +133,11 @@ __all__ = [
     "TraceEntry",
     "OrchestrationConfig", "OrchestrationPolicy", "ExecutiveDecision",
     "PredicateDecl", "V1Environment",
+    # Thesis T3 (ADR T1_PROBABILISTIC_SKILL_IR): the declared-domain skill-model records
+    "WILDCARD", "ActionSignature", "ObjectDecl", "BetaPrior", "ParameterDecl",
+    "ObservationChannelDecl", "LiftedLiteral", "ParameterEquals", "Deterministic", "Bernoulli",
+    "Outcome", "OutcomeCase", "ObservationCase", "ChannelObservations", "HiddenPrior",
+    "RewardModel", "ProblemIR",
     # R5/R6 structural contracts for the domain-owned value types (also exported from
     # `shared.contracts`); R6 moved their definitions to the leaf `shared.value_contracts`
     "RuntimeState", "RuntimeCall", "TaskContract", "AdvisoryProposal",
