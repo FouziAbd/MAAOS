@@ -1,5 +1,470 @@
 [
  {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 1,
+  "seconds": 7.0,
+  "score": 10,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": false,
+   "goal_both_agents": true
+  },
+  "n_errors": 4,
+  "first_errors": [
+   "Goto.outcome_cases[0]: undeclared predicate equals",
+   "Goto.outcome_cases[0]: undeclared predicate equals",
+   "Goto.outcome_cases[1]: undeclared predicate equals"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 2,
+  "seconds": 7.9,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 3,
+  "seconds": 6.6,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 4,
+  "seconds": 6.2,
+  "score": 11,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": false,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 5,
+  "seconds": 6.5,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 6,
+  "seconds": 7.2,
+  "score": 0,
+  "checks": {
+   "json": false,
+   "schema_valid": false,
+   "skill_vocabulary": false,
+   "one_hidden_var": false,
+   "hidden_prior_param": false,
+   "pull_stochastic": false,
+   "shake_frees_hidden": false,
+   "rattle_noisy": false,
+   "numbers_withheld": false,
+   "rewards_transcribed": false,
+   "corridor_refusals": false,
+   "goal_both_agents": false
+  },
+  "n_errors": 1,
+  "first_errors": [
+   "not parseable as JSON"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 7,
+  "seconds": 8.1,
+  "score": 11,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 1,
+  "first_errors": [
+   "ClearJam.obs.rattle: last case must have an empty 'when'"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 8,
+  "seconds": 6.5,
+  "score": 11,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 1,
+  "first_errors": [
+   "ClearJam.obs.rattle: last case must have an empty 'when'"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 9,
+  "seconds": 6.8,
+  "score": 10,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": false,
+   "goal_both_agents": true
+  },
+  "n_errors": 4,
+  "first_errors": [
+   "Goto.outcome_cases[0]: undeclared predicate equals",
+   "Goto.outcome_cases[0]: undeclared predicate equals",
+   "Goto.outcome_cases[1]: undeclared predicate equals"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (JSON mode)",
+  "seed": 10,
+  "seconds": 6.3,
+  "score": 10,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": false,
+   "goal_both_agents": true
+  },
+  "n_errors": 6,
+  "first_errors": [
+   "Goto: outcome_label must name one of the outcomes",
+   "Goto.outcome_cases[0]: at argument 'partner' is not a parameter or constant",
+   "init: unknown object 'A'"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 1,
+  "seconds": 6.9,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 2,
+  "seconds": 7.6,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 3,
+  "seconds": 6.5,
+  "score": 10,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": false,
+   "goal_both_agents": true
+  },
+  "n_errors": 1,
+  "first_errors": [
+   "ClearJam.obs.rattle: last case must have an empty 'when'"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 4,
+  "seconds": 6.4,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 5,
+  "seconds": 6.7,
+  "score": 11,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 2,
+  "first_errors": [
+   "Goto.outcome_cases[2]: wildcard not allowed here",
+   "ClearJam.obs.rattle: last case must have an empty 'when'"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 6,
+  "seconds": 6.5,
+  "score": 11,
+  "checks": {
+   "json": true,
+   "schema_valid": false,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 1,
+  "first_errors": [
+   "ClearJam.obs.rattle: last case must have an empty 'when'"
+  ]
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 7,
+  "seconds": 7.3,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 8,
+  "seconds": 6.1,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 9,
+  "seconds": 5.7,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
+  "model": "gemma4:31b-cloud (free text)",
+  "seed": 10,
+  "seconds": 6.1,
+  "score": 12,
+  "checks": {
+   "json": true,
+   "schema_valid": true,
+   "skill_vocabulary": true,
+   "one_hidden_var": true,
+   "hidden_prior_param": true,
+   "pull_stochastic": true,
+   "shake_frees_hidden": true,
+   "rattle_noisy": true,
+   "numbers_withheld": true,
+   "rewards_transcribed": true,
+   "corridor_refusals": true,
+   "goal_both_agents": true
+  },
+  "n_errors": 0,
+  "first_errors": []
+ },
+ {
   "model": "gemma4:e4b (JSON mode)",
   "seed": 1,
   "seconds": 52.1,

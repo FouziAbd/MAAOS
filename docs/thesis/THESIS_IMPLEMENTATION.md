@@ -31,9 +31,10 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 |---|---|---|---|---|
 | T0 | 1 | Open the gate: `NEXT_DOMAIN.md`, `v1-scope.md` thesis exception, `CLAUDE.md`, `refactor-architecture.md`, `HANDOFF.md` status, this record | suite unchanged (1032 OK); doc needles intact; pushed | **done 2026-11-07** |
 | T1 | 1 | ADR `docs/decisions/T1_PROBABILISTIC_SKILL_IR.md`: generalize `shared/skill_ir.py` in place (domain-supplied type universe and signature source, BoxPush defaults) and extend it (named outcomes with normalized distributions, deterministic or Bernoulli; per-channel observations; Beta-prior parameters; hidden predicates; initial belief); canonical form = the LLM JSON schema; derived DBN view | owner accepts the ADR | **done 2026-11-07; ADR Accepted (PR #26 merged)** |
-| T2 | 1 | Spikes, no production code: pinned Julia project under `julia/` (one exact 1.10 LTS version, committed Manifest; POMDPs, POMDPTools, NativeSARSOP, JSON3, StableRNGs) with a Tiger solve; LLM structure spike, gemma4:e4b vs gemma3:27b-cloud through local ollama, 10 samples each, scored against the ADR's draft schema | G0 recorded here | **done 2026-11-07; G0 half-decided: gemma4:e4b cannot write the structure; the stronger model is blocked on an Ollama sign-in** |
+| T2 | 1 | Spikes, no production code: pinned Julia project under `julia/` (one exact 1.10 LTS version, committed Manifest; POMDPs, POMDPTools, NativeSARSOP, JSON3, StableRNGs) with a Tiger solve; LLM structure spike, gemma4:e4b vs gemma3:27b-cloud through local ollama, 10 samples each, scored against the ADR's draft schema | G0 recorded here | **done 2026-11-07; G0 decided 2026-12-04 (T2d): gemma4:31b writes the structure, gemma4:e4b does not** |
 | T2b | 1 | Route A after G0 (owner, 2026-11-07): a 40-pair training corpus and a DSPy optimizer ladder (zero-shot, few-shot, BootstrapFewShot, GEPA) on gemma4:e4b, `docs/thesis/spikes/g0_dspy/` | measured valid-model rate on CoopGrid-Jam-PO | **done 2026-11-08; prompt optimization alone: 0/50 valid; Route B (LoRA) pending the owner** |
 | T2c | 1 | Route B (owner, 2026-11-08): QLoRA fine-tuning of `google/gemma-4-e4b-it` (the base of gemma4:e4b) on 277 corpus examples, evaluated against the untrained base in the same runtime, `docs/thesis/spikes/g0_lora/` | valid-model rate on CoopGrid-Jam-PO | **done 2026-11-08; format fixed and structure nearly right (test rubric 9.8/12), 0/10 strictly valid; next step pending the owner** |
+| T2d | 1 | G0 completion: the T2 test with the stronger model gemma4:31b through Ollama cloud (owner's subscription), same prompt, seeds and rubric, `docs/thesis/spikes/g0_structure/` | G0 | **done 2026-12-04; 7/10 valid models zero-shot in free text, mean 11.6/12; G0 decided** |
 | T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | planned |
 | T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | planned |
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | planned |
@@ -334,3 +335,46 @@ Tests added/changed: none. Commands and results: `python3 summarize.py` gives th
 `python -B -m unittest discover -s tests -t .` gave `Ran 1032 tests ... OK (skipped=1)`, unchanged.
 Behavior differences: none. Debt: none new. Cloud comparison: blocked, since every Ollama cloud model,
 including gemma4:31b, now requires paid credits, and `gemma3:27b-cloud` was retired on 2026-07-15.
+
+## Phase T2d — done 2026-12-04 (branch `thesis/t2d-cloud`)
+
+Completes gate G0 with the stronger model the supervisor approved as the fallback. The owner took
+an Ollama subscription; `gemma3:27b-cloud` was retired on 2026-07-15, so the same-family
+`gemma4:31b-cloud` (about 8 times the size of gemma4:e4b) replaced it. The run reuses the T2 test
+unchanged: `run_spike.py` with the same prompt (format rules, one worked example of a different
+domain, the sole-input description), seeds 1-10, temperature 0.7, and `score.py`'s 12-point rubric.
+Ollama's published rate for gemma4 is $0.14 per million input tokens and $0.40 per million output
+tokens; the 20 calls cost a few cents.
+
+| model | samples | mean score /12 | best | valid against the T1 rules | parsed as JSON | seconds per call |
+|---|---|---|---|---|---|---|
+| gemma4:31b-cloud, free text | 10 | 11.6 | 12 | **7** | 10 | 6-8 |
+| gemma4:31b-cloud, JSON mode | 10 | 9.9 | 12 | 4 | 9 | 6-8 |
+| gemma4:e4b, free text (T2) | 10 | 3.3 | 9 | 0 | 6 | 37-64 |
+| gemma4:e4b, JSON mode (T2) | 10 | 0.8 | 6 | 0 | 3 | 17-66 |
+| gemma4:e4b fine-tuned (T2c, different runtime) | 10 | 9.8 | 11 | 0 | 10 | about 270 |
+
+In free text the large model gets every rubric check right in 10 of 10 replies except the corridor
+refusals (9 of 10). Its remaining rule errors are few and small:
+- the rattle observation written as two explicit cases ("jammed", "not jammed") with no
+  unconditional last case: logically exhaustive, but the T1 rule asks for a final catch-all case
+  (4 of the 9 invalid replies across both modes);
+- in JSON mode, `equals` written as a predicate (2), one unparseable reply, and one reply with a
+  wrong nominal label and an undeclared `partner`;
+- one free-text reply with a wildcard inside a case condition.
+
+**G0 verdict: decided. gemma4:31b writes CoopGrid-Jam-PO's model structure from the sole-input
+description, zero-shot, 7 times in 10; gemma4:e4b does not, even after prompt optimization (T2b),
+and comes close only after fine-tuning (T2c).** This is the plan's risk-2 outcome: the stronger
+model writes structure, and the small model's results are reported as a finding on model size.
+Free text beats Ollama's JSON mode for both models.
+
+Open design point for the owner (no change made): keep the T1 rule that a decision list ends in an
+unconditional case, and state it more plainly in the prompt (recommended), or let the validator
+accept a final case whose condition is the negation of the previous one.
+
+Tests added/changed: none. Commands and results: the table above (`MAAOS_LIVE_LM=1 python
+run_spike.py --models gemma4:31b-cloud --seeds 10 [--free-text]`, `python score.py results`);
+`python -B -m unittest discover -s tests -t .` gave `Ran 1032 tests ... OK (skipped=1)`, unchanged.
+Behavior differences: none. Debt: none new. Next: the owner's choice between a validator-feedback
+round and T3.
