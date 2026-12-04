@@ -45,6 +45,7 @@ package = false
 # R5 probe fixture. `follow_imports = silent` type-checks the frozen V1 domain/symbolic/nl
 # modules for inference but reports only the gated files (their own debt is recorded in
 # docs/refactor/REFACTORING_IMPLEMENTATION.md §R6). Widening the scope is a deliberate act.
+# Thesis T4 (2026-12-04) widened it with `pomdp` (docs/thesis/THESIS_IMPLEMENTATION.md).
 python_version = "3.12"
 files = [
     "shared",
@@ -53,6 +54,7 @@ files = [
     "kit",
     "domains",
     "maaos",
+    "pomdp",
     "tests/contract_conformance.py",
     "tests/probe_counter.py",
 ]

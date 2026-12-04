@@ -71,7 +71,7 @@ not improvise a scaffold or a validator by hand.
    failure: one scenario where an applicable call fails in the environment and the episode
    shows discrepancy → recovery (or a typed halt) under `advisory_two_track` and
    `symbolic_primary`. Update the suite-count pin in `docs/refactor/REFACTOR_STATUS.md`.
-8. Run the gates: full suite, `ruff check shared runtime app kit domains maaos`, `python -m mypy`,
+8. Run the gates: full suite, `ruff check shared runtime app kit domains maaos pomdp`, `python -m mypy`,
    `python -m maaos validate-domain <name>`.
 9. Run `review <name>` (below). Report files touched, tests added, gate results, review
    verdicts. Do not commit unless asked.
