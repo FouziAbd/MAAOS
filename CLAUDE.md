@@ -171,8 +171,8 @@ that describes actual behavior. After each coherent behavior-sensitive change:
 python -B -m unittest discover -s tests -t .
 ```
 
-Also run the static gates used by CI (`ruff check shared runtime app kit domains maaos`,
-`mypy`) when touching `shared/`, `runtime/`, `app/`, `kit/`, `domains/` or `maaos/`, and
+Also run the static gates used by CI (`ruff check shared runtime app kit domains maaos pomdp`,
+`mypy`) when touching `shared/`, `runtime/`, `app/`, `kit/`, `domains/`, `maaos/` or `pomdp/`, and
 `python -m maaos validate-domain box_push` when touching the kit or the validator.
 
 ## R-phase discipline (only when a phase is explicitly reopened)
