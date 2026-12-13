@@ -410,3 +410,41 @@ differs from the V1 cooperative_grid on purpose: that package stays frozen, and 
     parameter values of the same IR, and policy replay raises on a list or digest mismatch.
   - `bind_values` binds positionally, and `bind`/`unbind` raise `TypeError` on a declared skill.
 - **Suite-count pin** updated in `docs/refactor/REFACTOR_STATUS.md` in the same change set.
+
+## Amendment 1 — the no-op bit (owner, 2026-12-04, phase T4)
+
+**Conflict found in T4.** Two statements of decision 5 cannot both be compiled into a
+`SparseTabularPOMDP`:
+
+- A rejected call (some precondition fails in s), and any call in an absorbing goal state, reports
+  every channel's default symbol.
+- Observations are O(o | a, s′): the table indexes them by the action and the post state only.
+
+The first statement depends on the pre-state. In CoopGrid-Jam-PO, 23 of 220 (action, post state)
+pairs need two answers. For example, `Goto(A, handle_left)` into `at(A,handle_left)`:
+
+- A walked there: `status=ok`;
+- A was already there, so the call was rejected: `status=none`.
+
+**Decision (owner).** The compiler adds one bit to every compiled state: "the last call did
+nothing". It is set by a rejected call and by any call in a goal state, and cleared by an executed
+call. The bit makes the observation rule a function of the post state:
+
+- `Z[a][(s′, no-op)]` is all-defaults;
+- `Z[a][(s′, executed)]` is the skill's observation cases evaluated on s′.
+
+Transitions and rewards ignore the bit, and the initial belief lies on executed states. Compiled
+state names carry the suffix ` [no-op]`. CoopGrid-Jam-PO compiles to 36 states: 18 literal states
+times the bit.
+
+**What does not change.** The IR, its semantics as stated in decision 5, and the CoopGrid-Jam-PO
+true model are unchanged. Generated models need no new rule. At run time the executive never
+executes a rejected call, so a belief tracked over executed calls stays on executed states.
+
+**Rejected alternative.** Evaluate a rejected call's observation cases on s′. That would let a
+rejected `ClearJam` sense the hidden jam for free. Avoiding it would need guards in the true model
+and a new rule for generated models.
+
+Implemented in `pomdp/compile.py`, and checked row by row against `pomdp/reference.py`, which
+implements decision 5 literally (`tests/test_t4_pomdp.py`).
+

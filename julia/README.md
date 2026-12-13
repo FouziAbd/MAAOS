@@ -25,3 +25,37 @@ committed artifacts (from phase T4); regeneration is opt-in.
   ```bash
   ~/.local/opt/julia-1.10.13/bin/julia --project=julia julia/tiger.jl
   ```
+
+## T4: the offline solve path
+
+The Python side compiles a declared-domain IR into tables (`pomdp.compile.Tables.dumps()`, format
+`maaos-pomdp-tables/1`). Julia solves the tables offline, and the policy comes back as a JSON
+artifact (`maaos-alpha-policy/1`) that `pomdp.policy.AlphaVectorPolicy` replays in pure Python.
+The default suite never starts Julia.
+
+- `compile_tabular.jl` reads a tables document into a `SparseTabularPOMDP`. It rejects rows that do
+  not sum to 1, and an initial belief that does not.
+- `solve_tables.jl TABLES.json POLICY.json` runs NativeSARSOP with an iteration budget (500 steps,
+  precision 1e-6, no wall-clock cap). It solves twice and stops with an error if the two solves
+  differ. It writes the alpha vectors, the action of each vector, the value at the initial belief,
+  the three ordered lists and the tables' `model` block. The `model` block lets replay refuse
+  tables that differ from the ones the policy was solved on.
+- `export_tiger.jl OUT.json` exports `POMDPModels.TigerPOMDP` as tables. It is the table-level
+  fixture: Tiger's rewards depend on the hidden state, and the T1 IR cannot express that.
+
+To regenerate the committed fixtures (`tests/pomdp_artifacts/`), run from the repository root:
+
+```bash
+J=~/.local/opt/julia-1.10.13/bin/julia
+$J --project=julia julia/export_tiger.jl tests/pomdp_artifacts/tiger.tables.json
+$J --project=julia julia/solve_tables.jl tests/pomdp_artifacts/tiger.tables.json tests/pomdp_artifacts/tiger.policy.json
+```
+
+The opt-in test runs both scripts and checks the output byte for byte against the committed
+fixtures. It also solves and replays the CoopGrid-Jam-PO tables:
+
+```bash
+MAAOS_JULIA=1 MAAOS_JULIA_BIN=~/.local/opt/julia-1.10.13/bin/julia \
+  python -B -m unittest tests.test_t4_pomdp.TestJuliaRegeneratesTheArtifacts
+```
+

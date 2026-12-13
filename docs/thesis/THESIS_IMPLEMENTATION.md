@@ -37,7 +37,7 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 | T2d | 1 | G0 completion: the T2 test with the stronger model gemma4:31b through Ollama cloud (owner's subscription), same prompt, seeds and rubric, `docs/thesis/spikes/g0_structure/` | G0 | **done 2026-12-04; 7/10 valid models zero-shot in free text, mean 11.6/12; G0 decided** |
 | T2e | 1 | Validator-feedback round for gemma4:31b (owner, 2026-12-04): each invalid T2d reply gets the checker's error list back, up to 3 rounds, `docs/thesis/spikes/g0_feedback/` | valid-model rate | **done 2026-12-04; 20/20 valid after one round** |
 | T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | **done 2026-12-04; gate passed, V1 byte-identical** |
-| T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | planned |
+| T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | **done 2026-12-04; gate passed (43 models equal row for row; Tiger replays without Julia)** |
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | planned |
 
 Weeks 4-5 (planner seam, belief track, `observe()` path, likelihood-based discrepancy,
@@ -543,3 +543,131 @@ result with `SkillName(name)`, which is the identical object for a `SkillName` a
 - the enumerator treating a hidden static literal as a state variable.
 
 **Next:** T4, the `pomdp/` package. It needs the owner's go.
+
+## Phase T4 — done 2026-12-04 (branch `thesis/t4-pomdp-compiler`)
+
+**The new `pomdp/` package** is standard library and `shared` only. The import guard discovers it
+and reports no violations, and it now belongs to the ruff and mypy gates. Its modules:
+
+| Module | Role |
+|---|---|
+| `ground.py` | The object universe; ground actions in the ADR's order (skill order, then argument tuples sorted by object name, dropping a grounding only when a static precondition fails); static facts; initial-state support |
+| `reference.py` | The slow reference evaluator. It interprets the lifted IR per (state, action), with exact `Fraction` arithmetic, and implements ADR T1 decision 5 literally |
+| `compile.py` | The table compiler. It grounds every action once and shares no evaluation code with the reference. It produces exact `Tables`: T, Z, R folded to E[r \| s, a], b0, terminals, discount, and a `model` block with the domain and problem digests. `Tables.dumps()` writes the JSON form Julia reads, and `Tables.from_json` reads it back |
+| `belief.py` | The exact Bayes update; a zero-likelihood observation raises `ObservationOutsideModel` |
+| `policy.py` | `AlphaVectorPolicy`: replay of a policy solved in Julia, with POMDPTools' first-maximum rule and an optional set of allowed actions. `check(tables)` raises `PolicyMismatch` when the lists or the `model` block differ |
+| `dbn.py` | The derived DBN view and its three checks |
+
+**Julia, offline and opt-in.** Three scripts:
+
+- `julia/compile_tabular.jl` reads the tables into a `SparseTabularPOMDP`, rejecting malformed rows;
+- `julia/solve_tables.jl` runs NativeSARSOP with an iteration budget, twice, checks that both solves
+  agree, and writes the policy JSON;
+- `julia/export_tiger.jl` exports the Tiger tables.
+
+Julia is driven as a subprocess. No juliacall dependency was needed for the offline path; the
+in-process bridge is for the online planner seam of weeks 4-5. The committed fixtures are
+`tests/pomdp_artifacts/tiger.tables.json` and `tiger.policy.json`.
+
+### The no-op bit (owner decision, 2026-12-04; ADR T1 Amendment 1)
+
+**The conflict.** ADR T1 decision 5 has a rejected call report default symbols, which depends on
+the pre-state, while a `SparseTabularPOMDP` conditions observations on the action and the post
+state only. In CoopGrid-Jam-PO, 23 of 220 (action, post state) pairs need two answers.
+
+**The decision.** The owner chose to give each compiled state a bit meaning "the last call did
+nothing". The IR and the true model are unchanged; the number of compiled states doubles at most.
+The reference evaluator implements decision 5 literally. The comparison below therefore also
+checks that the bit encodes it exactly.
+
+### The gate
+
+**Compiled tables equal the reference on every row.** For every compiled state and action, three
+things must match the reference exactly:
+
+- the joint distribution of (next literal state, observation);
+- the reward;
+- the bit: set exactly when the call is rejected or the state is a goal.
+
+The initial belief and the terminal set must match as well. All 43 models pass: CoopGrid-Jam-PO,
+the lamp example, the BoxPush-PO-lite-shaped model, and the 40 T2b corpus models. All T and Z
+rows sum to exactly 1.
+
+| Model | Literal states | Compiled states | Actions | Observations | Rows compared |
+|---|---|---|---|---|---|
+| CoopGrid-Jam-PO | 18 | 36 | 14 | 60 | 504 |
+
+The 14 actions are 4 `Goto`, 2 `Enter`, 4 `CooperateOpen` and 4 `ClearJam`. `Goto(·, goal)` and
+`ClearJam(·, goal, door)` are dropped because `handle(goal)` is false. The two
+`CooperateOpen(X, door, X)` actions stay as self-loops. The ADR allows dropping actions that are
+inapplicable in every reachable state; the compiler drops none.
+
+**The Tiger policy replays without Julia.**
+
+- Value at the uniform belief: 19.371368374429032. That agrees to 6 decimals with the T2 value
+  19.371368, although T2 solved `TigerPOMDP` directly with a 200-step budget and T4 solves the
+  exported tables with 500 steps.
+- First action: listen.
+- Two left growls send it to the right door.
+- Replay refuses renamed tables, a different `model` block, and the CoopGrid tables.
+
+### The ADR's "T4 adds" items
+
+- **Index stability.** With all four parameters changed, the state, action and observation lists
+  are identical, and only the numbers and the domain digest change.
+- **Policy mismatch.** Replay raises `PolicyMismatch` as above.
+- **Hidden static literal.** In the BoxPush-PO-lite shape, the hidden static `heavy(box)` splits the
+  states, never changes along any transition, and gets the product prior (`heavy(b0) heavy(b1)`:
+  1/3 × 1/2 = 1/6).
+
+### Exact belief check on CoopGrid
+
+1. Both agents reach the handles, and the pull fails. P(jam) = 10/11.
+2. A shake, then `rattle_free`. P(jam) = 9/145, matching Bayes' rule by hand.
+
+### End-to-end smoke check (opt-in; nothing committed)
+
+The CoopGrid tables were compiled in Python, solved in Julia (value at b0 1.362001304173912, 10
+alpha vectors), and replayed in Python, which gives the same value. Following the most likely
+observation, the policy:
+
+1. walks both agents to the handles;
+2. tries the pull; it fails, and P(jam) becomes 10/11;
+3. shakes;
+4. opens the door;
+5. sends both agents in.
+
+The committed CoopGrid tables and policies are T5's.
+
+### Tests and gate changes
+
+- **`tests/test_t4_pomdp.py` (new, 23 tests).** The 21 default tests cover everything above. The 2
+  opt-in tests (`MAAOS_JULIA=1`, `MAAOS_JULIA_BIN`) regenerate the Tiger fixtures, which came out
+  byte-identical, and solve and replay CoopGrid. Both were run here and passed.
+- **The gates now include `pomdp`:**
+  - `pyproject.toml` mypy `files`, and `tests/test_r6_typing.py` `MYPY_TARGETS`;
+  - the ruff command in `.github/workflows/offline-tests.yml`, `tests/test_r6_tooling.py`,
+    `CLAUDE.md`, `README.md` and `.claude/skills/add-domain/SKILL.md`.
+- **Suite-count pin:** 1071 → 1094.
+- **Records:** `julia/README.md` describes the solve path, and ADR T1 has Amendment 1.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `python -B -m unittest discover -s tests -t .` | `Ran 1094 tests ... OK (skipped=3)` (the existing skip plus the two opt-in Julia tests) |
+| `ruff check shared runtime app kit domains maaos pomdp` | clean |
+| `mypy` | `Success: no issues found in 68 source files` |
+| `python -m maaos validate-domain box_push` | 28 PASS, 0 FAIL |
+| Both demos, headless | byte-identical to `docs/refactor/baseline/` |
+| `MAAOS_JULIA=1 ... tests.test_t4_pomdp.TestJuliaRegeneratesTheArtifacts` | 2 tests OK |
+
+### Verdict
+
+**Gate passed.** No V1 behavior changed.
+
+**Debt.** DEBT-T4-CI is unchanged: the Julia artifacts are regenerated by hand under
+`MAAOS_JULIA=1`, and extension package X2 is its cleanup.
+
+**Next:** T5, the seeded partially observable wrapper and `domains/cooperative_grid_po/`, with
+committed true-model tables and policies. It needs the owner's go.

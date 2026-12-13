@@ -120,4 +120,4 @@ defects are recorded in section18 before any revival).
 Python 3.12, Linux/WSL2; dependencies pinned exactly in `requirements.txt` and mirrored in
 `pyproject.toml`, with the full transitive environment locked (hashes included) in `uv.lock`
 — `uv sync --locked` restores it; CI (`.github/workflows/offline-tests.yml`) runs the offline
-suite plus `ruff check shared runtime app kit domains maaos` and `mypy` (scope in `pyproject.toml`) from that lock.
+suite plus `ruff check shared runtime app kit domains maaos pomdp` and `mypy` (scope in `pyproject.toml`) from that lock.
