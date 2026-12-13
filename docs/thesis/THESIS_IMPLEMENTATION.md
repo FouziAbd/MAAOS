@@ -38,7 +38,7 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 | T2e | 1 | Validator-feedback round for gemma4:31b (owner, 2026-12-04): each invalid T2d reply gets the checker's error list back, up to 3 rounds, `docs/thesis/spikes/g0_feedback/` | valid-model rate | **done 2026-12-04; 20/20 valid after one round** |
 | T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | **done 2026-12-04; gate passed, V1 byte-identical** |
 | T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | **done 2026-12-04; gate passed (43 models equal row for row; Tiger replays without Julia)** |
-| T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | planned |
+| T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | **done 2026-12-14; G-W3 passed (true model corrected to r2)** |
 
 Weeks 4-5 (planner seam, belief track, `observe()` path, likelihood-based discrepancy,
 belief-aware policy) get their own plan after G-W3.
@@ -671,3 +671,128 @@ The committed CoopGrid tables and policies are T5's.
 
 **Next:** T5, the seeded partially observable wrapper and `domains/cooperative_grid_po/`, with
 committed true-model tables and policies. It needs the owner's go.
+
+## Phase T5 — done 2026-12-14 (branch `thesis/t5-coopgrid-po`)
+
+### What was built
+
+**The seeded backend.** `functional_layer/custom_env/cooperative_grid/grid_env_po.py` adds
+`CooperativeGridPOEnv`, a PettingZoo `ParallelEnv` that wraps the unchanged `CooperativeGridEnv`. One
+`numpy` generator, seeded by `reset(seed=)`, draws all of its randomness:
+
+- the jam at reset, with probability 1/2;
+- a slip of a joint pull that would open the door, with probability 1/10;
+- a slip of a shake on a jammed door, with probability 3/10;
+- a rattle after every performed shake, `rattle_jam` or `rattle_free`, telling the truth with
+  probability 17/20.
+
+`Parameters` holds this ground truth. The wrapper passes PettingZoo's `parallel_api_test`, and
+equal seeds give equal episodes.
+
+**The domain package.** `domains/cooperative_grid_po/` was created with `create-domain` and uses
+the true model's call vocabulary: `Goto(agent, place)`, `Enter(agent, door)`,
+`CooperateOpen(agent, door, partner)` and `ClearJam(agent, place, door)`.
+
+- The hidden jam is inside `State.canonical()`.
+- The `rattle` reading is outside it. It is a sensor reading, the reading of the backend's last
+  primitive step, and keeping it outside means a refused call or a failed pull leaves the world
+  unchanged.
+- The optimistic twin in `model.py` is exactly the nominal relaxation of the true model.
+  `project()` drops both the jam and the rattle.
+
+Registering it took two registry lines and one door line in `tests/test_no_backend_imports.py`. The
+package imports nothing from `pomdp`.
+
+**Artifacts.** `domains/cooperative_grid_po/artifacts/` holds:
+
+| File | Content |
+|---|---|
+| `true_model.json` | The true model r2 |
+| `tables.json` | 38 compiled states, 14 actions, 65 observations |
+| `mdp_tables.json` | The fully observable relaxation, from the new `pomdp.compile.fully_observable` |
+| `pomdp_policy.json` | The NativeSARSOP solution of the POMDP: value 1.362001 at b0, 10 alpha vectors |
+| `mdp_policy.json` | The NativeSARSOP solution of the MDP relaxation: value 1.428853 at b0, 7 alpha vectors |
+
+`tests/t5_artifacts.py` writes them: Python writes the model and the tables, and Julia, when asked,
+solves the two policies.
+
+### The ground-truth check, and the correction to the true model
+
+`tests/test_t5_coopgrid_po.py` runs 2000 seeded episodes of random applicable calls through the
+domain environment on the seeded backend. Each step is tallied as (literal state, call) → (next
+literal state, observation) and compared with the compiled tables:
+
+- every executed pair must be visited at least 100 times;
+- no event the tables give probability 0 may occur;
+- every frequency must be within 4 binomial standard deviations plus 0.01 of `T·Z`.
+
+The run is seeded, so it is deterministic.
+
+**r1, the ADR's true model, fails at exactly the two pairs predicted from reading the backend.** An
+agent in the goal room asks to walk back to a handle while the other agent holds the opposite
+handle. The model says refused; the backend walked the agent there 376 and 356 times. An agent in
+the goal room returns through the open door and never passes the other handle.
+
+**r2 adds `not at(agent, goal)` to both refusal cases.** It agrees in all 54 executed pairs. Its
+tables also equal the reference evaluator on every row. ADR T1 Amendment 2 records the correction.
+r1 stays the historical G0 and T4 fixture.
+
+### The runtime on the new domain
+
+The twin still plans with `kit.bfs_plan`; the belief track and the POMDP planner seam are weeks 4-5.
+
+- **With a free door (seed 0):** both policies reach the goal with no discrepancies.
+- **With a jammed door (seed 2):** `symbolic_primary` halts after three failed pulls, each a typed
+  `ExecutionDiscrepancy`. `advisory_two_track` follows the recovery advice, shakes the door,
+  opens it, and both agents enter.
+- **Seed 8** needed three shakes, since the shake can slip. Under stochastic failures the
+  repeated-failure counter is what DEBT-T5-THREE-STRIKE describes.
+
+### Gate G-W3
+
+1. **Passed.** The CoopGrid-Jam-PO true model (r2) compiles to tables that equal the reference
+   evaluator on every row, and the seeded backend's frequencies agree with them within the pinned
+   tolerance. Meeting this required the r2 correction above.
+2. **Passed.** NativeSARSOP solves the MDP relaxation and the POMDP. Both policies are committed and
+   replay in pure Python with no Julia; the opt-in test regenerates all five artifacts byte for
+   byte. Knowing the jam is worth 0.067 at b0 (MDP 1.4289 vs POMDP 1.3620).
+3. **Passed.** `python -m maaos validate-domain cooperative_grid_po` gives 28 PASS, 0 FAIL.
+4. **Passed.** V1 is byte-identical: the golden digest, both demo transcripts (headless), the
+   acceptance traces and the PDDL artifacts are unchanged; ruff and mypy are clean; the pin is
+   updated. `domain/`, `symbolic/`, `nl/`, `domains/cooperative_grid` and `grid_env.py` are
+   unchanged.
+5. **Passed.** G0 is recorded (T2d, T2e).
+
+### Tests
+
+- **`tests/test_t5_coopgrid_po.py` (new, 14 tests):**
+  - the backend: the API test and seed determinism;
+  - the frequency check: r2 passes; r1 fails exactly at the two refusals;
+  - r2 is r1 plus the two conditions, its tables equal the reference, and the committed model is r2;
+  - the artifacts equal their regeneration;
+  - both policies replay, and information has positive value;
+  - the twin equals the nominal relaxation on all 19 × 14 (state, call) pairs;
+  - an opt-in Julia regeneration of all five artifacts.
+- **`tests/test_domain_cooperative_grid_po.py` (generated, then completed, 4 tests):** validation, the
+  free-door episodes, and the jammed-door discrepancy, halt and recovery.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `python -B -m unittest discover -s tests -t .` | `Ran 1112 tests ... OK (skipped=4)` (the existing skip plus three opt-in Julia tests) |
+| `MAAOS_JULIA=1 ... python -B -m unittest tests.test_t5_coopgrid_po` | OK; all five artifacts byte-identical |
+| `ruff check shared runtime app kit domains maaos pomdp` | clean |
+| `mypy` | `Success: no issues found in 72 source files` |
+| `validate-domain` for `box_push`, `cooperative_grid` and `cooperative_grid_po` | 0 FAIL each |
+| Both demos, headless | byte-identical |
+
+The pin went from 1094 to 1112.
+
+### Debt and next step
+
+**Debt.** DEBT-T5-THREE-STRIKE is now concrete, as seed 8 above shows; its cleanup is the
+belief-aware policy of weeks 4-5. DEBT-T4-CI is unchanged.
+
+**Next:** weeks 4-5 (the planner seam, the belief track, the `observe()` path, the likelihood
+monitor and the belief-aware policy). They get their own plan and need the owner's go.

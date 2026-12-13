@@ -11,7 +11,7 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.dbn`        the derived DBN view and its checks.
 """
 from pomdp.belief import ObservationOutsideModel, initial_belief, update
-from pomdp.compile import Tables, compile_tables, problem_digest
+from pomdp.compile import Tables, compile_tables, fully_observable, problem_digest
 from pomdp.dbn import SkillDBN, check_dbn, dbn_view
 from pomdp.ground import GroundAction, Grounding
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
@@ -19,7 +19,7 @@ from pomdp.reference import ReferenceModel
 
 __all__ = [
     "ObservationOutsideModel", "initial_belief", "update",
-    "Tables", "compile_tables", "problem_digest",
+    "Tables", "compile_tables", "fully_observable", "problem_digest",
     "SkillDBN", "check_dbn", "dbn_view",
     "GroundAction", "Grounding",
     "AlphaVectorPolicy", "PolicyMismatch",

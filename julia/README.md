@@ -59,3 +59,8 @@ MAAOS_JULIA=1 MAAOS_JULIA_BIN=~/.local/opt/julia-1.10.13/bin/julia \
   python -B -m unittest tests.test_t4_pomdp.TestJuliaRegeneratesTheArtifacts
 ```
 
+The CoopGrid-Jam-PO artifacts of phase T5 (`domains/cooperative_grid_po/artifacts/`) are written by
+`python -B -m tests.t5_artifacts --julia ~/.local/opt/julia-1.10.13/bin/julia`. Python writes the
+true model and both tables; Julia solves the POMDP and its fully observable MDP relaxation. Their
+opt-in check is `MAAOS_JULIA=1 ... python -B -m unittest tests.test_t5_coopgrid_po`.
+
