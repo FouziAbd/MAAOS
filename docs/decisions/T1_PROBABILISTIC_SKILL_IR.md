@@ -448,3 +448,28 @@ and a new rule for generated models.
 Implemented in `pomdp/compile.py`, and checked row by row against `pomdp/reference.py`, which
 implements decision 5 literally (`tests/test_t4_pomdp.py`).
 
+## Amendment 2 — true model r2 (2026-12-14, phase T5)
+
+**Finding.** The T5 frequency check compares the seeded backend (`grid_env_po.py`) with the compiled
+tables. Decision 7 anticipated it: "if it disagrees, the fixture is wrong, not the backend". It
+disagrees in exactly two (state, call) pairs:
+
+- `Goto(A, handle_right)` from `at(A,goal) at(B,handle_left) open(door)`;
+- `Goto(B, handle_left)` from `at(A,handle_right) at(B,goal) open(door)`.
+
+The model calls both refused, but the backend walked the agent there 376 and 356 times in the check.
+An agent in the goal room walks back through the open door and never passes the other handle.
+
+**Correction (r2).** Both refusal cases of `Goto` get one more condition, `not at(agent, goal)`, so a
+refusal applies only to an agent walking from the hall. Nothing else changes.
+
+- **r1** stays as the historical model of the G0 study and of T4 (`tests/fixture_ir_coopgrid_jam_po.py`,
+  equal to the committed G0 document).
+- **r2** is the domain's true model (`domains/cooperative_grid_po/artifacts/true_model.json`, version
+  `coopgrid-jam-po.r2`). It reaches 19 literal states instead of 18.
+
+Against the backend, r2 agrees in all 54 executed (state, call) pairs (`tests/test_t5_coopgrid_po.py`).
+
+**Consequence for the G0 study.** The rubric check "corridor refusals modelled" accepted the r1
+form. G0 results are unaffected, since no generated model was scored against r2.
+

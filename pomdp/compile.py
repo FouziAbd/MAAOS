@@ -344,3 +344,15 @@ def _merge(entries) -> Row:
     for i, p in entries:
         total[i] = total.get(i, Fraction(0)) + p
     return tuple(sorted((i, p) for i, p in total.items() if p != 0))
+
+
+def fully_observable(tables: Tables) -> Tables:
+    """The MDP relaxation of `tables`: the same T, R, b0, terminals and discount, and an
+    observation that names the post state itself (Z deterministic). Its solved value bounds
+    the POMDP's from above at every belief."""
+    model = dict(tables.model)
+    model["relaxation"] = "fully_observable"
+    identity = tuple(((sp, Fraction(1)),) for sp in range(len(tables.states)))
+    return Tables(model=model, states=tables.states, actions=tables.actions,
+                  observations=tables.states, T=tables.T, Z=tuple(identity for _ in tables.actions),
+                  R=tables.R, b0=tables.b0, terminals=tables.terminals, discount=tables.discount)
