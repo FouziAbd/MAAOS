@@ -37,6 +37,20 @@ contracts. The loop names no domain concept: it never reads an agent, box, or zo
 BoxPush application is assembled in the composition root `app/box_push_v1.py`; the import
 boundary is enforced by `tests/test_r4_composition.py`.
 
+T6 (thesis, ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`): ONE opt-in path for partially
+observable domains, decided once in `__init__` by the injected symbolic track. When it is an
+`ObservingTrack`, every COMPLETED attempt (normal and case (a)) is followed by `env.observe()`,
+whose public observation goes to `record_observation` after `sync`/`record_outcome`; and when
+the services are also an `ObservationMonitor`, the cycle's monitor is `monitor_observation`
+over that observation instead of `monitor` over the realized result. No V1 track implements
+`ObservingTrack`, so a V1 loop never calls `env.observe()` here and never probes its services
+for the second protocol: V1 cycles are unchanged. An `env.observe()` raise is a
+`BACKEND_API_EXCEPTION` and a track raise an `EXECUTOR_MONITOR_PROTOCOL_FAILURE`, both recorded
+on the completed attempt's entry like the observer faults below (WARN-1 site 3). An observing
+track is refused at construction together with `halt_on_infrastructure_fault=False`: a fault
+that loses an observation must end the episode, or the next cycle would misreport the gap as an
+execution discrepancy.
+
 R6 (report Phase 6 acceptance "core contracts, runtime ... pass static type checking"): the
 loop is generic in the five domain-owned types it handles — authoritative state, symbolic
 state, call, task, advisory proposal — bounded by the structural value protocols
@@ -50,7 +64,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 from shared.comparison_keys import SymbolicKey, WorldKey
 from shared.contracts import (
@@ -58,6 +72,8 @@ from shared.contracts import (
     DomainServices,
     Environment,
     Halt,
+    ObservationMonitor,
+    ObservingTrack,
     OrchestrationContext,
     OrchestrationPolicyContract,
     PreliminaryContext,
@@ -182,6 +198,26 @@ class ExecutiveLoopManager[
         self.nl_track = nl_track
         self.history: ExecutiveHistory[StateT, CallT, TaskT] = ExecutiveHistory()
         self.belief = symbolic_track
+        # T6 opt-in, decided ONCE by the track. The services are probed for the second
+        # protocol only when the track has opted in, so a V1 loop never touches either.
+        self._observer: Optional[ObservingTrack[CallT, Any]] = (
+            symbolic_track if isinstance(symbolic_track, ObservingTrack) else None
+        )
+        self._observation_monitor: Optional[ObservationMonitor[SymbolicStateT, CallT, Any]] = (
+            domain if self._observer is not None and isinstance(domain, ObservationMonitor)
+            else None
+        )
+        if self._observer is not None and not self.config.halt_on_infrastructure_fault:
+            # An observing track must see EVERY consumed attempt. After a fault that loses
+            # one (a failed observe()/record_observation, a mid-attempt case (c)) the track
+            # is one step behind the world, and the next cycle would report the gap as model
+            # evidence: an infrastructure fault turned into an ExecutionDiscrepancy. With the
+            # default halt the episode ends on that fault, so no later cycle exists.
+            raise ValueError(
+                "an observing symbolic track requires halt_on_infrastructure_fault=True: "
+                "after a fault that loses an observation the track no longer follows the "
+                "episode, and continuing would report the gap as an execution discrepancy"
+            )
         self.provenance = provenance or Provenance(
             source="runtime/loop.py::ExecutiveLoopManager",
             model_version=domain.model_version,
@@ -221,10 +257,19 @@ class ExecutiveLoopManager[
         return self.domain.plan(self.belief.state, snapshot)
 
     def _monitor(
-        self, pre_symbolic: SymbolicStateT, result: ExecutionResult[StateT, CallT]
+        self,
+        pre_symbolic: SymbolicStateT,
+        result: ExecutionResult[StateT, CallT],
+        observation: Optional[Tuple[Any]] = None,
     ) -> Tuple[Tuple[ExecutionDiscrepancy[CallT], ...], Optional[InfrastructureFault]]:
-        """§19.1 items 3-4: belief in, ValueError wrapped out."""
+        """§19.1 items 3-4: belief in, ValueError wrapped out. `observation` is the T6
+        observation (a 1-tuple, so a legitimately None observation is still "taken"); with an
+        observation monitor it replaces the realized result as the monitored evidence."""
         try:
+            if observation is not None and self._observation_monitor is not None:
+                return self._observation_monitor.monitor_observation(
+                    pre_symbolic, result.call, result.outcome, observation[0]
+                ), None
             return self.domain.monitor(pre_symbolic, result), None
         except ValueError as error:
             return (), InfrastructureFault(
@@ -232,6 +277,37 @@ class ExecutiveLoopManager[
                 message=f"monitor raised untyped ValueError: {error}",
                 source="runtime/loop.py::_monitor",
             )
+
+    def _take_observation(
+        self, result: ExecutionResult[StateT, CallT]
+    ) -> Tuple[Optional[Tuple[Any]], Optional[InfrastructureFault]]:
+        """T6: the public observation after a COMPLETED attempt, fed to an observing track.
+        Returns (None, None) when the track has not opted in; otherwise the observation as a
+        1-tuple, or the typed fault that replaced it."""
+        if self._observer is None:
+            return None, None
+        try:
+            observation = self.env.observe()
+        except InfrastructureFaultError as error:
+            return None, error.fault            # WARN-2: never re-wrap an already-typed fault
+        except Exception as error:
+            return None, InfrastructureFault(
+                kind=FaultKind.BACKEND_API_EXCEPTION,
+                message=f"env.observe() raised {type(error).__name__}: {error}",
+                source="runtime/loop.py::_take_observation",
+            )
+        try:
+            self._observer.record_observation(result.call, result.outcome, observation)
+        except InfrastructureFaultError as error:
+            return None, error.fault
+        except Exception as error:
+            return None, InfrastructureFault(
+                kind=FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE,
+                message=f"symbolic track record_observation() raised "
+                        f"{type(error).__name__}: {error}",
+                source="runtime/loop.py::_take_observation",
+            )
+        return (observation,), None
 
     def _charge_case_c(self, fault: InfrastructureFault) -> None:
         match = _CASE_C_KEY.search(fault.detail)
@@ -492,6 +568,11 @@ class ExecutiveLoopManager[
                 self.belief.sync(error.result.post_state)
                 self.belief.record_outcome(error.result)
                 extra_faults: Tuple[InfrastructureFault, ...] = ()
+                # T6: an observing track is fed exactly as on the normal path; its fault is
+                # recorded alongside the primary one, which stays the cycle's verdict
+                _, observation_fault = self._take_observation(error.result)
+                if observation_fault is not None:
+                    extra_faults += (observation_fault,)
                 try:
                     self._observe(
                         error.result.post_state, str(call.skill), error.result.outcome
@@ -500,7 +581,7 @@ class ExecutiveLoopManager[
                     # WARN-1 site 2: the observer fault is RECORDED alongside the primary
                     # executor-boundary fault (both post-execution-compatible); the primary
                     # fault stays the cycle's verdict
-                    extra_faults = (oerr.fault,)
+                    extra_faults += (oerr.fault,)
                 self._entry(step, snapshot, symbolic_result=planner_result,
                             selected_call=call,
                             validation=verdict if isinstance(verdict, ValidatedCall) else None,
@@ -532,6 +613,19 @@ class ExecutiveLoopManager[
         # here; the NEXT cycle's _sync is the resynchronization point.
         self.belief.sync(result.post_state)
         self.belief.record_outcome(result)
+        observation, observation_fault = self._take_observation(result)
+        if observation_fault is not None:
+            # T6: the attempt COMPLETED — recorded first-class exactly like WARN-1 site 3
+            # below; only the remainder of the cycle (observer, monitor) is short-circuited
+            self._entry(step, snapshot, symbolic_result=planner_result, selected_call=call,
+                        validation=verdict, decision=ExecutiveDecision.EXECUTE,
+                        nl_proposal=nl_call_column,
+                        coverage=nl_coverage, confidence=nl_confidence,
+                        predicted_symbolic_key=predicted_symbolic_key,
+                        predicted_world_key=predicted_world_key,
+                        divergences=divergences, execution=result,
+                        post_state=result.post_state, faults=(observation_fault,))
+            return self._maybe_fault_halt(observation_fault)
         try:
             self._observe(result.post_state, str(call.skill), result.outcome)
         except InfrastructureFaultError as oerr:
@@ -549,7 +643,7 @@ class ExecutiveLoopManager[
                         divergences=divergences, execution=result,
                         post_state=result.post_state, faults=(oerr.fault,))
             return self._maybe_fault_halt(oerr.fault)
-        discrepancies, monitor_fault = self._monitor(pre_symbolic, result)
+        discrepancies, monitor_fault = self._monitor(pre_symbolic, result, observation)
         self._all_discrepancies.extend(discrepancies)
         if self._pending_recovery:
             # consumed on the NORMAL path only. After a fault the standing call deliberately

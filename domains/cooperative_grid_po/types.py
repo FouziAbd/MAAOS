@@ -15,6 +15,9 @@ true-model IR:
     State   the authoritative world: agent cells, the door (open; JAMMED — hidden), the place
             layout, and `rattle`, the backend's reading of its last primitive step (`none`
             unless that step was a performed shake; a refused call takes no step)
+    Observation  the PUBLIC observation (`public_observation(state)`, what `env.observe()`
+            returns): each agent's place, whether the door is open, and the rattle reading.
+            It has no field for the jam (phase T6).
     Task    both agents on goal cells
 """
 from __future__ import annotations
@@ -122,6 +125,24 @@ class State:
 
 
 @dataclass(frozen=True, slots=True)
+class Observation:
+    """What the agents sense: where each agent is (a named place or the hall), whether the door
+    is open, and the rattle reading. Deliberately no jam field: the jam is hidden."""
+    places: Tuple[Tuple[str, str], ...]        # (agent, place-or-HALL), sorted by agent
+    door_open: bool
+    rattle: str
+
+
+def public_observation(state: State) -> Observation:
+    """The public observation of an authoritative state (the environment's `observe()`)."""
+    return Observation(
+        places=tuple(sorted((a.name, state.place_of(a.name)) for a in state.agents)),
+        door_open=state.door.is_open,
+        rattle=state.rattle,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class Call:
     """One grounded call. `target` is the place for Goto and the door otherwise; `place` is the
     handle ClearJam shakes from; `partner` the second agent of CooperateOpen."""
@@ -179,4 +200,5 @@ class Task:
 
 
 __all__ = ["AgentPose", "Call", "Cell", "DOOR", "Door", "GOAL", "HALL", "HANDLES",
-           "HANDLE_LEFT", "HANDLE_RIGHT", "Op", "Place", "RATTLE_NONE", "State", "Task"]
+           "HANDLE_LEFT", "HANDLE_RIGHT", "Observation", "Op", "Place", "RATTLE_NONE", "State",
+           "Task", "public_observation"]

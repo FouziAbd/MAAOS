@@ -156,6 +156,37 @@ class AdvisoryTwoTrackPolicy[StateT, CallT, ProposalT](_PlanHeadPolicy[StateT, C
         )
 
 
+class BeliefAwarePolicy[StateT, CallT, ProposalT](_PlanHeadPolicy[StateT, CallT, ProposalT]):
+    """Thesis phase T6 (ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`): the shared plan-head
+    routing WITHOUT the repeated-failure escape, for compositions whose planner plans over a
+    belief (the POMDP services of `cooperative_grid_po`). There a repeated failure is evidence
+    the belief has already absorbed — a failed pull makes a jam more likely and the planner
+    turns to shaking — so it is no reason to stop or to ask for advice. The policy halts only
+    through the planner's typed channel: a belief the evidence has refuted yields `NoPlan`,
+    which this routing turns into a halt with the planner's reason.
+
+    Pure, and it requests no track input. Deliberately NOT in `POLICY_FACTORIES` and not an
+    `OrchestrationPolicy` member (the registry and the enum are pinned to the two frozen V1
+    names): a composition injects it, `assemble_loop(package, policy=BeliefAwarePolicy())`."""
+
+    def __init__(self, *, repeated_failure_threshold: int = 3) -> None:
+        super().__init__(repeated_failure_threshold=repeated_failure_threshold)
+
+    def required_inputs(
+        self, context: PreliminaryContext[StateT, CallT], /
+    ) -> TrackRequest:
+        return TrackRequest(nl_proposal=False)
+
+    def _repeated_failure_escape(
+        self, head: CallT, failure_count: int
+    ) -> PolicyDecision[CallT]:
+        return Execute(
+            call=head,
+            reason=f"(pre-state, call) failed {failure_count}x — under a belief-aware policy a "
+                   f"repeated failure is evidence for the belief, not a reason to stop",
+        )
+
+
 # ── the registry (application-boundary dispatch, open by construction) ─────────────────
 PolicyFactory = Callable[[OrchestrationConfig], OrchestrationPolicyContract]
 

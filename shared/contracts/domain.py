@@ -37,6 +37,11 @@ Obligations carried from the frozen V1 contract:
 Generic only in the domain-owned types the report names: the authoritative state, the
 symbolic state, and the grounded call. The verdict/result/discrepancy channels stay the
 existing shared typed results.
+
+`ObservationMonitor` (thesis phase T6, ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`) is an
+OPT-IN extension for partially observable domains: when the loop's symbolic track takes
+observations (`ObservingTrack`) and the services implement this protocol, the loop monitors the
+observation instead of calling `monitor`. It is never probed for a V1 track.
 """
 from __future__ import annotations
 
@@ -45,7 +50,7 @@ from typing import Optional, Protocol, Tuple, TypeVar, runtime_checkable
 
 from shared.comparison_keys import SymbolicKey, WorldKey
 from shared.discrepancy import ExecutionDiscrepancy
-from shared.execution import ExecutionResult
+from shared.execution import ExecutionOutcome, ExecutionResult
 from shared.planner_result import PlannerResult
 from shared.skills import CallValidation, UngroundedCall
 from shared.value_contracts import RuntimeCall, RuntimeState
@@ -121,4 +126,29 @@ class DomainServices(Protocol[StateT_contra, SymbolicStateT_contra, CallT_contra
     ) -> Tuple[ExecutionDiscrepancy, ...]:
         """Typed discrepancies between the model's prediction (from the symbolic state the
         attempt was chosen under) and the authoritative realized result."""
+        ...
+
+
+ObservationT_contra = TypeVar("ObservationT_contra", contravariant=True)
+
+
+@runtime_checkable
+class ObservationMonitor(Protocol[SymbolicStateT_contra, CallT_contra, ObservationT_contra]):
+    """Opt-in: typed discrepancies from an OBSERVATION rather than from the realized state.
+
+    Used by the loop in place of `DomainServices.monitor` only when its symbolic track is an
+    `ObservingTrack`. Same obligations as `monitor`: it reports against the symbolic state the
+    attempt was chosen under, never re-projected, and a `ValueError` it raises is a wiring error
+    that the loop converts into the established infrastructure fault."""
+
+    def monitor_observation(
+        self,
+        pre_symbolic: SymbolicStateT_contra,
+        call: CallT_contra,
+        outcome: ExecutionOutcome,
+        observation: ObservationT_contra,
+        /,
+    ) -> Tuple[ExecutionDiscrepancy, ...]:
+        """Typed discrepancies between the model's expectation for `call` from `pre_symbolic`
+        and what was observed after it."""
         ...

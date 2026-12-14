@@ -8,20 +8,35 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.compile`    the exact table compiler (`Tables`, the JSON form Julia reads);
 - `pomdp.belief`     the exact Bayes belief update;
 - `pomdp.policy`     replay of an alpha-vector policy solved offline in Julia;
-- `pomdp.dbn`        the derived DBN view and its checks.
+- `pomdp.qmdp`       the QMDP baseline: value iteration on the tables, applied to a belief (T6);
+- `pomdp.dbn`        the derived DBN view and its checks;
+- `pomdp.binding`    a domain's calls and public observations bound to table indices (T6);
+- `pomdp.track`      the belief-holding symbolic track, `BeliefTrack` (T6);
+- `pomdp.services`   the POMDP domain services, `PomdpServices` (T6).
+
+The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
+domain's composition module wires them, and the runtime itself never imports this package.
 """
-from pomdp.belief import ObservationOutsideModel, initial_belief, update
+from pomdp.belief import ObservationOutsideModel, initial_belief, observation_likelihood, update
+from pomdp.binding import ObservationEncoder, TableBinding
 from pomdp.compile import Tables, compile_tables, fully_observable, problem_digest
 from pomdp.dbn import SkillDBN, check_dbn, dbn_view
 from pomdp.ground import GroundAction, Grounding
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
+from pomdp.qmdp import QmdpPolicy, q_values
 from pomdp.reference import ReferenceModel
+from pomdp.services import BeliefPlanner, PomdpServices
+from pomdp.track import BeliefState, BeliefStep, BeliefTrack
 
 __all__ = [
-    "ObservationOutsideModel", "initial_belief", "update",
+    "ObservationOutsideModel", "initial_belief", "observation_likelihood", "update",
+    "ObservationEncoder", "TableBinding",
     "Tables", "compile_tables", "fully_observable", "problem_digest",
     "SkillDBN", "check_dbn", "dbn_view",
     "GroundAction", "Grounding",
     "AlphaVectorPolicy", "PolicyMismatch",
+    "QmdpPolicy", "q_values",
     "ReferenceModel",
+    "BeliefPlanner", "PomdpServices",
+    "BeliefState", "BeliefStep", "BeliefTrack",
 ]
