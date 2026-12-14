@@ -64,6 +64,14 @@ Both new fault kinds are legal next to an `ExecutionResult` (neither is in
 it is appended to the primary fault, which stays the cycle's verdict. There is no initial
 observation: the initial belief is the model's prior.
 
+**Continue mode is refused.** The constructor raises `ValueError` when the track is an
+`ObservingTrack` and `halt_on_infrastructure_fault` is false. An observing track must see every
+consumed attempt. After a fault that loses one (a failed `observe()` or `record_observation`, a
+mid-attempt case (c)) the track is one step behind the world, and the next cycle would report the
+gap as model evidence: an infrastructure fault turned into an `ExecutionDiscrepancy`, which the
+separate evidence channels forbid. With the default halt the episode ends on that fault. V1 tracks
+keep continue mode.
+
 ### 3. Expected failures are evidence, not discrepancies (owner decision 2, 2026-12-14)
 
 On the observing path a failure the model expects is a typed `ExecutionResult(FAILURE)` in the
@@ -94,8 +102,12 @@ new discrepancy kind was added, and the pinned kind list is unchanged.
   - `ground`, `evaluate` and `predict` delegate to the twin on the observable state;
   - `monitor` raises `ValueError` (a mis-composition, which the loop turns into a typed fault);
   - the constructor refuses a planner whose states or actions differ from the tables'
-    (`PolicyMismatch`). The MDP relaxation shares them, so its alpha vectors on the belief give
-    QMDP.
+    (`PolicyMismatch`).
+- `pomdp/qmdp.py::QmdpPolicy`, the QMDP baseline: `q_values` solves the fully observable
+  relaxation by value iteration on the tables (stdlib, deterministic), and `best_action` is
+  argmax_a Σ_s b(s)·Q(s, a). It is **not** the alpha vectors of the solved relaxation applied to a
+  belief: those are lower bounds that are tight only where the solver went, and most actions have
+  none (see "Review fixes").
 
 The belief depends only on b0, the calls, the outcomes and `env.observe()`.
 
@@ -127,7 +139,7 @@ the door is open, and the last rattle, with no field for the jam. T5 had not ove
 ## Limits
 
 - **Mid-attempt faults (case (c)).** No observation exists, so the belief is not updated. The
-  default configuration halts on faults; continue mode is not supported for the belief composition.
+  default configuration halts on faults, and continue mode is refused at construction (decision 2).
 - **V1 policies on the POMDP composition** (what `validate-domain` DK070 runs) keep their
   three-strike rule. Expected failures raise no discrepancy there, so the recovery provider has
   nothing to advise on. Measured on seeds 0-199: both V1 policies reach the goal on 198 and halt
@@ -148,3 +160,20 @@ the door is open, and the last rattle, with no field for the jam. T5 had not ove
   frozen baselines.
 - Evidence: `tests/test_t6_coopgrid_pomdp.py` (gate G1) and `tests/t6_evaluation.py` (the paired
   baseline table in the running record).
+
+## Review fixes (2026-12-14, same branch, before merge)
+
+A code review of the first T6 commit found two defects. Both were reproduced, then fixed.
+
+1. **A lost observation became a false refutation.** With `halt_on_infrastructure_fault=False`,
+   one failed `observe()` left the belief a step behind; the next cycle reported
+   `UNEXPECTED_OUTCOME` ("probability 0 under the model"), refuted the belief and ended
+   `HALTED_NO_PLAN`. The first commit only documented that continue mode was unsupported. It is
+   now refused at construction (decision 2). In the default mode the episode ends `FAULTED` with
+   no discrepancy, as before.
+2. **The baseline labelled QMDP was not QMDP.** The first commit applied the NativeSARSOP alpha
+   vectors of the MDP relaxation (`mdp_policy.json`) to the belief. Its vector for the joint pull
+   holds −0.40 in the jammed handle state, where Q_MDP is 1.42, and 8 of the 14 actions have no
+   vector, so at P(jam) = 0.5 that baseline shook the door before the first pull. `pomdp/qmdp.py`
+   now computes Q_MDP for every action. The withdrawn numbers and the corrected table are in the
+   running record ("T6 review fixes").

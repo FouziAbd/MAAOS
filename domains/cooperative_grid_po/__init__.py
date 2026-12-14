@@ -23,7 +23,8 @@ The deterministic twin of T5 (`ProjectionTrack` + `kit.bfs_plan`) stays the base
 
     assemble_loop(DOMAIN, domain=twin_services(), symbolic_track=twin_track(), config=...)
 
-and `pomdp_services("qmdp")` plans with the MDP relaxation's alpha vectors on the belief (QMDP).
+and `pomdp_services("qmdp")` plans with QMDP: the action values of the fully observable
+relaxation, computed by value iteration on the tables and applied to the belief.
 Artifacts are read lazily, on the first factory call.
 
 This is the one module of the package that may import `app`, `pomdp` and the sibling
@@ -38,7 +39,16 @@ from typing import Any, Dict, Literal
 
 from app.domain_package import DomainExamples, DomainPackage
 from kit import DefaultProposalComparator, DerivedDomainServices, ProjectionTrack
-from pomdp import AlphaVectorPolicy, BeliefState, BeliefTrack, PomdpServices, TableBinding, Tables
+from pomdp import (
+    AlphaVectorPolicy,
+    BeliefPlanner,
+    BeliefState,
+    BeliefTrack,
+    PomdpServices,
+    QmdpPolicy,
+    TableBinding,
+    Tables,
+)
 from shared.contracts import AdvisoryProposal
 from shared.discrepancy import ExecutionDiscrepancy
 from shared.skill_ir import DomainIR
@@ -90,18 +100,21 @@ def true_tables() -> Tables:
 
 
 @functools.lru_cache(maxsize=None)
-def solved_policy(name: Literal["pomdp", "qmdp"]) -> AlphaVectorPolicy:
-    """The NativeSARSOP policy of the POMDP, or of its MDP relaxation (QMDP when applied to a
-    belief), each checked against the tables it was solved from."""
-    if name == "pomdp":
-        policy = AlphaVectorPolicy.from_json(_artifact("pomdp_policy.json"))
-        policy.check(true_tables())
-    elif name == "qmdp":
-        policy = AlphaVectorPolicy.from_json(_artifact("mdp_policy.json"))
-        policy.check(Tables.from_json(_artifact("mdp_tables.json")))
-    else:
-        raise ValueError(f"no solved policy named {name!r}; known: 'pomdp', 'qmdp'")
+def solved_policy() -> AlphaVectorPolicy:
+    """The committed NativeSARSOP policy of the POMDP, checked against the tables."""
+    policy = AlphaVectorPolicy.from_json(_artifact("pomdp_policy.json"))
+    policy.check(true_tables())
     return policy
+
+
+@functools.lru_cache(maxsize=None)
+def qmdp_policy() -> QmdpPolicy:
+    """QMDP over the true tables: Q(s, a) of the fully observable relaxation by value iteration.
+
+    The committed `mdp_policy.json` is NOT used for this. Its alpha vectors are lower bounds
+    that are tight only where the solver went, and 8 of the 14 actions have none, so applying
+    them to a belief is not QMDP (review fix, 2026-12-14)."""
+    return QmdpPolicy.solve(true_tables())
 
 
 def binding(tables: Tables | None = None) -> TableBinding[Call, Observation]:
@@ -126,7 +139,14 @@ def belief_track() -> BeliefTrack[State, SymbolicState, Call, Observation]:
 
 def pomdp_services(planner: Literal["pomdp", "qmdp"] = "pomdp", *, low_likelihood: float = 0.0
                    ) -> PomdpServices[State, SymbolicState, Call, Observation]:
-    return PomdpServices(twin_services(), binding(), solved_policy(planner),
+    chooser: BeliefPlanner
+    if planner == "pomdp":
+        chooser = solved_policy()
+    elif planner == "qmdp":
+        chooser = qmdp_policy()
+    else:
+        raise ValueError(f"no planner named {planner!r}; known: 'pomdp', 'qmdp'")
+    return PomdpServices(twin_services(), binding(), chooser,
                          model_version=true_model().model_version, low_likelihood=low_likelihood)
 
 
@@ -144,5 +164,5 @@ DOMAIN: DomainPackage[State, BeliefState[SymbolicState], Call, Task, AdvisoryPro
 )
 
 __all__ = ["ARTIFACTS", "DOMAIN", "EXAMPLES", "TASKS", "belief_track", "binding",
-           "pomdp_services", "recover", "solved_policy", "true_model", "true_tables",
+           "pomdp_services", "qmdp_policy", "recover", "solved_policy", "true_model", "true_tables",
            "twin_services", "twin_track"]

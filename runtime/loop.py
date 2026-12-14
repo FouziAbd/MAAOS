@@ -46,7 +46,10 @@ over that observation instead of `monitor` over the realized result. No V1 track
 `ObservingTrack`, so a V1 loop never calls `env.observe()` here and never probes its services
 for the second protocol: V1 cycles are unchanged. An `env.observe()` raise is a
 `BACKEND_API_EXCEPTION` and a track raise an `EXECUTOR_MONITOR_PROTOCOL_FAILURE`, both recorded
-on the completed attempt's entry like the observer faults below (WARN-1 site 3).
+on the completed attempt's entry like the observer faults below (WARN-1 site 3). An observing
+track is refused at construction together with `halt_on_infrastructure_fault=False`: a fault
+that loses an observation must end the episode, or the next cycle would misreport the gap as an
+execution discrepancy.
 
 R6 (report Phase 6 acceptance "core contracts, runtime ... pass static type checking"): the
 loop is generic in the five domain-owned types it handles — authoritative state, symbolic
@@ -204,6 +207,17 @@ class ExecutiveLoopManager[
             domain if self._observer is not None and isinstance(domain, ObservationMonitor)
             else None
         )
+        if self._observer is not None and not self.config.halt_on_infrastructure_fault:
+            # An observing track must see EVERY consumed attempt. After a fault that loses
+            # one (a failed observe()/record_observation, a mid-attempt case (c)) the track
+            # is one step behind the world, and the next cycle would report the gap as model
+            # evidence: an infrastructure fault turned into an ExecutionDiscrepancy. With the
+            # default halt the episode ends on that fault, so no later cycle exists.
+            raise ValueError(
+                "an observing symbolic track requires halt_on_infrastructure_fault=True: "
+                "after a fault that loses an observation the track no longer follows the "
+                "episode, and continuing would report the gap as an execution discrepancy"
+            )
         self.provenance = provenance or Provenance(
             source="runtime/loop.py::ExecutiveLoopManager",
             model_version=domain.model_version,

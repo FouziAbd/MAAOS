@@ -11,12 +11,15 @@
 4. The jam is structurally hidden: the public observation, `env.observe()`, the track's state and
    the plan do not depend on it, and `record_outcome` does not read the result.
 
-Plus the encoder, the likelihood, the planner's edge cases and QMDP. Offline and deterministic.
+Plus the encoder, the likelihood, the planner's edge cases, QMDP (the action values of the fully
+observable relaxation, NOT the relaxation's alpha vectors), and the refusal of continue mode.
+Offline and deterministic.
 """
 from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 import pathlib
 import random
 import sys
@@ -29,10 +32,12 @@ if str(_REPO_ROOT) not in sys.path:
 
 from app.assembly import assemble_loop                                     # noqa: E402
 from domains.cooperative_grid_po import (                                  # noqa: E402
+    ARTIFACTS,
     DOMAIN,
     belief_track,
     binding,
     pomdp_services,
+    qmdp_policy,
     solved_policy,
     true_model,
     true_tables,
@@ -49,10 +54,12 @@ from domains.cooperative_grid_po.types import (                            # noq
     public_observation,
 )
 from pomdp import (                                                        # noqa: E402
+    AlphaVectorPolicy,
     BeliefState,
     BeliefTrack,
     PolicyMismatch,
     PomdpServices,
+    QmdpPolicy,
     TableBinding,
     compile_tables,
     initial_belief,
@@ -69,6 +76,7 @@ from shared.contracts import (                                             # noq
     SymbolicTrack,
 )
 from shared.discrepancy import DiscrepancyKind                             # noqa: E402
+from shared.faults import FaultKind                                        # noqa: E402
 from shared.execution import ExecutionOutcome                              # noqa: E402
 from shared.orchestration_config import OrchestrationConfig                # noqa: E402
 from shared.planner_result import NoPlan, PlanFound, PlannerFailure        # noqa: E402
@@ -87,8 +95,8 @@ def _episodes(condition, seeds):
 
 
 def _pomdp_loop(seed, **overrides):
-    return assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), environment=make_environment(seed=seed),
-                         **overrides)
+    overrides.setdefault("environment", make_environment(seed=seed))
+    return assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), **overrides)
 
 
 def _flip_jam(state):
@@ -218,14 +226,14 @@ class TestThePlanner(unittest.TestCase):
         self.assertIn("refuted", result.reason)
 
     def test_no_applicable_call_is_no_plan(self):
-        services = PomdpServices(_OnlyAllows(()), binding(), solved_policy("pomdp"),
+        services = PomdpServices(_OnlyAllows(()), binding(), solved_policy(),
                                  model_version=true_model().model_version)
         self.assertIsInstance(services.plan(self.track.state, self.state), NoPlan)
 
     def test_no_alpha_vector_for_an_allowed_call_is_a_planner_failure(self):
         # no alpha vector of the POMDP policy belongs to Goto(A, handle_right)
         services = PomdpServices(_OnlyAllows({"Goto(A, handle_right)"}), binding(),
-                                 solved_policy("pomdp"), model_version=true_model().model_version)
+                                 solved_policy(), model_version=true_model().model_version)
         result = services.plan(self.track.state, self.state)
         self.assertIsInstance(result, PlannerFailure)
 
@@ -233,7 +241,7 @@ class TestThePlanner(unittest.TestCase):
         r1 = compile_tables(R1, PROBLEM)
         with self.assertRaises(PolicyMismatch):
             PomdpServices(twin_services(), TableBinding(r1, ENCODER, CHANNELS),
-                          solved_policy("pomdp"), model_version=R1.model_version)
+                          solved_policy(), model_version=R1.model_version)
 
     def test_the_v1_monitor_path_is_a_mis_composition(self):
         result = self.env.execute_skill(Call(Op.GOTO, "B", "handle_right"))
@@ -282,7 +290,7 @@ class TestGateG1(unittest.TestCase):
     def test_1_the_plan_is_the_policys_unrestricted_choice_on_every_visited_belief(self):
         """The planner restricts the policy to applicable calls; on every belief the gate
         episodes visit, that restriction never changes the policy's choice."""
-        policy, tables = solved_policy("pomdp"), true_tables()
+        policy, tables = solved_policy(), true_tables()
         checked = 0
         for seed in GATE_SEEDS:
             loop = _pomdp_loop(seed)
@@ -296,16 +304,11 @@ class TestGateG1(unittest.TestCase):
                 checked += 1
         self.assertGreater(checked, 200)
 
-    def test_1_qmdp_also_runs_in_the_loop(self):
-        episodes = _episodes("qmdp+belief_aware", GATE_SEEDS)
-        self.assertEqual([e.outcome for e in episodes], [EpisodeOutcome.GOAL_REACHED] * 40)
-        self.assertEqual(sum(e.discrepancies for e in episodes), 0)
-
     def test_2_the_loop_achieves_the_solved_value(self):
         episodes = _episodes("pomdp+belief_aware", VALUE_SEEDS)
         self.assertTrue(all(e.outcome is EpisodeOutcome.GOAL_REACHED for e in episodes))
         mean, se = t6_evaluation.mean_and_se([e.discounted_return for e in episodes])
-        value = solved_policy("pomdp").value_b0
+        value = solved_policy().value_b0
         self.assertLessEqual(abs(mean - value), 3 * se, f"mean {mean:.4f}, se {se:.4f}, "
                                                         f"value_b0 {value:.4f}")
 
@@ -388,6 +391,140 @@ class TestGateG1(unittest.TestCase):
                                           public_observation(entry.post_state))
         self.assertEqual(replay.log, loop.belief.log)
         self.assertIsInstance(loop.belief.state, BeliefState)
+
+
+# ── QMDP ──────────────────────────────────────────────────────────────────────────────────
+def _at_the_handles(tables):
+    """The belief after both agents walked to their handles: P(jam) is still the prior."""
+    belief = initial_belief(tables)
+    for name, obs in (("Goto(B,handle_right)", "at(B,handle_right) | status=ok rattle=none"),
+                      ("Goto(A,handle_left)",
+                       "at(A,handle_left) at(B,handle_right) | status=ok rattle=none")):
+        belief = update(tables, belief, tables.actions.index(name), tables.observations.index(obs))
+    return belief
+
+
+class TestQmdp(unittest.TestCase):
+    """QMDP is argmax_a sum_s b(s) Q_MDP(s, a). The first T6 commit applied the alpha vectors of
+    the solved MDP relaxation to the belief and called that QMDP; it is not (review, 2026-12-14)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tables = true_tables()
+        cls.qmdp = qmdp_policy()
+        cls.mdp_alphas = AlphaVectorPolicy.from_json(
+            json.loads((ARTIFACTS / "mdp_policy.json").read_text(encoding="utf-8")))
+
+    def test_the_action_values_satisfy_the_bellman_equation(self):
+        t, q = self.tables, self.qmdp.q
+        discount = float(t.discount)
+        value = [0.0 if s in t.terminals else max(q[s]) for s in range(len(t.states))]
+        for s in range(len(t.states)):
+            for a in range(len(t.actions)):
+                backup = float(t.R[s][a]) + discount * sum(float(p) * value[sp]
+                                                           for sp, p in t.T[a][s])
+                self.assertAlmostEqual(q[s][a], backup, places=9)
+
+    def test_its_value_at_b0_is_the_independently_solved_mdp_value(self):
+        # NativeSARSOP solved the same relaxation in Julia (T5): 1.428853 at b0
+        b0 = initial_belief(self.tables)
+        self.assertAlmostEqual(self.qmdp.value(b0), self.mdp_alphas.value_b0, places=9)
+        # and it bounds the POMDP's value from above (information has value 0.067 here)
+        self.assertGreater(self.qmdp.value(b0), solved_policy().value_b0)
+
+    def test_the_relaxations_alpha_vectors_are_lower_bounds_not_action_values(self):
+        q = self.qmdp.q
+        for alpha, action in zip(self.mdp_alphas.alphas, self.mdp_alphas.alpha_actions):
+            for s, x in enumerate(alpha):
+                self.assertLessEqual(x, q[s][action] + 1e-9)
+        # ... and far from tight: pulling a jammed door from the handles
+        t = self.tables
+        pull = t.actions.index("CooperateOpen(A,door,B)")
+        jammed = t.states.index("at(A,handle_left) at(B,handle_right) jammed(door)")
+        (alpha,) = [al for al, a in zip(self.mdp_alphas.alphas, self.mdp_alphas.alpha_actions)
+                    if a == pull]
+        self.assertAlmostEqual(alpha[jammed], -0.4, places=6)
+        self.assertAlmostEqual(q[jammed][pull], 1.4209, places=4)
+        # ... and absent for most actions
+        self.assertEqual(len(set(self.mdp_alphas.alpha_actions)), 6)
+        self.assertEqual(len(t.actions), 14)
+
+    def test_at_the_handles_qmdp_pulls_where_the_alpha_vectors_would_shake(self):
+        belief = _at_the_handles(self.tables)
+        actions = self.tables.actions
+        self.assertEqual(actions[self.qmdp.best_action(belief)], "CooperateOpen(A,door,B)")
+        self.assertEqual(actions[solved_policy().best_action(belief)], "CooperateOpen(A,door,B)")
+        self.assertEqual(actions[self.mdp_alphas.best_action(belief)],
+                         "ClearJam(A,handle_left,door)")
+
+    def test_best_action_respects_allowed_and_breaks_ties_in_table_order(self):
+        belief = _at_the_handles(self.tables)
+        shake = self.tables.actions.index("ClearJam(A,handle_left,door)")
+        self.assertEqual(self.qmdp.best_action(belief, allowed={shake}), shake)
+        with self.assertRaises(ValueError):
+            self.qmdp.best_action(belief, allowed=set())
+        with self.assertRaises(ValueError):
+            self.qmdp.best_action(belief[:-1])
+        tie = QmdpPolicy(states=("s",), actions=("a", "b", "c"), q=((1.0, 1.0 + 1e-13, 0.5),))
+        self.assertEqual(tie.best_action((1.0,)), 0)
+        self.assertEqual(tie.best_action((1.0,), allowed={1, 2}), 1)
+
+    def test_in_the_loop_qmdp_makes_the_pomdps_calls_on_every_gate_seed(self):
+        """Measured, not assumed: QMDP earns exactly the POMDP policy's return here. The two
+        differ only in the order of the first two walks, a tie."""
+        qmdp = _episodes("qmdp+belief_aware", GATE_SEEDS)
+        pomdp = _episodes("pomdp+belief_aware", GATE_SEEDS)
+        self.assertEqual([e.outcome for e in qmdp], [EpisodeOutcome.GOAL_REACHED] * 40)
+        self.assertEqual(sum(e.discrepancies for e in qmdp), 0)
+        for q, p in zip(qmdp, pomdp):
+            self.assertEqual(set(q.executed[:2]), set(p.executed[:2]))
+            self.assertEqual(q.executed[2:], p.executed[2:])
+            self.assertAlmostEqual(q.discounted_return, p.discounted_return, places=12)
+
+    def test_an_unknown_planner_name_is_refused(self):
+        with self.assertRaises(ValueError):
+            pomdp_services("mdp")
+
+
+# ── a lost observation ────────────────────────────────────────────────────────────────────
+class _DropsOneObservation:
+    """The environment with one failing `observe()` (the first)."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self._failed = False
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    def observe(self):
+        if not self._failed:
+            self._failed = True
+            raise RuntimeError("sensor dropped one frame")
+        return self._inner.observe()
+
+
+class TestALostObservation(unittest.TestCase):
+    """An infrastructure fault must never become an execution discrepancy. A belief that missed
+    one observation is a step behind, and the next observation would have probability 0 under
+    it: a false refutation of the model (review, 2026-12-14)."""
+
+    def test_it_ends_the_episode_as_a_fault_with_no_discrepancy(self):
+        for seed in (0, 2):
+            with self.subTest(seed=seed):
+                env = _DropsOneObservation(make_environment(seed=seed))
+                loop = _pomdp_loop(seed, environment=env)
+                episode = loop.run()
+                self.assertIs(episode.outcome, EpisodeOutcome.FAULTED, episode.reason)
+                self.assertEqual(episode.discrepancies, ())
+                self.assertEqual([f.kind for e in episode.history.entries for f in e.faults],
+                                 [FaultKind.BACKEND_API_EXCEPTION])
+                self.assertIsNone(loop.belief.state.refuted)
+
+    def test_the_declared_runtime_cannot_be_composed_in_continue_mode(self):
+        with self.assertRaises(ValueError):
+            assemble_loop(DOMAIN, policy=BeliefAwarePolicy(),
+                          config=OrchestrationConfig(halt_on_infrastructure_fault=False))
 
 
 if __name__ == "__main__":

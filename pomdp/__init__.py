@@ -8,6 +8,7 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.compile`    the exact table compiler (`Tables`, the JSON form Julia reads);
 - `pomdp.belief`     the exact Bayes belief update;
 - `pomdp.policy`     replay of an alpha-vector policy solved offline in Julia;
+- `pomdp.qmdp`       the QMDP baseline: value iteration on the tables, applied to a belief (T6);
 - `pomdp.dbn`        the derived DBN view and its checks;
 - `pomdp.binding`    a domain's calls and public observations bound to table indices (T6);
 - `pomdp.track`      the belief-holding symbolic track, `BeliefTrack` (T6);
@@ -22,6 +23,7 @@ from pomdp.compile import Tables, compile_tables, fully_observable, problem_dige
 from pomdp.dbn import SkillDBN, check_dbn, dbn_view
 from pomdp.ground import GroundAction, Grounding
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
+from pomdp.qmdp import QmdpPolicy, q_values
 from pomdp.reference import ReferenceModel
 from pomdp.services import BeliefPlanner, PomdpServices
 from pomdp.track import BeliefState, BeliefStep, BeliefTrack
@@ -33,6 +35,7 @@ __all__ = [
     "SkillDBN", "check_dbn", "dbn_view",
     "GroundAction", "Grounding",
     "AlphaVectorPolicy", "PolicyMismatch",
+    "QmdpPolicy", "q_values",
     "ReferenceModel",
     "BeliefPlanner", "PomdpServices",
     "BeliefState", "BeliefStep", "BeliefTrack",

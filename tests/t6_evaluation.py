@@ -8,7 +8,8 @@ Four conditions on `cooperative_grid_po`, each assembled from the declared packa
                               repeated failed pulls)
     pomdp+belief_aware        the declared runtime: belief track + NativeSARSOP POMDP policy of
                               the TRUE model (the reference upper bound) + BeliefAwarePolicy
-    qmdp+belief_aware         the same with the MDP relaxation's alpha vectors on the belief
+    qmdp+belief_aware         the same with QMDP: the action values of the fully observable
+                              relaxation (value iteration on the tables) applied to the belief
 
 Seeds are paired: the same seed draws the same initial jam for every condition (later draws
 depend on the calls made). The discounted return is computed for EVALUATION ONLY from the true

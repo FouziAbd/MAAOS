@@ -8,6 +8,9 @@ not the thesis domain (ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`).
   `record_outcome`; with an `ObservationMonitor` the loop monitors that observation instead of
   calling `monitor`. Raises on this path are typed faults on the completed attempt's entry, and
   case (a) feeds the observation too.
+- An observing track is refused together with `halt_on_infrastructure_fault=False`: a fault that
+  loses an observation must end the episode, or the next cycle would report the gap as an
+  execution discrepancy. V1 tracks keep continue mode.
 - `BeliefAwarePolicy` is the plan-head routing without the repeated-failure escape; it is
   injected, not registered.
 
@@ -337,6 +340,25 @@ class TestTheObservationPath(unittest.TestCase):
         last = episode.history.entries[-1]
         self.assertIsNotNone(last.execution)
         self.assertEqual([f.message for f in last.faults], ["completed, then faulted"])
+
+
+# ── continue mode ─────────────────────────────────────────────────────────────────────────
+class TestContinueModeNeedsEveryObservation(unittest.TestCase):
+    CONTINUE = OrchestrationConfig(policy=OrchestrationPolicy.ADVISORY_TWO_TRACK,
+                                   halt_on_infrastructure_fault=False)
+
+    def test_an_observing_track_is_refused_in_continue_mode(self):
+        with self.assertRaises(ValueError) as raised:
+            _lamp(self.CONTINUE, track=_ObservingTrack(LAMP_MODEL.project, []))
+        self.assertIn("halt_on_infrastructure_fault=True", str(raised.exception))
+
+    def test_a_v1_track_keeps_continue_mode(self):
+        # the same one-off observe() failure cannot matter: a V1 loop never calls observe()
+        events = []
+        env = _RecordingEnv(LAMP.environment(), events, observe_raises=RuntimeError("sensor down"))
+        episode = _lamp(self.CONTINUE, events=events, env=env).run()
+        self.assertIs(episode.outcome, EpisodeOutcome.GOAL_REACHED, episode.reason)
+        self.assertNotIn(("observe",), events)
 
 
 # ── the belief-aware policy ───────────────────────────────────────────────────────────────

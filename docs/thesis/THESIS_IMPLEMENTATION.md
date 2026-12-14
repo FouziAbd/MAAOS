@@ -841,12 +841,13 @@ The design is in ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md` (Proposed; acce
 | Where | What |
 |---|---|
 | `shared/contracts/tracks.py`, `domain.py` | `ObservingTrack`, `ObservationMonitor`: opt-in, `runtime_checkable`, exported from `shared.contracts` |
-| `runtime/loop.py` | The observation path, switched on by the track: `env.observe()` after every completed attempt, `record_observation`, then `monitor_observation` instead of `monitor` when the services implement it; typed faults on the completed entry |
+| `runtime/loop.py` | The observation path, switched on by the track: `env.observe()` after every completed attempt, `record_observation`, then `monitor_observation` instead of `monitor` when the services implement it; typed faults on the completed entry; an observing track is refused in continue mode |
 | `runtime/policies.py` | `BeliefAwarePolicy`: the plan-head routing with no repeated-failure escape; injected, not in `POLICY_FACTORIES` |
 | `pomdp/belief.py` | `observation_likelihood`, the normalizer of the exact update |
 | `pomdp/binding.py` | `ObservationEncoder` protocol, `TableBinding` (tables ↔ calls and observations) |
 | `pomdp/track.py` | `BeliefTrack`, `BeliefState`, `BeliefStep` |
 | `pomdp/services.py` | `PomdpServices` (planner, twin delegation, likelihood monitor), `BeliefPlanner` |
+| `pomdp/qmdp.py` | `q_values` (value iteration on the tables), `QmdpPolicy`: the QMDP baseline |
 | `domains/cooperative_grid_po/types.py`, `environment.py` | `Observation` (places, door open, rattle; no jam), `public_observation`; `_observe` returns it |
 | `domains/cooperative_grid_po/observation.py` | The encoder: action names, their inverse, observation names (rattle only after `ClearJam`, as the IR declares) |
 | `domains/cooperative_grid_po/__init__.py` | `DOMAIN` = `BeliefTrack` + `PomdpServices` over the true model; `twin_services()`, `twin_track()`, `pomdp_services("pomdp"|"qmdp")`, `belief_track()`; artifacts read lazily |
@@ -861,7 +862,7 @@ failed pull moves P(jam) from 0.5 to 0.909; one shake with a `rattle_free` readi
 
 1. **Passed.** Seeds 0-39: 40/40 goal, 0 discrepancies, 0 faults; 20 start jammed, and seed 8
    needs three shakes. On all 254 beliefs these episodes visit, the planner's choice among
-   applicable calls equals the policy's unrestricted choice. QMDP also reaches the goal on all 40.
+   applicable calls equals the policy's unrestricted choice.
 2. **Passed.** Seeds 0-1999 through the real loop: 2000/2000 goal; mean discounted return 1.3646,
    standard error 0.0041, against the solved value 1.3620 (z = +0.62). No observation had
    probability 0.
@@ -892,13 +893,19 @@ table on the trace's privileged pre-states; the runtime never reads it.
 | twin + `symbolic_primary` | 20/40 | 20 | 5.03 | 10.53 | 61 | 0.7216 [0.4772, 0.9684] |
 | twin + `advisory_two_track` | 40/40 | 0 | 7.20 | 16.20 | 62 | 1.3178 [1.2512, 1.3865] |
 | POMDP (true model) + `BeliefAwarePolicy` | 40/40 | 0 | 6.35 | 15.35 | 0 | 1.3822 [1.3303, 1.4320] |
-| QMDP + `BeliefAwarePolicy` | 40/40 | 0 | 6.50 | 15.50 | 0 | 1.3336 [1.3011, 1.3629] |
+| QMDP + `BeliefAwarePolicy` | 40/40 | 0 | 6.35 | 15.35 | 0 | 1.3822 [1.3303, 1.4320] |
 
 Paired differences in discounted return (95% bootstrap CI, 2000 resamples, fixed seed):
 
 - POMDP − twin + `symbolic_primary`: +0.6606 [+0.4498, +0.8669]
 - POMDP − twin + `advisory_two_track`: +0.0644 [+0.0365, +0.0906]
-- POMDP − QMDP: +0.0486 [+0.0049, +0.0923]
+- POMDP − QMDP: +0.0000 [+0.0000, +0.0000]
+
+**QMDP equals the POMDP policy on this domain.** Over seeds 0-1999 QMDP makes the same calls as the
+POMDP policy in every episode, up to the order of the first two walks (a tie), and earns the same
+return. The likely reason is that the domain has no action whose only use is to gain information:
+the rattle comes with the shake that also repairs the jam. So CoopGrid-Jam-PO separates a belief
+planner from the twin baselines, but not a POMDP planner from QMDP (see "T6 review fixes").
 
 The POMDP condition uses the true model, so it is the reference upper bound, not a result about a
 generated model. The advisory twin reaches the goal on every seed too, but only through a
@@ -913,7 +920,7 @@ to ask for. Under `BeliefAwarePolicy` the same seeds reach the goal.
 
 ### Tests
 
-- **`tests/test_t6_runtime_seams.py` (new, 19 tests; the lamp fixture and BoxPush):**
+- **`tests/test_t6_runtime_seams.py` (new, 21 tests; the lamp fixture and BoxPush):**
   - V1 tracks and services implement neither protocol;
   - V1 loops never call `observe()`, the lamp trace is unchanged, and a contract-strict service
     proxy is never probed;
@@ -922,16 +929,22 @@ to ask for. Under `BeliefAwarePolicy` the same seeds reach the goal.
   - the observation monitor replaces `monitor`; without one, `monitor` still runs;
   - each fault route (`observe` raise, typed pass-through, track raise, monitor `ValueError`);
   - case (a) feeds the observation and keeps the primary fault;
+  - an observing track is refused in continue mode, and a V1 track keeps it;
   - `BeliefAwarePolicy` is pure, executes where the V1 policies halt or ask, and is not
     registered.
-- **`tests/test_t6_coopgrid_pomdp.py` (new, 22 tests):**
+- **`tests/test_t6_coopgrid_pomdp.py` (new, 30 tests):**
   - the encoder round-trips every action, takes its channels from the true model, and agrees with
     the T5 frequency mapping on 300 random episodes;
   - the likelihood is the update's normalizer and sums to 1 (exact Fractions; P(jam) = 10/11 after
     one failed pull);
   - the planner's edge cases: refuted, nothing applicable, no alpha vector, mismatched tables,
     the V1 monitor path, the threshold;
-  - gate items 1-4 and the QMDP run.
+  - gate items 1-4;
+  - QMDP: the Bellman equation holds; its value at b0 equals the Julia-solved MDP value; the
+    relaxation's alpha vectors are lower bounds, not action values; at the handles QMDP pulls
+    where those vectors would shake; in the loop it makes the POMDP's calls on every gate seed;
+  - a lost observation ends the episode `FAULTED` with no discrepancy, and the declared runtime
+    cannot be composed in continue mode.
 - **`tests/test_domain_cooperative_grid_po.py` (5 tests, was 4):** the twin tests now assemble the
   twin by overrides, with unchanged assertions; a new test runs the declared POMDP on seeds 0, 2
   and 8.
@@ -940,14 +953,45 @@ to ask for. Under `BeliefAwarePolicy` the same seeds reach the goal.
 
 | Command | Result |
 |---|---|
-| `python -B -m unittest discover -s tests -t .` | `Ran 1154 tests ... OK (skipped=4)` |
+| `python -B -m unittest discover -s tests -t .` | `Ran 1164 tests ... OK (skipped=4)` |
 | `ruff check shared runtime app kit domains maaos pomdp` | clean |
-| `mypy` | `Success: no issues found in 76 source files` |
+| `mypy` | `Success: no issues found in 77 source files` |
 | `validate-domain` for `cooperative_grid_po`, `box_push` and `cooperative_grid` | 28 PASS, 0 FAIL each |
 | Both demos, headless | byte-identical |
 | `python -B -m tests.t6_evaluation --seeds 40` | the table above |
 
-The pin went from 1112 to 1154.
+The pin went from 1112 to 1164 (1154 in the first commit, 1164 after the review fixes).
+
+### T6 review fixes — 2026-12-14 (same branch, before merge)
+
+A code review of the first T6 commit (21b235b) found two defects. Both were reproduced before
+anything was changed.
+
+**1. A lost observation became a false model refutation.** With
+`halt_on_infrastructure_fault=False`, one failed `env.observe()` after a successful
+`Goto(B, handle_right)` left the belief one step behind. The next cycle's `Goto(A, handle_left)`
+was reported as `UNEXPECTED_OUTCOME` ("had probability 0 under the model"), the belief was
+refuted, and the episode ended `HALTED_NO_PLAN`: an infrastructure fault had become an
+`ExecutionDiscrepancy`. The first commit only documented that continue mode was unsupported.
+**Fix:** `ExecutiveLoopManager.__init__` raises `ValueError` for an observing track with
+`halt_on_infrastructure_fault=False`. The default mode was already correct (the episode ends
+`FAULTED` with no discrepancy); V1 tracks keep continue mode.
+
+**2. The baseline labelled QMDP was not QMDP.** It applied the NativeSARSOP alpha vectors of the
+MDP relaxation to the belief. Those vectors are lower bounds that are tight only at the states the
+solver visited, and 8 of the 14 actions have none. The vector for the joint pull holds −0.40 in
+the jammed handle state, where Q_MDP is 1.42, so at P(jam) = 0.5 that baseline shook the door
+before the first pull. **Fix:** `pomdp/qmdp.py` computes Q_MDP(s, a) for every action by value
+iteration; its value at b0 equals the Julia-solved MDP value (1.428853) to 1e-9.
+
+**Withdrawn.** The first commit recorded "QMDP 1.3336 [1.3011, 1.3629], 6.50 executive steps" and
+"POMDP − QMDP: +0.0486 [+0.0049, +0.0923]". Both measured the mislabelled baseline. The corrected
+difference is 0: the table above.
+
+**Consequence for the experiments (owner's call).** The gate G1 verdict is unchanged: no gate item
+depends on QMDP, and item 6 is descriptive. But on this domain the solved POMDP policy does not
+beat QMDP. A comparison that needs that gap would need an action that only gathers information, in
+this domain or in `box_push_po_lite`.
 
 ### Debt and next step
 
