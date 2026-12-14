@@ -41,6 +41,11 @@ The supervisor's spec is already in the repo:
 8. **Domains:** CoopGrid-Jam-PO first (2–3 week wiring test: hidden jam, pull slip, noisy rattle),
    then BoxPush-PO-lite (hidden box weights) as the main experiment, in **new packages** — the V1
    BoxPush package stays frozen. Fallback: CoopGrid variants.
+   *Addition, project owner, 2026-12-14:* CoopGrid-Wedge-PO, a harder door domain in the new
+   package `domains/cooperative_grid_wedge_po/`, is built before the fitter and the generated
+   model, because CoopGrid-Jam-PO separates neither a POMDP planner from QMDP nor true numbers
+   from untrained ones (phase T7 of the running record; ADR
+   `docs/decisions/T7_COOPGRID_WEDGE_PO.md`). CoopGrid-Jam-PO stays as it is.
 
 ## Status of approvals
 

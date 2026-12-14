@@ -65,6 +65,7 @@ DOMAIN_ENVIRONMENT_MODULES = frozenset({
     "domains/box_push/environment.py",
     "domains/cooperative_grid/environment.py",
     "domains/cooperative_grid_po/environment.py",
+    "domains/cooperative_grid_wedge_po/environment.py",
 })
 #: Never exempt, even for the door: the legacy trees, and the LM frameworks — an environment
 #: module is a simulator binding, never an LM binding (R6 kept the dspy seam outside the

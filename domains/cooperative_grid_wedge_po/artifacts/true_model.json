@@ -1,0 +1,829 @@
+{
+ "domain": {
+  "name": "cooperative-grid-wedge-po",
+  "model_version": "coopgrid-wedge-po.r1",
+  "types": [
+   "agent",
+   "place",
+   "door"
+  ],
+  "predicates": [
+   {
+    "name": "at",
+    "param_types": [
+     "agent",
+     "place"
+    ],
+    "fluent": true
+   },
+   {
+    "name": "handle",
+    "param_types": [
+     "place"
+    ],
+    "fluent": false
+   },
+   {
+    "name": "open",
+    "param_types": [
+     "door"
+    ],
+    "fluent": true
+   },
+   {
+    "name": "jammed",
+    "param_types": [
+     "door"
+    ],
+    "fluent": true,
+    "observable": false
+   },
+   {
+    "name": "wedged",
+    "param_types": [
+     "door"
+    ],
+    "fluent": true,
+    "observable": false
+   }
+  ],
+  "skills": [
+   {
+    "name": "Goto",
+    "parameters": [
+     "agent",
+     "place"
+    ],
+    "parameter_types": [
+     "agent",
+     "place"
+    ],
+    "preconditions": [
+     {
+      "name": "handle",
+      "args": [
+       "place"
+      ]
+     }
+    ],
+    "effects": [],
+    "cost": 1,
+    "outcome_label": "arrived",
+    "dependencies": [],
+    "observations": [],
+    "predicted_world_effects": [],
+    "provenance": {
+     "source": "docs/decisions/T7_COOPGRID_WEDGE_PO.md (true model)",
+     "model_version": "coopgrid-wedge-po.r1"
+    },
+    "negative_preconditions": [
+     {
+      "name": "at",
+      "args": [
+       "*",
+       "place"
+      ]
+     }
+    ],
+    "outcomes": [
+     {
+      "label": "arrived",
+      "effects": [
+       {
+        "predicate": {
+         "name": "at",
+         "args": [
+          "agent",
+          "*"
+         ]
+        },
+        "positive": false
+       },
+       {
+        "predicate": {
+         "name": "at",
+         "args": [
+          "agent",
+          "place"
+         ]
+        },
+        "positive": true
+       }
+      ]
+     },
+     {
+      "label": "refused",
+      "effects": []
+     }
+    ],
+    "outcome_cases": [
+     {
+      "when": [
+       {
+        "equals": [
+         "agent",
+         "A"
+        ]
+       },
+       {
+        "equals": [
+         "place",
+         "handle_right"
+        ]
+       },
+       {
+        "literal": {
+         "name": "at",
+         "args": [
+          "B",
+          "handle_left"
+         ]
+        },
+        "positive": true
+       },
+       {
+        "literal": {
+         "name": "at",
+         "args": [
+          "agent",
+          "goal"
+         ]
+        },
+        "positive": false
+       }
+      ],
+      "distribution": {
+       "deterministic": "refused"
+      }
+     },
+     {
+      "when": [
+       {
+        "equals": [
+         "agent",
+         "B"
+        ]
+       },
+       {
+        "equals": [
+         "place",
+         "handle_left"
+        ]
+       },
+       {
+        "literal": {
+         "name": "at",
+         "args": [
+          "A",
+          "handle_right"
+         ]
+        },
+        "positive": true
+       },
+       {
+        "literal": {
+         "name": "at",
+         "args": [
+          "agent",
+          "goal"
+         ]
+        },
+        "positive": false
+       }
+      ],
+      "distribution": {
+       "deterministic": "refused"
+      }
+     },
+     {
+      "when": [],
+      "distribution": {
+       "deterministic": "arrived"
+      }
+     }
+    ],
+    "observation_cases": {
+     "status": [
+      {
+       "when": [
+        {
+         "literal": {
+          "name": "at",
+          "args": [
+           "agent",
+           "place"
+          ]
+         },
+         "positive": true
+        }
+       ],
+       "distribution": {
+        "deterministic": "ok"
+       }
+      },
+      {
+       "when": [],
+       "distribution": {
+        "deterministic": "fail"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "name": "Enter",
+    "parameters": [
+     "agent",
+     "door"
+    ],
+    "parameter_types": [
+     "agent",
+     "door"
+    ],
+    "preconditions": [
+     {
+      "name": "open",
+      "args": [
+       "door"
+      ]
+     }
+    ],
+    "effects": [],
+    "cost": 1,
+    "outcome_label": "arrived",
+    "dependencies": [],
+    "observations": [],
+    "predicted_world_effects": [],
+    "provenance": {
+     "source": "docs/decisions/T7_COOPGRID_WEDGE_PO.md (true model)",
+     "model_version": "coopgrid-wedge-po.r1"
+    },
+    "negative_preconditions": [
+     {
+      "name": "at",
+      "args": [
+       "agent",
+       "goal"
+      ]
+     }
+    ],
+    "outcomes": [
+     {
+      "label": "arrived",
+      "effects": [
+       {
+        "predicate": {
+         "name": "at",
+         "args": [
+          "agent",
+          "*"
+         ]
+        },
+        "positive": false
+       },
+       {
+        "predicate": {
+         "name": "at",
+         "args": [
+          "agent",
+          "goal"
+         ]
+        },
+        "positive": true
+       }
+      ]
+     }
+    ],
+    "observation_cases": {
+     "status": [
+      {
+       "when": [],
+       "distribution": {
+        "deterministic": "ok"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "name": "CooperateOpen",
+    "parameters": [
+     "agent",
+     "door",
+     "partner"
+    ],
+    "parameter_types": [
+     "agent",
+     "door",
+     "agent"
+    ],
+    "preconditions": [
+     {
+      "name": "at",
+      "args": [
+       "agent",
+       "handle_left"
+      ]
+     },
+     {
+      "name": "at",
+      "args": [
+       "partner",
+       "handle_right"
+      ]
+     }
+    ],
+    "effects": [],
+    "cost": 1,
+    "outcome_label": "opened",
+    "dependencies": [],
+    "observations": [],
+    "predicted_world_effects": [],
+    "provenance": {
+     "source": "docs/decisions/T7_COOPGRID_WEDGE_PO.md (true model)",
+     "model_version": "coopgrid-wedge-po.r1"
+    },
+    "negative_preconditions": [
+     {
+      "name": "open",
+      "args": [
+       "door"
+      ]
+     }
+    ],
+    "outcomes": [
+     {
+      "label": "opened",
+      "effects": [
+       {
+        "predicate": {
+         "name": "open",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": true
+       }
+      ]
+     },
+     {
+      "label": "stuck",
+      "effects": []
+     },
+     {
+      "label": "wedge",
+      "effects": [
+       {
+        "predicate": {
+         "name": "wedged",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": true
+       }
+      ]
+     }
+    ],
+    "outcome_cases": [
+     {
+      "when": [
+       {
+        "literal": {
+         "name": "jammed",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": true
+       }
+      ],
+      "distribution": {
+       "deterministic": "wedge"
+      }
+     },
+     {
+      "when": [],
+      "distribution": {
+       "bernoulli": {
+        "p": {
+         "parameter": "pull_success"
+        },
+        "then": "opened",
+        "else": "stuck"
+       }
+      }
+     }
+    ],
+    "observation_cases": {
+     "status": [
+      {
+       "when": [
+        {
+         "literal": {
+          "name": "open",
+          "args": [
+           "door"
+          ]
+         },
+         "positive": true
+        }
+       ],
+       "distribution": {
+        "deterministic": "ok"
+       }
+      },
+      {
+       "when": [],
+       "distribution": {
+        "deterministic": "fail"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "name": "ClearJam",
+    "parameters": [
+     "agent",
+     "place",
+     "door"
+    ],
+    "parameter_types": [
+     "agent",
+     "place",
+     "door"
+    ],
+    "preconditions": [
+     {
+      "name": "at",
+      "args": [
+       "agent",
+       "place"
+      ]
+     },
+     {
+      "name": "handle",
+      "args": [
+       "place"
+      ]
+     }
+    ],
+    "effects": [],
+    "cost": 1,
+    "outcome_label": "freed",
+    "dependencies": [],
+    "observations": [],
+    "predicted_world_effects": [],
+    "provenance": {
+     "source": "docs/decisions/T7_COOPGRID_WEDGE_PO.md (true model)",
+     "model_version": "coopgrid-wedge-po.r1"
+    },
+    "negative_preconditions": [
+     {
+      "name": "open",
+      "args": [
+       "door"
+      ]
+     }
+    ],
+    "outcomes": [
+     {
+      "label": "freed",
+      "effects": [
+       {
+        "predicate": {
+         "name": "jammed",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": false
+       },
+       {
+        "predicate": {
+         "name": "wedged",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": false
+       }
+      ]
+     },
+     {
+      "label": "unchanged",
+      "effects": []
+     }
+    ],
+    "outcome_cases": [
+     {
+      "when": [
+       {
+        "literal": {
+         "name": "wedged",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": true
+       }
+      ],
+      "distribution": {
+       "bernoulli": {
+        "p": {
+         "parameter": "wedged_shake_success"
+        },
+        "then": "freed",
+        "else": "unchanged"
+       }
+      }
+     },
+     {
+      "when": [
+       {
+        "literal": {
+         "name": "jammed",
+         "args": [
+          "door"
+         ]
+        },
+        "positive": true
+       }
+      ],
+      "distribution": {
+       "bernoulli": {
+        "p": {
+         "parameter": "shake_success"
+        },
+        "then": "freed",
+        "else": "unchanged"
+       }
+      }
+     },
+     {
+      "when": [],
+      "distribution": {
+       "deterministic": "unchanged"
+      }
+     }
+    ],
+    "observation_cases": {
+     "status": [
+      {
+       "when": [],
+       "distribution": {
+        "deterministic": "ok"
+       }
+      }
+     ]
+    }
+   },
+   {
+    "name": "Inspect",
+    "parameters": [
+     "agent",
+     "door"
+    ],
+    "parameter_types": [
+     "agent",
+     "door"
+    ],
+    "preconditions": [],
+    "effects": [],
+    "cost": 1,
+    "outcome_label": "seen",
+    "dependencies": [],
+    "observations": [],
+    "predicted_world_effects": [],
+    "provenance": {
+     "source": "docs/decisions/T7_COOPGRID_WEDGE_PO.md (true model)",
+     "model_version": "coopgrid-wedge-po.r1"
+    },
+    "negative_preconditions": [
+     {
+      "name": "at",
+      "args": [
+       "agent",
+       "*"
+      ]
+     },
+     {
+      "name": "open",
+      "args": [
+       "door"
+      ]
+     }
+    ],
+    "outcomes": [
+     {
+      "label": "seen",
+      "effects": []
+     }
+    ],
+    "observation_cases": {
+     "status": [
+      {
+       "when": [],
+       "distribution": {
+        "deterministic": "ok"
+       }
+      }
+     ],
+     "indicator": [
+      {
+       "when": [
+        {
+         "literal": {
+          "name": "jammed",
+          "args": [
+           "door"
+          ]
+         },
+         "positive": true
+        }
+       ],
+       "distribution": {
+        "bernoulli": {
+         "p": {
+          "parameter": "inspect_accuracy"
+         },
+         "then": "shows_jam",
+         "else": "shows_free"
+        }
+       }
+      },
+      {
+       "when": [],
+       "distribution": {
+        "bernoulli": {
+         "p": {
+          "parameter": "inspect_accuracy"
+         },
+         "then": "shows_free",
+         "else": "shows_jam"
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "constants": [
+   {
+    "name": "A",
+    "type": "agent"
+   },
+   {
+    "name": "B",
+    "type": "agent"
+   },
+   {
+    "name": "handle_left",
+    "type": "place"
+   },
+   {
+    "name": "handle_right",
+    "type": "place"
+   },
+   {
+    "name": "goal",
+    "type": "place"
+   },
+   {
+    "name": "door",
+    "type": "door"
+   }
+  ],
+  "parameters": [
+   {
+    "name": "jam_prior",
+    "prior": {
+     "beta": [
+      "1",
+      "1"
+     ]
+    },
+    "value": "1/2"
+   },
+   {
+    "name": "pull_success",
+    "prior": {
+     "beta": [
+      "1",
+      "1"
+     ]
+    },
+    "value": "9/10"
+   },
+   {
+    "name": "shake_success",
+    "prior": {
+     "beta": [
+      "1",
+      "1"
+     ]
+    },
+    "value": "7/10"
+   },
+   {
+    "name": "wedged_shake_success",
+    "prior": {
+     "beta": [
+      "1",
+      "1"
+     ]
+    },
+    "value": "1/10"
+   },
+   {
+    "name": "inspect_accuracy",
+    "prior": {
+     "beta": [
+      "1",
+      "1"
+     ]
+    },
+    "value": "17/20"
+   }
+  ],
+  "observation_channels": [
+   {
+    "name": "status",
+    "symbols": [
+     "none",
+     "ok",
+     "fail"
+    ]
+   },
+   {
+    "name": "indicator",
+    "symbols": [
+     "none",
+     "shows_jam",
+     "shows_free"
+    ]
+   }
+  ],
+  "provenance": {
+   "source": "docs/decisions/T7_COOPGRID_WEDGE_PO.md (true model)",
+   "model_version": "coopgrid-wedge-po.r1"
+  }
+ },
+ "problem": {
+  "name": "both-reach-goal",
+  "domain": "cooperative-grid-wedge-po",
+  "objects": [],
+  "init": [
+   {
+    "name": "handle",
+    "args": [
+     "handle_left"
+    ]
+   },
+   {
+    "name": "handle",
+    "args": [
+     "handle_right"
+    ]
+   }
+  ],
+  "hidden_prior": [
+   {
+    "literal": {
+     "name": "jammed",
+     "args": [
+      "door"
+     ]
+    },
+    "p": {
+     "parameter": "jam_prior"
+    }
+   }
+  ],
+  "goal": [
+   {
+    "name": "at",
+    "args": [
+     "A",
+     "goal"
+    ]
+   },
+   {
+    "name": "at",
+    "args": [
+     "B",
+     "goal"
+    ]
+   }
+  ],
+  "rewards": {
+   "step": "-1/50",
+   "goal": "2",
+   "skills": {
+    "ClearJam": "-3/20"
+   }
+  },
+  "discount": "49/50"
+ }
+}

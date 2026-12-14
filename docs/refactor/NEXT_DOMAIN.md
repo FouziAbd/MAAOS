@@ -20,6 +20,13 @@ like. Status history:
 
   `domains/box_push` (V1) and `domains/cooperative_grid` stay frozen; the V1 demos and
   acceptance traces remain the byte-identical regression gate.
+- **2026-12-14 (project owner): a third partially observable domain,**
+  `cooperative_grid_wedge_po` (CoopGrid-Wedge-PO), built as a new package beside
+  `cooperative_grid_po`, which is unchanged. On CoopGrid-Jam-PO QMDP ties the POMDP policy and
+  untrained numbers earn the true return, so it cannot show a planning benefit or a benefit of
+  fitting. In the new domain a pull on a jammed door wedges it, a shake gives no reading, and
+  the only reading is an inspection from the hall. Same answers to the fields below; no new
+  contract was needed (ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`).
 
 | Field | Question | Answer (2026-11-07) |
 |---|---|---|
@@ -32,7 +39,7 @@ like. Status history:
 Consequences: the deferred "STRIPS/IR generalization" item from the domain-kit record is
 now owner-scheduled (program record `docs/thesis/THESIS_IMPLEMENTATION.md`); the probabilistic
 extension is scoped by the thesis exception in `.claude/rules/v1-scope.md`. Contracts are
-extended from these two domains' concrete requirements and tests, not in anticipation of
+extended from the named domains' concrete requirements and tests, not in anticipation of
 others.
 
 R0-R6 is complete (2026-09-05); the next domain validates the extracted

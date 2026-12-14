@@ -1,4 +1,4 @@
-# Thesis POMDP extension — implementation record (phases T0-T6, weeks 1-5)
+# Thesis POMDP extension — implementation record (phases T0-T7)
 
 Running record of the thesis work approved on 2026-11-07. The plan is
 `docs/thesis/pomdp-plan-time-estimate.md`, the design `docs/thesis/pomdp-julia-dspy-plan.md`,
@@ -41,6 +41,27 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
    V1 is byte-identical (as in G-W3 item 4); the suite, ruff and mypy pass; the pin is updated.
 6. The paired baseline table is recorded with confidence intervals (descriptive; no threshold).
 
+## Success criterion (gate G-D, end of T7)
+
+Measured through the real loop on the real backend, seeds 0-1999, paired, 95% bootstrap CI.
+
+1. Planning matters: the lower CI bound of POMDP − QMDP is above +0.05, and QMDP reaches the
+   goal in at least 95% of episodes.
+2. Numbers matter: the lower CI bound of POMDP (true numbers) − POMDP (untrained numbers) is
+   above +0.30.
+3. Hand-written recovery loses: the lower CI bound of POMDP − twin + `advisory_two_track` is
+   above +0.20.
+4. The loop achieves the solved value: the POMDP condition's mean return is within 3 standard
+   errors of the policy's `value_b0`, with 0 discrepancies and 0 faults.
+5. The true model is the backend: for every executed (state, call) pair the seeded backend's
+   outcome and reading frequencies agree with the compiled tables (the T5 method).
+6. The jam and the wedge are structurally hidden: states that differ only in them give equal
+   public observations, equal `env.observe()`, equal track states after `sync` and equal plans,
+   and `record_outcome` leaves the belief unchanged.
+7. Nothing else moved: `validate-domain` gives 0 FAIL for the new domain and the three existing
+   ones; V1 is byte-identical (as in G-W3 item 4); the T5 and T6 tests are unchanged and pass;
+   the suite, ruff and mypy pass; the pin is updated.
+
 ## Phase table
 
 | Phase | Week | Deliverable | Gate | Status |
@@ -56,8 +77,11 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 | T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | **done 2026-12-04; gate passed (43 models equal row for row; Tiger replays without Julia)** |
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection; `_observe` was NOT overridden, so `env.observe()` still returned the jam, corrected in T6; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | **done 2026-12-14; G-W3 passed (true model corrected to r2)** |
 | T6 | 4-5 | ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`: opt-in `ObservingTrack` / `ObservationMonitor` protocols and the loop's observation path; `BeliefAwarePolicy` (injected); `pomdp/` binding, `BeliefTrack`, `PomdpServices`; `cooperative_grid_po` declares the POMDP over the true model, public `_observe`; paired baselines `tests/t6_evaluation.py` | G1 | **done 2026-12-14; G1 passed** |
+| T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
 
-Weeks 6-8 (the generated model and the fitter) get their own plan after G1.
+Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
+curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
+one phase more than the weeks 6-8 row of the plan; it comes out of the buffer weeks.
 
 ## Owner decisions (2026-11-07, planning session)
 
@@ -69,6 +93,17 @@ Weeks 6-8 (the generated model and the fitter) get their own plan after G1.
 - Spike model: gemma4:e4b against `gemma3:27b-cloud` via the local ollama (the description
   leaves the machine); a hosted API only if neither writes structure.
 - Cadence: one phase per turn with a stop for approval; fresh branch from `main` per phase.
+
+## Owner decisions (2026-12-14, T7 planning session)
+
+- **A harder door domain comes next, beside the current one.** On CoopGrid-Jam-PO QMDP ties the
+  POMDP policy and untrained numbers earn the true return, so neither the planning benefit nor
+  the benefit of fitting can show in return. `cooperative_grid_po` and its T5/T6 tests stay
+  untouched. The package list of the "Thesis exception" (b) in `.claude/rules/v1-scope.md` gains
+  `domains/cooperative_grid_wedge_po/`.
+- **The fitter counts outcomes from the simulator's true state** (the design document's
+  proposal). Fitting from observations only is a later ablation.
+- **The fitter and the tabular baseline come before generation.**
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
@@ -1000,3 +1035,178 @@ DEBT-T4-CI is unchanged.
 
 **Next:** weeks 6-8, the generated model and the fitter (the model the POMDP condition is
 compared with). They get their own plan and need the owner's go.
+
+## Phase T7 — done 2026-12-14 (branch `thesis/t7-coopgrid-wedge-po`)
+
+The approved plan (2026-12-14) builds CoopGrid-Wedge-PO, a second and harder door domain, and
+measures that it separates what CoopGrid-Jam-PO could not: a POMDP planner from QMDP, and true
+numbers from untrained numbers. The design and what was tried and dropped are in ADR
+`docs/decisions/T7_COOPGRID_WEDGE_PO.md` (Proposed; accepted on merge).
+
+### What was built
+
+| Where | What |
+|---|---|
+| `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py` | `CooperativeGridWedgeEnv`: wraps the frozen `CooperativeGridEnv`; the jam stays the wrapped backend's flag, the wrapper holds only the wedge; an eighth primitive `INSPECT`; `Parameters`; privileged `door_wedged` |
+| `domains/cooperative_grid_wedge_po/types.py`, `environment.py` | `Op.INSPECT`; `Door.wedged` (hidden, inside `canonical()`); `Observation(places, door_open, reading)`; `Inspect` refused before any step outside the hall or with the door open; `make_environment(..., parameters=None)` |
+| `domains/cooperative_grid_wedge_po/model.py`, `observation.py` | The optimistic twin (the nominal relaxation; it never inspects); the encoder, with the `indicator` channel read only after a successful `Inspect` |
+| `domains/cooperative_grid_wedge_po/__init__.py` | `DOMAIN` = `BeliefTrack` + `PomdpServices` over the true model; `pomdp_services("pomdp"|"qmdp"|"untrained")`, `belief_track("true"|"untrained")`, `twin_services()`, `twin_track()`, `recover` |
+| `domains/cooperative_grid_wedge_po/artifacts/` | `true_model.json` (`coopgrid-wedge-po.r1`), `tables.json`, `pomdp_policy.json` (112 alpha vectors, `value_b0` 1.370086), `untrained_tables.json` (`coopgrid-wedge-po-untrained.r1`), `untrained_pomdp_policy.json` (59 alpha vectors) |
+| `tests/fixture_ir_coopgrid_wedge_po.py` | The true model in typed constructors; `build(...)` for the design variants; `Goto` and `Enter` are r2's, re-stamped |
+| `tests/t7_artifacts.py`, `tests/t7_design.py`, `tests/t7_evaluation.py` | Artifact regeneration (Julia opt-in), the design grid and rule (Julia opt-in), the paired evaluation harness (CLI) |
+| `domains/registry.py`, `tests/test_no_backend_imports.py` | One entry each for the new domain |
+
+Nothing changed in `runtime/`, `shared/`, `pomdp/`, `kit/`, `app/` or `julia/`. The tables have
+40 states, 16 actions and 65 observations.
+
+### The design table and the rule
+
+`MAAOS_JULIA_BIN=... python -B -m tests.t7_design`: each configuration solved with NativeSARSOP
+and simulated on its tables over paired seeds 0-1999 with a 50-step cap. "Untrained" is the
+policy solved on the model with every parameter at its prior mean, run in the true tables' world
+with its own belief update.
+
+| wedged shake success | inspect accuracy | discount | shake cost | POMDP | QMDP (goal rate) | Untrained | POMDP − QMDP | POMDP − untrained | Episodes where POMDP inspects |
+|---|---|---|---|---|---|---|---|---|---|
+| 1/10 | 17/20 | 19/20 | −1/20 | 1.218 | 1.206 (0.999) | 0.853 | +0.013 | +0.365 | 0 |
+| 1/10 | 17/20 | 19/20 | −3/20 | 1.059 | 1.059 (0.989) | 0.688 | −0.000 | +0.371 | 2000 |
+| 1/10 | 17/20 | 49/50 | −1/20 | 1.502 | 1.491 (0.999) | 1.060 | +0.011 | +0.442 | 2000 |
+| **1/10** | **17/20** | **49/50** | **−3/20** | 1.368 | 1.263 (0.994) | 0.804 | **+0.105** | +0.564 | 2000 |
+| 3/20 | 17/20 | 19/20 | −1/20 | 1.242 | 1.242 (0.999) | 0.964 | +0.000 | +0.278 | 0 |
+| 3/20 | 17/20 | 19/20 | −3/20 | 1.095 | 1.095 (0.998) | 0.806 | +0.000 | +0.289 | 0 |
+| 3/20 | 17/20 | 49/50 | −1/20 | 1.512 | 1.512 (0.999) | 1.225 | +0.000 | +0.287 | 0 |
+| 3/20 | 17/20 | 49/50 | −3/20 | 1.392 | 1.335 (0.998) | 0.984 | +0.057 | +0.408 | 2000 |
+| 3/20 | 9/10 | 19/20 | −1/20 | 1.242 | 1.242 (0.999) | 0.964 | +0.000 | +0.278 | 0 |
+| 3/20 | 9/10 | 19/20 | −3/20 | 1.135 | 1.095 (0.998) | 0.806 | +0.040 | +0.329 | 2000 |
+| 3/20 | 9/10 | 49/50 | −1/20 | 1.524 | 1.512 (0.999) | 1.225 | +0.012 | +0.299 | 2000 |
+| 3/20 | 9/10 | 49/50 | −3/20 | 1.433 | 1.335 (0.998) | 0.984 | +0.098 | +0.449 | 2000 |
+
+QMDP inspects in no episode of any configuration. The rule (QMDP goal rate at least 0.95, then
+the largest POMDP − QMDP) selects the row in bold, which is also the configuration the plan
+forecast. In five of the twelve configurations the solved policy never inspects and equals QMDP:
+the domain separates the planners only where a wrong pull is expensive enough and a step is
+cheap enough.
+
+### Gate G-D
+
+`python -B -m tests.t7_evaluation --seeds 2000` (22 s). 1007 of the 2000 seeds start jammed.
+
+| Condition | Goal | Halted | Budget | Executive steps | Primitive steps | Discrepancies | Discounted return [95% CI] |
+|---|---|---|---|---|---|---|---|
+| POMDP (true model) + `BeliefAwarePolicy` | 1987/2000 | 0 | 13 | 9.40 | 18.36 | 0 | 1.3648 [1.3420, 1.3858] |
+| QMDP + `BeliefAwarePolicy` | 1989/2000 | 0 | 11 | 7.88 | 16.84 | 0 | 1.2767 [1.2574, 1.2944] |
+| POMDP (untrained numbers) + `BeliefAwarePolicy` | 1750/2000 | 0 | 250 | 17.93 | 26.06 | 0 | 0.7516 [0.6947, 0.8067] |
+| twin + `advisory_two_track` | 1987/2000 | 0 | 13 | 12.03 | 20.98 | 4247 | 0.8608 [0.8065, 0.9134] |
+| twin + `symbolic_primary` | 993/2000 | 1007 | 0 | 5.56 | 11.04 | 4140 | 0.8077 [0.7651, 0.8485] |
+
+No condition had a fault. Paired differences in discounted return (95% bootstrap CI, 2000
+resamples, fixed seed):
+
+- POMDP − QMDP: +0.0881 [+0.0661, +0.1101]
+- POMDP − untrained: +0.6132 [+0.5642, +0.6642]
+- POMDP − twin + `advisory_two_track`: +0.5039 [+0.4555, +0.5541]
+- POMDP − twin + `symbolic_primary`: +0.5571 [+0.5210, +0.5934]
+
+| Item | Measured | Threshold | Verdict |
+|---|---|---|---|
+| 1. Planning matters | lower bound +0.0661; QMDP goal rate 0.9945 | above +0.05; at least 0.95 | **passed** |
+| 2. Numbers matter | lower bound +0.5642 | above +0.30 | **passed** |
+| 3. Hand-written recovery loses | lower bound +0.4555 | above +0.20 | **passed** |
+| 4. The loop achieves the solved value | mean 1.3648, SE 0.0112, `value_b0` 1.3701: 0.48 SE apart; 0 discrepancies, 0 faults | within 3 SE | **passed** |
+| 5. The true model is the backend | 2000 exploration episodes: 69 executed (state, call) pairs, fewest visits 142, none impossible, none outside the tolerance, none unexpected | none of each | **passed** |
+| 6. Hiddenness | equal public observation, track state and plan for the free, jammed and wedged copy of every state of a jammed episode; equal `env.observe()` for a free and a jammed reset, and for a wedged door and a door whose pull slipped; `record_outcome` changes nothing | equality | **passed** |
+| 7. Nothing else moved | see "Commands and results" | | **passed** |
+
+For item 5 a second test shows that the check can fail: with `wedged_shake_success` 7/10 in the
+model, exactly the `ClearJam` rows of the wedged state fall outside the tolerance. A value of
+3/20 is not detected at this budget.
+
+### What the policies do
+
+Mean calls per episode over seeds 0-1999:
+
+| Condition | Goto | Inspect | ClearJam | CooperateOpen | Enter |
+|---|---|---|---|---|---|
+| POMDP | 2.00 | 2.56 | 1.24 | 1.61 | 1.99 |
+| QMDP | 2.00 | 0 | 2.35 | 1.53 | 1.99 |
+| POMDP, untrained numbers | 2.00 | 0 | 3.72 | 10.46 | 1.75 |
+| twin + `advisory_two_track` | 2.00 | 0 | 4.92 | 3.12 | 1.99 |
+
+- **The POMDP policy divides the work.** In all 2000 episodes A walks to its handle and B then
+  inspects from the hall. On a free door (seed 0): `Goto(A)`, `Inspect(B)` twice, `Goto(B)`,
+  pull, enter, enter. On a jammed door (seed 2): `Goto(A)`, then `Inspect(B)` and
+  `ClearJam(A)` in turn until the reading says free, then `Goto(B)` and the pull.
+- **QMDP never inspects.** Both agents walk to the handles, A shakes twice without knowing
+  whether the door is jammed, then they pull. It makes the same seven calls on seeds 0 and 2.
+- **The untrained model pulls blind.** With `inspect_accuracy` at 1/2 a reading carries no
+  information, so its policy never inspects; it wedges a jammed door and then needs many pulls
+  and shakes (250 of 2000 episodes end at the 50-call budget).
+- **The hand-written recovery** pulls first, which wedges every jammed door, and then shakes.
+
+So the three comparisons the thesis needs have room on this domain: +0.09 for planning over
+QMDP, +0.50 over the hand-written recovery, and +0.61 between true and untrained numbers. The
+POMDP condition uses the true model, so it is still the reference upper bound, not a result about
+a generated or fitted model.
+
+### Tests
+
+- **`tests/test_t7_coopgrid_wedge_po.py` (new, 32 tests, 1 of them opt-in; 21 s):**
+  - the backend: the PettingZoo API, equal seeds give equal episodes, a pull on a jammed door
+    wedges it and a shake reads nothing, `Inspect` reads only from the hall;
+  - gate item 5, its power check, and that the wedge and the inspection were explored;
+  - the true and the untrained tables equal the reference evaluator on every row; the versions;
+    walking is r2's;
+  - the committed artifacts equal their regeneration, and both policies replay without Julia;
+  - the encoder round-trips every action and reads the indicator only after a successful
+    `Inspect`;
+  - the twin equals the nominal relaxation on all 20 states and 16 calls, and still plans walk,
+    walk, pull, enter, enter;
+  - gate item 6;
+  - the POMDP policy inspects while an agent is still in the hall (seeds 0-39), and QMDP never
+    inspects (seeds 0-1999);
+  - gate items 1-4 on seeds 0-1999 through the real loop;
+  - opt-in: Julia regenerates all five artifacts byte for byte.
+- **`tests/test_domain_cooperative_grid_wedge_po.py` (new, 6 tests):** `validate_domain` has no
+  FAIL; the twin by overrides under both V1 policies on a free and a jammed seed; the declared
+  POMDP runtime inspects and reaches the goal on both.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `python -B -m unittest discover -s tests -t .` | `Ran 1202 tests ... OK (skipped=5)` |
+| `ruff check shared runtime app kit domains maaos pomdp` | clean |
+| `mypy` | `Success: no issues found in 82 source files` |
+| `validate-domain` for `cooperative_grid_wedge_po`, `box_push`, `cooperative_grid`, `cooperative_grid_po` | 28 PASS, 0 FAIL each |
+| Both demos, headless | byte-identical |
+| `python -B -m tests.t7_evaluation --seeds 2000` | the tables above |
+| `MAAOS_JULIA_BIN=... python -B -m tests.t7_design` | the design table above; the rule selects the committed configuration |
+| `MAAOS_JULIA=1 MAAOS_JULIA_BIN=... python -B -m unittest tests.test_t7_coopgrid_wedge_po` | `Ran 32 tests ... OK`; five artifacts byte for byte |
+| `git diff origin/main --stat` over `runtime shared pomdp kit app domain symbolic nl julia`, the three existing domain packages, `grid_env.py`, `grid_env_po.py` and the T5/T6 tests | empty |
+
+The pin went from 1164 to 1202.
+
+### Differences from the approved plan
+
+- **Five artifacts, not four.** `julia/solve_tables.jl` reads a tables file, so
+  `untrained_tables.json` is committed too.
+- **The package was written by hand** after `cooperative_grid_po`, not from the `create-domain`
+  scaffold; the domain-kit checks pass.
+- **Measured against forecast.** The plan forecast POMDP − QMDP +0.117 on the tables; the design
+  script measures +0.105 on the tables and the real loop +0.088. All three are above the
+  threshold fixed in the plan (+0.05 for the lower bound).
+- **`symbolic_primary` halts after four failed pulls here, not three.** The repeated-failure
+  count is keyed on the pre-state world key, and the first pull changes it by wedging the door.
+  The same pull is recorded as `PARTIAL_EXECUTION`, because the world changed (ADR T7, "Limits").
+
+### Debt and next step
+
+**Debt.** No new debt. DEBT-T6-TRACE (the fitter needs the observation and belief logs) is due in
+T8. DEBT-T4-CI is unchanged.
+
+**Notes for T8.** QMDP cannot be the planner for learning curves on this domain, because it
+never inspects: each fitted model needs a NativeSARSOP solve (opt-in Julia, about 5 s), and the
+recorded curves are committed. Conditions without an LLM use about 2000 paired seeds.
+
+**Next:** T8, the fitter, the tabular baseline and the learning curves on CoopGrid-Wedge-PO. It
+gets its own plan and needs the owner's go.

@@ -312,8 +312,9 @@ partially observable domains as the real next domain in `docs/refactor/NEXT_DOMA
 - Scope of what the thesis may change: `.claude/rules/v1-scope.md` "Thesis exception"
 
 Read these before any thesis task. The thesis works in **new** packages (`pomdp/`, `julia/`,
-`domains/cooperative_grid_po/`, `domains/box_push_po_lite/`) plus the in-place extension of
-`shared/skill_ir.py`. The standing gate is byte-identity of V1: the golden domain digest,
+`domains/cooperative_grid_po/`, `domains/cooperative_grid_wedge_po/`, `domains/box_push_po_lite/`)
+plus the in-place extension of `shared/skill_ir.py`. The standing gate is byte-identity of V1:
+the golden domain digest,
 both demo transcripts, the acceptance traces and the PDDL artifacts must not change, and the
 default suite stays offline (no Julia, no Ollama). One phase per turn; each phase ends with
 a dated summary in the running record and a stop for owner approval.
