@@ -14,6 +14,9 @@ The adapter over the seeded, stochastic backend
 
 The authoritative `State` is read fresh after every attempt, with the hidden jam and the rattle
 reading of the backend's last primitive step. Episodes are reproducible: a reset without a seed uses the environment's seed.
+
+`observe()` is the public channel: `types.public_observation(state)`, which has no jam field
+(phase T6; before T6 the kit default published `State.canonical()`, jam included).
 """
 from __future__ import annotations
 
@@ -22,7 +25,20 @@ from typing import Dict, List, Optional, Protocol, Tuple
 from kit import EnvironmentBase
 from shared.execution import FailureStateClass
 
-from .types import DOOR, GOAL, RATTLE_NONE, AgentPose, Call, Cell, Door, Op, Place, State
+from .types import (
+    DOOR,
+    GOAL,
+    RATTLE_NONE,
+    AgentPose,
+    Call,
+    Cell,
+    Door,
+    Observation,
+    Op,
+    Place,
+    State,
+    public_observation,
+)
 
 
 class _Snapshot(Protocol):
@@ -68,6 +84,9 @@ class Environment(EnvironmentBase[State, Call]):
 
     def _is_terminal(self, state: State) -> bool:
         return state.episode_over
+
+    def _observe(self, state: State) -> Observation:
+        return public_observation(state)
 
     def _attempt(self, call: Call, pre: State):
         self._backend.annotate(str(call))

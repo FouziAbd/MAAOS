@@ -4,7 +4,11 @@
 
 With exact tables (`pomdp.compile`) and an exact belief the update is exact (`Fraction`); with
 tables read from JSON it is in floats. An observation the model gives probability zero raises
-`ObservationOutsideModel`, which the runtime is meant to surface as typed discrepancy evidence.
+`ObservationOutsideModel`, which the runtime surfaces as typed discrepancy evidence (phase T6:
+`pomdp.services.PomdpServices.monitor_observation` and `pomdp.track.BeliefTrack`).
+
+`observation_likelihood` is the normalizer of the update, P(o | b, a): the probability the model
+gave the observation before seeing it.
 """
 from __future__ import annotations
 
@@ -32,7 +36,8 @@ def initial_belief(tables: Tables) -> Belief:
     return tuple(dense)
 
 
-def update(tables: Tables, belief: Sequence[Number], action: int, observation: int) -> Belief:
+def _predicted(tables: Tables, belief: Sequence[Number], action: int) -> Dict[int, Number]:
+    """Σ_s T[a][s][s'] · b(s), over the successor states s' with positive mass."""
     if len(belief) != len(tables.states):
         raise ValueError("belief length does not match the tables")
     predicted: Dict[int, Number] = {}
@@ -41,6 +46,22 @@ def update(tables: Tables, belief: Sequence[Number], action: int, observation: i
             continue
         for sp, p in tables.T[action][s]:
             predicted[sp] = predicted.get(sp, 0) + p * weight
+    return predicted
+
+
+def observation_likelihood(tables: Tables, belief: Sequence[Number], action: int,
+                           observation: int) -> Number:
+    """P(o | b, a) = Σ_s' Z[a][s'][o] · Σ_s T[a][s][s'] · b(s), the normalizer of `update`."""
+    total: Number = 0
+    for sp, weight in _predicted(tables, belief, action).items():
+        likelihood = dict(tables.Z[action][sp]).get(observation, 0)
+        if likelihood != 0:
+            total += likelihood * weight
+    return total
+
+
+def update(tables: Tables, belief: Sequence[Number], action: int, observation: int) -> Belief:
+    predicted = _predicted(tables, belief, action)
     posterior: Dict[int, Number] = {}
     for sp, weight in predicted.items():
         likelihood = dict(tables.Z[action][sp]).get(observation, 0)

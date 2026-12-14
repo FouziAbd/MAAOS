@@ -1,4 +1,4 @@
-# Thesis POMDP extension — implementation record (phases T0-T5, weeks 1-3)
+# Thesis POMDP extension — implementation record (phases T0-T6, weeks 1-5)
 
 Running record of the thesis work approved on 2026-11-07. The plan is
 `docs/thesis/pomdp-plan-time-estimate.md`, the design `docs/thesis/pomdp-julia-dspy-plan.md`,
@@ -25,6 +25,22 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
    suite-count pin in `docs/refactor/REFACTOR_STATUS.md` updated in the same change set.
 5. G0 recorded below: which model writes model structure.
 
+## Success criterion (gate G1, end of T6)
+
+1. The registered `cooperative_grid_po` (belief track + POMDP planner over the true model) under
+   the injected `BeliefAwarePolicy` reaches the goal on seeds 0-39 with 0 discrepancies and 0
+   faults.
+2. Its mean discounted return through the real loop over seeds 0-1999 is within 3 standard
+   errors of the policy's solved value at b0 (1.3620).
+3. The monitor detects a wrong model: under r1 and a scripted walk on seed 0, exactly one
+   `UNEXPECTED_OUTCOME` at the last call, a refuted belief, `NoPlan`, and `HALTED_NO_PLAN`.
+4. The jam is structurally hidden: for states that differ only in the jam, the public
+   observation, `env.observe()`, the track's state after `sync` and the plan are equal, and
+   `record_outcome` leaves the belief unchanged.
+5. `validate-domain` gives 0 FAIL for `cooperative_grid_po`, `box_push` and `cooperative_grid`;
+   V1 is byte-identical (as in G-W3 item 4); the suite, ruff and mypy pass; the pin is updated.
+6. The paired baseline table is recorded with confidence intervals (descriptive; no threshold).
+
 ## Phase table
 
 | Phase | Week | Deliverable | Gate | Status |
@@ -38,10 +54,10 @@ from `origin/main` (T0 used `thesis/plan-docs`; from T1 on, never a reused branc
 | T2e | 1 | Validator-feedback round for gemma4:31b (owner, 2026-12-04): each invalid T2d reply gets the checker's error list back, up to 3 rounds, `docs/thesis/spikes/g0_feedback/` | valid-model rate | **done 2026-12-04; 20/20 valid after one round** |
 | T3 | 2 | `shared/skill_ir.py` generalized and extended per the ADR; `shared/__init__.py` exports; canonical-faithfulness cases; new tests | golden digest, demos, traces, PDDL unchanged; mypy/ruff clean | **done 2026-12-04; gate passed, V1 byte-identical** |
 | T4 | 2-3 | `pomdp/` package (stdlib + `shared` only, added to the ruff/mypy gates and the import guard): DBN view, state enumeration, table compiler (JSON matching the Julia reader), `fractions`-exact reference evaluator, exact belief update and alpha-vector replay; CoopGrid-Jam-PO and the lamp example as IR fixtures, Tiger as a table-level fixture only (its rewards depend on the hidden state, which the T1 reward model does not express; see the T2 entry); `julia/` bridge (opt-in `MAAOS_JULIA=1`) | compiled tables equal the evaluator on every row; Tiger policy replays without Julia | **done 2026-12-04; gate passed (43 models equal row for row; Tiger replays without Julia)** |
-| T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection and by `_observe`; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | **done 2026-12-14; G-W3 passed (true model corrected to r2)** |
+| T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection; `_observe` was NOT overridden, so `env.observe()` still returned the jam, corrected in T6; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | **done 2026-12-14; G-W3 passed (true model corrected to r2)** |
+| T6 | 4-5 | ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`: opt-in `ObservingTrack` / `ObservationMonitor` protocols and the loop's observation path; `BeliefAwarePolicy` (injected); `pomdp/` binding, `BeliefTrack`, `PomdpServices`; `cooperative_grid_po` declares the POMDP over the true model, public `_observe`; paired baselines `tests/t6_evaluation.py` | G1 | **done 2026-12-14; G1 passed** |
 
-Weeks 4-5 (planner seam, belief track, `observe()` path, likelihood-based discrepancy,
-belief-aware policy) get their own plan after G-W3.
+Weeks 6-8 (the generated model and the fitter) get their own plan after G1.
 
 ## Owner decisions (2026-11-07, planning session)
 
@@ -60,6 +76,11 @@ belief-aware policy) get their own plan after G-W3.
   default path. Cleanup: `box_push_po_lite` (weeks 9-11) must use the generic signature path.
 - DEBT-T5-THREE-STRIKE: the repeated-failure counter keyed on the pre-state world key is not
   meaningful under stochastic failures. Cleanup: the belief-aware policy of weeks 4-5.
+  **Closed 2026-12-14 (T6) for the belief-aware composition**; the V1 policies keep the rule as
+  frozen baselines (see ADR T6, "Limits").
+- DEBT-T6-TRACE: the observation and the belief are not in `TraceEntry`; they live in
+  `pomdp.BeliefTrack.log`, because adding them would change the pinned V1 trace. Cleanup: decided
+  with the weeks 6-8 fitter, which consumes the logs.
 - DEBT-T1-SAS: the IR has boolean predicates only (no multi-valued state variables). Cleanup:
   decided in extension package X3, where pose becomes a partially observed factor; dated review
   at gate G-W3.
@@ -796,3 +817,142 @@ belief-aware policy of weeks 4-5. DEBT-T4-CI is unchanged.
 
 **Next:** weeks 4-5 (the planner seam, the belief track, the `observe()` path, the likelihood
 monitor and the belief-aware policy). They get their own plan and need the owner's go.
+
+**Correction (2026-12-14, found while planning T6).** The phase table above said the jam was
+hidden "by projection and by `_observe`". Only the projection hid it: the T5 environment did not
+override `_observe`, so `env.observe()` returned `State.canonical()` with the jam. No T5 code read
+`env.observe()`, so no T5 result depends on it. T6 overrides `_observe`.
+
+## Phase T6 — done 2026-12-14 (branch `thesis/t6-pomdp-in-loop`)
+
+The approved plan (2026-12-14) puts the POMDP inside the executive loop. The two owner decisions
+from the planning session:
+
+1. The registered domain declares the belief track and the POMDP planner over the committed TRUE
+   model. It is labelled as the reference upper bound until weeks 6-8 supply a generated, fitted
+   model; the twin stays available as the baseline.
+2. An observation with probability 0 under the model reuses `DiscrepancyKind.UNEXPECTED_OUTCOME`.
+   No new kind was added.
+
+The design is in ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md` (Proposed; accepted on merge).
+
+### What was built
+
+| Where | What |
+|---|---|
+| `shared/contracts/tracks.py`, `domain.py` | `ObservingTrack`, `ObservationMonitor`: opt-in, `runtime_checkable`, exported from `shared.contracts` |
+| `runtime/loop.py` | The observation path, switched on by the track: `env.observe()` after every completed attempt, `record_observation`, then `monitor_observation` instead of `monitor` when the services implement it; typed faults on the completed entry |
+| `runtime/policies.py` | `BeliefAwarePolicy`: the plan-head routing with no repeated-failure escape; injected, not in `POLICY_FACTORIES` |
+| `pomdp/belief.py` | `observation_likelihood`, the normalizer of the exact update |
+| `pomdp/binding.py` | `ObservationEncoder` protocol, `TableBinding` (tables ↔ calls and observations) |
+| `pomdp/track.py` | `BeliefTrack`, `BeliefState`, `BeliefStep` |
+| `pomdp/services.py` | `PomdpServices` (planner, twin delegation, likelihood monitor), `BeliefPlanner` |
+| `domains/cooperative_grid_po/types.py`, `environment.py` | `Observation` (places, door open, rattle; no jam), `public_observation`; `_observe` returns it |
+| `domains/cooperative_grid_po/observation.py` | The encoder: action names, their inverse, observation names (rattle only after `ClearJam`, as the IR declares) |
+| `domains/cooperative_grid_po/__init__.py` | `DOMAIN` = `BeliefTrack` + `PomdpServices` over the true model; `twin_services()`, `twin_track()`, `pomdp_services("pomdp"|"qmdp")`, `belief_track()`; artifacts read lazily |
+| `tests/t6_evaluation.py` | The paired evaluation harness (CLI) |
+
+On the observing path a failure the model expects (a slipped pull, a surviving jam) is a typed
+`ExecutionResult(FAILURE)` in the trace plus a belief update, not a discrepancy. On seed 2 one
+failed pull moves P(jam) from 0.5 to 0.909; one shake with a `rattle_free` reading moves it to
+0.062; the next pull opens the door.
+
+### Gate G1
+
+1. **Passed.** Seeds 0-39: 40/40 goal, 0 discrepancies, 0 faults; 20 start jammed, and seed 8
+   needs three shakes. On all 254 beliefs these episodes visit, the planner's choice among
+   applicable calls equals the policy's unrestricted choice. QMDP also reaches the goal on all 40.
+2. **Passed.** Seeds 0-1999 through the real loop: 2000/2000 goal; mean discounted return 1.3646,
+   standard error 0.0041, against the solved value 1.3620 (z = +0.62). No observation had
+   probability 0.
+3. **Passed.** Under r1, the scripted walk on seed 0 (Goto(A,handle_left), Goto(B,handle_right),
+   CooperateOpen, Enter(A), Goto(B,handle_left), Goto(A,handle_right)) gives exactly one
+   `UNEXPECTED_OUTCOME`, at `Goto(A,handle_right)`, "had probability 0 under the model"; the
+   belief is refuted and the episode ends `HALTED_NO_PLAN` with the planner's reason. Under r2 the
+   same walk gives no discrepancy.
+4. **Passed.** Along the seed-8 episode, every state and its jam-flipped copy give equal public
+   observations, equal track states and equal plans; a free and a jammed reset give equal
+   `env.observe()`; `record_outcome` leaves the belief unchanged; replaying only the calls,
+   outcomes and public observations into a fresh track reproduces the belief log exactly.
+5. **Passed.** `validate-domain` gives 28 PASS, 0 FAIL for each of `cooperative_grid_po` (now on
+   the POMDP path), `box_push` and `cooperative_grid`. V1 is byte-identical: the golden digest,
+   both demo transcripts (headless), the acceptance traces and the PDDL artifacts are unchanged,
+   and `domain/`, `symbolic/`, `nl/`, `domains/box_push`, `domains/cooperative_grid` and
+   `functional_layer/` have no diff against `origin/main`. The suite, ruff and mypy pass.
+6. **Recorded** below.
+
+### Baselines (seeds 0-39, paired, through the real loop)
+
+`python -B -m tests.t6_evaluation --seeds 40`. The same seed draws the same initial jam in every
+condition. The discounted return is computed for evaluation only, from the true model's reward
+table on the trace's privileged pre-states; the runtime never reads it.
+
+| Condition | Goal | Halted | Executive steps | Primitive steps | Discrepancies | Discounted return [95% CI] |
+|---|---|---|---|---|---|---|
+| twin + `symbolic_primary` | 20/40 | 20 | 5.03 | 10.53 | 61 | 0.7216 [0.4772, 0.9684] |
+| twin + `advisory_two_track` | 40/40 | 0 | 7.20 | 16.20 | 62 | 1.3178 [1.2512, 1.3865] |
+| POMDP (true model) + `BeliefAwarePolicy` | 40/40 | 0 | 6.35 | 15.35 | 0 | 1.3822 [1.3303, 1.4320] |
+| QMDP + `BeliefAwarePolicy` | 40/40 | 0 | 6.50 | 15.50 | 0 | 1.3336 [1.3011, 1.3629] |
+
+Paired differences in discounted return (95% bootstrap CI, 2000 resamples, fixed seed):
+
+- POMDP − twin + `symbolic_primary`: +0.6606 [+0.4498, +0.8669]
+- POMDP − twin + `advisory_two_track`: +0.0644 [+0.0365, +0.0906]
+- POMDP − QMDP: +0.0486 [+0.0049, +0.0923]
+
+The POMDP condition uses the true model, so it is the reference upper bound, not a result about a
+generated model. The advisory twin reaches the goal on every seed too, but only through a
+hand-written recovery heuristic, and its 62 "discrepancies" are expected stochastic failures. Not
+run here: the LLM-only baseline (it needs a partially observable NL track) and the tabular learner
+(weeks 6-8).
+
+**The V1 policies on the POMDP composition** (what DK070 runs) keep the three-strike rule. Seeds
+0-199: both reach the goal on 198 and halt on seeds 61 and 132, where the third failed pull meets
+the same still-jammed world key; there are no discrepancies, so `advisory_two_track` has no advice
+to ask for. Under `BeliefAwarePolicy` the same seeds reach the goal.
+
+### Tests
+
+- **`tests/test_t6_runtime_seams.py` (new, 19 tests; the lamp fixture and BoxPush):**
+  - V1 tracks and services implement neither protocol;
+  - V1 loops never call `observe()`, the lamp trace is unchanged, and a contract-strict service
+    proxy is never probed;
+  - per completed attempt, the order is execute, `record_outcome`, `observe`,
+    `record_observation`;
+  - the observation monitor replaces `monitor`; without one, `monitor` still runs;
+  - each fault route (`observe` raise, typed pass-through, track raise, monitor `ValueError`);
+  - case (a) feeds the observation and keeps the primary fault;
+  - `BeliefAwarePolicy` is pure, executes where the V1 policies halt or ask, and is not
+    registered.
+- **`tests/test_t6_coopgrid_pomdp.py` (new, 22 tests):**
+  - the encoder round-trips every action, takes its channels from the true model, and agrees with
+    the T5 frequency mapping on 300 random episodes;
+  - the likelihood is the update's normalizer and sums to 1 (exact Fractions; P(jam) = 10/11 after
+    one failed pull);
+  - the planner's edge cases: refuted, nothing applicable, no alpha vector, mismatched tables,
+    the V1 monitor path, the threshold;
+  - gate items 1-4 and the QMDP run.
+- **`tests/test_domain_cooperative_grid_po.py` (5 tests, was 4):** the twin tests now assemble the
+  twin by overrides, with unchanged assertions; a new test runs the declared POMDP on seeds 0, 2
+  and 8.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `python -B -m unittest discover -s tests -t .` | `Ran 1154 tests ... OK (skipped=4)` |
+| `ruff check shared runtime app kit domains maaos pomdp` | clean |
+| `mypy` | `Success: no issues found in 76 source files` |
+| `validate-domain` for `cooperative_grid_po`, `box_push` and `cooperative_grid` | 28 PASS, 0 FAIL each |
+| Both demos, headless | byte-identical |
+| `python -B -m tests.t6_evaluation --seeds 40` | the table above |
+
+The pin went from 1112 to 1154.
+
+### Debt and next step
+
+**Debt.** DEBT-T5-THREE-STRIKE is closed for the belief-aware composition. DEBT-T6-TRACE is new.
+DEBT-T4-CI is unchanged.
+
+**Next:** weeks 6-8, the generated model and the fitter (the model the POMDP condition is
+compared with). They get their own plan and need the owner's go.
