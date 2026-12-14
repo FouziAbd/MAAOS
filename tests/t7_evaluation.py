@@ -8,8 +8,10 @@ Five conditions, each assembled from the declared package `cooperative_grid_wedg
     qmdp+belief_aware        the same with QMDP over the true tables (never inspects)
     untrained+belief_aware   the same IR with every parameter at its prior mean: its own solved
                              policy and its own belief update, in the true world
-    twin+advisory_two_track  the deterministic twin with the hand-written recovery (shake after a
-                             failed pull)
+    twin+advisory_two_track  the deterministic twin with the hand-written recovery advice (shake
+                             after a failed pull). NOT a blind baseline: the V1 failure counter
+                             that times the advice is keyed on the authoritative world key, which
+                             holds the hidden jam and wedge (`shake_timing` measures it)
     twin+symbolic_primary    the twin, V1 three-strike halt
 
 Seeds are paired: the same seed draws the same initial jam for every condition (later draws
@@ -30,8 +32,7 @@ from typing import Callable, Dict, List, Sequence, Tuple
 from app.assembly import assemble_loop
 from domains.cooperative_grid_wedge_po import (
     DOMAIN,
-    belief_track,
-    pomdp_services,
+    composition,
     solved_policy,
     true_tables,
     twin_services,
@@ -62,11 +63,10 @@ def _loop(condition: str, seed: int):
         return assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), environment=env)
     if condition == "qmdp+belief_aware":
         return assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), environment=env,
-                             domain=pomdp_services("qmdp"))
+                             **composition("qmdp"))
     if condition == "untrained+belief_aware":
         return assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), environment=env,
-                             domain=pomdp_services("untrained"),
-                             symbolic_track=belief_track("untrained"))
+                             **composition("untrained"))
     if condition == "twin+advisory_two_track":
         return assemble_loop(DOMAIN, config=OrchestrationConfig(policy=OrchestrationPolicy.ADVISORY_TWO_TRACK),
                              environment=env, domain=twin_services(), symbolic_track=twin_track())
@@ -102,6 +102,7 @@ class Episode:
     jammed_at_start: bool
     executed: Tuple[str, ...]
     hall_agents: Tuple[int, ...]       # agents in the hall before each executed call
+    jammed_before: Tuple[bool, ...]    # PRIVILEGED: the hidden jam before each executed call
 
 
 def run(condition: str, seed: int) -> Episode:
@@ -114,6 +115,7 @@ def run(condition: str, seed: int) -> Episode:
     total, weight = 0.0, 1.0
     executed: List[str] = []
     hall: List[int] = []
+    jammed: List[bool] = []
     for entry in result.history.entries:
         if entry.execution is None or entry.selected_call is None:
             continue
@@ -124,6 +126,7 @@ def run(condition: str, seed: int) -> Episode:
         weight *= discount
         executed.append(name)
         hall.append(sum(pre.place_of(a.name) == HALL for a in pre.agents))
+        jammed.append(pre.door.jammed)
     first = result.history.entries[0].pre_state
     return Episode(
         condition=condition, seed=seed, outcome=result.outcome,
@@ -131,7 +134,7 @@ def run(condition: str, seed: int) -> Episode:
         discrepancies=len(result.discrepancies),
         faults=sum(len(e.faults) for e in result.history.entries),
         discounted_return=total, jammed_at_start=first.door.jammed, executed=tuple(executed),
-        hall_agents=tuple(hall),
+        hall_agents=tuple(hall), jammed_before=tuple(jammed),
     )
 
 
@@ -149,6 +152,24 @@ def paired(results: Dict[str, List[Episode]], a: str, b: str) -> Tuple[float, fl
 
 def goal_rate(episodes: Sequence[Episode]) -> float:
     return sum(e.outcome is EpisodeOutcome.GOAL_REACHED for e in episodes) / len(episodes)
+
+
+def shake_timing(episodes: Sequence[Episode]) -> Tuple[int, int, int, int]:
+    """(shakes, of them on a jammed door, pulls after the episode's first shake, of them on a
+    free door). PRIVILEGED, for evaluation only. A condition where every shake meets a jammed
+    door and every later pull a free one is timing its calls by the hidden state."""
+    shakes = on_jam = pulls = on_free = 0
+    for episode in episodes:
+        began = False
+        for name, jam in zip(episode.executed, episode.jammed_before):
+            if name.startswith("ClearJam"):
+                began = True
+                shakes += 1
+                on_jam += jam
+            elif name.startswith("CooperateOpen") and began:
+                pulls += 1
+                on_free += not jam
+    return shakes, on_jam, pulls, on_free
 
 
 def main(argv: Sequence[str] | None = None, out: Callable[[str], object] = print) -> int:
@@ -170,6 +191,11 @@ def main(argv: Sequence[str] | None = None, out: Callable[[str], object] = print
     out(f"QMDP goal rate {goal_rate(results['qmdp+belief_aware']):.4f}; episodes that inspect: "
         + ", ".join(f"{c} {sum(any(x.startswith('Inspect') for x in e.executed) for e in eps)}"
                     for c, eps in results.items()))
+    out("\nShake timing against the hidden jam (privileged): shakes (on a jammed door); pulls "
+        "after the first shake (on a free door):")
+    for c, eps in results.items():
+        shakes, on_jam, pulls, on_free = shake_timing(eps)
+        out(f"  {c}: {shakes} ({on_jam}); {pulls} ({on_free})")
     return 0
 
 

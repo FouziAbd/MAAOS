@@ -50,7 +50,8 @@ Measured through the real loop on the real backend, seeds 0-1999, paired, 95% bo
 2. Numbers matter: the lower CI bound of POMDP (true numbers) − POMDP (untrained numbers) is
    above +0.30.
 3. Hand-written recovery loses: the lower CI bound of POMDP − twin + `advisory_two_track` is
-   above +0.20.
+   above +0.20. (This baseline is the V1 runtime's rule with scripted advice, and the hidden
+   state times its shakes; it is not a blind heuristic. See "T7 review fixes".)
 4. The loop achieves the solved value: the POMDP condition's mean return is within 3 standard
    errors of the policy's `value_b0`, with 0 discrepancies and 0 faults.
 5. The true model is the backend: for every executed (state, call) pair the seeded backend's
@@ -948,6 +949,10 @@ hand-written recovery heuristic, and its 62 "discrepancies" are expected stochas
 run here: the LLM-only baseline (it needs a partially observable NL track) and the tabular learner
 (weeks 6-8).
 
+*Note added 2026-12-14 (T7 review).* The advisory twin is not a blind baseline: the V1 failure
+counter that times its shakes is keyed on the true state, the jam included. See "T7 review
+fixes". No G1 item depends on this condition.
+
 **The V1 policies on the POMDP composition** (what DK070 runs) keep the three-strike rule. Seeds
 0-199: both reach the goal on 198 and halt on seeds 61 and 132, where the third failed pull meets
 the same still-jammed world key; there are no discrepancies, so `advisory_two_track` has no advice
@@ -1050,7 +1055,7 @@ numbers from untrained numbers. The design and what was tried and dropped are in
 | `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py` | `CooperativeGridWedgeEnv`: wraps the frozen `CooperativeGridEnv`; the jam stays the wrapped backend's flag, the wrapper holds only the wedge; an eighth primitive `INSPECT`; `Parameters`; privileged `door_wedged` |
 | `domains/cooperative_grid_wedge_po/types.py`, `environment.py` | `Op.INSPECT`; `Door.wedged` (hidden, inside `canonical()`); `Observation(places, door_open, reading)`; `Inspect` refused before any step outside the hall or with the door open; `make_environment(..., parameters=None)` |
 | `domains/cooperative_grid_wedge_po/model.py`, `observation.py` | The optimistic twin (the nominal relaxation; it never inspects); the encoder, with the `indicator` channel read only after a successful `Inspect` |
-| `domains/cooperative_grid_wedge_po/__init__.py` | `DOMAIN` = `BeliefTrack` + `PomdpServices` over the true model; `pomdp_services("pomdp"|"qmdp"|"untrained")`, `belief_track("true"|"untrained")`, `twin_services()`, `twin_track()`, `recover` |
+| `domains/cooperative_grid_wedge_po/__init__.py` | `DOMAIN` = `BeliefTrack` + `PomdpServices` over the true model; `composition("pomdp"|"qmdp"|"untrained")` (the services and the track of one condition, bound to the same tables), `pomdp_services("pomdp"|"qmdp")`, `belief_track()`, `twin_services()`, `twin_track()`, `recover` |
 | `domains/cooperative_grid_wedge_po/artifacts/` | `true_model.json` (`coopgrid-wedge-po.r1`), `tables.json`, `pomdp_policy.json` (112 alpha vectors, `value_b0` 1.370086), `untrained_tables.json` (`coopgrid-wedge-po-untrained.r1`), `untrained_pomdp_policy.json` (59 alpha vectors) |
 | `tests/fixture_ir_coopgrid_wedge_po.py` | The true model in typed constructors; `build(...)` for the design variants; `Goto` and `Enter` are r2's, re-stamped |
 | `tests/t7_artifacts.py`, `tests/t7_design.py`, `tests/t7_evaluation.py` | Artifact regeneration (Julia opt-in), the design grid and rule (Julia opt-in), the paired evaluation harness (CLI) |
@@ -1111,7 +1116,7 @@ resamples, fixed seed):
 |---|---|---|---|
 | 1. Planning matters | lower bound +0.0661; QMDP goal rate 0.9945 | above +0.05; at least 0.95 | **passed** |
 | 2. Numbers matter | lower bound +0.5642 | above +0.30 | **passed** |
-| 3. Hand-written recovery loses | lower bound +0.4555 | above +0.20 | **passed** |
+| 3. Hand-written recovery loses (the baseline's shakes are timed by the hidden state; see "T7 review fixes") | lower bound +0.4555 | above +0.20 | **passed** as defined |
 | 4. The loop achieves the solved value | mean 1.3648, SE 0.0112, `value_b0` 1.3701: 0.48 SE apart; 0 discrepancies, 0 faults | within 3 SE | **passed** |
 | 5. The true model is the backend | 2000 exploration episodes: 69 executed (state, call) pairs, fewest visits 142, none impossible, none outside the tolerance, none unexpected | none of each | **passed** |
 | 6. Hiddenness | equal public observation, track state and plan for the free, jammed and wedged copy of every state of a jammed episode; equal `env.observe()` for a free and a jammed reset, and for a wedged door and a door whose pull slipped; `record_outcome` changes nothing | equality | **passed** |
@@ -1141,16 +1146,19 @@ Mean calls per episode over seeds 0-1999:
 - **The untrained model pulls blind.** With `inspect_accuracy` at 1/2 a reading carries no
   information, so its policy never inspects; it wedges a jammed door and then needs many pulls
   and shakes (250 of 2000 episodes end at the 50-call budget).
-- **The hand-written recovery** pulls first, which wedges every jammed door, and then shakes.
+- **The twin with hand-written recovery advice** pulls first, which wedges every jammed door.
+  After four failed pulls it shakes until the door is free and then pulls at once. It can do
+  that only because the V1 failure counter reads the true state ("T7 review fixes").
 
-So the three comparisons the thesis needs have room on this domain: +0.09 for planning over
-QMDP, +0.50 over the hand-written recovery, and +0.61 between true and untrained numbers. The
+So the comparisons the thesis needs have room on this domain: +0.09 for planning over QMDP and
++0.61 between true and untrained numbers. The +0.50 over the twin is a margin over the V1
+runtime's rule with scripted advice, not over a blind hand-written script. The
 POMDP condition uses the true model, so it is still the reference upper bound, not a result about
 a generated or fitted model.
 
 ### Tests
 
-- **`tests/test_t7_coopgrid_wedge_po.py` (new, 32 tests, 1 of them opt-in; 21 s):**
+- **`tests/test_t7_coopgrid_wedge_po.py` (new, 37 tests, 1 of them opt-in; 21 s):**
   - the backend: the PettingZoo API, equal seeds give equal episodes, a pull on a jammed door
     wedges it and a shake reads nothing, `Inspect` reads only from the hall;
   - gate item 5, its power check, and that the wedge and the inspection were explored;
@@ -1165,6 +1173,10 @@ a generated or fitted model.
   - the POMDP policy inspects while an agent is still in the hall (seeds 0-39), and QMDP never
     inspects (seeds 0-1999);
   - gate items 1-4 on seeds 0-1999 through the real loop;
+  - review fixes: the recovery baseline's shakes all meet a jammed door and its later pulls a
+    free one, and QMDP's do not; a composition binds the services and the track to the same
+    tables; `pomdp_services("untrained")` is refused; the untrained policy on the true belief
+    acts differently from the matched pair;
   - opt-in: Julia regenerates all five artifacts byte for byte.
 - **`tests/test_domain_cooperative_grid_wedge_po.py` (new, 6 tests):** `validate_domain` has no
   FAIL; the twin by overrides under both V1 policies on a free and a jammed seed; the declared
@@ -1174,17 +1186,17 @@ a generated or fitted model.
 
 | Command | Result |
 |---|---|
-| `python -B -m unittest discover -s tests -t .` | `Ran 1202 tests ... OK (skipped=5)` |
+| `python -B -m unittest discover -s tests -t .` | `Ran 1207 tests ... OK (skipped=5)` |
 | `ruff check shared runtime app kit domains maaos pomdp` | clean |
 | `mypy` | `Success: no issues found in 82 source files` |
 | `validate-domain` for `cooperative_grid_wedge_po`, `box_push`, `cooperative_grid`, `cooperative_grid_po` | 28 PASS, 0 FAIL each |
 | Both demos, headless | byte-identical |
 | `python -B -m tests.t7_evaluation --seeds 2000` | the tables above |
 | `MAAOS_JULIA_BIN=... python -B -m tests.t7_design` | the design table above; the rule selects the committed configuration |
-| `MAAOS_JULIA=1 MAAOS_JULIA_BIN=... python -B -m unittest tests.test_t7_coopgrid_wedge_po` | `Ran 32 tests ... OK`; five artifacts byte for byte |
+| `MAAOS_JULIA=1 MAAOS_JULIA_BIN=... python -B -m unittest tests.test_t7_coopgrid_wedge_po` | `Ran 37 tests ... OK`; five artifacts byte for byte |
 | `git diff origin/main --stat` over `runtime shared pomdp kit app domain symbolic nl julia`, the three existing domain packages, `grid_env.py`, `grid_env_po.py` and the T5/T6 tests | empty |
 
-The pin went from 1164 to 1202.
+The pin went from 1164 to 1207 (1202 in the first commit, 1207 after the review fixes).
 
 ### Differences from the approved plan
 
@@ -1199,6 +1211,62 @@ The pin went from 1164 to 1202.
   count is keyed on the pre-state world key, and the first pull changes it by wedging the door.
   The same pull is recorded as `PARTIAL_EXECUTION`, because the world changed (ADR T7, "Limits").
 
+### T7 review fixes — 2026-12-14 (same branch, before merge)
+
+A code review of the first T7 commit (ab590c8) found two defects. Both were reproduced before
+anything was changed. No measured number of the gate changed.
+
+**1. The recovery baseline of gate item 3 is timed by the hidden state.** The first commit called
+twin + `advisory_two_track` "the hand-written recovery" and did not say that it is not blind.
+
+- The V1 loop counts failures per (pre-state world key, call). The world key is
+  `State.canonical()`, which holds the jam and the wedge.
+- After three failed pulls on the wedged door the loop asks `recover`, which advises a shake.
+  While the door stays wedged the key is unchanged, the count stays at three, and the loop shakes
+  again. When a shake frees the door the key changes, the count is zero, and the loop pulls.
+- `python -B -m tests.t7_evaluation --seeds 2000` now prints the timing against the hidden jam:
+
+| Condition | Shakes | of them on a jammed door | Pulls after the first shake | of them on a free door |
+|---|---|---|---|---|
+| POMDP (true model) | 2478 | 2110 | 2240 | 1293 |
+| QMDP | 4706 | 2000 | 3070 | 2208 |
+| POMDP (untrained numbers) | 7442 | 7428 | 17816 | 854 |
+| twin + `advisory_two_track` | 9840 | 9840 | 1103 | 1103 |
+
+**Fix:** the record, ADR T7 ("Limits"), the package README and the docstrings now say so.
+`tests/t7_evaluation.py::shake_timing` measures it and a test pins it. No behaviour changed.
+
+**2. The untrained condition could be composed half-way, and nothing reported it.**
+`pomdp_services("untrained")` without `belief_track("untrained")` ran the untrained policy on the
+true model's belief, with the trace stamped `coopgrid-wedge-po-untrained.r1`. On seeds 0-299, 3
+episodes ended at the budget against 38 for the full condition, and 138 episodes made different
+calls, with 0 faults and 0 discrepancies. The evaluation harness composed the condition
+correctly, so no recorded number was affected. **Fix:**
+`domains/cooperative_grid_wedge_po::composition(planner)` returns the services and the track
+together, bound to the same tables. `pomdp_services("untrained")` raises `ValueError`, and
+`belief_track()` no longer takes a model name.
+
+**Consequence for the experiments (owner's call).**
+
+- The gate G-D verdict is unchanged as defined: item 3 names twin + `advisory_two_track`, and
+  its measured value did not change.
+- Item 3 does **not** show that the POMDP planner beats a blind hand-written recovery. The true
+  state times the baseline's shakes, which helps the baseline. The V1 rule also makes it pull
+  four times before the first shake, which hurts it.
+- Hiding the jam and the wedge from the world key is not the answer. The V1 count then never
+  resets and the loop shakes until the budget ends: all 83 episodes that start jammed among
+  seeds 0-199 end `BUDGET_EXHAUSTED` (throwaway check, not committed).
+- **Proposed for T8:** a blind scripted baseline through the real loop, for example "after a
+  failed pull, shake k times, then pull", next to the tabular baseline. The planning prototype
+  gave such a script (k = 1) 0.844 on the tables against 1.376 for the POMDP policy; that run is
+  not committed and did not go through the loop.
+- The same counter times twin + `advisory_two_track` on CoopGrid-Jam-PO (T5, T6). There all 1115
+  pulls made after the first shake met a free door, and 1405 of 1487 shakes met a jammed door
+  (seeds 0-1999, throwaway check over `tests.t6_evaluation`). No item of G-W3 or G1 depends on
+  that condition; its row in the T6 table is descriptive.
+- **Proposed for T8:** a guard in `pomdp/` that refuses a belief computed on other tables than
+  the services'. T7 does not change `pomdp/`, and T8 composes one model per fitted parameter set.
+
 ### Debt and next step
 
 **Debt.** No new debt. DEBT-T6-TRACE (the fitter needs the observation and belief logs) is due in
@@ -1206,7 +1274,9 @@ T8. DEBT-T4-CI is unchanged.
 
 **Notes for T8.** QMDP cannot be the planner for learning curves on this domain, because it
 never inspects: each fitted model needs a NativeSARSOP solve (opt-in Julia, about 5 s), and the
-recorded curves are committed. Conditions without an LLM use about 2000 paired seeds.
+recorded curves are committed. Conditions without an LLM use about 2000 paired seeds. The two
+proposals of "T7 review fixes" (a blind scripted baseline; a tables guard in `pomdp/`) are for
+the T8 plan.
 
 **Next:** T8, the fitter, the tabular baseline and the learning curves on CoopGrid-Wedge-PO. It
 gets its own plan and needs the owner's go.

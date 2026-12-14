@@ -15,7 +15,7 @@ opens it with probability 9/10. The only reading is `Inspect(agent, door)`, allo
 | `model.py` | The optimistic twin: exactly the nominal relaxation of the true model (checked in `tests/test_t7_coopgrid_wedge_po.py`); `Inspect` only from the hall with the door closed, no symbolic effect |
 | `observation.py` | The encoder between calls/observations and the compiled tables' action and observation names; the `indicator` channel is read only after a successful `Inspect` |
 | `environment.py` | The adapter over the seeded backend `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; the only backend door; `observe()` returns the public `Observation` |
-| `__init__.py` | `DOMAIN` (belief track + POMDP planner over the true model), the baseline factories, and recovery advice that shakes the door after a failed pull (used by the twin baseline) |
+| `__init__.py` | `DOMAIN` (belief track + POMDP planner over the true model), `composition(planner)` (the services and the track of one condition, bound to the same tables), the twin factories, and recovery advice that shakes the door after a failed pull (used by the twin baseline) |
 | `artifacts/` | The true model `coopgrid-wedge-po.r1` (`true_model.json`), its compiled tables, the tables of the untrained model (every parameter at its Beta(1,1) prior mean, `coopgrid-wedge-po-untrained.r1`), and the NativeSARSOP policies of both |
 
 The declared runtime is the POMDP one, as in `cooperative_grid_po`. The model is the TRUE model.
@@ -24,15 +24,21 @@ Inject the belief-aware policy:
 ```python
 from app.assembly import assemble_loop
 from runtime.policies import BeliefAwarePolicy
-from domains.cooperative_grid_wedge_po import (DOMAIN, belief_track, pomdp_services,
-                                                twin_services, twin_track)
+from domains.cooperative_grid_wedge_po import (DOMAIN, composition, twin_services,
+                                                twin_track)
 
 assemble_loop(DOMAIN, policy=BeliefAwarePolicy())                                  # POMDP
-assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), domain=pomdp_services("qmdp"))   # QMDP
-assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), domain=pomdp_services("untrained"),
-              symbolic_track=belief_track("untrained"))                            # untrained
+assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), **composition("qmdp"))           # QMDP
+assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), **composition("untrained"))      # untrained
 assemble_loop(DOMAIN, domain=twin_services(), symbolic_track=twin_track())          # the twin
 ```
+
+- `composition(planner)` returns the services and the track together, because a policy and its
+  belief update must read the same tables. Call it once per loop: a track holds one episode's
+  belief. `pomdp_services("untrained")` alone is refused.
+- The twin under `advisory_two_track` is **not a blind baseline**. The V1 loop counts failures
+  per (authoritative state, call), and that state holds the hidden jam and wedge, so the loop
+  shakes exactly until the door is free and then pulls (ADR T7, "Limits").
 
 The paired baselines: `python -B -m tests.t7_evaluation --seeds 2000`.
 

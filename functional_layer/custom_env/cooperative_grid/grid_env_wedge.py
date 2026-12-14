@@ -19,8 +19,10 @@ used either) and adds the uncertainty of CoopGrid-Wedge-PO, drawn from one
   `inspect_accuracy` (as the rattle of `grid_env_po.py` does); every other step reports `none`.
 
 Everything else, including geometry, routing, the one-cell corridor and termination, is the
-wrapped backend's. `door_wedged` (and `snapshot().door_jammed`) are privileged: for the
-frequency check and the evaluation only, never in the reading.
+wrapped backend's. `door_wedged` (and `snapshot().door_jammed`) are privileged and never in the
+reading. The domain adapter copies them into the authoritative `State`, where the public
+observation hides them; the V1 loop's own bookkeeping still keys on that state (ADR
+`docs/decisions/T7_COOPGRID_WEDGE_PO.md`, "Limits").
 """
 from __future__ import annotations
 

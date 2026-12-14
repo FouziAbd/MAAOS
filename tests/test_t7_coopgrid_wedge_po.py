@@ -30,8 +30,10 @@ from app.assembly import assemble_loop
 from domains.cooperative_grid_wedge_po import (
     ARTIFACTS,
     DOMAIN,
+    UNTRAINED_VERSION,
     belief_track,
     binding,
+    composition,
     pomdp_services,
     qmdp_policy,
     solved_policy,
@@ -547,11 +549,67 @@ class TestGateGD(unittest.TestCase):
         self.assertLessEqual(abs(mean - value), 3 * se,
                              f"mean {mean:.4f}, se {se:.4f}, value_b0 {value:.4f}")
 
-    def test_an_unknown_planner_or_model_name_is_refused(self):
+    def test_an_unknown_planner_name_is_refused(self):
         with self.assertRaises(ValueError):
             pomdp_services("mdp")                                     # type: ignore[arg-type]
         with self.assertRaises(ValueError):
-            belief_track("fitted")                                    # type: ignore[arg-type]
+            composition("fitted")                                     # type: ignore[arg-type]
+
+    def test_the_recovery_baseline_of_item_3_is_timed_by_the_hidden_state(self):
+        """T7 review: twin + advisory is NOT a blind heuristic. The V1 failure counter is keyed
+        on the authoritative world key, which holds the jam and the wedge: while the door stays
+        jammed the count stays at the threshold and the loop shakes again, and when a shake frees
+        the door the key changes and the loop pulls. So every shake meets a jammed door and every
+        pull after the first shake a free one. A blind planner (QMDP) cannot do that."""
+        shakes, on_jam, pulls, on_free = t7_evaluation.shake_timing(
+            _episodes("twin+advisory_two_track", GATE_SEEDS))
+        self.assertGreater(shakes, 0)
+        self.assertEqual(on_jam, shakes)
+        self.assertGreater(pulls, 0)
+        self.assertEqual(on_free, pulls)
+        shakes, on_jam, pulls, on_free = t7_evaluation.shake_timing(
+            _episodes("qmdp+belief_aware", GATE_SEEDS))
+        self.assertLess(on_jam, shakes)
+        self.assertLess(on_free, pulls)
+
+
+# ── T7 review: a condition's policy and belief update read the same tables ────────────────
+class TestTheConditionsAreMatchedPairs(unittest.TestCase):
+    def test_a_composition_binds_the_services_and_the_track_to_the_same_tables(self):
+        true_version = true_model().model_version
+        for planner, tables, version in (("pomdp", true_tables(), true_version),
+                                         ("qmdp", true_tables(), true_version),
+                                         ("untrained", untrained_tables(), UNTRAINED_VERSION)):
+            with self.subTest(planner=planner):
+                parts = composition(planner)
+                self.assertEqual(set(parts), {"domain", "symbolic_track"})
+                self.assertIs(parts["domain"].binding.tables, tables)
+                self.assertIs(parts["symbolic_track"].binding.tables, tables)
+                self.assertEqual(parts["domain"].model_version, version)
+
+    def test_the_declared_track_updates_on_the_true_tables(self):
+        self.assertIs(belief_track().binding.tables, true_tables())
+        self.assertIs(pomdp_services().binding.tables, true_tables())
+        self.assertIs(pomdp_services("qmdp").binding.tables, true_tables())
+
+    def test_the_untrained_planner_is_not_offered_without_its_belief_update(self):
+        with self.assertRaisesRegex(ValueError, "composition"):
+            pomdp_services("untrained")                               # type: ignore[arg-type]
+
+    def test_why_the_pair_matters_the_untrained_policy_on_the_true_belief_acts_differently(self):
+        """The defect the review found: overriding only the services ran the untrained policy on
+        the TRUE model's belief, with no fault and no discrepancy to report it."""
+        def calls(seed, **overrides):
+            episode = assemble_loop(DOMAIN, policy=BeliefAwarePolicy(),
+                                    environment=make_environment(seed=seed), **overrides).run()
+            self.assertEqual(episode.discrepancies, ())
+            return [str(e.selected_call) for e in episode.history.entries
+                    if e.execution is not None]
+        # a track holds one episode's belief, so every loop gets a fresh composition
+        differ = sum(calls(seed, **composition("untrained"))
+                     != calls(seed, domain=composition("untrained")["domain"])
+                     for seed in range(20))
+        self.assertGreater(differ, 0)
 
 
 @unittest.skipUnless(os.environ.get("MAAOS_JULIA") == "1",

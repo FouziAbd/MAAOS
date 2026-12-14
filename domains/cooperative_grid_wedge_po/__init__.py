@@ -17,15 +17,18 @@ The declared runtime is the POMDP one, as in `cooperative_grid_po`:
 
     assemble_loop(DOMAIN, policy=BeliefAwarePolicy())
 
-The baselines:
+The baselines. `composition(...)` returns the services AND the track of one condition, bound
+to the same tables, as the keyword arguments of `assemble_loop`:
 
-    pomdp_services("qmdp")                        QMDP over the true tables (never inspects)
-    pomdp_services("untrained") + belief_track("untrained")
-                                                  the same IR with every parameter at its prior
+    **composition("qmdp")                         QMDP over the true tables (never inspects)
+    **composition("untrained")                    the same IR with every parameter at its prior
                                                   mean (`coopgrid-wedge-po-untrained.r1`): its
                                                   own solved policy AND its own belief update
     twin_services() + twin_track()                the deterministic twin (`kit.bfs_plan`), with
-                                                  `recover` under `advisory_two_track`
+                                                  `recover` under `advisory_two_track`. NOT a
+                                                  blind baseline: the V1 failure counter is keyed
+                                                  on the authoritative world key, which holds the
+                                                  hidden jam and wedge (ADR T7, "Limits")
 
 Artifacts are read lazily, on the first factory call. This is the one module of the package that
 may import `app`, `pomdp` and the sibling `environment`.
@@ -35,7 +38,7 @@ from __future__ import annotations
 import functools
 import json
 import pathlib
-from typing import Any, Dict, Literal
+from typing import Any, Dict, Literal, TypedDict
 
 from app.domain_package import DomainExamples, DomainPackage
 from kit import DefaultProposalComparator, DerivedDomainServices, ProjectionTrack
@@ -76,7 +79,8 @@ EXAMPLES = DomainExamples(
 def recover(discrepancy: ExecutionDiscrepancy[Call]) -> tuple[Call, ...]:
     """After `CooperateOpen` has failed, advise its handle_left agent to shake the door. Advice
     only: it passes the same gates and executor as any call. (The twin baseline's hand-written
-    heuristic; the POMDP planner chooses to inspect and shake by itself.)"""
+    advice; the POMDP planner chooses to inspect and shake by itself. WHEN the V1 loop asks for
+    it is decided by its failure counter over the authoritative state, hidden facts included.)"""
     failed = discrepancy.call
     if failed.op is Op.COOPERATE_OPEN:
         return (Call(Op.CLEAR_JAM, failed.agent, failed.target, place=HANDLE_LEFT),)
@@ -146,29 +150,55 @@ def twin_track() -> ProjectionTrack[State, SymbolicState]:
     return ProjectionTrack(MODEL.project)
 
 
-def belief_track(model: Literal["true", "untrained"] = "true"
-                 ) -> BeliefTrack[State, SymbolicState, Call, Observation]:
-    if model == "true":
-        return BeliefTrack(binding(), MODEL.project)
-    if model == "untrained":
-        return BeliefTrack(binding(untrained_tables()), MODEL.project)
-    raise ValueError(f"no model named {model!r}; known: 'true', 'untrained'")
+def belief_track() -> BeliefTrack[State, SymbolicState, Call, Observation]:
+    """The belief over the TRUE tables (the declared track). The untrained model's belief comes
+    only together with its policy: `composition("untrained")`."""
+    return BeliefTrack(binding(), MODEL.project)
 
 
-def pomdp_services(planner: Literal["pomdp", "qmdp", "untrained"] = "pomdp", *,
-                   low_likelihood: float = 0.0
+def pomdp_services(planner: Literal["pomdp", "qmdp"] = "pomdp", *, low_likelihood: float = 0.0
                    ) -> PomdpServices[State, SymbolicState, Call, Observation]:
+    """A planner over the TRUE tables, which is what the declared `belief_track()` updates on.
+    The untrained planner is not offered here: with the declared track it would plan on the true
+    model's belief, a different experiment, and nothing would report it."""
     chooser: BeliefPlanner
     if planner == "pomdp":
-        chooser, tables, version = solved_policy(), true_tables(), true_model().model_version
+        chooser = solved_policy()
     elif planner == "qmdp":
-        chooser, tables, version = qmdp_policy(), true_tables(), true_model().model_version
+        chooser = qmdp_policy()
     elif planner == "untrained":
-        chooser, tables, version = untrained_policy(), untrained_tables(), UNTRAINED_VERSION
+        raise ValueError("the untrained planner needs its own belief update: use "
+                         "composition('untrained'), which returns the services and the track")
     else:
+        raise ValueError(f"no planner named {planner!r}; known: 'pomdp', 'qmdp'")
+    return PomdpServices(twin_services(), binding(), chooser,
+                         model_version=true_model().model_version, low_likelihood=low_likelihood)
+
+
+class Composition(TypedDict):
+    """The services and the track of ONE condition: the two `assemble_loop` overrides that must
+    change together, because the policy and the belief update must read the same tables."""
+    domain: PomdpServices[State, SymbolicState, Call, Observation]
+    symbolic_track: BeliefTrack[State, SymbolicState, Call, Observation]
+
+
+def composition(planner: Literal["pomdp", "qmdp", "untrained"] = "pomdp", *,
+                low_likelihood: float = 0.0) -> Composition:
+    """`assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), **composition(planner))`.
+
+    "pomdp" and "qmdp" plan and update on the true tables. "untrained" plans with the untrained
+    model's own solved policy and updates the belief with the untrained tables; the two share one
+    binding, so they cannot drift apart."""
+    if planner == "untrained":
+        bound = binding(untrained_tables())
+        return Composition(
+            domain=PomdpServices(twin_services(), bound, untrained_policy(),
+                                 model_version=UNTRAINED_VERSION, low_likelihood=low_likelihood),
+            symbolic_track=BeliefTrack(bound, MODEL.project))
+    if planner not in ("pomdp", "qmdp"):
         raise ValueError(f"no planner named {planner!r}; known: 'pomdp', 'qmdp', 'untrained'")
-    return PomdpServices(twin_services(), binding(tables), chooser,
-                         model_version=version, low_likelihood=low_likelihood)
+    return Composition(domain=pomdp_services(planner, low_likelihood=low_likelihood),
+                       symbolic_track=belief_track())
 
 
 DOMAIN: DomainPackage[State, BeliefState[SymbolicState], Call, Task, AdvisoryProposal] = DomainPackage(
@@ -184,6 +214,6 @@ DOMAIN: DomainPackage[State, BeliefState[SymbolicState], Call, Task, AdvisoryPro
     examples=EXAMPLES,
 )
 
-__all__ = ["ARTIFACTS", "DOMAIN", "EXAMPLES", "TASKS", "UNTRAINED_VERSION", "belief_track",
-           "binding", "pomdp_services", "qmdp_policy", "recover", "solved_policy", "true_model",
+__all__ = ["ARTIFACTS", "Composition", "DOMAIN", "EXAMPLES", "TASKS", "UNTRAINED_VERSION",
+           "belief_track", "binding", "composition", "pomdp_services", "qmdp_policy", "recover", "solved_policy", "true_model",
            "true_tables", "twin_services", "twin_track", "untrained_policy", "untrained_tables"]

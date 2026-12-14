@@ -109,8 +109,10 @@ The "untrained" model is the same IR with every parameter value removed, so each
 its prior mean 1/2 (`coopgrid-wedge-po-untrained.r1`). Its tables and its own NativeSARSOP policy
 are committed (`untrained_tables.json`, `untrained_pomdp_policy.json`), so the comparison "true
 numbers against untrained numbers" runs offline. The condition uses the untrained tables for the
-policy **and** for the belief update: `pomdp_services("untrained")` with
-`belief_track("untrained")`.
+policy **and** for the belief update. `composition("untrained")` returns the services and the
+track together, bound to the same tables; `pomdp_services("untrained")` alone is refused (review
+fix, 2026-12-14: with the declared track it ran the untrained policy on the true model's belief,
+and nothing reported it).
 
 This is the zero-data end of the learning curves of the next phase.
 
@@ -125,12 +127,32 @@ This is the zero-data end of the learning curves of the next phase.
 - **The step budget.** With the default budget of 50 executive calls, 13 of 2000 POMDP episodes
   end `BUDGET_EXHAUSTED` (a wedge that needs many shakes). The return counts what was earned up
   to the budget, for every condition alike.
-- **The twin baselines read privileged result data, as in T5.** The wedge is part of
-  `State.canonical()`. So a pull that wedges the door is a failure with a changed world
-  (`PARTIAL_EXECUTION`, which the kit requires when the world changed), and the V1 three-strike
-  counter, keyed on the pre-state world key, halts `symbolic_primary` after four failed pulls,
-  not three. The belief path reads none of this: the belief track receives only the call, the
-  typed outcome and the public observation.
+- **The twin + `advisory_two_track` baseline is timed by the hidden state. It is not a blind
+  heuristic** (found in review, 2026-12-14). The V1 loop counts failures per (pre-state world
+  key, call), and the world key is `State.canonical()`, which holds the jam and the wedge.
+  - After three failed pulls on the wedged door the loop asks `recover`, which advises a shake.
+    While the door stays wedged the key is unchanged, the count stays at three, and the loop
+    shakes again. When a shake frees the door the key changes, the count is zero, and the loop
+    pulls.
+  - Measured on seeds 0-1999: all 9840 of its shakes met a jammed door, and all 1103 pulls made
+    after the first shake met a free door. QMDP, which is blind, shook a jammed door in 2000 of
+    4706 shakes.
+  - So gate item 3 compares the POMDP planner with the V1 runtime's own rule plus scripted
+    advice, where the true state times the shakes. It does **not** show a margin over a blind
+    hand-written script; none was run through the loop in this phase.
+  - Hiding the jam and the wedge from the world key does not give a fair blind baseline with the
+    V1 rule: the count then never resets, and the loop shakes until the budget ends (throwaway
+    check, seeds 0-199: all 83 episodes that start jammed end `BUDGET_EXHAUSTED`). A blind
+    baseline needs a script of its own, for example "after a failed pull, shake k times, then
+    pull". That is proposed for T8.
+  - The same counter times the twin + advisory condition on CoopGrid-Jam-PO (T5, T6): there all
+    1115 pulls made after the first shake met a free door (seeds 0-1999, throwaway check).
+- **Other privileged result data in the twin baselines, as in T5.** A pull that wedges the door
+  is a failure with a changed world (`PARTIAL_EXECUTION`, which the kit requires when the world
+  changed), and `symbolic_primary` halts after four failed pulls, not three, because the first
+  pull changes the pre-state key.
+- **The belief path reads none of this.** The belief track receives only the call, the typed
+  outcome and the public observation (gate item 6).
 - **`Inspect` from the hall only** is a property of this designed domain, not a claim about doors.
 - **The V1 policies on the declared POMDP composition** (what `validate-domain` DK070 runs) keep
   their three-strike rule, as recorded for T6.
