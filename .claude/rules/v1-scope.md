@@ -60,7 +60,9 @@ partial-observation belief reconciliation and calibrated uncertainty is lifted *
 - (b) the new thesis packages: `pomdp/` (DBN view, table compiler, reference evaluator, belief
   update, policy replay; stdlib + `shared` only), `julia/` (the pinned Julia project and the
   opt-in juliacall bridge, outside the guarded packages like the dspy live seam),
-  `domains/cooperative_grid_po/` and `domains/box_push_po_lite/`;
+  `domains/cooperative_grid_po/`, `domains/cooperative_grid_wedge_po/` (the harder door domain;
+  project owner, 2026-12-14, ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`) and
+  `domains/box_push_po_lite/`;
 - (c) runtime seams for those domains, added as opt-in paths that V1 domains do not take
   (belief-holding track, planner behind `DomainServices.plan`, an optional `observe()` path, a
   likelihood-based discrepancy in the monitor, a belief-aware failure policy registered next to
@@ -70,5 +72,5 @@ Still forbidden: behavior changes to `domain/`, `symbolic/`, `nl/`, `domains/box
 `domains/cooperative_grid`, the V1 runner and the frozen demos; default tests that need Julia,
 juliacall, Ollama or any network (solved policies ship as committed artifacts replayed in pure
 Python; regeneration is opt-in); temporal/duration models, concurrent executive execution,
-VLM input, and any semantics beyond what the two named domains need (supervisor P7 and the
+VLM input, and any semantics beyond what the named thesis domains need (supervisor P7 and the
 extension packages X1-X11 stay future work).

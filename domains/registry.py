@@ -18,11 +18,13 @@ from app.domain_package import DomainPackage
 from domains.box_push import DOMAIN as _BOX_PUSH
 from domains.cooperative_grid import DOMAIN as _COOPERATIVE_GRID
 from domains.cooperative_grid_po import DOMAIN as _COOPERATIVE_GRID_PO
+from domains.cooperative_grid_wedge_po import DOMAIN as _COOPERATIVE_GRID_WEDGE_PO
 
 REGISTRY: Mapping[str, DomainPackage[Any, Any, Any, Any, Any]] = MappingProxyType({
     "box_push": _BOX_PUSH,
     "cooperative_grid": _COOPERATIVE_GRID,
     "cooperative_grid_po": _COOPERATIVE_GRID_PO,
+    "cooperative_grid_wedge_po": _COOPERATIVE_GRID_WEDGE_PO,
 })
 
 __all__ = ["REGISTRY"]
