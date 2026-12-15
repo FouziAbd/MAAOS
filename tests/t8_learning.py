@@ -35,6 +35,7 @@ timing. The file has a fixed key order and no timestamps, host names, paths or d
 
     python -B -m tests.t8_learning                     offline: the committed curves and gate
     python -B -m tests.t8_learning --regenerate WORKDIR [--out DIR] [--workers K] [--julia BIN]
+    python -B -m tests.t8_learning --on-policy [...]   the same over stage B (`tests/t8_on_policy.py`)
 """
 from __future__ import annotations
 
@@ -375,10 +376,11 @@ def interval(values: Sequence[float]) -> Dict[str, Any]:
     return {"mean": statistics.fmean(values), "ci": [lo, hi]}
 
 
-def reference_records(references: Dict[str, List[Row]]) -> Dict[str, Dict[str, Any]]:
+def reference_records(references: Dict[str, List[Row]], names: Sequence[str] = REFERENCES
+                      ) -> Dict[str, Dict[str, Any]]:
     true = [r[0] for r in references[REFERENCE]]
     out = {}
-    for name in REFERENCES:
+    for name in names:
         rows = references[name]
         returns = [r[0] for r in rows]
         lo, hi = bootstrap_ci(returns)
@@ -659,7 +661,12 @@ def main(argv: Sequence[str] | None = None, out: Callable[[str], object] = print
                                       "instead of docs/thesis/results/t8/")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--julia", default=os.environ.get("MAAOS_JULIA_BIN", "julia"))
+    parser.add_argument("--on-policy", action="store_true",
+                        help="stage B (tests/t8_on_policy.py): on_policy_curves.json and the 7 "
+                             "stream-0 policies instead of stage A")
     args = parser.parse_args(argv)
+    if args.on_policy:
+        return _on_policy(parser, args, out)
     if args.regenerate is None:
         if args.out is not None:
             parser.error("--out needs --regenerate")
@@ -670,6 +677,25 @@ def main(argv: Sequence[str] | None = None, out: Callable[[str], object] = print
     document = regenerate(pathlib.Path(args.regenerate).resolve(), target.resolve(),
                           args.workers, args.julia, log=lambda s: print(s, file=sys.stderr))
     for line in report(document):
+        out(line)
+    return 0
+
+
+def _on_policy(parser: argparse.ArgumentParser, args: argparse.Namespace,
+               out: Callable[[str], object]) -> int:
+    """`--on-policy`: the same CLI over stage B (`tests/t8_on_policy.py`)."""
+    from tests import t8_on_policy
+    if args.regenerate is None:
+        if args.out is not None:
+            parser.error("--out needs --regenerate")
+        for line in t8_on_policy.report(t8_on_policy.load()):
+            out(line)
+        return 0
+    target = pathlib.Path(args.out) if args.out else t8_on_policy.RESULTS
+    document = t8_on_policy.regenerate(pathlib.Path(args.regenerate).resolve(), target.resolve(),
+                                       args.workers, args.julia,
+                                       log=lambda s: print(s, file=sys.stderr))
+    for line in t8_on_policy.report(document):
         out(line)
     return 0
 

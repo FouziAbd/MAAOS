@@ -18,7 +18,8 @@ Default suite, offline, no Julia, from the committed file and the seeds:
 7. the curves, fit − true and fit − tabular with their intervals, recomputed from the points;
 8. gate items 3, 4 and 5 recomputed from the points, with the verdict as measured;
 9. the references equal T7's recorded returns;
-10. the solver setting is recorded and `julia/solve_tables.jl` is unchanged;
+10. the solver setting is recorded and `julia/solve_tables.jl` is unchanged; `solve_many.jl`
+    holds the live-belief rule (decision 6, amendment 1) and no committed policy was stopped;
 11. the offline CLI prints the gate lines.
 
 Opt-in: `MAAOS_JULIA=1` (and `MAAOS_JULIA_BIN`): `solve_many.jl` re-solves the 14 dataset-0
@@ -334,6 +335,26 @@ class TestTheSolverSetting(unittest.TestCase):
         single = (REPO / "julia" / "solve_tables.jl").read_bytes()
         self.assertNotIn(b"prunethresh", single)
         self.assertEqual(sha256(single), SOLVE_TABLES_SHA256)
+
+    def test_solve_many_has_the_live_belief_rule(self):
+        """ADR T8, decision 6, amendment 1: the solver's own loop, written out, with the rule."""
+        many = (REPO / "julia" / "solve_many.jl").read_text(encoding="utf-8")
+        self.assertIn("const MAX_LIVE_BELIEFS = 2000", many)
+        self.assertIn("live(tree) = length(tree.b_pruned) - sum(tree.b_pruned)", many)
+        self.assertIn("while iter <= solver.max_steps && NativeSARSOP.root_diff(tree) > "
+                      "solver.precision &&\n          live(tree) <= MAX_LIVE_BELIEFS", many)
+        for call in ("NativeSARSOP.SARSOPTree(solver, m)", "NativeSARSOP.sample!(solver, tree)",
+                     "NativeSARSOP.backup!(tree)", "NativeSARSOP.prune!(solver, tree)",
+                     'rule="live_beliefs"'):
+            self.assertIn(call, many)
+        self.assertNotIn("solve(budgeted_solver(), m)", many)
+
+    def test_no_committed_stage_a_policy_was_stopped(self):
+        """The rule does not fire in stage A: no committed dataset-0 policy has a `stopped` key."""
+        paths = sorted((RESULTS / "policies").iterdir())
+        self.assertEqual(len(paths), 14)
+        for path in paths:
+            self.assertNotIn("stopped", json.loads(path.read_text(encoding="utf-8")), path.name)
 
 
 # ── 11. the offline CLI ────────────────────────────────────────────────────────────────────

@@ -75,6 +75,23 @@ opt-in check is `MAAOS_JULIA=1 ... python -B -m unittest tests.test_t5_coopgrid_
   the script stops with an error if the two solves differ. The policy's `solver` block records
   `"prunethresh": "Inf"` (JSON has no `Inf`). `solve_tables.jl` and the committed T5-T7
   artifacts are not changed (DEBT-T8-PRUNING).
+- The stopping rule (ADR T8, decision 6, amendment 1): the script runs NativeSARSOP's own
+  iteration of `POMDPTools.solve_info` (`sample!`, `backup!`, `prune!`), written out, without the
+  wall-clock condition and the verbose output, and stops before an iteration when the search tree
+  holds more than `MAX_LIVE_BELIEFS = 2000` live (unpruned) belief nodes, the "# Beliefs" count of
+  the solver's own log. The other conditions are unchanged (500 steps, a root gap of at most
+  1e-6); the policy is built from the tree as `solve_info` builds it. A solve counts as stopped
+  only when the rule ended the loop: the step cap and the precision condition still held and the
+  tree was above the limit (a solve that ran its 500 steps or converged is not stopped, whatever
+  its live count).
+- Only a policy whose solve the rule stopped carries one more top-level key after `solver`:
+  `stopped` = `rule` (`"live_beliefs"`), `limit`, `live_beliefs`, `iterations`, `lower` and
+  `upper` (the two bounds at the root). Every other policy is byte for byte what the script wrote
+  before the rule; the `solver` block does not change. The two solves of a model must also agree
+  on the stop record.
+- The loop calls functions NativeSARSOP 0.1.4 does not export (`SARSOPTree`, `root_diff`,
+  `sample!`, `backup!`, `prune!`) and reads `tree.b_pruned`, `tree.Γ`, `tree.V_lower` and
+  `tree.V_upper`; the Manifest pins the version (DEBT-T8-SOLVER-LOOP).
 
 ```bash
 ~/.local/opt/julia-1.10.13/bin/julia --project=julia julia/solve_many.jl DIR
@@ -86,3 +103,12 @@ The T8 learning curves (`docs/thesis/results/t8/`) are written by
 `MAAOS_JULIA=1 ... python -B -m unittest tests.test_t8_learning_curves` (the 14 dataset-0
 policies re-solved byte for byte) and, with `MAAOS_T8_FULL=1` as well, the whole regeneration
 byte for byte.
+
+Stage B (on-policy collection) is written by
+`python -B -m tests.t8_learning --on-policy --regenerate WORKDIR --julia ~/.local/opt/julia-1.10.13/bin/julia`
+(seven `solve_many.jl` calls, one per round, 140 models, about 4 minutes) into
+`docs/thesis/results/t8/on_policy_curves.json` and `docs/thesis/results/t8/on_policy_policies/`
+(the 7 stream-0 policies). Its opt-in checks are
+`MAAOS_JULIA=1 ... python -B -m unittest tests.test_t8_on_policy` (the 7 stream-0 policies
+re-solved byte for byte, and stream 19's first model stopped by the live-belief rule) and, with
+`MAAOS_T8_FULL=1` as well, the whole stage-B regeneration byte for byte.
