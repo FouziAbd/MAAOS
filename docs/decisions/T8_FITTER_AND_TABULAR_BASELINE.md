@@ -113,8 +113,11 @@ Version labels in T8: `coopgrid-wedge-po-fit-u-d{dd}-n{nnn}` for uniform-explora
 
 ### 5. The tabular baseline
 
-`pomdp/tabular.py::tabular_tables(structure, rewards, episodes, *, label) -> Tables` builds a
-**sparse count model** in the tables format, with exact `Fraction`s.
+`pomdp/tabular.py::tabular_tables(structure, rule, episodes, *, label) -> Tables` builds a
+**sparse count model** in the tables format, with exact `Fraction`s. `rule` is a `RewardRule`
+(the step reward, the goal reward, one skill amount per table action), built by
+`reward_rule(grounding)` from typed data (`GroundAction.skill`, `ProblemIR.rewards`); no action
+name is parsed.
 
 **Given** (from `structure`, compiled tables of the IR whose numbers are not read, and from the
 problem's `RewardModel`): the state, action and observation lists; which (state, action) rows
@@ -131,8 +134,22 @@ the terminal states; the discount; the reward rule (step, per-skill amount, goal
 unvisited (action, post-state) reads uniformly over all observations. `R[s][a]` follows the
 compiler's rule with the learned arrival probability.
 
-The tables' `model` block names the baseline, the label and a digest of the episodes, so
-`AlphaVectorPolicy.check` binds a policy to its data.
+**Details fixed while building it (2026-12-15):**
+
+- The records carry no no-op bit. A pre-state is counted under its executed copy, the executed
+  and the no-op copy of a state share the learned row, and successors are executed copies.
+- `structure` must be exact: the output of `pomdp.compile_tables`. Tables read back from JSON
+  hold floats and are refused, because the kept no-op rows and rewards would not be exact.
+- At least one episode is required. The initial distribution is learned, so with no episode
+  there is no model; the structure's initial support is not among the given facts.
+- Refused with `ValueError`: a state, action or observation name the lists do not contain; a
+  transition recorded on a no-op row; a reward rule over other actions.
+
+The tables' `model` block holds `baseline` (`maaos-tabular-count/1`), `label`, `episodes` (the
+count), `episodes_digest` (sha256 of the episodes in a canonical form) and `rewards` (the rule),
+so `AlphaVectorPolicy.check` binds a policy to its data. It holds nothing of `structure`: the
+true and the untrained model as `structure` give equal tables, `model` block included, which
+is the test that the structure's numbers are not read.
 
 This baseline is generous: it is told the state space, applicability and the rewards. It is
 not told that outcomes factor through five parameters.
@@ -186,6 +203,31 @@ A policy **passes** when no episode had a planner failure and
 `|mean − value_b0| ≤ 3 SE + 0.01`, over 2000 episodes with a fixed seed. The signed difference
 is reported. Every policy of the learning curves is audited before it is evaluated; a failed
 audit is a solver failure and is reported as one, never repaired by hand.
+
+The functions are `simulate_policy(tables, planner, *, episodes, max_calls, seed)` and
+`audit_policy(tables, policy, ...)`. A planner failure is a `ValueError` from `best_action`;
+it ends the episode, which keeps the return it had and counts in the mean. An episode is
+capped when it is not in a terminal state after `max_calls` calls.
+
+The rule has two sides because the two directions mean different things. A mean **below**
+`value_b0` is a policy that does not earn its own model's value: the vectors it needs are
+missing. A mean **above** `value_b0` is a solver that stopped before its lower bound was
+tight.
+
+Checked on 2026-12-15 (2000 episodes, seed 0):
+
+| Policy | Mean | SE | `value_b0` | Difference | Result |
+|---|---|---|---|---|---|
+| Committed true-model policy (T7) | 1.3691 | 0.0114 | 1.3701 | −0.0010 | passes |
+| Committed untrained policy (T7) | 1.3490 | 0.0094 | 1.3579 | −0.0089 | passes |
+| Forecast, broken policy 1, pinned settings | −0.3084 | 0.0068 | 1.3421 | −1.6505 | fails, 1995 planner failures |
+| Forecast, broken policy 2, pinned settings | −0.7866 | 0.0043 | 1.4853 | −2.2720 | fails, 2000 episodes capped |
+| The same two models, `prunethresh=Inf` | 1.3338, 1.4793 | 0.0108, 0.0074 | 1.3421, 1.4853 | −0.0084, −0.0060 | pass |
+
+All 18 forecast policies solved with `prunethresh=Inf` pass (structured fits and sparse count
+models). The three dense Dirichlet models of the rejected baseline (decision 5) fail upward,
+by +0.11 to +0.13: the solver hit its step cap. The forecast files are not committed; the
+first two rows are tests (`tests/test_t8_audit.py`).
 
 In the door domains applicability depends on observable facts only, so "applicable in the
 sampled state" is what the loop's validation gate computes.
@@ -259,9 +301,11 @@ Both learners read the same episodes.
 
 New: `pomdp/fit.py`, `pomdp/tabular.py`, `pomdp/simulate.py`, `julia/solve_many.jl`,
 `tests/t8_data.py`, `tests/t8_learning.py`, `tests/test_t8_fitter.py`,
-`tests/test_t8_learning_curves.py`, `docs/thesis/results/t8/`.
+`tests/test_t8_tabular.py`, `tests/test_t8_audit.py`, `tests/test_t8_learning_curves.py`,
+`docs/thesis/results/t8/`.
 
 Changed, additively: `pomdp/track.py`, `pomdp/services.py`, `pomdp/__init__.py`,
+`pomdp/reference.py` (one public method, `ReferenceModel.first_case`, which the fitter uses),
 `domains/cooperative_grid_wedge_po/__init__.py`.
 
 Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the three
