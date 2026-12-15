@@ -194,6 +194,47 @@ it does not skip one. The 280 models of stage A solve in one call in about 3 min
 and made the other worse (it then shook the door for the whole episode), because the pruned
 set is no longer a sound value function where the vectors are missing.
 
+**Amendment 1 (project owner, 2026-12-15): a stopping rule on live belief nodes.**
+`julia/solve_many.jl` runs NativeSARSOP's own iteration (`sample!`, `backup!`, `prune!`),
+written out in the script, with one more stopping condition: a solve stops before an iteration
+when its search tree holds more than **2,000 live (unpruned) belief nodes**. This is the
+belief count NativeSARSOP prints in its own log. The other two conditions are unchanged (500
+steps; a gap of at most 1e-6 at the root), and the policy is built from the tree as the
+solver's `solve` builds it.
+
+Why. The first stage-B run stopped on one model (stream 19, fitted on its first 10 on-policy
+episodes: a wedged door that almost never clears, no data on inspection). On that stream's
+models the lower bound is final by iteration 180, the upper bound closes slowly, and the tree
+grows: 12,278 live nodes at iteration 460, about a second per iteration, until the machine ran
+low on memory. The trace is the same with alpha pruning on and off. NativeSARSOP has no
+deterministic work limit besides the step cap.
+
+Measured before the rule was adopted (the reviewer's throwaway script, 2026-12-15):
+
+| Check | Result |
+|---|---|
+| The written-out loop without the rule, on the 280 stage-A models | every policy equal to the committed solve (alpha vectors and `value_b0`) |
+| Largest live-node count in any stage-A solve | 765 (median 174), so the rule does not fire in stage A |
+| The rule on stream 19's first two models | stops at iterations 243 and 278, in about 2 s and 1.5 GB |
+| The same two models with a limit of 5,000 | the same `value_b0` (0.916834 and 1.102221); the first equals the 500-step solve's |
+| The other 38 stage-B models solved in the first run | unchanged |
+
+What is recorded. A policy whose solve the rule stopped carries a top-level `stopped` record
+beside its `solver` block: the rule, the limit, the live nodes, the iterations done and the
+two bounds at the root. A policy that was not stopped is byte for byte what the script wrote
+before, so the stage-A files do not change; for those the limit is recorded in the script
+only. A stopped policy is a valid lower bound with a wider gap. It goes through the audit of
+decision 7 like every other policy.
+
+Cost. The loop calls functions that NativeSARSOP 0.1.4 does not export (`SARSOPTree`,
+`root_diff`, `sample!`, `backup!`, `prune!`) and reads `tree.b_pruned` and `tree.Γ`. The
+Manifest pins the version, and the opt-in byte-for-byte regeneration of stage A is the check
+that the loop is still the solver's (DEBT-T8-SOLVER-LOOP).
+
+*Rejected:* a wall-clock limit (the policy would depend on the machine); a lower step cap (122
+of the 280 stage-A solves end at the 500-step cap, so it would change stage A); skipping the
+model (a hole in the curve that depends on the machine's memory).
+
 ### 7. The policy audit
 
 `pomdp/simulate.py` simulates a `pomdp.BeliefPlanner` on **its own tables** with a seeded
@@ -342,6 +383,10 @@ Both learners read the same episodes.
   without pruning give the same returns, but the setting can drop needed vectors. Cleanup:
   re-solve them with the T8 setting when extension package X2 (the opt-in Julia CI job)
   regenerates artifacts.
+- **DEBT-T8-SOLVER-LOOP (new, decision 6, amendment 1).** `julia/solve_many.jl` writes out
+  NativeSARSOP's iteration and so depends on functions and fields that version 0.1.4 does not
+  export. Cleanup: at the next NativeSARSOP upgrade regenerate stage A byte for byte before
+  anything else; if the solver gains a deterministic work limit, use it and delete the loop.
 
 ## Code impact
 

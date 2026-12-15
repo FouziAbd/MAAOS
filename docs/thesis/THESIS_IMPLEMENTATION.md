@@ -157,6 +157,13 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 - **Who does what.** The phase is split into subtasks. Opus 5.5 implements the code and the
   tests of each subtask; Fable advises and reviews the code, and writes the ADR and this record.
 
+### Owner decision (2026-12-15, after the first stage-B run stopped)
+
+- **The batch solve gets a stopping rule on live belief nodes.** `julia/solve_many.jl` stops a
+  solve when its search tree holds more than 2,000 live belief nodes (ADR T8, decision 6,
+  amendment 1). Stage A must still regenerate byte for byte; then stage B is run on the same
+  branch.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
