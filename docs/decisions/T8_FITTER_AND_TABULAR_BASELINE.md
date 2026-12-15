@@ -1,0 +1,258 @@
+# ADR-T8 — The parameter fitter, the tabular baseline, the solver setting and the policy audit
+
+- Status: Proposed (accepted when the T8 pull request is merged)
+- Date: 2026-12-15
+- Scope: thesis phase T8, gate G-F (`docs/thesis/THESIS_IMPLEMENTATION.md`). Covered by the
+  "Thesis exception" (b) in `.claude/rules/v1-scope.md`, whose `pomdp/` list the project owner
+  extended on 2026-12-15 to name the parameter fitter, the tabular baseline model and the
+  policy audit.
+
+## Context
+
+Until T7 every POMDP condition planned on hand-written true numbers. T7 built a domain where
+numbers matter (CoopGrid-Wedge-PO: true model 1.365, the same structure with untrained numbers
+0.752, real loop, seeds 0-1999). T8 estimates the numbers from execution data and compares the
+result with a tabular model learned from the same data.
+
+Decisions that already bind this phase:
+
+- **LLM proposes, statistics decides** (`docs/thesis/HANDOFF.md`, decision 6): a fitter writes
+  the numbers.
+- **The fitter counts outcomes from the simulator's true state** (owner, 2026-12-14). Fitting
+  from observations only is a later ablation.
+- **The fitter and the tabular baseline come before generation** (owner, 2026-12-14).
+- Owner decisions of the T8 planning session (2026-12-15) are in the running record.
+
+A throwaway forecast before the phase (2026-12-15, not committed) found that the pinned solver
+settings return an unusable policy for some fitted models. Decision 6 and 7 below answer that.
+
+## Decisions
+
+### 1. The data record
+
+`pomdp/fit.py` defines the fitter's only input:
+
+```python
+Transition(pre: State, action: str, post: State, observation: str)
+Episode(initial: State, transitions: Tuple[Transition, ...])
+```
+
+- `State` is `pomdp.ground.State`: the true ground literals, **hidden ones included**. The
+  record is privileged; nothing in the runtime reads it.
+- `action` is the table action name (`pomdp.ground.GroundAction.name`); `observation` is the
+  table observation name (`pomdp.compile.observation_text`).
+- Only **executed** calls are transitions. A call that the validation gate rejects takes no
+  step and is not recorded.
+
+Records are built outside the runtime, by the evaluation harness (`tests/t8_data.py`), from
+what the loop already keeps: `TraceEntry.pre_state` and `TraceEntry.execution.post_state` (the
+privileged states) and `pomdp.BeliefTrack.log` (the action and observation names). The recorder
+checks that the two line up call by call and fails loudly when they do not. `TraceEntry` is not
+changed. This closes DEBT-T6-TRACE by decision.
+
+### 2. The counting rules
+
+`fit(domain, problem, episodes, *, version) -> FitResult` is generic over the IR. It uses the
+IR semantics of `pomdp.reference.ReferenceModel` and shares no code with a hand-written
+counter (the tests compare the two). Every `Bernoulli` whose `p` **names a parameter** is a
+counting rule; a `Bernoulli` with a rational constant and a `Deterministic` count nothing.
+
+| Where the Bernoulli stands | A trial | A success |
+|---|---|---|
+| `HiddenPrior(literal, p)` of the problem | every episode | `literal` holds in `Episode.initial` |
+| An `OutcomeCase` of a skill | every transition of that skill whose **first** matching case (on `pre`) is this one | `post` equals `apply(pre, action, then_label)` |
+| An `ObservationCase` of a channel | every transition of that skill whose first matching case of the channel (on `post`) is this one | the channel's symbol in the recorded observation is `then_label` |
+
+- **Pooling.** Counts are kept per parameter name and summed over every rule that names it
+  (`inspect_accuracy` stands in two cases).
+- **Unidentified samples.** When the two branches of an outcome Bernoulli give the same
+  post-state, the sample says nothing about `p`: it is not counted and is reported.
+- **Unexplained samples.** A transition the model gives probability 0 — a call that is not
+  applicable in `pre`, a post-state that no outcome of the matching case produces, an
+  observation name that no combination of the channels' symbols on `post` produces — is never
+  counted and never dropped silently: the report carries their number and the first few. With
+  the true structure there are none (gate item 1 checks 0). T10 uses them as evidence.
+- **The channel symbols** are read by matching the recorded observation name against the names
+  the model can produce on `post` (`ReferenceModel.symbols`, `visible`,
+  `pomdp.compile.observation_text`), not by parsing text.
+
+### 3. The value rule
+
+For a parameter with prior Beta(a, b), k successes and n trials:
+
+    value = (a + k) / (a + b + n)        # the posterior mean, an exact Fraction
+
+- It is always strictly inside (0, 1), which `ParameterDecl` requires. The maximum-likelihood
+  value k / n can be 0 or 1 and would be rejected.
+- Every parameter of the fitted IR carries an explicit `value`. With n = 0 it equals the prior
+  mean and the report flags `no_data`.
+- The report flags `boundary` when n > 0 and k is 0 or n.
+- `FitResult` holds the fitted `DomainIR` and, per parameter, successes, trials, value and
+  flags, plus the unidentified and unexplained counts.
+
+### 4. The fitted model's identity
+
+The fitted IR is the input IR with the parameter values replaced and every version stamp (the
+domain's, its provenance's, the skills') set to the `version` the caller passes. Nothing else
+changes; its structure digest is the input's (`pomdp.compile` enumerates states, actions and
+observations from the structural support, so indices are stable under refits, ADR T1).
+
+Version labels in T8: `coopgrid-wedge-po-fit-u-d{dd}-n{nnn}` for uniform-exploration data and
+`coopgrid-wedge-po-fit-p-d{dd}-n{nnn}` for on-policy data, revision 1.
+
+### 5. The tabular baseline
+
+`pomdp/tabular.py::tabular_tables(structure, rewards, episodes, *, label) -> Tables` builds a
+**sparse count model** in the tables format, with exact `Fraction`s.
+
+**Given** (from `structure`, compiled tables of the IR whose numbers are not read, and from the
+problem's `RewardModel`): the state, action and observation lists; which (state, action) rows
+are rejected calls or goal rows (the no-op rows) and the observation rows of the no-op states;
+the terminal states; the discount; the reward rule (step, per-skill amount, goal on arrival).
+
+**Learned**, as empirical frequencies of the same episodes the fitter reads:
+
+- every transition row of an executed (state, action);
+- every observation row of an (action, post-state) reached by an executed call;
+- the initial distribution.
+
+**Defaults for what was never seen:** an unvisited (state, action) stays where it is; an
+unvisited (action, post-state) reads uniformly over all observations. `R[s][a]` follows the
+compiler's rule with the learned arrival probability.
+
+The tables' `model` block names the baseline, the label and a digest of the episodes, so
+`AlphaVectorPolicy.check` binds a policy to its data.
+
+This baseline is generous: it is told the state space, applicability and the rewards. It is
+not told that outcomes factor through five parameters.
+
+*Rejected:* a Dirichlet-smoothed model over all states and observations, the textbook form.
+Its tables are dense; in the forecast one such model (5 episodes) took 239 s to solve and gave
+1146 alpha vectors. A step cap would make the solver budget a confound of the comparison.
+
+**A consequence, reported and not gated:** an observation the count model never saw has
+probability 0, so the belief is refuted and the loop halts with `UNEXPECTED_OUTCOME` (ADR T6).
+In the forecast 456 to 1107 of 2000 episodes halted at 5 episodes of data and none from 50.
+
+### 6. The solver setting for fitted models
+
+`julia/solve_many.jl` solves every `*.tables.json` of a directory in one Julia process with
+the settings of `julia/solve_tables.jl` **and `prunethresh=Inf`**, which switches off
+NativeSARSOP's `prune_alpha!`. It solves each model twice and fails if the two differ, as
+`solve_tables.jl` does, and records the setting in the policy's `solver` block. The policy
+format `maaos-alpha-policy/1` is unchanged.
+
+Why. In the forecast `julia/solve_tables.jl` returned, for 2 of 24 fitted models, an
+alpha-vector set with no usable `Enter` vector although `value_b0` looked normal (1.34 and
+1.49). In the loop one faulted in every episode ("no alpha vector belongs to an allowed
+action") and the other walked in and out of the door until the budget ended.
+
+- `prune_alpha!` keeps a vector only if it is maximal at an unpruned belief node of the search
+  tree (or within `delta` of one). The vectors the policy needs after the door opens can lose
+  that test.
+- `delta` from 0.1 down to 1e-6 changed nothing: 0 `Enter` vectors each time.
+- With `prunethresh=Inf` both models keep 2 `Enter` vectors at the same `value_b0` and earn
+  1.3636 and 0.8009. Strict-dominance pruning stays on.
+- The true and the untrained model re-solved this way earn exactly the T7 returns (1.3648 and
+  0.7516 on seeds 0-1999).
+
+`julia/solve_tables.jl` and the committed T5-T7 artifacts are not changed (DEBT-T8-PRUNING).
+
+*Rejected:* a one-step lookahead over the pruned vectors. It repaired one of the two models
+and made the other worse (it then shook the door for the whole episode), because the pruned
+set is no longer a sound value function where the vectors are missing.
+
+### 7. The policy audit
+
+`pomdp/simulate.py` simulates a `pomdp.BeliefPlanner` on **its own tables** with a seeded
+generator: a start state drawn from `b0`, the exact belief update of `pomdp.belief`, the
+planner's `best_action` among the actions that are applicable in the sampled state (the rows
+that do not lead to a no-op state), at most 50 calls per episode (the loop's default budget).
+It returns the mean discounted return, its standard error, the number of planner failures and
+the number of episodes that ran into the cap.
+
+A policy **passes** when no episode had a planner failure and
+`|mean − value_b0| ≤ 3 SE + 0.01`, over 2000 episodes with a fixed seed. The signed difference
+is reported. Every policy of the learning curves is audited before it is evaluated; a failed
+audit is a solver failure and is reported as one, never repaired by hand.
+
+In the door domains applicability depends on observable facts only, so "applicable in the
+sampled state" is what the loop's validation gate computes.
+
+### 8. The tables guard
+
+`pomdp.BeliefTrack` stamps the identity of its tables (their `model` block) into every
+`pomdp.BeliefState`. `pomdp.PomdpServices` refuses, in `plan` and in `monitor_observation`, a
+belief state stamped by other tables than its own binding's. The refusal is a mis-composition
+and travels the loop's existing typed-fault path, like the `monitor` refusal of ADR T6. A
+composition whose services and track share one binding is unaffected; the T5-T7 tests and
+their numbers do not change.
+
+T7's review found a half-composed condition that ran without any report (ADR T7, decision 6).
+T8 composes one model per fitted parameter set, so the same mistake would be easy to make.
+
+### 9. The compositions of the wedge domain
+
+`domains/cooperative_grid_wedge_po` gains, beside the unchanged `composition(...)`:
+
+- `composition_for(tables, policy, version)`: the services and the track of one model, bound
+  to the same tables;
+- the **blind script** baseline for k = 1, 2, 3: walk both agents to the handles, pull; after
+  a failed pull shake k times, then pull again; enter when the door is open. It decides from
+  the applicable calls and the public history (the action and observation names in
+  `BeliefTrack.log`) only, never from the authoritative state. It answers the limit of ADR T7:
+  the twin + `advisory_two_track` baseline is timed by the hidden state.
+
+### 10. Where the data comes from
+
+Both learners read the same episodes.
+
+- **Stage A (gate G-F):** uniform random applicable calls through the real loop — a random
+  `BeliefPlanner` behind `PomdpServices` under `BeliefAwarePolicy`, with the belief on the
+  untrained tables. 20 streams of 500 episodes; dataset d at N is the first N episodes of
+  stream d. Each episode has its own seeds (backend and planner), so any episode can be
+  regenerated alone.
+- **Stage B (reported):** the current fitted model's own solved policy collects the next
+  batch, starting from the untrained model. Structured fitter only.
+- Collection seeds are disjoint from the evaluation seeds 0-1999 and from each other.
+
+## Limits
+
+- **True-state counting needs a simulator.** The fitter reads hidden facts. It says what the
+  numbers are worth once the structure is right; it is not a method for a real robot.
+- **Coverage, not volume, limits the fit under uniform exploration.** A wedged door is rare:
+  in the forecast one stream had 0 wedged shakes in its first 20 episodes.
+  `wedged_shake_success` then stays at 1/2 and the policy pulls blind. The `no_data` flag says
+  so; the curve is not monotone below 50 episodes.
+- **Differences below about 0.01 are solver noise.** In the forecast fitted models at 100
+  episodes and more earned +0.0045 [+0.0002, +0.0095] more than the committed true-model
+  policy.
+- **The audit simulates on tables, not through the loop.** It detects a policy that does not
+  earn its own model's value. It does not replace the evaluation on the backend.
+- **Stage B is greedy.** No exploration bonus is added in T8; what stage B shows is the
+  owner's to act on.
+
+## Debt
+
+- **DEBT-T6-TRACE — closed by decision 1.**
+- **DEBT-T8-PRUNING (new).** The committed T5-T7 policies were solved with alpha pruning on.
+  Their gates verify them (G-W3, G1, G-D), and the true and untrained wedge models re-solved
+  without pruning give the same returns, but the setting can drop needed vectors. Cleanup:
+  re-solve them with the T8 setting when extension package X2 (the opt-in Julia CI job)
+  regenerates artifacts.
+
+## Code impact
+
+New: `pomdp/fit.py`, `pomdp/tabular.py`, `pomdp/simulate.py`, `julia/solve_many.jl`,
+`tests/t8_data.py`, `tests/t8_learning.py`, `tests/test_t8_fitter.py`,
+`tests/test_t8_learning_curves.py`, `docs/thesis/results/t8/`.
+
+Changed, additively: `pomdp/track.py`, `pomdp/services.py`, `pomdp/__init__.py`,
+`domains/cooperative_grid_wedge_po/__init__.py`.
+
+Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the three
+other domain packages, `TraceEntry`, the T5-T7 tests and artifacts, `julia/solve_tables.jl`.
+
+## Evidence
+
+Gate G-F and the measured numbers are in `docs/thesis/THESIS_IMPLEMENTATION.md`, "Phase T8".

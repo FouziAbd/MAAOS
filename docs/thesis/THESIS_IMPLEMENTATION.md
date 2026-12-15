@@ -63,6 +63,41 @@ Measured through the real loop on the real backend, seeds 0-1999, paired, 95% bo
    ones; V1 is byte-identical (as in G-W3 item 4); the T5 and T6 tests are unchanged and pass;
    the suite, ruff and mypy pass; the pin is updated.
 
+## Success criterion (gate G-F, end of T8)
+
+Measured through the real loop on the real backend of CoopGrid-Wedge-PO. Evaluation seeds
+0-1999, paired with the T7 true-model run. Data: 20 independent streams of uniform random
+exploration through the real loop; N in {5, 10, 20, 50, 100, 200, 500} episodes, where dataset d
+at N is the first N episodes of stream d; collection seeds are disjoint from the evaluation
+seeds. Confidence intervals: 95% bootstrap over the 20 datasets of the dataset-mean paired
+difference. Thresholds were fixed on 2026-12-15, before any T8 code, from a throwaway forecast
+on 3 datasets (ADR T8).
+
+1. The fitter is exact: its IR-driven counts equal a hand-written counter for every parameter,
+   dataset and N, on both door domains, with 0 unexplained samples; a fitted IR differs from the
+   true IR only in parameter values and version; one fitted model's tables equal the reference
+   evaluator on every row.
+2. The fitter is consistent: on the pooled 10,000 exploration episodes every fitted value is
+   within 0.02 of the true value.
+3. Fitting closes the gap: at N = 100 the lower CI bound of structured fit − true model is above
+   −0.05.
+4. Structure beats tabular on the same data: at N = 100 the lower CI bound of structured fit −
+   tabular is above +0.05.
+5. The solver output is sound: every solved policy passes the audit (its simulated return on its
+   own tables is within 3 standard errors + 0.01 of its `value_b0`, with no planner failure), and
+   every structured-fit episode has 0 faults and 0 discrepancies.
+6. The results are reproducible offline: the default suite regenerates the data and every fit
+   from the seeds and gets the committed values; it replays the committed dataset-0 policies on
+   seeds 0-199 and gets the recorded returns; opt-in Julia regenerates the results file byte for
+   byte.
+7. Nothing else moved: `validate-domain` gives 0 FAIL for the four domains; V1 is byte-identical
+   (as in G-W3 item 4); the T5-T7 tests and the T7 artifacts are unchanged; the suite, ruff and
+   mypy pass; the pin is updated.
+
+Reported and not gated: both whole curves; the smallest N within 0.05 of the true model for each
+learner; the counts and the `no_data` flags per parameter; the tabular model's halts; the blind
+scripted baseline (k = 1, 2, 3); the on-policy curve (stage B).
+
 ## Phase table
 
 | Phase | Week | Deliverable | Gate | Status |
@@ -79,6 +114,7 @@ Measured through the real loop on the real backend, seeds 0-1999, paired, 95% bo
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection; `_observe` was NOT overridden, so `env.observe()` still returned the jam, corrected in T6; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | **done 2026-12-14; G-W3 passed (true model corrected to r2)** |
 | T6 | 4-5 | ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`: opt-in `ObservingTrack` / `ObservationMonitor` protocols and the loop's observation path; `BeliefAwarePolicy` (injected); `pomdp/` binding, `BeliefTrack`, `PomdpServices`; `cooperative_grid_po` declares the POMDP over the true model, public `_observe`; paired baselines `tests/t6_evaluation.py` | G1 | **done 2026-12-14; G1 passed** |
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
+| T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | planned (plan approved 2026-12-15) |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -105,6 +141,21 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 - **The fitter counts outcomes from the simulator's true state** (the design document's
   proposal). Fitting from observations only is a later ablation.
 - **The fitter and the tabular baseline come before generation.**
+
+## Owner decisions (2026-12-15, T8 planning session)
+
+- **Data.** Uniform random applicable calls through the real loop are the core experiment
+  (stage A, gate G-F). After the core experiments a second curve is run in which the fitted
+  model's own policy collects the data (stage B, reported and not gated).
+- **The tabular baseline is a sparse count model.** A Dirichlet-smoothed model was rejected:
+  its dense tables took 239 s to solve for one model in the forecast.
+- **Both proposals of the T7 review go into T8:** the tables guard in `pomdp/`, and a blind
+  scripted baseline as reported rows.
+- **The gate thresholds and the grid** are those of gate G-F above.
+- **The `pomdp/` list of the "Thesis exception" (b)** in `.claude/rules/v1-scope.md` gains the
+  parameter fitter, the tabular baseline model and the policy audit.
+- **Who does what.** The phase is split into subtasks. Opus 5.5 implements the code and the
+  tests of each subtask; Fable advises and reviews the code, and writes the ADR and this record.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
