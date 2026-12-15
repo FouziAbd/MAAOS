@@ -235,6 +235,17 @@ that the loop is still the solver's (DEBT-T8-SOLVER-LOOP).
 of the 280 stage-A solves end at the 500-step cap, so it would change stage A); skipping the
 model (a hole in the curve that depends on the machine's memory).
 
+As built (2026-12-16): `const MAX_LIVE_BELIEFS = 2000` and `solve_with_rule` in the script. A
+solve counts as stopped only when the rule ended the loop, that is when the step cap and the
+precision condition still held and the tree was above the limit. The two solves of a model
+must also agree on the stop record.
+
+- Stage A regenerated with the rule is byte for byte the committed stage A
+  (`learning_curves.json` and the 14 policies): the implementer's run and the reviewer's.
+- In stage B the rule stopped 12 of the 140 solves, in streams 3, 16 and 19, after 205 to 376
+  iterations and with gaps of 0.0008 to 0.027 at the root. A round's 20 models solve in about
+  23 s and at most 2.3 GB.
+
 ### 7. The policy audit
 
 `pomdp/simulate.py` simulates a `pomdp.BeliefPlanner` on **its own tables** with a seeded
@@ -276,6 +287,27 @@ first two rows are tests (`tests/test_t8_audit.py`).
 
 In the door domains applicability depends on observable facts only, so "applicable in the
 sampled state" is what the loop's validation gate computes.
+
+**A third cause of an upward difference (stage B, 2026-12-16).** The audit cuts an episode at
+50 calls. A policy can give up in its own model: stream 19's fitted model says that a wedged
+door clears with probability 2/47, so its policy pulls a wedged door for ever and does not
+shake it. About 5% of its simulated episodes never end, and the cap drops what they cost
+after call 50, so the simulated mean is too high. One of the 140 stage-B policies fails the
+audit this way, the one of stream 19 at N = 200:
+
+| Episode cap | Mean | SE | Episodes at the cap |
+|---|---|---|---|
+| 50 calls (the audit) | 1.2384 | 0.0109 | 97 |
+| 100 | 1.2058 | 0.0130 | 114 |
+| 200 | 1.2102 | 0.0131 | 106 |
+| 400 | 1.2095 | 0.0132 | 106 |
+| 800 | 1.2009 | 0.0135 | 112 |
+
+Its `value_b0` is 1.1914 and the solver's upper bound at the root is 1.2081 (the rule of
+decision 6, amendment 1 stopped this solve). The audit's difference is +0.0470 against a limit
+of 0.0427. With a longer cap the mean is inside the solver's two bounds to within one standard
+error. The audit rule is not changed, and the failure is reported as a failed audit. The rows
+above are a reviewer's check, not a test: stream 19's policies are not committed.
 
 ### 8. The tables guard
 
@@ -342,11 +374,14 @@ Both learners read the same episodes.
   decision 7. Labels `coopgrid-wedge-po-fit-p-d{dd}-n{nnn}`. Stream d, episode e runs on
   backend seed `500_000 + 10_000 * d + e`; the policy is deterministic, so there is no planner
   seed.
-  **Not completed (2026-12-15).** The first run stopped in round 1: one stream's model (a
-  wedged door that almost never clears, no data on inspection) made the solver's belief tree
-  grow until the machine ran low on memory, with alpha pruning on and off alike. The finding
-  and a tested stopping rule are in the running record, "Stage B"; adopting it would amend
-  decision 6 and is the owner's decision.
+  **Completed on 2026-12-16.** The first run (2026-12-15) stopped in round 1: one stream's
+  model made the solver's belief tree grow until the machine ran low on memory, with alpha
+  pruning on and off alike. With the stopping rule of decision 6, amendment 1 the run takes
+  about 4 minutes. As built (`tests/t8_on_policy.py`): each round's 20 tables are written to
+  `WORKDIR/n{nnn}/` and solved by one `solve_many.jl` call; a collection episode that faults
+  stops the run; a failed audit is recorded on its point and does not stop the run; the result
+  is `docs/thesis/results/t8/on_policy_curves.json` (`maaos-t8-on-policy-curves/1`) with the 7
+  policies of stream 0; its references are the true and the untrained model.
 - Collection seeds are disjoint from the evaluation seeds 0-1999 and from each other. Stage A,
   stream d, episode e: backend seed `100_000 + 10_000 * d + e` on the wedge domain
   (`300_000 + ...` on CoopGrid-Jam-PO, which the fitter tests also read); the random planner's
@@ -366,11 +401,14 @@ Both learners read the same episodes.
 - **The audit simulates on tables, not through the loop.** It detects a policy that does not
   earn its own model's value. It does not replace the evaluation on the backend.
 - **Stage B is greedy.** No exploration bonus is added in T8; what stage B shows is the
-  owner's to act on.
-- **The solver has no deterministic work limit besides its step cap.** 122 of the 280 stage-A
-  solves stop at the 500-step cap, in at most 2.5 s each and with at most 765 live belief
-  nodes. A model on which the search prunes little can cost minutes and gigabytes within the
-  same 500 steps (stage B, stream 19).
+  owner's to act on. Measured: no stream ever inspects, `inspect_accuracy` never gets data,
+  and the curve levels off 0.098 below the true model (the running record, "Stage B").
+- **A solve ends at a cap more often than it converges.** 122 of the 280 stage-A solves stop
+  at the 500-step cap, in at most 2.5 s each and with at most 765 live belief nodes. The
+  live-belief rule (decision 6, amendment 1) stops 12 of the 140 stage-B solves with gaps up
+  to 0.027. Such a policy is a valid lower bound, not a converged one.
+- **The audit cuts episodes at 50 calls.** For a policy whose episodes do not end in its own
+  model the simulated mean is too high (decision 7, the third cause).
 - **The intervals of gate items 3 and 4 are over datasets.** The 2000 evaluation seeds are
   fixed. A reviewer's check that resamples the seeds as well gives [−0.0440, −0.0040] and
   [+0.0864, +0.1433] at N = 100.
@@ -393,7 +431,8 @@ Both learners read the same episodes.
 New: `pomdp/fit.py`, `pomdp/tabular.py`, `pomdp/simulate.py`, `julia/solve_many.jl`,
 `tests/t8_data.py`, `tests/t8_learning.py`, `tests/test_t8_fitter.py`,
 `tests/test_t8_tabular.py`, `tests/test_t8_audit.py`, `tests/test_t8_compositions.py`,
-`tests/test_t8_learning_curves.py`, `docs/thesis/results/t8/`.
+`tests/test_t8_learning_curves.py`, `tests/t8_on_policy.py`, `tests/test_t8_on_policy.py`,
+`docs/thesis/results/t8/`.
 
 Changed, additively: `pomdp/track.py`, `pomdp/services.py`, `pomdp/__init__.py`,
 `pomdp/reference.py` (one public method, `ReferenceModel.first_case`, which the fitter uses),
