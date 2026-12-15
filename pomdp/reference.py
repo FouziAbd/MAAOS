@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from fractions import Fraction
-from typing import Dict, FrozenSet, List, Mapping, Tuple
+from typing import Dict, FrozenSet, List, Mapping, Sequence, Tuple, TypeVar
 
 from shared.skill_ir import (
     WILDCARD,
@@ -31,6 +31,8 @@ from shared.skill_ir import (
     Deterministic,
     Distribution,
     LiftedLiteral,
+    ObservationCase,
+    OutcomeCase,
     ParameterEquals,
     Predicate,
 )
@@ -39,6 +41,8 @@ from pomdp.ground import GroundAction, GroundLiteral, Grounding, State, resolve
 
 #: (observable fluent literals of s', channel symbols in declaration order)
 Observation = Tuple[FrozenSet[GroundLiteral], Tuple[str, ...]]
+#: An entry of an outcome or observation decision list.
+CaseT = TypeVar("CaseT", OutcomeCase, ObservationCase)
 
 
 class ReferenceModel:
@@ -60,6 +64,15 @@ class ReferenceModel:
             return binding[atom.parameter] == atom.constant
         assert isinstance(atom, LiftedLiteral)
         return self._literal(state, atom.predicate, binding) == atom.positive
+
+    def first_case(self, state: State, cases: Sequence[CaseT],
+                   binding: Mapping[str, str]) -> CaseT:
+        """The first case of a decision list whose `when` holds in `state` (used by the
+        parameter fitter, `pomdp.fit`, to find which rule a sample belongs to)."""
+        for case in cases:
+            if all(self._atom(state, atom, binding) for atom in case.when):
+                return case
+        raise AssertionError("an outcome decision list ends in an unconditional case")
 
     def _distribution(self, distribution: Distribution) -> List[Tuple[str, Fraction]]:
         if isinstance(distribution, Deterministic):

@@ -52,7 +52,8 @@ changed. This closes DEBT-T6-TRACE by decision.
 
 ### 2. The counting rules
 
-`fit(domain, problem, episodes, *, version) -> FitResult` is generic over the IR. It uses the
+`fit_parameters(domain, problem, episodes, *, version) -> FitResult` is generic over the IR.
+(The function is not called `fit`: that name would hide the module `pomdp.fit` in the package.) It uses the
 IR semantics of `pomdp.reference.ReferenceModel` and shares no code with a hand-written
 counter (the tests compare the two). Every `Bernoulli` whose `p` **names a parameter** is a
 counting rule; a `Bernoulli` with a rational constant and a `Deterministic` count nothing.
@@ -67,11 +68,21 @@ counting rule; a `Bernoulli` with a rational constant and a `Deterministic` coun
   (`inspect_accuracy` stands in two cases).
 - **Unidentified samples.** When the two branches of an outcome Bernoulli give the same
   post-state, the sample says nothing about `p`: it is not counted and is reported.
-- **Unexplained samples.** A transition the model gives probability 0 — a call that is not
-  applicable in `pre`, a post-state that no outcome of the matching case produces, an
-  observation name that no combination of the channels' symbols on `post` produces — is never
-  counted and never dropped silently: the report carries their number and the first few. With
-  the true structure there are none (gate item 1 checks 0). T10 uses them as evidence.
+- **Unexplained samples.** A sample the model gives probability 0 is never counted and never
+  dropped silently: the report carries their number and the first few, each with its reason.
+  With the true structure there are none (gate item 1 checks 0). T10 uses them as evidence. A
+  transition is unexplained when
+  - its action name is not an action of the model;
+  - its `pre` is a goal state (goal states absorb, so no call executes there);
+  - the call is not applicable in `pre`;
+  - no branch of positive probability of the matching outcome case produces `post`;
+  - no combination of the channels' symbols on `post` produces the recorded observation name.
+
+  An episode whose `initial` is outside the problem's initial-state support is unexplained too,
+  and its hidden priors are not counted.
+- **What an uncounted sample takes with it.** Nothing of an unexplained transition is counted,
+  neither its outcome sample nor its observation samples. An unidentified outcome sample still
+  counts the transition's observation samples.
 - **The channel symbols** are read by matching the recorded observation name against the names
   the model can produce on `post` (`ReferenceModel.symbols`, `visible`,
   `pomdp.compile.observation_text`), not by parsing text.
@@ -214,7 +225,10 @@ Both learners read the same episodes.
   regenerated alone.
 - **Stage B (reported):** the current fitted model's own solved policy collects the next
   batch, starting from the untrained model. Structured fitter only.
-- Collection seeds are disjoint from the evaluation seeds 0-1999 and from each other.
+- Collection seeds are disjoint from the evaluation seeds 0-1999 and from each other. Stage A,
+  stream d, episode e: backend seed `100_000 + 10_000 * d + e` on the wedge domain
+  (`300_000 + ...` on CoopGrid-Jam-PO, which the fitter tests also read); the random planner's
+  seed is the backend seed plus 1,000,000 (`tests/t8_data.py`).
 
 ## Limits
 
