@@ -301,6 +301,11 @@ Both learners read the same episodes.
   decision 7. Labels `coopgrid-wedge-po-fit-p-d{dd}-n{nnn}`. Stream d, episode e runs on
   backend seed `500_000 + 10_000 * d + e`; the policy is deterministic, so there is no planner
   seed.
+  **Not completed (2026-12-15).** The first run stopped in round 1: one stream's model (a
+  wedged door that almost never clears, no data on inspection) made the solver's belief tree
+  grow until the machine ran low on memory, with alpha pruning on and off alike. The finding
+  and a tested stopping rule are in the running record, "Stage B"; adopting it would amend
+  decision 6 and is the owner's decision.
 - Collection seeds are disjoint from the evaluation seeds 0-1999 and from each other. Stage A,
   stream d, episode e: backend seed `100_000 + 10_000 * d + e` on the wedge domain
   (`300_000 + ...` on CoopGrid-Jam-PO, which the fitter tests also read); the random planner's
@@ -321,6 +326,13 @@ Both learners read the same episodes.
   earn its own model's value. It does not replace the evaluation on the backend.
 - **Stage B is greedy.** No exploration bonus is added in T8; what stage B shows is the
   owner's to act on.
+- **The solver has no deterministic work limit besides its step cap.** 122 of the 280 stage-A
+  solves stop at the 500-step cap, in at most 2.5 s each and with at most 765 live belief
+  nodes. A model on which the search prunes little can cost minutes and gigabytes within the
+  same 500 steps (stage B, stream 19).
+- **The intervals of gate items 3 and 4 are over datasets.** The 2000 evaluation seeds are
+  fixed. A reviewer's check that resamples the seeds as well gives [−0.0440, −0.0040] and
+  [+0.0864, +0.1433] at N = 100.
 
 ## Debt
 
@@ -335,12 +347,13 @@ Both learners read the same episodes.
 
 New: `pomdp/fit.py`, `pomdp/tabular.py`, `pomdp/simulate.py`, `julia/solve_many.jl`,
 `tests/t8_data.py`, `tests/t8_learning.py`, `tests/test_t8_fitter.py`,
-`tests/test_t8_tabular.py`, `tests/test_t8_audit.py`, `tests/test_t8_learning_curves.py`,
-`docs/thesis/results/t8/`.
+`tests/test_t8_tabular.py`, `tests/test_t8_audit.py`, `tests/test_t8_compositions.py`,
+`tests/test_t8_learning_curves.py`, `docs/thesis/results/t8/`.
 
 Changed, additively: `pomdp/track.py`, `pomdp/services.py`, `pomdp/__init__.py`,
 `pomdp/reference.py` (one public method, `ReferenceModel.first_case`, which the fitter uses),
-`domains/cooperative_grid_wedge_po/__init__.py`.
+`domains/cooperative_grid_wedge_po/__init__.py` and its README, `julia/README.md`,
+`tests/t7_evaluation.py` (the measurement of a built loop extracted into `measure`).
 
 Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the three
 other domain packages, `TraceEntry`, the T5-T7 tests and artifacts, `julia/solve_tables.jl`.

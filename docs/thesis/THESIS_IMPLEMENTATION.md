@@ -1,4 +1,4 @@
-# Thesis POMDP extension — implementation record (phases T0-T7)
+# Thesis POMDP extension — implementation record (phases T0-T8)
 
 Running record of the thesis work approved on 2026-11-07. The plan is
 `docs/thesis/pomdp-plan-time-estimate.md`, the design `docs/thesis/pomdp-julia-dspy-plan.md`,
@@ -114,7 +114,7 @@ scripted baseline (k = 1, 2, 3); the on-policy curve (stage B).
 | T5 | 3 | Seeded PO wrapper `functional_layer/custom_env/cooperative_grid/grid_env_po.py`; `domains/cooperative_grid_po/` via `create-domain` (jam hidden by projection; `_observe` was NOT overridden, so `env.observe()` still returned the jam, corrected in T6; rattle reading in the state, set on shake; `ClearJam` succeeds iff the shake was performed); committed true-model tables and MDP/POMDP policies; still `ProjectionTrack` + `bfs_plan` in this phase | G-W3 | **done 2026-12-14; G-W3 passed (true model corrected to r2)** |
 | T6 | 4-5 | ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`: opt-in `ObservingTrack` / `ObservationMonitor` protocols and the loop's observation path; `BeliefAwarePolicy` (injected); `pomdp/` binding, `BeliefTrack`, `PomdpServices`; `cooperative_grid_po` declares the POMDP over the true model, public `_observe`; paired baselines `tests/t6_evaluation.py` | G1 | **done 2026-12-14; G1 passed** |
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
-| T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | planned (plan approved 2026-12-15) |
+| T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | **stage A done 2026-12-15; G-F passed.** Stage B (reported, not gated) is not completed: the solver ran out of memory on one on-policy model; owner decision pending |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -168,6 +168,13 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 - DEBT-T6-TRACE: the observation and the belief are not in `TraceEntry`; they live in
   `pomdp.BeliefTrack.log`, because adding them would change the pinned V1 trace. Cleanup: decided
   with the weeks 6-8 fitter, which consumes the logs.
+  **Closed 2026-12-15 (T8) by decision:** the fitter reads records built outside the runtime
+  from the trace and `BeliefTrack.log` (`tests/t8_data.py::record`); `TraceEntry` stays as it
+  is (ADR T8, decision 1).
+- DEBT-T8-PRUNING: the committed T5-T7 policies were solved with NativeSARSOP's alpha pruning
+  on. Their gates verify them and they pass the T8 audit, but the setting can drop vectors a
+  policy needs (ADR T8, decision 6). Cleanup: re-solve them with the T8 setting when extension
+  package X2 (the opt-in Julia CI job) regenerates artifacts.
 - DEBT-T1-SAS: the IR has boolean predicates only (no multi-valued state variables). Cleanup:
   decided in extension package X3, where pose becomes a partially observed factor; dated review
   at gate G-W3.
@@ -1331,3 +1338,218 @@ the T8 plan.
 
 **Next:** T8, the fitter, the tabular baseline and the learning curves on CoopGrid-Wedge-PO. It
 gets its own plan and needs the owner's go.
+
+## Phase T8 — stage A done 2026-12-15 (branch `thesis/t8-fitter`); stage B open
+
+The approved plan (2026-12-15) estimates the model's numbers from execution data, builds a
+tabular model from the same data, and measures both through the real loop on CoopGrid-Wedge-PO.
+The decisions are in ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md` (Proposed; accepted
+on merge). The work ran in subtasks: an Opus 5.5 agent wrote the code and the tests of each one,
+and Fable reviewed every diff, re-ran every command, checked the reported numbers with its own
+code and wrote the ADR and this record.
+
+Gate G-F is measured on stage A and **passed**. Stage B (the on-policy curve, reported and not
+gated) was started and is **not completed**; see "Stage B".
+
+### What was built
+
+| Where | What |
+|---|---|
+| `pomdp/fit.py` | `Transition`, `Episode` (privileged records); `fit_parameters(domain, problem, episodes, version=...)`: every `Bernoulli` that names a parameter is a counting rule, read from the IR; the value is the posterior mean under the declared Beta prior, as an exact fraction; flags `no_data` and `boundary`; unidentified and unexplained samples are counted and reported; `fitted_domain` |
+| `pomdp/reference.py` | One public method, `ReferenceModel.first_case` (the fitter uses it) |
+| `pomdp/tabular.py` | `tabular_tables`: the sparse count model in the tables format. Given: the state, action and observation lists, the no-op rows, the terminals, the discount, the reward rule (`reward_rule`). Learned as frequencies: every transition row, every observation row, the initial distribution |
+| `pomdp/simulate.py` | `simulate_policy`, `audit_policy`: a planner simulated on its own tables; passes when no planner failure and `|mean − value_b0| ≤ 3 SE + 0.01` |
+| `pomdp/track.py`, `pomdp/services.py` | The tables guard: `BeliefState.tables_id`; `plan` and `monitor_observation` refuse a belief updated on other tables |
+| `domains/cooperative_grid_wedge_po/__init__.py` | `composition_for(tables, planner, version)`; `blind_script(k)`, the blind script baseline |
+| `julia/solve_many.jl` | One Julia process solves a directory of tables with the pinned settings plus `prunethresh=Inf` |
+| `tests/t8_data.py`, `tests/t8_learning.py` | The exploration streams and the recorder; the stage-A grid (tables, solve, audit, evaluation, statistics, CLI) |
+| `docs/thesis/results/t8/` | `learning_curves.json` (280 models) and the 14 policies of dataset 0 |
+
+Nothing changed in `runtime/`, `shared/`, `kit/`, `app/`, the V1 packages, the three other
+domain packages, the T5-T7 tests and artifacts, or `julia/solve_tables.jl`. `tests/t7_evaluation.py`
+has one extraction (`measure(loop, condition, seed)`, which `run` calls); its table is unchanged.
+
+### Gate G-F
+
+Stage A: 20 streams of 500 uniform-random exploration episodes through the real loop (10,000
+episodes: 9,719 reached the goal, 281 ran out of budget, 0 faults, 0 discrepancies, 210,130
+executed calls). 280 models: 20 datasets × 7 sizes × 2 learners, each solved, audited and run on
+evaluation seeds 0-1999. `python -B -m tests.t8_learning` prints the tables below from the
+committed file.
+
+| N | Structured fit [95% CI] | Fit − true model [95% CI] | Tabular [95% CI] | Fit − tabular [95% CI] |
+|---|---|---|---|---|
+| 5 | 0.9639 [0.8619, 1.0661] | −0.4008 [−0.5029, −0.2987] | 0.7839 [0.6112, 0.9318] | +0.1801 [+0.0174, +0.3788] |
+| 10 | 1.1423 [1.0346, 1.2428] | −0.2225 [−0.3301, −0.1220] | 0.7566 [0.6644, 0.8605] | +0.3857 [+0.2739, +0.4989] |
+| 20 | 1.1715 [1.0730, 1.2630] | −0.1933 [−0.2918, −0.1018] | 0.8249 [0.6958, 0.9429] | +0.3466 [+0.2293, +0.4658] |
+| 50 | 1.3000 [1.2380, 1.3446] | −0.0648 [−0.1267, −0.0202] | 1.0470 [0.9411, 1.1369] | +0.2530 [+0.1439, +0.3579] |
+| 100 | 1.3431 [1.3232, 1.3602] | −0.0217 [−0.0416, −0.0045] | 1.2285 [1.2121, 1.2457] | +0.1146 [+0.0918, +0.1350] |
+| 200 | 1.3667 [1.3657, 1.3677] | +0.0019 [+0.0009, +0.0029] | 1.2866 [1.2644, 1.3094] | +0.0801 [+0.0573, +0.1022] |
+| 500 | 1.3669 [1.3660, 1.3678] | +0.0021 [+0.0012, +0.0031] | 1.3507 [1.3400, 1.3608] | +0.0162 [+0.0059, +0.0269] |
+
+References on the same seeds (the first three equal T7's table):
+
+| Reference | Goal | Budget | Discounted return [95% CI over seeds] |
+|---|---|---|---|
+| POMDP, true model (T7 policy) | 1987 | 13 | 1.3648 [1.3420, 1.3858] |
+| QMDP, true tables | 1989 | 11 | 1.2767 [1.2574, 1.2944] |
+| POMDP, untrained numbers | 1750 | 250 | 0.7516 [0.6947, 0.8067] |
+| Blind script, k = 1 | 1899 | 101 | 0.8009 [0.7439, 0.8574] |
+| Blind script, k = 2 | 1955 | 45 | 0.7783 [0.7207, 0.8343] |
+| Blind script, k = 3 | 1964 | 36 | 0.7278 [0.6686, 0.7845] |
+
+| Item | Measured | Threshold | Verdict |
+|---|---|---|---|
+| 1. The fitter is exact | Counts equal a hand-written counter for 20 streams × 7 sizes on the wedge domain and 2 streams × 2 sizes on CoopGrid-Jam-PO; 0 unexplained, 0 unidentified; a fitted IR equals the true IR except values and version; one fitted model's tables equal the reference evaluator row for row | equality | **passed** |
+| 2. The fitter is consistent | Pooled 10,000 episodes: `jam_prior` 0.5045, `pull_success` 0.8979, `shake_success` 0.7008, `wedged_shake_success` 0.1032, `inspect_accuracy` 0.8509; the largest error is 0.0045 | within 0.02 | **passed** |
+| 3. Fitting closes the gap | Fit − true at N = 100: lower bound −0.0416 (mean −0.0217) | above −0.05 | **passed**, margin 0.0084 |
+| 4. Structure beats tabular | Fit − tabular at N = 100: lower bound +0.0918 (mean +0.1146) | above +0.05 | **passed** |
+| 5. The solver output is sound | 0 of 280 audits fail (the closest is at 0.85 of its limit); the 140 fit models have 0 faults and 0 discrepancies in 280,000 episodes | none | **passed** |
+| 6. Reproducible offline | The default suite regenerates the 10,000 episodes and all 140 fits and gets the recorded counts and values; it rebuilds dataset 0's 14 tables to the recorded sha256, re-audits and replays the 14 committed policies on seeds 0-199 to the recorded numbers; Julia regenerated `learning_curves.json` and the 14 policies byte for byte four times (the implementer with 24 and 7 workers, the opt-in test, the reviewer with 12 workers) | equality | **passed** |
+| 7. Nothing else moved | See "Commands and results" | | **passed** |
+
+**Item 3 passes with a thin margin, and the reason is visible.** At N = 100, 15 of the 20
+datasets are within 0.005 of the true model. Five are worse (−0.139, −0.103, −0.103, −0.047,
+−0.046). All five overestimate `wedged_shake_success`: 0.20 to 0.32 against a true 0.10, from
+20 to 36 trials each (the worst: 6 successes in 20). A model that thinks a wedged door is easy
+to clear inspects less and pulls sooner. Per episode on seeds 0-1999:
+
+| Policy | Inspect | Pulls on a jammed door | Shakes of a wedged door |
+|---|---|---|---|
+| True model (T7) | 2.56 | 0.04 | 0.42 |
+| Fit, dataset 0, N = 100 (within 0.001 of the true model) | 2.55 | 0.04 | 0.42 |
+| Fit, dataset 8, N = 100 (−0.139) | 1.00 | 0.19 | 1.81 |
+| Fit, dataset 13, N = 100 (−0.103) | 0 | 0.15 | 1.38 |
+
+This is the coverage limit of uniform exploration (ADR T8, "Limits"): a wedged door is rare, so
+the parameter that matters most gets the fewest samples.
+
+Two reviewer checks that are not part of the gate:
+
+- The verdict does not depend on the bootstrap's own randomness: over 200 bootstrap seeds the
+  item-3 lower bound stays in [−0.0435, −0.0402].
+- The registered interval resamples the 20 datasets and keeps the 2000 evaluation seeds fixed.
+  Resampling the seeds as well gives [−0.0440, −0.0040] for item 3 and [+0.0864, +0.1433] for
+  item 4; both still pass.
+
+**The "+0.002 above the true model" at N ≥ 200 is not evidence that a fit beats the truth.** Its
+interval is over datasets only. The evaluation-seed noise of such a difference is about 0.004
+(measured at N = 100), which is larger.
+
+### Reported, not gated
+
+- **Sample efficiency.** The smallest N from which the mean stays within 0.05 of the true model
+  is 100 for the structured fit and 500 for the tabular model.
+- **Parameters without data.** Only `wedged_shake_success` is ever flagged `no_data`: in 11, 10,
+  5 and 1 of the 20 datasets at N = 5, 10, 20 and 50, and in none from N = 100.
+- **The tabular model halts.** An observation it never saw has probability 0, so the belief is
+  refuted and the loop halts with `UNEXPECTED_OUTCOME` (ADR T8, decision 5). 14,852 of 40,000
+  episodes halt at N = 5 (17 datasets), 9,515 at N = 10, 548 at N = 20, none from N = 50. It
+  has visited 33 to 48 of the 69 executable (state, action) pairs at N = 5 and all 69 from
+  N = 100.
+- **The blind script** earns 0.80, 0.78 and 0.73 for k = 1, 2, 3. It is 0.56 to 0.64 below the
+  true-model policy and close to the untrained model (0.75). It shakes only after a failed pull,
+  and by then a jammed door is wedged. T7's twin with recovery advice earned 0.86 with shakes
+  timed by the hidden state; the blind script is the baseline that does not see it.
+
+### What the review found
+
+Each subtask was reviewed before it was committed. The findings that changed code:
+
+- **S1 (fitter).** The function was named `fit`, which hid the module `pomdp.fit` in the
+  package; it is `fit_parameters`. The fitter called a private method of the reference
+  evaluator; it got one public method. Tests were added that pin the exploration data (outcome
+  and call totals) and three behaviours that had none.
+- **S2 (tabular model, audit).** With no episodes the first version invented a start
+  distribution from the structure's initial support; it now refuses. The audit's upward
+  direction had no test.
+- **S3 (guard, compositions).** No finding. The implementer found that the loop does not catch
+  an exception that leaves `plan`, so the guard answers `PlannerFailure` there.
+- **S4 (grid).** No finding. The reviewer regenerated the whole grid and re-measured ten values
+  through the loop with its own code; all equal.
+
+The audit was also run on the two broken policies of the forecast (pinned solver settings): it
+fails both (1995 planner failures; 2000 episodes at the cap) and passes the same models solved
+with `prunethresh=Inf` (ADR T8, decision 7).
+
+### Stage B: started, not completed
+
+Stage B lets each stream's current fitted model collect its own next batch, starting from the
+untrained model (ADR T8, decision 10). The harness and its tests are written but not yet
+reviewed and not committed: the first run stopped in round 1.
+
+- **What happened.** Round 0 ran: the untrained policy collected 5 episodes per stream, 20
+  models were fitted and solved. 19 of them solved in 1 to 3 s; stream 19's took 3.5 minutes.
+  In round 1 stream 19's next model did not finish and the machine ran low on memory; the run
+  was stopped.
+- **The data behind it.** In stream 19's first 5 episodes (3 of them ended at the budget) the
+  untrained policy pulled 122 times and shook a wedged door 45 times; it cleared once, so the
+  fit says `wedged_shake_success` = 2/47. It never inspected and never shook an unwedged door,
+  so `inspect_accuracy` and `shake_success` have no data and stay at 1/2.
+- **The cause is the search, not the T8 pruning setting.** With alpha pruning on and off the
+  solver's trace on this model is identical. The lower bound reaches its final value (0.9168)
+  by iteration 180; the upper bound closes slowly (gap 0.013 at iteration 460); the number of
+  live belief nodes grows to 12,278 by then and each iteration takes about a second. No stage-A
+  solve ever held more than 765 live belief nodes.
+- **The step cap cannot be lowered instead.** 122 of the 280 stage-A solves already stop at the
+  500-step cap (in at most 2.5 s each), so a lower cap would change stage A.
+- **A tested way forward, for the owner to decide.** NativeSARSOP has no deterministic work
+  limit besides the step cap; a wall-clock limit would make the result depend on the machine.
+  The solver's own loop, written out in the batch script, reproduces all 280 stage-A policies
+  exactly, and takes one more stopping rule: stop when the live belief nodes exceed K. With
+  K = 2000 the two stream-19 models stop at iterations 243 and 278 in about 2 s and 1.5 GB.
+  Their lower bounds are the same at K = 5000, and the first one's equals the full 500-step
+  solve's (0.9168). The other 38 stage-B models solved so far are unchanged.
+  This amends ADR decision 6 and uses unexported functions of the pinned NativeSARSOP 0.1.4, so
+  it was not applied.
+
+### Tests
+
+117 new tests; the default suite has 1324 (was 1207). All offline; 3 are opt-in with Julia.
+
+- `tests/test_t8_fitter.py` (30): the counting rules on micro-datasets and a synthetic IR; the
+  oracle comparison (and that it can fail); the fitted model; the value rule and flags; the
+  recorder; the seeds; the pinned exploration data; gate item 2.
+- `tests/test_t8_tabular.py` (23, 1 opt-in): hand-computed rows; the defaults; exact fractions
+  and row sums on real data; the structure's numbers are not read; convergence on the pooled
+  data; the loud errors; QMDP over the tabular tables through the real loop; the Julia reader.
+- `tests/test_t8_audit.py` (13): tiny tables with a known value; the committed T7 policies pass
+  and earn their loop returns; the audit fails both ways.
+- `tests/test_t8_compositions.py` (28): the half-composed condition of the T7 review ends
+  `FAULTED` at the first decision; `composition_for` reproduces `composition(...)`; the blind
+  script's traces and its blindness.
+- `tests/test_t8_learning_curves.py` (23, 2 opt-in): gate items 3 to 6 as described above.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `python -B -m unittest discover -s tests -t .` | 1324 tests, OK (8 skipped), 91 s |
+| `ruff check shared runtime app kit domains maaos pomdp`; `mypy` | clean; 85 source files |
+| `python -m maaos validate-domain <name>` for the four domains | 28 PASS, 0 FAIL each |
+| Both demos, headless | byte-identical to `docs/refactor/baseline/` |
+| `git diff origin/main --stat` over `runtime shared kit app domain symbolic nl functional_layer legacy`, the three other domain packages, the wedge domain's artifacts and other modules, `julia/solve_tables.jl`, `julia/compile_tabular.jl`, the Julia project files, the T4-T7 tests, the acceptance traces | empty |
+| `python -B -m tests.t7_evaluation --seeds 2000` | the T7 table, unchanged |
+| `MAAOS_JULIA=1 ... python -B -m unittest tests.test_t8_learning_curves tests.test_t8_tabular tests.test_t7_coopgrid_wedge_po tests.test_t5_coopgrid_po tests.test_t4_pomdp` | 120 tests, OK (1 skipped, the whole regeneration) |
+| `python -B -m tests.t8_learning --regenerate WORKDIR --out DIR --workers 12 --julia ...` (the reviewer's run) | 5 min 55 s; `learning_curves.json` (sha256 `20dc1ba7…c43f`) and the 14 policies byte-identical to the committed ones |
+
+### Differences from the approved plan
+
+- **Stage B is not completed** (above).
+- The data harness `tests/t8_data.py` was built in S1, not S4, because the fitter's gate items
+  need the real data.
+- `pomdp/reference.py` gained one public method, and the tests are in five files, not two.
+- The tabular model refuses an empty dataset and a structure read back from JSON (floats).
+- The default suite takes about 91 s, up from about 30 s: it regenerates the 10,000 exploration
+  episodes (about 33 s), replays and audits the dataset-0 policies and runs the T8 loop tests.
+
+### Debt and next step
+
+**Debt.** DEBT-T6-TRACE is closed by decision. DEBT-T8-PRUNING is new (see "Debt").
+
+**Open for the owner.** How to finish stage B: adopt the live-belief stopping rule in
+`julia/solve_many.jl` (after showing that stage A regenerates byte for byte with it) and run
+stage B; or close T8 without stage B and take it up later. The unfinished stage-B harness is in
+the local stash "T8 S5 stage-B harness, incomplete" on this branch.
+
+**Next after T8:** T9, generation. It gets its own plan and needs the owner's go.
