@@ -64,3 +64,25 @@ The CoopGrid-Jam-PO artifacts of phase T5 (`domains/cooperative_grid_po/artifact
 true model and both tables; Julia solves the POMDP and its fully observable MDP relaxation. Their
 opt-in check is `MAAOS_JULIA=1 ... python -B -m unittest tests.test_t5_coopgrid_po`.
 
+
+## T8: the batch solve without alpha pruning
+
+- `solve_many.jl DIR` solves every `*.tables.json` of `DIR` (in name order) in one Julia process
+  and writes `NAME.policy.json` beside each, in the unchanged `maaos-alpha-policy/1` format. The
+  settings are those of `solve_tables.jl` plus `prunethresh=Inf`, which switches off
+  NativeSARSOP's `prune_alpha!` (strict-dominance pruning stays on); ADR
+  `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`, decision 6. Each model is solved twice and
+  the script stops with an error if the two solves differ. The policy's `solver` block records
+  `"prunethresh": "Inf"` (JSON has no `Inf`). `solve_tables.jl` and the committed T5-T7
+  artifacts are not changed (DEBT-T8-PRUNING).
+
+```bash
+~/.local/opt/julia-1.10.13/bin/julia --project=julia julia/solve_many.jl DIR
+```
+
+The T8 learning curves (`docs/thesis/results/t8/`) are written by
+`python -B -m tests.t8_learning --regenerate WORKDIR --julia ~/.local/opt/julia-1.10.13/bin/julia`
+(one `solve_many.jl` call over the 280 models). Their opt-in checks are
+`MAAOS_JULIA=1 ... python -B -m unittest tests.test_t8_learning_curves` (the 14 dataset-0
+policies re-solved byte for byte) and, with `MAAOS_T8_FULL=1` as well, the whole regeneration
+byte for byte.

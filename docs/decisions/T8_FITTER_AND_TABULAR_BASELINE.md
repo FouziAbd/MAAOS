@@ -186,6 +186,10 @@ action") and the other walked in and out of the door until the budget ended.
 
 `julia/solve_tables.jl` and the committed T5-T7 artifacts are not changed (DEBT-T8-PRUNING).
 
+As built (2026-12-15): the `solver` block records `"prunethresh": "Inf"` (a string, JSON has
+no `Inf`). The script stops at the first model whose two solves differ or that fails to solve;
+it does not skip one. The 280 models of stage A solve in one call in about 3 minutes.
+
 *Rejected:* a one-step lookahead over the pruned vectors. It repaired one of the two models
 and made the other worse (it then shook the door for the whole episode), because the pruned
 set is no longer a sound value function where the vectors are missing.
@@ -289,7 +293,14 @@ Both learners read the same episodes.
   stream d. Each episode has its own seeds (backend and planner), so any episode can be
   regenerated alone.
 - **Stage B (reported):** the current fitted model's own solved policy collects the next
-  batch, starting from the untrained model. Structured fitter only.
+  batch, starting from the untrained model. Structured fitter only. Fixed before the run
+  (2026-12-15): the rounds are the grid points. The committed untrained policy collects
+  episodes 0-4 of each stream; the model fitted on the first 5 episodes collects episodes 5-9;
+  and so on, until the model fitted on 200 episodes collects episodes 200-499. Every model is
+  fitted on all episodes of its stream so far, solved with decision 6 and audited with
+  decision 7. Labels `coopgrid-wedge-po-fit-p-d{dd}-n{nnn}`. Stream d, episode e runs on
+  backend seed `500_000 + 10_000 * d + e`; the policy is deterministic, so there is no planner
+  seed.
 - Collection seeds are disjoint from the evaluation seeds 0-1999 and from each other. Stage A,
   stream d, episode e: backend seed `100_000 + 10_000 * d + e` on the wedge domain
   (`300_000 + ...` on CoopGrid-Jam-PO, which the fitter tests also read); the random planner's
