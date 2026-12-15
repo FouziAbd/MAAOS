@@ -164,6 +164,13 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   amendment 1). Stage A must still regenerate byte for byte; then stage B is run on the same
   branch.
 
+### Owner decision (2026-12-16, after the stage-B result)
+
+- **The self-confirming on-policy fit is reported as a finding of T8.** No remedy is built in
+  T8.
+- **Before T10 the owner decides whether learning during execution is in scope.** If it is, the
+  first measurement is one more curve: a few uniform episodes first, then on-policy collection.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
@@ -1617,10 +1624,22 @@ On the final tree (2026-12-16):
 **Debt.** DEBT-T6-TRACE is closed by decision. DEBT-T8-PRUNING and DEBT-T8-SOLVER-LOOP are new
 (see "Debt").
 
-**Open for the owner.** What to do about what stage B shows. A greedy fit on posterior means
-confirms itself: a parameter without data keeps its prior mean, and at that value the action
-that would produce the data is not worth taking. Any remedy (an exploration bonus, an
-optimistic prior, a few uniform episodes first) is outside T8 by the approved plan. Stage A
-shows that 100 uniform episodes are enough.
+**What stage B means for the later phases.** A greedy fit on posterior means confirms itself: a
+parameter without data keeps its prior mean, and at that value the action that would produce
+the data is not worth taking.
+
+- Claim 1 and gate G-F are not affected: they are measured on uniform exploration, where 100
+  episodes are enough.
+- The loss is the whole value of gathering information in this domain. The true model beats
+  QMDP by 0.088; the on-policy fit ends 0.098 below the true model, slightly below QMDP. It
+  recovers 84% of the gap between the untrained model (0.752) and the true model (1.365).
+- The fit report shows the problem: `inspect_accuracy` is flagged `no_data` in all 20 streams
+  at every N. Under uniform exploration it has data in every dataset after 5 episodes.
+- Not measured, an inference for the T10 plan: evidence from the monitor is on-policy too, so a
+  mechanism that the current policy avoids produces no discrepancy for the repair step to see.
+
+**Decided by the owner (2026-12-16).** The result is reported as a finding; no remedy is built
+in T8. Whether learning during execution is in scope is decided before T10. If it is, the first
+measurement is a curve with a few uniform episodes first and on-policy collection after.
 
 **Next after T8:** T9, generation. It gets its own plan and needs the owner's go.
