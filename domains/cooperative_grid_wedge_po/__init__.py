@@ -29,6 +29,16 @@ to the same tables, as the keyword arguments of `assemble_loop`:
                                                   blind baseline: the V1 failure counter is keyed
                                                   on the authoritative world key, which holds the
                                                   hidden jam and wedge (ADR T7, "Limits")
+    **composition_for(tables, planner, version)   any one model: its planner and its own belief
+                                                  update, bound to the same tables (ADR T8,
+                                                  decision 9); an `AlphaVectorPolicy` is checked
+                                                  against the tables
+    **blind_script(k)                             the blind script: walk to the handles, pull,
+                                                  after a failed pull shake k times and pull
+                                                  again, enter once the door is open. It never
+                                                  inspects and decides only from the offered
+                                                  calls and the public history (ADR T8,
+                                                  decision 9)
 
 Artifacts are read lazily, on the first factory call. This is the one module of the package that
 may import `app`, `pomdp` and the sibling `environment`.
@@ -38,7 +48,7 @@ from __future__ import annotations
 import functools
 import json
 import pathlib
-from typing import Any, Dict, Literal, TypedDict
+from typing import Any, Collection, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict
 
 from app.domain_package import DomainExamples, DomainPackage
 from kit import DefaultProposalComparator, DerivedDomainServices, ProjectionTrack
@@ -46,12 +56,14 @@ from pomdp import (
     AlphaVectorPolicy,
     BeliefPlanner,
     BeliefState,
+    BeliefStep,
     BeliefTrack,
     PomdpServices,
     QmdpPolicy,
     TableBinding,
     Tables,
 )
+from pomdp.compile import Number
 from shared.contracts import AdvisoryProposal
 from shared.discrepancy import ExecutionDiscrepancy
 from shared.skill_ir import DomainIR
@@ -60,7 +72,7 @@ from shared.versioning import ModelVersion
 from .environment import make_environment
 from .model import MODEL, SymbolicState
 from .observation import ENCODER
-from .types import DOOR, HANDLE_LEFT, Call, Observation, Op, State, Task
+from .types import DOOR, HANDLE_LEFT, HANDLE_RIGHT, Call, Observation, Op, State, Task
 
 ARTIFACTS = pathlib.Path(__file__).resolve().parent / "artifacts"
 UNTRAINED_VERSION = ModelVersion(revision=1, label="coopgrid-wedge-po-untrained")
@@ -83,8 +95,13 @@ def recover(discrepancy: ExecutionDiscrepancy[Call]) -> tuple[Call, ...]:
     it is decided by its failure counter over the authoritative state, hidden facts included.)"""
     failed = discrepancy.call
     if failed.op is Op.COOPERATE_OPEN:
-        return (Call(Op.CLEAR_JAM, failed.agent, failed.target, place=HANDLE_LEFT),)
+        return (_shake_after(failed),)
     return ()
+
+
+def _shake_after(pull: Call) -> Call:
+    """The shake advised after the pull `pull` failed: its handle_left agent shakes the door."""
+    return Call(Op.CLEAR_JAM, pull.agent, pull.target, place=HANDLE_LEFT)
 
 
 # ── the committed models and their solved policies (read lazily) ──────────────────────────
@@ -201,6 +218,133 @@ def composition(planner: Literal["pomdp", "qmdp", "untrained"] = "pomdp", *,
                        symbolic_track=belief_track())
 
 
+def composition_for(tables: Tables, planner: BeliefPlanner, version: ModelVersion, *,
+                    low_likelihood: float = 0.0) -> Composition:
+    """`assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), **composition_for(tables, planner,
+    version))`: the services and the track of ONE model (ADR T8, decision 9).
+
+    Both are bound to the same binding of `tables`, so the belief the planner reads is updated
+    on the tables it was made for. An `AlphaVectorPolicy` is checked against `tables` first, so
+    a policy solved from other tables is refused here (`PolicyMismatch`); any other planner
+    (QMDP, a script) is checked by `PomdpServices` on its states and actions only. `version`
+    labels the model in the services' results and discrepancies."""
+    if isinstance(planner, AlphaVectorPolicy):
+        planner.check(tables)
+    bound = binding(tables)
+    return Composition(
+        domain=PomdpServices(twin_services(), bound, planner, model_version=version,
+                             low_likelihood=low_likelihood),
+        symbolic_track=BeliefTrack(bound, MODEL.project))
+
+
+# ── the blind script baseline (ADR T8, decision 9) ────────────────────────────────────────
+class PublicHistory:
+    """The public history of one episode: the (action name, observation name) pairs of the
+    belief track's log, in order. It holds the log list itself (which grows as the loop runs)
+    and gives out the two names of each step only, never a step's likelihood or belief."""
+
+    def __init__(self, log: Sequence[BeliefStep]) -> None:
+        self._log = log
+
+    def names(self) -> Tuple[Tuple[str, str], ...]:
+        return tuple((step.action, step.observation) for step in self._log)
+
+
+class BlindScript:
+    """A `pomdp.BeliefPlanner` that ignores the belief: the blind script for `k` shakes.
+
+    It reads two things only: the allowed action indices `PomdpServices.plan` offers (the calls
+    the twin grounds and validates on the observable projection) and the ACTION names of the
+    public history. In order:
+
+    1. an `Enter` is offered (the door is open): the first offered of Enter(A), Enter(B);
+    2. the pull CooperateOpen(A,door,B) is not offered (the agents are not both at their
+       handles): Goto(A,handle_left) if offered, else Goto(B,handle_right);
+    3. no pull executed yet: pull;
+    4. the last executed pull failed — it is known to have failed because the door is still
+       closed (no `Enter` is offered) — and fewer than k shakes have executed since it: shake
+       (ClearJam(A,handle_left,door), the call `recover` advises after that pull);
+    5. otherwise: pull again.
+
+    It never chooses `Inspect`. It holds the tables' state and action NAMES (which
+    `PomdpServices` checks), never their numbers, the environment or the authoritative state."""
+
+    def __init__(self, k: int, states: Sequence[str], actions: Sequence[str],
+                 history: PublicHistory) -> None:
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+            raise ValueError(f"the blind script shakes k >= 1 times after a failed pull, not {k!r}")
+        self.k = k
+        self._states: Tuple[str, ...] = tuple(states)
+        self._actions: Tuple[str, ...] = tuple(actions)
+        self._index: Dict[str, int] = {name: i for i, name in enumerate(self._actions)}
+        self.history = history
+        self._pull = ENCODER.action_name(Call(Op.COOPERATE_OPEN, "A", DOOR, partner="B"))
+        self._shake = ENCODER.action_name(_shake_after(Call(Op.COOPERATE_OPEN, "A", DOOR,
+                                                            partner="B")))
+        self._enters = tuple(ENCODER.action_name(Call(Op.ENTER, agent, DOOR)) for agent in "AB")
+        self._walks = (ENCODER.action_name(Call(Op.GOTO, "A", HANDLE_LEFT)),
+                       ENCODER.action_name(Call(Op.GOTO, "B", HANDLE_RIGHT)))
+        missing = [n for n in (self._pull, self._shake, *self._enters, *self._walks)
+                   if n not in self._index]
+        if missing:
+            raise ValueError(f"the tables have no action(s) {missing}")
+
+    @property
+    def states(self) -> Tuple[str, ...]:
+        return self._states
+
+    @property
+    def actions(self) -> Tuple[str, ...]:
+        return self._actions
+
+    def best_action(self, belief: Sequence[Number],
+                    allowed: Optional[Collection[int]] = None) -> int:
+        """The script's call among `allowed`; `belief` is not read."""
+        offered = set(range(len(self._actions)) if allowed is None else allowed)
+
+        def first(names: Sequence[str]) -> Optional[int]:
+            for name in names:
+                if self._index[name] in offered:
+                    return self._index[name]
+            return None
+
+        enter = first(self._enters)
+        if enter is not None:
+            return enter
+        if self._index[self._pull] not in offered:
+            walk = first(self._walks)
+            if walk is None:
+                raise ValueError("the script offers no call here: neither Enter, the pull nor "
+                                 "the walks to the handles are allowed")
+            return walk
+        actions: List[str] = [action for action, _ in self.history.names()]
+        if self._pull not in actions:
+            return self._index[self._pull]
+        last_pull = max(i for i, action in enumerate(actions) if action == self._pull)
+        shakes = sum(1 for action in actions[last_pull + 1:] if action == self._shake)
+        if shakes < self.k and self._index[self._shake] in offered:
+            return self._index[self._shake]
+        return self._index[self._pull]
+
+
+def blind_script(k: int, *, low_likelihood: float = 0.0) -> Composition:
+    """`assemble_loop(DOMAIN, policy=BeliefAwarePolicy(), **blind_script(k))`: the blind script
+    with `k` shakes after a failed pull, through the same loop as every other condition.
+
+    The track updates its belief on the TRUE tables (the backend never refutes them) and the
+    services monitor observations under the true model, as in `composition("pomdp")`; the
+    script reads neither. One composition per loop: the script reads its own track's log."""
+    tables = true_tables()
+    bound = binding(tables)
+    track: BeliefTrack[State, SymbolicState, Call, Observation] = BeliefTrack(bound, MODEL.project)
+    script = BlindScript(k, tables.states, tables.actions, PublicHistory(track.log))
+    return Composition(
+        domain=PomdpServices(twin_services(), bound, script,
+                             model_version=true_model().model_version,
+                             low_likelihood=low_likelihood),
+        symbolic_track=track)
+
+
 DOMAIN: DomainPackage[State, BeliefState[SymbolicState], Call, Task, AdvisoryProposal] = DomainPackage(
     name="cooperative_grid_wedge_po",
     tasks=TASKS,
@@ -214,6 +358,7 @@ DOMAIN: DomainPackage[State, BeliefState[SymbolicState], Call, Task, AdvisoryPro
     examples=EXAMPLES,
 )
 
-__all__ = ["ARTIFACTS", "Composition", "DOMAIN", "EXAMPLES", "TASKS", "UNTRAINED_VERSION",
-           "belief_track", "binding", "composition", "pomdp_services", "qmdp_policy", "recover", "solved_policy", "true_model",
+__all__ = ["ARTIFACTS", "BlindScript", "Composition", "DOMAIN", "EXAMPLES", "PublicHistory", "TASKS",
+           "UNTRAINED_VERSION", "belief_track", "binding", "blind_script", "composition",
+           "composition_for", "pomdp_services", "qmdp_policy", "recover", "solved_policy", "true_model",
            "true_tables", "twin_services", "twin_track", "untrained_policy", "untrained_tables"]

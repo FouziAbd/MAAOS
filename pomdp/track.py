@@ -14,31 +14,49 @@ state is a `BeliefState`: the domain's observable projection of the last synced 
 So the belief depends only on b0, the executed calls, their typed outcomes and the environment's
 public observations. `log` keeps one `BeliefStep` per observation for the experiments (the trace
 schema is unchanged; DEBT-T6-TRACE).
+
+The tables guard (phase T8; ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`, decision 8):
+`state` stamps every `BeliefState` with `tables_identity` of the track's tables (their `model`
+block), so `pomdp.PomdpServices` can refuse a belief that was updated on other tables than the
+ones it plans and monitors with. A state built anywhere else carries no stamp (None) and is
+refused too.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Generic, List, Optional, TypeVar
+from typing import Callable, Generic, List, Optional, Tuple, TypeVar
 
 from shared.execution import ExecutionOutcome, ExecutionResult
 
 from pomdp.belief import Belief, initial_belief, observation_likelihood, update
 from pomdp.binding import TableBinding
-from pomdp.compile import Number
+from pomdp.compile import Number, Tables
 
 StateT = TypeVar("StateT")
 SymbolicT = TypeVar("SymbolicT")
 CallT = TypeVar("CallT")
 ObservationT = TypeVar("ObservationT")
 
+#: The identity of a set of tables: their `model` block as sorted (key, value) pairs.
+TablesIdentity = Tuple[Tuple[str, str], ...]
+
+
+def tables_identity(tables: Tables) -> TablesIdentity:
+    """The identity of `tables`: their `model` block (provenance digests or a baseline label),
+    as sorted pairs so that it is hashable."""
+    return tuple(sorted((str(key), str(value)) for key, value in tables.model.items()))
+
 
 @dataclass(frozen=True)
 class BeliefState(Generic[SymbolicT]):
     """What the services decide from: the observable projection and the belief over the tables'
-    states. `refuted` names the observation that the model could not explain, if any."""
+    states. `refuted` names the observation that the model could not explain, if any.
+    `tables_id` is the identity of the tables the belief was updated on (`tables_identity`); only
+    `BeliefTrack.state` stamps it, and the services refuse an unstamped (None) state."""
     observable: SymbolicT
     belief: Belief
     refuted: Optional[str] = None
+    tables_id: Optional[TablesIdentity] = None
 
 
 @dataclass(frozen=True)
@@ -73,7 +91,8 @@ class BeliefTrack(Generic[StateT, SymbolicT, CallT, ObservationT]):
             raise RuntimeError(
                 f"{type(self).__name__}.sync(state) must be called before reading .state"
             )
-        return BeliefState(self._observable, self._belief, self._refuted)
+        return BeliefState(self._observable, self._belief, self._refuted,
+                           tables_identity(self.binding.tables))
 
     def record_outcome(self, result: ExecutionResult, /) -> None:
         """Evidence intake happens in `record_observation`; the result is not read, because it
@@ -100,4 +119,4 @@ class BeliefTrack(Generic[StateT, SymbolicT, CallT, ObservationT]):
         self.log.append(BeliefStep(tables.actions[action], name, likelihood, self._belief, False))
 
 
-__all__ = ["BeliefState", "BeliefStep", "BeliefTrack"]
+__all__ = ["BeliefState", "BeliefStep", "BeliefTrack", "TablesIdentity", "tables_identity"]

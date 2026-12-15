@@ -237,9 +237,23 @@ sampled state" is what the loop's validation gate computes.
 `pomdp.BeliefTrack` stamps the identity of its tables (their `model` block) into every
 `pomdp.BeliefState`. `pomdp.PomdpServices` refuses, in `plan` and in `monitor_observation`, a
 belief state stamped by other tables than its own binding's. The refusal is a mis-composition
-and travels the loop's existing typed-fault path, like the `monitor` refusal of ADR T6. A
-composition whose services and track share one binding is unaffected; the T5-T7 tests and
-their numbers do not change.
+and travels the loop's existing typed-fault paths. A composition whose services and track
+share one binding is unaffected; the T5-T7 tests and their numbers do not change.
+
+As built (2026-12-15):
+
+- The stamp is `BeliefState.tables_id`, the `model` block as sorted pairs
+  (`pomdp.track.tables_identity`). Only `BeliefTrack.state` sets it; a state built anywhere
+  else carries none and is refused too.
+- `plan` answers `PlannerFailure`. The loop does not catch an exception that leaves `plan`, so
+  raising would crash the run. The failure becomes a `PLANNER_COMPUTATION_FAILURE` fault: the
+  run ends `FAULTED` at the first decision and no call executes.
+- `monitor_observation` raises `ValueError`, which the loop wraps as an
+  `EXECUTOR_MONITOR_PROTOCOL_FAILURE` fault, as it does for `monitor` (ADR T6).
+- The message names both `model` blocks. `evaluate` and `predict` read only the observable
+  projection and are not guarded.
+- Two tables with equal `model` blocks are not told apart; this is the binding strength of
+  `AlphaVectorPolicy.check`.
 
 T7's review found a half-composed condition that ran without any report (ADR T7, decision 6).
 T8 composes one model per fitted parameter set, so the same mistake would be easy to make.
@@ -248,13 +262,22 @@ T8 composes one model per fitted parameter set, so the same mistake would be eas
 
 `domains/cooperative_grid_wedge_po` gains, beside the unchanged `composition(...)`:
 
-- `composition_for(tables, policy, version)`: the services and the track of one model, bound
-  to the same tables;
-- the **blind script** baseline for k = 1, 2, 3: walk both agents to the handles, pull; after
-  a failed pull shake k times, then pull again; enter when the door is open. It decides from
-  the applicable calls and the public history (the action and observation names in
-  `BeliefTrack.log`) only, never from the authoritative state. It answers the limit of ADR T7:
-  the twin + `advisory_two_track` baseline is timed by the hidden state.
+- `composition_for(tables, planner, version)`: the services and the track of one model, bound
+  to the same tables. An `AlphaVectorPolicy` is checked against the tables first, so a policy
+  solved from other tables is refused when the composition is built;
+- the **blind script** baseline for k = 1, 2, 3, `blind_script(k)`: walk both agents to the
+  handles, pull; after a failed pull shake k times, then pull again; enter when the door is
+  open. It decides from the applicable calls and the public history (the action and
+  observation names in `BeliefTrack.log`) only, never from the authoritative state. It answers
+  the limit of ADR T7: the twin + `advisory_two_track` baseline is timed by the hidden state.
+
+As built (2026-12-15), the script reads less than it may: the calls it is offered and the
+action names of the history. A pull has failed when the pull is offered again and no `Enter`
+is offered (the twin offers `Enter` only through an open door). The shake is the call
+`recover` advises. It runs through the same loop as every other condition, as a
+`BeliefPlanner` that ignores the belief; its track updates on the true tables. It never
+inspects, and it shakes a free door whenever a pull fails on one, which the T7 baseline never
+does.
 
 ### 10. Where the data comes from
 
