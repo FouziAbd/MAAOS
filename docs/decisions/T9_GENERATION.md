@@ -836,6 +836,23 @@ was opened.
 - **Evaluation**: the same grid code on the usable models of `test1b`, written to
   `docs/thesis/results/t9/test1b/`; every number is "reported".
 
+**The probes (2026-12-16, Ollama 0.40.22, before the first call of `test1b`).**
+
+| Model | `num_ctx` | Load | Tokens per second | Placement (`ollama ps`) |
+|---|---|---|---|---|
+| `gemma4:12b` | 65536 | 37 s | 53.6 | 100% GPU |
+| `gemma4:26b` | 65536 | 24 s | 51.2 | 22% CPU, 78% GPU |
+
+Both are above 8 tokens per second, so both rows run with `num_ctx` 65536 and no option
+differs from `test1`. The toy call through the writer was answered by each model at the first
+attempt (2.6 s and 4.8 s; `think: true` and the options above were sent). These are 4 local
+calls with no domain text.
+
+**Prepared before the first call.** `--prepare wedge --run test1b` wrote the manifest and the
+request with no LLM call: prompt hash `d30a5c608ff8`, the request file equal to `test1`'s byte
+for byte, the options of each row equal to those of `test1`'s gated row, Ollama 0.40.22
+recorded.
+
 ## Evidence
 
 Measured on 2026-12-16; the tables and the commands are in

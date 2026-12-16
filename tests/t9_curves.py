@@ -230,8 +230,10 @@ def stand_in_set() -> CandidateSet:
 
 
 def llm_sets(run: str, root: Optional[pathlib.Path] = None) -> List[CandidateSet]:
-    """One set per row of a stored run on the test domain (`TEST_PLAN`: the gated model's 20
-    samples, its temperature-0 row, the stronger and the small model): its usable samples."""
+    """One set per row of a stored run on the test domain, in the order of its manifest plan
+    (`tests.t9_generation.PLANS`: `test1` has the gated model's 20 samples, its temperature-0
+    row, the stronger and the small model; `test1b` the two size rows, none gated): its usable
+    samples."""
     from tests import t9_generation as harness
     root = harness.REPLIES if root is None else root
     data = harness.manifest(run, root)
@@ -1007,8 +1009,11 @@ def evaluate(sets: Sequence[CandidateSet], workdir: pathlib.Path, julia: str, wo
     directory = workdir / TABLES_DIR
     names = write_tables(directory, models, {c.id: c for c in candidates}, all_streams)
     stage(f"tables ({len(models)} distinct models, {len(names)} to solve)")
-    solve(directory, julia, log)
-    stage("solve (solve_many.jl)")
+    if names:
+        solve(directory, julia, log)
+        stage("solve (solve_many.jl)")
+    else:      # no usable candidate, or none accepted anywhere: every point is the fallback
+        log("solve: nothing to solve (no accepted model)")
     records = model_records(models, directory, workers, log)
     stage("audit and evaluation")
     chosen = replay_candidate(sets, {c.id: p["consistent"] for c, p in zip(candidates, pools)})

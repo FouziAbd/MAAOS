@@ -17,6 +17,7 @@ and 11.
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import json
 import os
@@ -265,6 +266,49 @@ class TestTestRunPlan(unittest.TestCase):
                           "3"])
         with mock.patch("builtins.print"), self.assertRaises(SystemExit):
             harness.main(["--prepare", "wedge", "--run", "x", "--models", GATED])
+
+    def test_the_size_plan_is_amendment_7(self):
+        self.assertEqual(harness.SIZE_RUN, "test1b")
+        self.assertEqual(harness.plan_canonical(harness.SIZE_PLAN), [
+            {"row": "gemma4:12b", "model": "gemma4:12b", "samples": list(range(1, 11)),
+             "temperature": 0.7, "role": "size row; reported"},
+            {"row": "gemma4:26b", "model": "gemma4:26b", "samples": list(range(1, 11)),
+             "temperature": 0.7, "role": "size row; reported"}])
+        self.assertEqual([r.num_ctx for r in harness.SIZE_PLAN], [65536, 65536])
+        self.assertNotIn(GATED, [r.row for r in harness.SIZE_PLAN])
+        self.assertEqual(harness.PLANS, {"test1": harness.TEST_PLAN,
+                                         "test1b": harness.SIZE_PLAN})
+        self.assertIs(harness.plan_of("test1"), harness.TEST_PLAN)
+        self.assertIs(harness.plan_of("test1b"), harness.SIZE_PLAN)
+        with self.assertRaises(SystemExit):
+            harness.plan_of("test2")
+
+    def test_test1s_committed_manifest_still_equals_the_sources(self):
+        m = harness.manifest(harness.TEST_RUN)
+        self.assertEqual(m["plan"], harness.plan_canonical(harness.TEST_PLAN))
+        self.assertTrue(all("num_ctx" not in r for r in m["plan"]))
+        harness.check_prepared(harness.TEST_RUN, harness.SETUPS["wedge"],
+                               harness.plan_of(harness.TEST_RUN),
+                               options_of=harness._plan_options)
+
+    def test_a_rows_num_ctx(self):
+        row = harness.PlanRow("m:x", "m:x", (1,), 0.7, "r")
+        self.assertEqual(row.num_ctx, t9_live.NUM_CTX)
+        self.assertNotIn("num_ctx", row.canonical())           # the default stays implicit
+        small = dataclasses.replace(row, num_ctx=32768)
+        self.assertEqual(small.canonical()["num_ctx"], 32768)
+        self.assertEqual(harness._plan_options(small)["num_ctx"], 32768)
+        self.assertEqual(harness._plan_options(row)["num_ctx"], 65536)
+        self.assertEqual(harness._plan_options(row), t9_live.options())
+        with mock.patch.object(t9_live, "build_writer") as build:
+            harness._plan_writer(small)
+        build.assert_called_once_with("m:x", temperature=0.7, num_ctx=32768)
+
+    def test_a_run_name_with_no_plan_is_refused(self):
+        with mock.patch("builtins.print"), self.assertRaises(SystemExit):
+            harness.main(["--prepare", "wedge", "--run", "test2"])
+        with mock.patch("builtins.print"), self.assertRaises(SystemExit):
+            harness.main(["--live", "wedge", "--run", "test2", "--test-domain-run"])
 
 
 def _options_of(row: Any) -> Dict[str, Any]:

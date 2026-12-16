@@ -129,10 +129,10 @@ def _thinks(arm: Optional["Arm"]) -> bool:
 
 
 def options(layout: str = "one_message", arm: Optional[Arm] = None,
-            temperature: float = TEMPERATURE) -> Dict[str, Any]:
+            temperature: float = TEMPERATURE, num_ctx: int = NUM_CTX) -> Dict[str, Any]:
     """The LM options, the same for every model (ADR decision 8, Amendments 3 and 5); the seed
     is the sample. With an arm (`diag2`), also the module and the demo."""
-    out = {"temperature": temperature, "max_tokens": MAX_TOKENS, "num_ctx": NUM_CTX,
+    out = {"temperature": temperature, "max_tokens": MAX_TOKENS, "num_ctx": num_ctx,
            "cache": False, "num_retries": NUM_RETRIES, "transport_retries": TRANSPORT_RETRIES,
            "seed": "the sample number", "adapter": LAYOUTS[layout],
            "thinking": THINKING_ON if _thinks(arm) else THINKING_DEFAULT}
@@ -282,7 +282,7 @@ class LiveWriter:
 
     def __init__(self, model: str, *, api_base: str = OLLAMA,
                  layout: str = "one_message", arm: Optional[Arm] = None,
-                 temperature: float = TEMPERATURE) -> None:
+                 temperature: float = TEMPERATURE, num_ctx: int = NUM_CTX) -> None:
         dspy = _dspy()
         if layout not in LAYOUTS:
             raise ValueError(f"no layout {layout!r}; known: {sorted(LAYOUTS)}")
@@ -293,10 +293,11 @@ class LiveWriter:
         self.layout = layout
         self.arm = arm
         self.temperature = temperature
+        self.num_ctx = num_ctx
         extra = {"reasoning_effort": REASONING_EFFORT} if _thinks(arm) else {}
         self.lm = dspy.LM(f"ollama_chat/{model}", api_base=api_base, api_key="ollama",
                           temperature=temperature, max_tokens=MAX_TOKENS, cache=False,
-                          num_retries=NUM_RETRIES, num_ctx=NUM_CTX, **extra)
+                          num_retries=NUM_RETRIES, num_ctx=num_ctx, **extra)
         classes = _classes(dspy)
         if layout == "chat":
             self.adapter = dspy.ChatAdapter(use_json_adapter_fallback=False)
@@ -336,7 +337,7 @@ class LiveWriter:
         record = CallRecord(
             request_sha256=hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
             kind="revise" if isinstance(request, ReviseRequest) else "write",
-            sample=sample, model=self.model, options=options(self.layout, self.arm, self.temperature),
+            sample=sample, model=self.model, options=options(self.layout, self.arm, self.temperature, self.num_ctx),
             problems=request.problems if isinstance(request, ReviseRequest) else None)
         self.records.append(record)
         from dspy.utils.exceptions import AdapterParseError
@@ -384,7 +385,8 @@ class LiveWriter:
             request_sha256=hashlib.sha256(json.dumps(messages, sort_keys=True).encode(
                 "utf-8")).hexdigest(),
             kind="messages", sample=sample, model=self.model,
-            options=dict(options(self.layout, temperature=self.temperature),
+            options=dict(options(self.layout, temperature=self.temperature,
+                                 num_ctx=self.num_ctx),
                          adapter="none (messages sent as given)"))
         self.records.append(record)
         for attempt in range(1 + TRANSPORT_RETRIES):
@@ -438,11 +440,11 @@ class TransportError(RuntimeError):
 
 def build_writer(model: str, *, api_base: str = OLLAMA,
                  layout: str = "one_message", arm: Optional[Arm] = None,
-                 temperature: float = TEMPERATURE) -> LiveWriter:
+                 temperature: float = TEMPERATURE, num_ctx: int = NUM_CTX) -> LiveWriter:
     """The live writer. Raises `LiveDisabled` before importing dspy unless MAAOS_LIVE_LM=1."""
     _require_opt_in()
     return LiveWriter(model, api_base=api_base, layout=layout, arm=arm,
-                      temperature=temperature)
+                      temperature=temperature, num_ctx=num_ctx)
 
 
 def versions() -> Dict[str, str]:

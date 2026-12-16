@@ -7,10 +7,11 @@ under `docs/thesis/results/t9/policies/`, regenerated (opt-in Julia, no LLM) by
 
     python -B -m tests.t9_curves --regenerate WORKDIR --run test1 --out docs/thesis/results/t9
 
-Default suite, offline, no Julia, from the committed files (each class SKIPS while the result
-file does not exist yet):
+Default suite, offline, no Julia, from the committed files of each run in `TARGETS` (`test1`,
+and `test1b` of Amendment 7 under `docs/thesis/results/t9/test1b/`); a run's classes SKIP while
+its result file does not exist:
 
-1. every row of the plan (`tests.t9_generation.TEST_PLAN`) is in the document with every
+1. every row of the run's plan (`tests.t9_generation.PLANS`) is in the document with every
    planned sample (this one FAILS when the file exists and a row or a sample is missing);
 2. gate item 1: the committed replies replayed through the pipeline give the document's
    samples, verdicts and candidate versions exactly;
@@ -25,11 +26,14 @@ file does not exist yet):
    points equal the stored ones (statistics only), and the offline report prints the gate.
 
 Always (offline, no committed file needed): the generation records and the plan-sized sets of a
-fake run built from the stand-ins; the replay-candidate rule; a synthetic document through
-`document`, `recomputed`, `write_results` and `report`.
+fake run built from the stand-ins; the replay-candidate rule; a fake `test1b` (no gated row, a
+row with nothing usable, and a run with no usable sample at all, which writes a valid document
+without starting Julia); a synthetic document through `document`, `recomputed`,
+`write_results` and `report`.
 
-`MAAOS_T9_RESULTS`, `MAAOS_T9_REPLIES` and `MAAOS_T9_RUN` point the committed-file checks at
-another result directory, replies root and run (used to exercise them on a stand-in run).
+`MAAOS_T9_RESULTS`, `MAAOS_T9_REPLIES` and `MAAOS_T9_RUN` point the `test1` checks at another
+result directory, replies root and run (used to exercise them on a stand-in run; the plan is
+`PLANS[RUN]`, `TEST_PLAN` for a run name with no plan).
 """
 from __future__ import annotations
 
@@ -40,7 +44,9 @@ import os
 import pathlib
 import tempfile
 import unittest
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+import unittest.mock
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pomdp import AlphaVectorPolicy, Tables, compile_tables
 from pomdp.generation import ReviseRequest
@@ -54,35 +60,10 @@ FULL = os.environ.get("MAAOS_T9_FULL") == "1"
 RESULTS = pathlib.Path(os.environ.get("MAAOS_T9_RESULTS") or curves.RESULTS)
 REPLIES = pathlib.Path(os.environ.get("MAAOS_T9_REPLIES") or harness.REPLIES)
 RUN = os.environ.get("MAAOS_T9_RUN") or harness.TEST_RUN
-DOC_FILE = RESULTS / curves.RESULT_FILE
-
-
-def _load() -> Optional[Dict[str, Any]]:
-    if not DOC_FILE.exists():
-        return None
-    return json.loads(DOC_FILE.read_text(encoding="utf-8"))
-
-
-DOC = _load()
-needs_doc = unittest.skipIf(DOC is None, f"{DOC_FILE.name} is not committed yet (S5 stage B)")
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-_SETS: Dict[str, Any] = {}
-
-
-def stored_sets() -> List[curves.CandidateSet]:
-    """The committed run's candidate sets, replayed once per process."""
-    if "sets" not in _SETS:
-        _SETS["sets"] = curves.llm_sets(RUN, REPLIES)
-    return list(_SETS["sets"])
-
-
-def by_id() -> Dict[str, curves.Candidate]:
-    return {c.id: c for s in stored_sets() for c in s.candidates}
 
 
 # ── a fake run from the stand-ins (no LLM) ──────────────────────────────────────────────────
@@ -142,13 +123,14 @@ def default_script(row: harness.PlanRow) -> Dict[int, Any]:
 
 
 def build_fake_run(root: pathlib.Path, run: str = "t",
-                   script_of: Any = default_script) -> None:
+                   script_of: Any = default_script,
+                   plan: Sequence[harness.PlanRow] = harness.TEST_PLAN) -> None:
     def options_of(row: harness.PlanRow) -> Dict[str, Any]:
-        return {"temperature": row.temperature}
+        return {"temperature": row.temperature, "num_ctx": row.num_ctx}
 
-    harness.prepare(run, harness.SETUPS["wedge"], harness.TEST_PLAN, options_of=options_of,
+    harness.prepare(run, harness.SETUPS["wedge"], plan, options_of=options_of,
                     versions={"dspy": "x", "ollama": "y"}, root=root)
-    harness.run_plan(run, harness.SETUPS["wedge"], harness.TEST_PLAN,
+    harness.run_plan(run, harness.SETUPS["wedge"], plan,
                      lambda row: ScriptedWriter(row.model, script_of(row)),
                      options_of=options_of, root=root, log=lambda s: None)
 
@@ -252,6 +234,84 @@ def synthetic_parts(cands: Sequence[curves.Candidate]):
     return grids, pools, [records[k] for k in sorted(records)]
 
 
+def size_script(row: harness.PlanRow) -> Dict[int, Any]:
+    """test1b: the 12b row writes nothing usable; the 26b row writes two inconsistent stand-ins
+    first, then consistent ones."""
+    if row.row == "gemma4:12b":
+        return {s: ("revise", NOT_JSON, NOT_JSON) for s in row.samples}
+    names = ["never_wedges", "inspect_at_handle", "true", "one_shake", "inspect_anywhere"]
+    return {s: names[min(s - 1, 2) if s <= 3 else (s - 1) % 5] for s in row.samples}
+
+
+class TestSizeRun(unittest.TestCase):
+    """A fake `test1b` (Amendment 7): no gated row, one row with nothing usable, and a run with
+    no usable sample at all; through `llm_sets`, the document, `evaluate` and the report."""
+
+    def test_sets_document_and_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            build_fake_run(root, harness.SIZE_RUN, size_script, harness.SIZE_PLAN)
+            sets = curves.llm_sets(harness.SIZE_RUN, root)
+            self.assertEqual([s.name for s in sets], ["gemma4:12b", "gemma4:26b"])
+            self.assertFalse(any(s.gated for s in sets))
+            self.assertEqual([len(s.candidates) for s in sets], [0, 10])
+            self.assertEqual(harness.manifest(harness.SIZE_RUN, root)["plan"],
+                             harness.plan_canonical(harness.SIZE_PLAN))
+            cands = [c for s in sets for c in s.candidates]
+            grids, pools, records = synthetic_parts(cands)
+            pools = [dict(p, consistent=c.id.endswith(("s03", "s04", "s05")))
+                     for c, p in zip(cands, pools)]
+            chosen = curves.replay_candidate(sets, {c.id: p["consistent"]
+                                                    for c, p in zip(cands, pools)})
+            self.assertEqual(chosen.id if chosen else None, "gemma4-26b-s03")
+            assert chosen is not None
+            replays = {k: {"seeds": [0, 199], "mean_return": 1.0}
+                       for k in curves.replay_keys(chosen.id, grids).values() if k}
+            doc = json.loads(curves.dumps(curves.document(
+                sets, grids, pools, records, t8_learning.load(), "sha", replays)))
+        self.assertFalse(any(g["gated"] for g in doc["gate"].values()))
+        self.assertEqual(doc["sets"]["gemma4:12b"]["usable"], 0)
+        self.assertTrue(all(row["fallbacks"] == 20
+                            for row in doc["curves"]["gemma4:12b"]["curve"]))
+        self.assertEqual(curves.recomputed(doc)["gate"], doc["gate"])
+        text = "\n".join(curves.report(doc))
+        self.assertIn("Set gemma4:12b (reported): usable 0 of 10, consistent 0 of 10", text)
+        self.assertIn("- item 2: usable 10 of 10 (threshold 8): reported", text)
+        self.assertNotIn("PASS", text)
+        self.assertNotIn("FAIL", text)
+
+    def test_a_run_with_no_usable_sample_writes_a_valid_document(self):
+        def nothing(row: harness.PlanRow) -> Dict[int, Any]:
+            return {s: ("revise", NOT_JSON, NOT_JSON) for s in row.samples}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            build_fake_run(root, harness.SIZE_RUN, nothing, harness.SIZE_PLAN)
+            sets = curves.llm_sets(harness.SIZE_RUN, root / "")
+            self.assertEqual(sum(len(s.candidates) for s in sets), 0)
+            logs: List[str] = []
+            # No candidate: no stream is fitted and Julia is never started (a missing binary).
+            with unittest.mock.patch.object(curves, "streams", lambda workers=1: ()):
+                doc = curves.evaluate(sets, root / "work", "/nonexistent/julia", 1,
+                                      log=logs.append)
+            written = curves.write_results(doc, root / "work", root / "out")
+            stored = json.loads((root / "out" / curves.RESULT_FILE).read_text("utf-8"))
+            lines: List[str] = []
+            self.assertEqual(curves.main(["--report", str(root / "out" / curves.RESULT_FILE)],
+                                         out=lines.append), 0)
+        self.assertEqual(written, [])
+        self.assertIn("solve: nothing to solve (no accepted model)", logs)
+        self.assertEqual(stored["models"], [])
+        self.assertIsNone(stored["replay"]["candidate"])
+        for name, c in stored["curves"].items():
+            self.assertTrue(all(p["fallback"] and p["G"] == p["B"] for p in c["points"]), name)
+            self.assertTrue(all(row["fallbacks"] == 20 for row in c["curve"]), name)
+        self.assertEqual(curves.recomputed(stored)["curves"], stored["curves"])
+        text = "\n".join(lines)
+        self.assertIn("Replay candidate: none (no set has a consistent candidate", text)
+        self.assertIn("Set gemma4:26b (reported): usable 0 of 10", text)
+
+
 class TestSyntheticDocument(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -326,32 +386,80 @@ class TestSyntheticDocument(unittest.TestCase):
 
 
 # ── the committed results ───────────────────────────────────────────────────────────────────
-@needs_doc
-class TestThePlanIsInTheDocument(unittest.TestCase):
+@dataclass(frozen=True)
+class Target:
+    """One committed run: its result directory, its replies and its plan."""
+    run: str
+    results: pathlib.Path
+    replies: pathlib.Path
+    plan: Tuple[harness.PlanRow, ...]
+
+    @property
+    def doc_file(self) -> pathlib.Path:
+        return self.results / curves.RESULT_FILE
+
+    def doc(self) -> Optional[Dict[str, Any]]:
+        if self.doc_file not in _DOCS:
+            _DOCS[self.doc_file] = (json.loads(self.doc_file.read_text(encoding="utf-8"))
+                                    if self.doc_file.exists() else None)
+        return _DOCS[self.doc_file]
+
+    def sets(self) -> List[curves.CandidateSet]:
+        """The run's candidate sets, replayed once per process."""
+        key = (self.run, str(self.replies))
+        if key not in _SETS:
+            _SETS[key] = curves.llm_sets(self.run, self.replies)
+        return list(_SETS[key])
+
+    def by_id(self) -> Dict[str, curves.Candidate]:
+        return {c.id: c for s in self.sets() for c in s.candidates}
+
+
+_DOCS: Dict[pathlib.Path, Optional[Dict[str, Any]]] = {}
+_SETS: Dict[Tuple[str, str], List[curves.CandidateSet]] = {}
+
+#: The committed runs, each checked when its result file exists (`test1`: the gate run, which
+#: the MAAOS_T9_* variables may point elsewhere; `test1b`: the size rows of Amendment 7).
+TARGETS: Dict[str, Target] = {
+    "test1": Target(RUN, RESULTS, REPLIES, harness.PLANS.get(RUN, harness.TEST_PLAN)),
+    harness.SIZE_RUN: Target(harness.SIZE_RUN, curves.RESULTS / harness.SIZE_RUN,
+                             harness.REPLIES, harness.SIZE_PLAN),
+}
+
+
+class _Committed:
+    """The checks of one committed run (`target`), bound to a TestCase below."""
+    target: Target
+
+    @property
+    def doc(self) -> Dict[str, Any]:
+        doc = self.target.doc()
+        assert doc is not None
+        return doc
+
+
+class _ThePlanIsInTheDocument(_Committed):
     def test_every_row_and_every_planned_sample(self):
-        assert DOC is not None
-        self.assertEqual(DOC["format"], curves.FORMAT)
-        for row in harness.TEST_PLAN:
+        self.assertEqual(self.doc["format"], curves.FORMAT)
+        for row in self.target.plan:
             with self.subTest(row=row.row):
-                self.assertIn(row.row, DOC["sets"], "a row of the plan is missing")
-                s = DOC["sets"][row.row]
+                self.assertIn(row.row, self.doc["sets"], "a row of the plan is missing")
+                s = self.doc["sets"][row.row]
                 slug = harness.model_slug(row.row)
                 self.assertEqual(s["samples"], [f"{slug}-s{n:02d}" for n in row.samples])
                 self.assertEqual(s["k"], len(row.samples))
                 self.assertEqual([r["sample"] for r in s["generation"]], s["samples"])
-        self.assertEqual(list(DOC["sets"]), [r.row for r in harness.TEST_PLAN])
+        self.assertEqual(list(self.doc["sets"]), [r.row for r in self.target.plan])
 
 
-@needs_doc
-class TestTheRepliesReplay(unittest.TestCase):
+class _TheRepliesReplay(_Committed):
     """Gate item 1: the committed replies through the pipeline, no LLM."""
 
     def test_samples_verdicts_and_versions(self):
-        assert DOC is not None
-        reports = {r["candidate"]: r for r in DOC["candidates"]}
-        for s in stored_sets():
+        reports = {r["candidate"]: r for r in self.doc["candidates"]}
+        for s in self.target.sets():
             with self.subTest(set=s.name):
-                stored = DOC["sets"][s.name]
+                stored = self.doc["sets"][s.name]
                 self.assertEqual(list(s.samples), stored["samples"])
                 self.assertEqual(list(s.generation), stored["generation"])
                 self.assertEqual([c.id for c in s.candidates], stored["candidates"])
@@ -371,19 +479,16 @@ def _fit_tables(c: curves.Candidate, d: int, n: int):
     return fit, compile_tables(fit.domain, c.problem)
 
 
-@needs_doc
-class TestTheReplayCandidate(unittest.TestCase):
+class _TheReplayCandidate(_Committed):
     def setUp(self):
-        assert DOC is not None
-        if DOC["replay"]["candidate"] is None:
-            self.skipTest(DOC["replay"]["note"])
-        self.cand = by_id()[DOC["replay"]["candidate"]]
+        if self.doc["replay"]["candidate"] is None:
+            self.skipTest(self.doc["replay"]["note"])
+        self.cand = self.target.by_id()[self.doc["replay"]["candidate"]]
 
     def test_it_is_the_rule(self):
-        assert DOC is not None
-        consistent = {r["candidate"]: r["pool"]["consistent"] for r in DOC["candidates"]}
-        chosen = curves.replay_candidate(stored_sets(), consistent)
-        self.assertEqual(chosen.id if chosen else None, DOC["replay"]["candidate"])
+        consistent = {r["candidate"]: r["pool"]["consistent"] for r in self.doc["candidates"]}
+        chosen = curves.replay_candidate(self.target.sets(), consistent)
+        self.assertEqual(chosen.id if chosen else None, self.doc["replay"]["candidate"])
 
     def test_the_tables_at_n100_equal_the_reference_evaluator(self):
         """Gate item 1: the fitted candidate's tables, row by row (the T4 gate check)."""
@@ -394,18 +499,16 @@ class TestTheReplayCandidate(unittest.TestCase):
         self.assertEqual(checked.dumps(), tables.dumps())
 
 
-@needs_doc
-class TestTheFitsRegenerate(unittest.TestCase):
+class _TheFitsRegenerate(_Committed):
     """Gate item 7: the unexplained counts and the model keys from the seeds."""
 
     def _points(self):
-        assert DOC is not None
         if FULL:
-            return list(DOC["index"])
-        return [e for e in DOC["index"] if e["d"] == 0 and e["n"] == curves.GATE_N]
+            return list(self.doc["index"])
+        return [e for e in self.doc["index"] if e["d"] == 0 and e["n"] == curves.GATE_N]
 
     def test_the_grid_points(self):
-        cands = by_id()
+        cands = self.target.by_id()
         for e in self._points():
             c = cands[e["candidate"]]
             fit = curves.fit_point(c, e["d"], e["n"], full_stream(e["d"]))
@@ -417,31 +520,28 @@ class TestTheFitsRegenerate(unittest.TestCase):
 
     @unittest.skipUnless(FULL, "MAAOS_T9_FULL=1: the unchecked points and the pool")
     def test_the_unchecked_points_and_the_pool(self):
-        assert DOC is not None
-        cands = by_id()
+        cands = self.target.by_id()
         all_streams = [full_stream(d) for d in curves.DATASETS]
-        for u in DOC["unchecked"]:
+        for u in self.doc["unchecked"]:
             c = cands[u["candidate"]]
             fit = curves.fit_point(c, u["d"], u["n"], all_streams[u["d"]])
             _, entry = curves.compiled(fit, c)
             self.assertEqual((fit.unexplained, entry["model"] or entry["status"]),
                              (u["unexplained"], u["model"]))
         everything = curves.pool(all_streams)
-        for r in DOC["candidates"]:
+        for r in self.doc["candidates"]:
             self.assertEqual(curves.pool_check(cands[r["candidate"]], everything), r["pool"])
 
 
-@needs_doc
-class TestTheCommittedPolicies(unittest.TestCase):
+class _TheCommittedPolicies(_Committed):
     """Gate item 7: each committed policy against its regenerated tables, and its replay on
     seeds 0-199 through the real loop."""
 
     def test_check_and_replay(self):
-        assert DOC is not None
-        records = {m["key"]: m for m in DOC["models"]}
-        cands = by_id()
-        points = [p for p in DOC["replay"]["points"] if p["file"]]
-        present = sorted(x.name for x in (RESULTS / curves.POLICY_DIR).glob("*.policy.json"))
+        records = {m["key"]: m for m in self.doc["models"]}
+        cands = self.target.by_id()
+        points = [p for p in self.doc["replay"]["points"] if p["file"]]
+        present = sorted(x.name for x in (self.target.results / curves.POLICY_DIR).glob("*.policy.json"))
         self.assertEqual(present, sorted(p["file"] for p in points))
         for p in points:
             with self.subTest(n=p["n"]):
@@ -454,7 +554,7 @@ class TestTheCommittedPolicies(unittest.TestCase):
                 self.assertEqual(entry["model"], p["model"])
                 text = tables.dumps()
                 self.assertEqual(sha256(text.encode("utf-8")), p["tables_sha256"])
-                path = RESULTS / curves.POLICY_DIR / p["file"]
+                path = self.target.results / curves.POLICY_DIR / p["file"]
                 self.assertEqual(sha256(path.read_bytes()), p["policy_sha256"])
                 policy = AlphaVectorPolicy.from_json(json.loads(path.read_text("utf-8")))
                 readback = Tables.from_json(json.loads(text))
@@ -465,28 +565,41 @@ class TestTheCommittedPolicies(unittest.TestCase):
                 self.assertEqual(t8_learning.replay_record(rows), p["replay"])
 
 
-@needs_doc
-class TestTheStatistics(unittest.TestCase):
+class _TheStatistics(_Committed):
     def test_recomputed_from_the_points(self):
-        assert DOC is not None
-        again = curves.recomputed(DOC)
-        self.assertEqual(again["curves"], DOC["curves"])
-        self.assertEqual(again["gate"], DOC["gate"])
-        for name, s in DOC["sets"].items():
+        again = curves.recomputed(self.doc)
+        self.assertEqual(again["curves"], self.doc["curves"])
+        self.assertEqual(again["gate"], self.doc["gate"])
+        for name, s in self.doc["sets"].items():
             self.assertEqual(again["sets"][name], {"at_gate_n": s["at_gate_n"],
                                                    "unchecked": s["unchecked"]})
 
     def test_the_report_prints_the_gate(self):
-        assert DOC is not None
         lines: List[str] = []
-        self.assertEqual(curves.main(["--report", str(DOC_FILE)], out=lines.append), 0)
+        self.assertEqual(curves.main(["--report", str(self.target.doc_file)], out=lines.append), 0)
         text = "\n".join(lines)
-        g = DOC["gate"][curves.GATED]
-        verdict = {True: "PASS", False: "FAIL"}
-        self.assertIn(f"- item 4: lower CI bound of G - F at N = 100: "
-                      f"{g['item_4']['lower_bound']:+.4f} (must be > -0.05): "
-                      f"{verdict[g['item_4']['passes']]}", text)
-        self.assertIn(f"Set {curves.GATED} (gated)", text)
+        for name, g in self.doc["gate"].items():
+            verdict = ({True: "PASS", False: "FAIL"}[g["item_4"]["passes"]] if g["gated"]
+                       else "reported")
+            self.assertIn(f"Set {name} ({'gated' if g['gated'] else 'reported'})", text)
+            self.assertIn(f"- item 4: lower CI bound of G - F at N = 100: "
+                          f"{g['item_4']['lower_bound']:+.4f} (must be > -0.05): {verdict}",
+                          text)
+        # The gated set is the plan's gated row, and only a plan with that row has one.
+        self.assertEqual([n for n, g in self.doc["gate"].items() if g["gated"]],
+                         [r.row for r in self.target.plan if r.row == curves.GATED])
+
+
+# One TestCase per check and committed run: `test1` keeps the class names it had, `test1b`'s
+# carry its run name. A class skips while its run's result file does not exist.
+for _key, _target in TARGETS.items():
+    for _mixin in (_ThePlanIsInTheDocument, _TheRepliesReplay, _TheReplayCandidate, _TheFitsRegenerate, _TheCommittedPolicies, _TheStatistics,):
+        _name = "Test" + _mixin.__name__[1:] + ("" if _key == "test1" else "_" + _key)
+        globals()[_name] = unittest.skipIf(
+            _target.doc() is None,
+            f"{_target.doc_file} is not committed yet")(
+                type(_name, (_mixin, unittest.TestCase), {"target": _target}))
+del _key, _target, _mixin, _name
 
 
 if __name__ == "__main__":

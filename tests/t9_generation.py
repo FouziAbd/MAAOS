@@ -40,6 +40,10 @@ stronger model's 20, the small model's 10, with thinking on for every model:
     python -B -m tests.t9_generation --replay test1 [--write]
                             the run's summary (no data check, no structure markers), written to
                             replies/test1/summary.json
+
+The run name selects the plan (`PLANS`): `test1` runs `TEST_PLAN`, `test1b` runs `SIZE_PLAN`
+(Amendment 7: gemma4:12b and gemma4:26b, samples 1-10, reported, no gated row); another run
+name is refused by --prepare and by --live on the test domain.
 """
 from __future__ import annotations
 
@@ -71,7 +75,7 @@ from shared.versioning import ModelVersion
 from tests import fixture_ir_coopgrid_jam_po as jam_fixture
 from tests import fixture_ir_coopgrid_wedge_po as wedge_fixture
 from tests import t5_artifacts, t8_data
-from tests.t9_live import TransportError
+from tests.t9_live import NUM_CTX, TransportError
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 RESULTS = REPO / "docs" / "thesis" / "results" / "t9"
@@ -95,16 +99,22 @@ FALLBACK_LIMIT = 2
 @dataclass(frozen=True)
 class PlanRow:
     """One row of a run: the name it is stored and stamped under, the model called, its
-    samples (each sample is its seed), its temperature and its role."""
+    samples (each sample is its seed), its temperature, its role and its context length
+    (`num_ctx`; Amendment 7's hardware rule may lower it for a local row)."""
     row: str
     model: str
     samples: Tuple[int, ...]
     temperature: float
     role: str
+    num_ctx: int = NUM_CTX
 
     def canonical(self) -> Dict[str, Any]:
-        return {"row": self.row, "model": self.model, "samples": list(self.samples),
-                "temperature": self.temperature, "role": self.role}
+        out: Dict[str, Any] = {"row": self.row, "model": self.model,
+                               "samples": list(self.samples),
+                               "temperature": self.temperature, "role": self.role}
+        if self.num_ctx != NUM_CTX:          # the common value stays implicit (test1's form)
+            out["num_ctx"] = self.num_ctx
+        return out
 
 
 TEST_RUN = "test1"
@@ -118,6 +128,26 @@ TEST_PLAN: Tuple[PlanRow, ...] = (
     PlanRow("kimi-k3:cloud", "kimi-k3:cloud", tuple(range(1, 21)), 0.7, "stronger; reported"),
     PlanRow("gemma4:e4b", "gemma4:e4b", tuple(range(1, 11)), 0.7, "small (local); reported"),
 )
+
+
+#: Amendment 7 (owner, 2026-12-16, after the gate was measured): two more gemma sizes, local,
+#: reported rows with the frozen prompt and options of `test1`. A row that Amendment 7's speed
+#: probe sends to the smaller context gets `num_ctx=32768` here, before `--prepare`.
+SIZE_RUN = "test1b"
+SIZE_PLAN: Tuple[PlanRow, ...] = (
+    PlanRow("gemma4:12b", "gemma4:12b", tuple(range(1, 11)), 0.7, "size row; reported"),
+    PlanRow("gemma4:26b", "gemma4:26b", tuple(range(1, 11)), 0.7, "size row; reported"),
+)
+#: The fixed plan of each test-domain run, by run name.
+PLANS: Dict[str, Tuple[PlanRow, ...]] = {TEST_RUN: TEST_PLAN, SIZE_RUN: SIZE_PLAN}
+
+
+def plan_of(run: str) -> Tuple[PlanRow, ...]:
+    """The fixed plan of a test-domain run; a run name with no plan is refused."""
+    if run not in PLANS:
+        raise SystemExit(f"{run!r} has no fixed plan; the test-domain runs are "
+                         f"{sorted(PLANS)}")
+    return PLANS[run]
 
 
 def plan_canonical(plan: Sequence[PlanRow] = TEST_PLAN) -> List[Dict[str, Any]]:
@@ -629,12 +659,12 @@ def table(run_summary: Dict[str, Any]) -> str:
 # ── command line ────────────────────────────────────────────────────────────────────────────
 def _plan_options(row: PlanRow) -> Dict[str, Any]:
     from tests import t9_live
-    return t9_live.options(temperature=row.temperature)
+    return t9_live.options(temperature=row.temperature, num_ctx=row.num_ctx)
 
 
 def _plan_writer(row: PlanRow) -> Any:
     from tests import t9_live
-    return t9_live.build_writer(row.model, temperature=row.temperature)
+    return t9_live.build_writer(row.model, temperature=row.temperature, num_ctx=row.num_ctx)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -667,10 +697,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.prepare:
         if not args.run or args.models is not None or args.samples is not None:
             parser.error("--prepare needs --run and takes no --models or --samples (the plan "
-                         "is TEST_PLAN)")
+                         "is the run's: PLANS)")
+        plan = plan_of(args.run)
         setup = SETUPS[args.prepare]
         from tests import t9_live       # the versions: opt-in, asks the daemon; no LLM call
-        directory = prepare(args.run, setup, TEST_PLAN, options_of=_plan_options,
+        directory = prepare(args.run, setup, plan, options_of=_plan_options,
                             versions=t9_live.versions())
         print(f"prepared {directory.relative_to(REPO)}; prompt hash "
               f"{prompt_hash(setup.request())}; no LLM call was made")
@@ -685,8 +716,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     if setup.test_domain:
         if args.models is not None or args.samples is not None:
-            parser.error("the test-domain run runs exactly TEST_PLAN: no --models or --samples")
-        run_plan(args.run, setup, TEST_PLAN, _plan_writer, options_of=_plan_options)
+            parser.error("a test-domain run runs exactly its plan (PLANS): no --models or "
+                         "--samples")
+        run_plan(args.run, setup, plan_of(args.run), _plan_writer, options_of=_plan_options)
         return 0
     if not args.models:
         parser.error("--live on the development domain needs --models")
