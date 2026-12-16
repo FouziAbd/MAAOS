@@ -800,6 +800,42 @@ grid; `docs/thesis/results/t9/replies/test1/summary.json`):
 - The stronger model's longest answer used 25,620 output tokens, below the limit of 32,768
   and above the first limit of 16,384.
 
+### Amendment 7 (2026-12-16, after the gate was measured): two more gemma sizes, run `test1b`
+
+**Owner, 2026-12-16.** During `test1` the owner asked whether `gemma4:e4b`, the 12b and the 26b
+model had been tested. To the question "download gemma4:12b (about 8 GB) and gemma4:26b (about
+18 GB) with Ollama and run 10 test-domain samples of each as two extra reported rows, after
+the evaluation grid has finished?" the answer was "yes". The downloads need a newer Ollama;
+the owner upgraded it from 0.21.0 to 0.40.22 after the gate was measured and the pull request
+was opened.
+
+- **Rows**: `gemma4:12b` and `gemma4:26b` (a mixture-of-experts model; about 4B of its
+  parameters are active per token), both local; samples 1 to 10, temperature 0.7. With
+  `gemma4:e4b` and `gemma4:31b` of `test1` they give four sizes of one family.
+- **The prompt, the pipeline and the options of `test1`**: the committed request (prompt hash
+  `d30a5c608ff8`), one feedback round, thinking on, `max_tokens` 32768, `num_ctx` 65536. They
+  are their own run `test1b`, prepared and committed before its first call.
+- **Reported, not gated, and added after the gate was measured.** No item of G-G reads them.
+  `generation_curves.json` of `test1` is not regenerated. Nothing in the prompt, the options
+  or the checks changes because of them. The rule "the test-domain run is made once" keeps
+  the prompt from being tuned on the test domain; these rows use the frozen prompt and
+  cannot change it.
+- **Another Ollama version.** `test1` ran on 0.21.0 and `test1b` runs on 0.40.22, so the local
+  `gemma4:e4b` row of `test1` and the two new rows are not on the same runtime version. The
+  manifest records the version.
+- **Hardware rule, stated before any call** (one 12 GB GPU, 15 GB of memory). Each model first
+  gets a speed probe: one call with a fixed counting prompt, no domain text, thinking on and
+  `num_ctx` 65536; the rate is read from Ollama's own counters.
+  - If the model does not load, or generates fewer than 8 tokens per second, the probe is
+    repeated once with `num_ctx` 32768. The longest request of `test1` had about 10,700 prompt
+    tokens and no gemma answer used more than 9,758 output tokens, so the smaller context
+    cuts nothing. The row then runs with that context, and the manifest and the record say so.
+  - If that fails too, the row is not run and is reported as not run. At fewer than 8 tokens
+    per second a row of up to 20 calls of about 8,000 tokens would need more than 5 hours.
+  - No other option changes. One call with the toy request through the writer follows.
+- **Evaluation**: the same grid code on the usable models of `test1b`, written to
+  `docs/thesis/results/t9/test1b/`; every number is "reported".
+
 ## Evidence
 
 Measured on 2026-12-16; the tables and the commands are in
