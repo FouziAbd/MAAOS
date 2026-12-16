@@ -173,7 +173,7 @@ the pilot on CoopGrid-Jam-PO.
 | T6 | 4-5 | ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`: opt-in `ObservingTrack` / `ObservationMonitor` protocols and the loop's observation path; `BeliefAwarePolicy` (injected); `pomdp/` binding, `BeliefTrack`, `PomdpServices`; `cooperative_grid_po` declares the POMDP over the true model, public `_observe`; paired baselines `tests/t6_evaluation.py` | G1 | **done 2026-12-14; G1 passed** |
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
 | T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | **done 2026-12-16; G-F passed** (stage A, 2026-12-15). Stage B (reported, not gated): the greedy on-policy fit never inspects and levels off 0.098 below the true model |
-| T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable |
+| T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -256,9 +256,10 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   gated model. The run had 8 of 10 with the model's own thinking switched on, so gemma4:31b
   stayed gated and thinking is on for every model. ADR T9, Amendment 5.
 - **Two more sizes of the gemma family as reported rows** (gemma4:12b and gemma4:26b, 10
-  samples each on the test domain, after the evaluation grid; "yes"). **Not run:** both
-  downloads fail on the installed Ollama 0.21.0 ("requires a newer version of Ollama"), and
-  the upgrade is the owner's. Open at the end of T9.
+  samples each on the test domain, after the evaluation grid; "yes"). The downloads needed a
+  newer Ollama; the owner upgraded it from 0.21.0 to 0.40.22 after the gate was measured
+  ("done, ollama is upgraded, continue"), and the rows were run as their own run `test1b`.
+  ADR T9, Amendment 7.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
@@ -1756,12 +1757,12 @@ Gate G-G **passed** on the gated model gemma4:31b.
 |---|---|
 | `pomdp/generation.py` | The deterministic core, no LLM library: `interface_of` (the fixed part of a domain), the prompt rules `INSTRUCTIONS`, `messages_of` (the one-user-message layout), `extract`, the list checker `rule_problems`, `interface_problems`, `generation_problems`, `check_document`, `feedback_text`, `accept` (stamps, then loads through `shared.skill_ir` and `check_dbn`; the IR is the authority), `generate` (write, check, at most one revise), `RecordedWriter` |
 | `tests/t9_live.py` | The opt-in DSPy writer (`MAAOS_LIVE_LM=1`, lazy import): two signatures, `ModelStructureGenerator`, `OneMessageAdapter`; one LLM call per round, checked at run time; every call stored with its raw completion |
-| `tests/t9_generation.py` | Live runs, storage, offline replay, the data check on the development domain, the fixed plan of the test run (`TEST_PLAN`), `--prepare`, `--live`, `--replay` |
+| `tests/t9_generation.py` | Live runs, storage, offline replay, the data check on the development domain, the fixed plan of each test-domain run by run name (`PLANS`: `test1`, `test1b`), `--prepare`, `--live`, `--replay` |
 | `tests/t9_diagnostic.py` | The two diagnostic runs `diag1` and `diag2` (their arms as pure functions of the request) |
 | `tests/t9_curves.py` | The evaluation: data check per stream and N, pool check, one solve per distinct fitted model under a memory watchdog, audit, evaluation, the curves and the gate, structure metrics, `--regenerate`, `--report` |
-| `tests/test_t9_generation.py`, `test_t9_pilot.py`, `test_t9_curves.py`, `test_t9_results.py` | 99 tests (37, 33, 14, 15); the live call, the Julia grid and the full re-check are opt-in |
+| `tests/test_t9_generation.py`, `test_t9_pilot.py`, `test_t9_curves.py`, `test_t9_results.py` | 114 tests (37, 37, 14, 26; 99 at the gate, 15 more with the size rows); the live call, the Julia grid and the full re-check are opt-in |
 | `tests/test_p3_nl.py` | One guard line: `tests/t9_live.py` is a second excepted file of the dspy import scan |
-| `docs/thesis/results/t9/` | `stimuli/` (the two descriptions), `replies/` (every call of `pilot1`, `diag1`, `pilot2`, `diag2`, `test1`), `pilot.json`, `generation_curves.json`, `policies/` (7 policies of one candidate) |
+| `docs/thesis/results/t9/` | `stimuli/` (the two descriptions), `replies/` (every call of `pilot1`, `diag1`, `pilot2`, `diag2`, `test1`, `test1b`), `pilot.json`, `generation_curves.json`, `policies/` (7 policies of one candidate), `test1b/` (the result file and 7 policies of the size rows) |
 
 Nothing changed in `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the
 domain packages, `julia/`, `functional_layer/`, the T5-T8 tests, artifacts and result files, or
@@ -1859,12 +1860,88 @@ in the mean.
 - The temperature-0 sample of the gated model wedges the door on every failed pull: usable,
   rejected at N = 5 to 50 depending on the stream (1,118 in the pool), 1.3299 without the check.
 - gemma4:e4b: six final answers are not valid JSON, four have 5 to 16 rule problems.
-- Live calls in the phase: 174 (23 `pilot1`, 22 `diag1`, 25 `pilot2`, 38 `diag2`, 3 toy calls
+- Live calls up to the gate: 174 (23 `pilot1`, 22 `diag1`, 25 `pilot2`, 38 `diag2`, 3 toy calls
   before the test run, 63 `test1`). The test domain's texts went to an LLM only in the 63.
+  The size rows added 40 local calls (2 speed probes, 2 toy calls, 36 `test1b`): 214 in all.
   Seconds per call in `test1`: 17.5 (gated, about 12,850 characters of thinking), 88.9
   (kimi-k3), 71.7 (gemma4:e4b, local).
 - The replay candidate is `gemma4-31b-cloud-s01`; its stream-0 returns on seeds 0-199 are
   0.8497, 1.3764, 1.3751, 1.3770, 1.3773, 1.3764 and 1.3786 for N = 5 to 500.
+
+### The size rows `test1b` (2026-12-16, after the gate was measured; reported)
+
+The owner asked for two more sizes of the gemma family and upgraded Ollama for them (0.21.0 to
+0.40.22). ADR T9, Amendment 7, fixed the run before any call: `gemma4:12b` and `gemma4:26b`,
+both local, samples 1 to 10, with the frozen prompt (hash `d30a5c608ff8`), the pipeline and
+the options of `test1`. No item of gate G-G reads them, and `generation_curves.json` of `test1`
+was not regenerated (same sha256). Both models passed the speed probe with the full context
+(53.6 and 51.2 tokens per second), so no option differs. The run had 36 calls, each answered
+at the first attempt. The prepared run (`f4ddd61`) and the raw replies (`064fc8c`) were
+committed before the first call and before the grid.
+
+The four sizes of the family on the test domain:
+
+| Model | Weights | Samples | Usable, first answer | Usable after one revise | Consistent (10,000 episodes) | G at N = 100 | Seconds per call |
+|---|---|---|---|---|---|---|---|
+| gemma4:e4b (`test1`) | local, 4-bit | 10 | 0 | 0 | 0 | 1.2285, the tabular fallback | 71.7 |
+| gemma4:12b | local, 4-bit | 10 | 0 | 4 | 0 | 1.2285, the tabular fallback | 157.5 |
+| gemma4:26b | local, 4-bit | 10 | 4 | 9 | 4 | 1.3268 | 221.2 |
+| gemma4:31b (`test1`, gated) | cloud, full precision | 20 | 18 | 19 | 11 | 1.3431 | 17.5 |
+
+- **gemma4:26b is close to the 31b model.** At N = 100 its curve is 1.3268 [1.3094, 1.3413]:
+  `G − F` = −0.0163 [−0.0202, −0.0122] and `G − B` = +0.0983 [+0.0775, +0.1164]. The 560
+  policies of its consistent models pass the audit, with 0 faults (at N = 100: 160,000
+  episodes, 0 discrepancies, 0 halted). With the gate's thresholds scaled to 10 samples it
+  would meet items 2, 4, 5 and 6 and miss item 3 by one sample (4 consistent, threshold 5).
+- **A looser precondition can cost return.** The accepted 26b model s03 allows `Inspect`
+  anywhere while the door is closed; the description says "only in the hall". Exploration
+  never tries that call, so the data cannot reject the model. Fitted on 100 episodes it
+  returns 1.2793 against 1.3431: when the twin forbids the call of the policy's best vector,
+  the planner takes the best vector among the allowed calls (`pomdp/services.py`, `plan`).
+  The stand-in "Inspect allowed anywhere" of S3 had predicted this path (1.2804). The other
+  three accepted models return 1.3433, 1.3416 and 1.3431; one of them (s07) is numerically
+  the hand-written model at all 140 grid points.
+- **gemma4:12b writes no model that the data accepts.** Its four usable models have 10,552,
+  10,552, 210,130 and 791 unexplained transitions in the pool. From N = 100 on, every stream
+  falls back to the tabular model.
+- **A model that the data has not yet rejected can make the planner fail.** The 12b model s10
+  has no precondition on any skill. The only error the data can see is the missing wedge
+  effect, and a stream needs 5 to 100 episodes to show it. At the 27 grid points where the
+  model is still accepted (N = 5 to 50), all 54,000 evaluation episodes end in an
+  infrastructure fault: its policy has three vectors (`Enter(B,door)`,
+  `CooperateOpen(B,door,B)`, `Goto(A,goal)`), and the twin allows none of these calls at the
+  start, so the planner reports a failure. The 12b
+  curve is therefore below the tabular model at small N (0.33 against 0.78 at N = 5; 1.02
+  against 1.05 at N = 50). The policy audit does not catch this, because it simulates the
+  policy in its own model. In `test1` no accepted point of any model had a fault.
+- Without the data check at N = 100: 0.3877 for 12b (80 points, all rejected by the check) and
+  1.1024 for 26b (180 points, 100 rejected).
+- The five rejected 26b models: the wedge left out (s09; 791), the corridor rule of `Goto`
+  (s06; 3,231), `Inspect` not applicable where the backend allows it (s05 and s10; 30,684 and
+  29,893), and an initial state outside the model's prior, among other errors (s02; 9,067).
+- The unusable samples. 12b: one answer was only thinking and was cut at 32,768 tokens; two
+  have 6 and 12 rule problems; three have one. 26b: one. Two of these (12b s01, 26b s08) put
+  the key `positive` in the wrong object: the list checker passes it and the IR refuses it,
+  a known gap of DEBT-T9-TWO-CHECKERS, seen live for the first time. The IR reports one
+  problem at a time: 12b s01 corrected the one place it was told about and kept the same
+  mistake in another skill; in 26b s08 the IR's message came only in the last round.
+- gemma4:12b thinks more than the larger models (about 41,000 characters per call, against
+  31,600 for 26b and 12,850 for 31b) and uses 16,550 output tokens per call on average.
+
+Limits of the comparison:
+
+- 10 samples per row: 4 of 10 has a 95% interval of 0.12 to 0.74, and 9 of 10 of 0.56 to 1.00.
+- The three local models are 4-bit quantized (Q4_K_M) and the cloud model is full precision
+  (BF16), so size and quantization are not separated.
+- `gemma4:e4b` ran on Ollama 0.21.0 and the two new rows on 0.40.22.
+
+Reproducibility: `docs/thesis/results/t9/test1b/generation_curves.json` (sha256
+`220d247fcf55`) was regenerated twice from the committed replies, byte for byte. It has 795
+distinct fitted models, all solved (largest 124 states). The default suite checks the
+committed file as it checks `test1`'s: the plan, the replies, the fits at stream 0 and
+N = 100, the 7 committed policies of `gemma4-26b-s01` on seeds 0-199, and the statistics. My
+own recomputation of both curves, the yields and the means without the check from the
+document's points gives the stored values.
 
 ### What the result means, and its limits
 
@@ -1880,7 +1957,9 @@ structure and 0.115 above the tabular model.
   adds: the wedge, the two shake cases and the inspection.
 - **The data check cannot see a precondition that is too loose**: exploration tries only calls
   the domain allows, and in the loop the hand-written twin filters the call. Eight accepted
-  models have such preconditions.
+  models of the gated model have such preconditions and return the same. The size rows show
+  that this is not always harmless: one accepted model loses 0.064, and one model that the
+  data has not yet rejected faults in every episode (section "The size rows").
 - **The hidden facts are named in the interface**, and the fitter counts from true states
   (owner decision, 2026-12-14). A model with other names can be neither fitted nor run.
 - **The description is complete.** A description that leaves a mechanism out, and its repair,
@@ -1906,20 +1985,25 @@ structure and 0.115 above the tabular model.
    for the evaluation), and the plan's `candidates.json` is part of `generation_curves.json`
    (every planned sample with its generation record). The commands differ from the plan's
    verification block accordingly.
-5. The two extra gemma sizes the owner approved were not run (Ollama version; see the owner
-   decisions).
+5. The two extra gemma sizes the owner approved were run after the gate was measured and the
+   pull request was opened, as their own run `test1b` on a newer Ollama. They are a second run
+   on the test domain with the frozen prompt; no item of the gate reads them.
 
 ### Tests, commands, results
 
-- `python -B -m unittest discover -s tests -t .`: `Ran 1453 tests`, `OK (skipped=14)`. The pin
-  in `docs/refactor/REFACTOR_STATUS.md` went from 1354 to 1453.
+- `python -B -m unittest discover -s tests -t .`: `Ran 1453 tests`, `OK (skipped=14)` at the
+  gate; `Ran 1468 tests`, `OK (skipped=15)` with the size rows. The pin in
+  `docs/refactor/REFACTOR_STATUS.md` went from 1354 to 1453 and then to 1468.
 - `ruff check shared runtime app kit domains maaos pomdp`: `All checks passed!`. `mypy`:
   `Success: no issues found in 86 source files`.
-- `MAAOS_T9_FULL=1 python -B -m unittest tests.test_t9_results`: `Ran 15 tests`, `OK`.
+- `MAAOS_T9_FULL=1 python -B -m unittest tests.test_t9_results`: `Ran 15 tests`, `OK` at the
+  gate; `Ran 26 tests`, `OK` with the size rows (both runs re-checked).
 - `MAAOS_JULIA=1 MAAOS_JULIA_BIN=... python -B -m tests.t9_curves --regenerate WORKDIR --run
   test1 --julia ... --workers 16 --out DIR`: about 29 minutes (solve 19, evaluation 8), peak
-  Julia memory 1.7 GiB; byte-identical on both runs.
-- `python -B -m tests.t9_generation --replay pilot1 | pilot2 | test1` and
+  Julia memory 1.7 GiB; byte-identical on both runs. With `--run test1b --out
+  docs/thesis/results/t9/test1b`: about 20 minutes (solve 14, evaluation 5), peak 2.2 GiB;
+  byte-identical on both runs.
+- `python -B -m tests.t9_generation --replay pilot1 | pilot2 | test1 | test1b` and
   `python -B -m tests.t9_diagnostic --diag2 --summary`: the tables above, offline.
 - `python -m maaos validate-domain` for `box_push`, `cooperative_grid`, `cooperative_grid_po`
   and `cooperative_grid_wedge_po`: `28 PASS, 0 WARN, 0 FAIL, 2 SKIPPED` each.
@@ -1928,9 +2012,9 @@ structure and 0.115 above the tabular model.
 Behavior differences: none in the supported runtime. Debt: DEBT-T9-TWO-CHECKERS (new, above);
 T8's debts unchanged.
 
-**Open with the owner at the end of T9:** the guard line (deviation 1); whether Ollama is
-upgraded for the two extra gemma sizes; and, before T10, the scope decision on learning during
-execution left open in T8.
+**Open with the owner at the end of T9:** the guard line (deviation 1); and, before T10, the
+scope decision on learning during execution left open in T8. The size rows add one point for
+the T10 plan: a model that the data has not yet rejected can make the planner fail (below).
 
 **Next after T9:** T10, repair from an incomplete description and gate G2. It gets its own plan
 and needs the owner's go.

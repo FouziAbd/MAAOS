@@ -357,7 +357,8 @@ is solved and run, rejected or not), with its discrepancies and halts.
 - **The data check cannot reject a precondition that is looser than the backend's.**
   Exploration tries only calls the domain allows, so the data never contain the call. In the
   loop the hand-written twin filters such a call before it is offered
-  (`PomdpServices.plan`). The "looser" count reports it.
+  (`PomdpServices.plan`). The "looser" count reports it. Two measured cases, one with a cost
+  in return and one with a planner failure, are in Amendment 7.
 - **A coarser structure passes the data check.** Merging two probabilities into one
   contradicts no single transition. The DBN edges do not show it either, because they are
   taken at the level of predicates; the parameter count and the return show it (stand-in
@@ -853,6 +854,37 @@ request with no LLM call: prompt hash `d30a5c608ff8`, the request file equal to 
 for byte, the options of each row equal to those of `test1`'s gated row, Ollama 0.40.22
 recorded.
 
+**Results (2026-12-16; `docs/thesis/results/t9/test1b/generation_curves.json`, sha256
+`220d247fcf55`, regenerated twice byte for byte).** 36 calls, each answered at the first
+attempt.
+
+| Model | Samples | Usable, first answer | Usable after one revise | Consistent (10,000 episodes) | G at N = 100 |
+|---|---|---|---|---|---|
+| `gemma4:12b` | 10 | 0 | 4 | 0 | 1.2285, the tabular fallback |
+| `gemma4:26b` | 10 | 4 | 9 | 4 | 1.3268 [1.3094, 1.3413] |
+
+For `gemma4:26b`: `G − F` = −0.0163 [−0.0202, −0.0122], `G − B` = +0.0983 [+0.0775, +0.1164];
+560 policies of consistent models, no audit failed, 0 faults. The running record has the
+table of the four sizes and the rejected models.
+
+Two observations bear on decisions of this ADR:
+
+- **The limit "a looser precondition passes the data check" has a measured cost.** The
+  accepted model `gemma4-26b-s03` allows `Inspect` anywhere while the door is closed. It
+  returns 1.2793 at N = 100 against 1.3431: the planner takes the best vector among the calls
+  the twin allows. The stand-in of decision 10 had 1.2804.
+- **The same limit can end in a planner failure.** `gemma4-12b-s10` has no precondition on
+  any skill, and the data rejects it only for another error, after 5 to 100 episodes
+  depending on the stream. At the 27 grid points where it is still accepted, all 54,000
+  evaluation episodes fault: the twin allows none of the three calls its policy holds. The
+  12b curve below N = 100 is therefore under the tabular model (0.33 against 0.78 at N = 5).
+  Item 6 of the gate counts consistent candidates and is not touched. A check of a policy's
+  calls against the twin before it is used would catch the case; it is not built here and is
+  a point for the T10 plan.
+
+The three local models are 4-bit quantized (Q4_K_M) and the cloud model `gemma4:31b` is full
+precision (BF16); the comparison of sizes does not separate the two.
+
 ## Evidence
 
 Measured on 2026-12-16; the tables and the commands are in
@@ -897,3 +929,8 @@ What the evidence says about the decisions:
   (Clopper-Pearson); item 3 is passed by one sample.
 - The small model `gemma4:e4b` has no usable model in 10 samples. The temperature-0 sample of
   the gated model is usable and not consistent (it wedges the door on every failed pull).
+- **The size rows, added after the gate** (Amendment 7): `gemma4:12b` has 4 usable models of
+  10 and none consistent; `gemma4:26b` has 9 usable and 4 consistent, and returns 1.3268 at
+  N = 100. They show that a looser precondition, which the data check cannot see, is not
+  always harmless: it costs one accepted model 0.064, and it makes the planner fail for a
+  model that the data has not yet rejected.
