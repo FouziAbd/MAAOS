@@ -1,6 +1,6 @@
 # ADR-T6 — Belief runtime seams: the POMDP inside the executive loop
 
-- Status: Proposed (accepted when the T6 pull request is merged)
+- Status: Accepted (owner, 2026-12-14: PR #37 merged)
 - Date: 2026-12-14
 - Scope: thesis phase T6, weeks 4-5, gate G1 (`docs/thesis/THESIS_IMPLEMENTATION.md`). Covered by
   the "Thesis exception" (c) in `.claude/rules/v1-scope.md`: runtime seams added as opt-in paths

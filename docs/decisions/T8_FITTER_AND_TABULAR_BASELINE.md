@@ -1,6 +1,6 @@
 # ADR-T8 — The parameter fitter, the tabular baseline, the solver setting and the policy audit
 
-- Status: Proposed (accepted when the T8 pull request is merged)
+- Status: Accepted (owner, 2026-12-16: PR #39 merged)
 - Date: 2026-12-15
 - Scope: thesis phase T8, gate G-F (`docs/thesis/THESIS_IMPLEMENTATION.md`). Covered by the
   "Thesis exception" (b) in `.claude/rules/v1-scope.md`, whose `pomdp/` list the project owner

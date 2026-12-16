@@ -98,6 +98,64 @@ Reported and not gated: both whole curves; the smallest N within 0.05 of the tru
 learner; the counts and the `no_data` flags per parameter; the tabular model's halts; the blind
 scripted baseline (k = 1, 2, 3); the on-policy curve (stage B).
 
+## Success criterion (gate G-G, end of T9)
+
+**Main criterion.** From the interface and the description alone, at least half of 20 LLM
+samples become models that no transition in 10,000 exploration episodes contradicts; and the
+generated models, fitted on 100 episodes, perform within 0.05 of the hand-written structure
+fitted on the same data and more than 0.05 above the tabular model.
+
+Test domain CoopGrid-Wedge-PO. Gated model gemma4:31b (Ollama cloud), named before any run.
+K = 20 samples (temperature 0.7, seeds 1-20), at most one feedback round. Data: the T8 stage-A
+datasets, unchanged (20 streams, N in {5, 10, 20, 50, 100, 200, 500}, pool = all 10,000
+episodes). Evaluation: the real loop on the real backend, seeds 0-1999, paired with T8's
+points. Confidence intervals: 95% bootstrap over the 20 streams of the stream-mean paired
+difference, as in G-F. Thresholds were fixed on 2026-12-16, before any T9 code, from the G0,
+T2e and T8 numbers. No forecast run was made on the test domain, so that the test-domain run
+stays single (ADR T9, decision 9).
+
+Definitions (ADR T9): a sample is **usable** when, after at most one feedback round, it passes
+the IR rules, the interface check and the generation rules and loads through
+`shared.skill_ir`. A usable candidate is **consistent** when the fit on the pool leaves 0
+unexplained transitions. `A(d, N)` is the set of usable candidates with 0 unexplained
+transitions in the first N episodes of stream d; `G(d, N)` is their mean return after fitting
+on those episodes, or the tabular model's return when the set is empty. `F(d, N)` and
+`B(d, N)` are T8's true-structure fit and tabular model at the same point.
+
+1. The pipeline is exact and offline: the default suite replays the committed answers through
+   the pipeline and gets the committed candidates and verdicts byte for byte; replaying the
+   recorded G0 and T2e answers gives the recorded verdicts (4 then 10 valid of 10 in JSON mode,
+   7 then 10 of 10 in free text); the list checker agrees with `shared.skill_ir` on every
+   recorded answer, the 40 corpus models and mutants; for one consistent candidate the fitted
+   tables equal the reference evaluator on every row.
+2. Usable yield: at least 16 of 20.
+3. Consistent yield: at least 10 of 20.
+4. Generation closes the gap: at N = 100 the lower CI bound of `G − F` is above −0.05.
+5. The generated models beat the tabular model on the same data: at N = 100 the lower CI bound
+   of `G − B` is above +0.05.
+6. The solver output is sound: every solved policy of a consistent candidate passes the T8
+   audit, and its evaluation episodes have 0 infrastructure faults.
+7. The results are reproducible offline: the default suite regenerates the fits from the seeds
+   and the committed candidates and gets the committed counts; it replays the committed
+   policies on seeds 0-199 and gets the recorded returns; opt-in Julia regenerates the results
+   file byte for byte from the committed answers, with no LLM call.
+8. Nothing else moved: `validate-domain` gives 0 FAIL for the four domains; V1 is byte-identical
+   (as in G-W3 item 4); the T5-T8 tests, artifacts and result files are unchanged; the default
+   suite imports no dspy; the suite, ruff and mypy pass; the pin is updated.
+
+The stronger model (one open-weights model on Ollama cloud; owner, 2026-12-16) is **reported
+and not gated**: items 2-6 are computed for it in the same way. If gemma4:31b misses item 2 or
+3 and the stronger model meets the same thresholds, both are reported, the verdict stays "not
+passed on the gated model", and the owner chooses the model for T10. The gated model is not
+changed after the run.
+
+Reported and not gated: the whole generated curve beside T8's two; per candidate the first-try
+verdict, the problems fed back, the parameter count, the DBN edge precision and recall, the
+preconditions stricter or looser than the true model, the unexplained transitions, the
+smallest N at which each stream rejects it, and its own curve; the mean at N = 100 without the
+data check; the temperature-0 sample; gemma4:e4b (10 samples); LLM calls, tokens and seconds;
+the pilot on CoopGrid-Jam-PO.
+
 ## Phase table
 
 | Phase | Week | Deliverable | Gate | Status |
@@ -115,6 +173,7 @@ scripted baseline (k = 1, 2, 3); the on-policy curve (stage B).
 | T6 | 4-5 | ADR `docs/decisions/T6_BELIEF_RUNTIME_SEAMS.md`: opt-in `ObservingTrack` / `ObservationMonitor` protocols and the loop's observation path; `BeliefAwarePolicy` (injected); `pomdp/` binding, `BeliefTrack`, `PomdpServices`; `cooperative_grid_po` declares the POMDP over the true model, public `_observe`; paired baselines `tests/t6_evaluation.py` | G1 | **done 2026-12-14; G1 passed** |
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
 | T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | **done 2026-12-16; G-F passed** (stage A, 2026-12-15). Stage B (reported, not gated): the greedy on-policy fit never inspects and levels off 0.098 below the true model |
+| T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **in progress** (plan approved 2026-12-16; branch `thesis/t9-generation`) |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -170,6 +229,20 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   T8.
 - **Before T10 the owner decides whether learning during execution is in scope.** If it is, the
   first measurement is one more curve: a few uniform episodes first, then on-policy collection.
+
+## Owner decisions (2026-12-16, T9 planning session)
+
+- **The generator calls the LLM through a DSPy typed signature**, as the thesis plan says. The
+  spikes used a plain chat call, so a 10-sample pilot on CoopGrid-Jam-PO measures the DSPy
+  call first. Fewer than 8 of 10 usable means stop and ask.
+- **A stronger model is a second row, not a replacement.** gemma4:31b stays the model the gate
+  is measured on. One open-weights model on the owner's Ollama cloud sign-in gets the same
+  frozen prompt and the same 20 seeds in the same run, is fully evaluated, and is reported.
+- **The plan's other points, approved with it:** the core in `pomdp/generation.py` and the DSPy
+  binding in `tests/t9_live.py`; the live calls of the plan; temperature 0.7 with seeds for the
+  20 samples, where the thesis plan says temperature 0; a decision list must end in an
+  unconditional case and the prompt says so more plainly (the open T2d question); the T6, T7
+  and T8 ADRs are set to Accepted; the thresholds of G-G.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 

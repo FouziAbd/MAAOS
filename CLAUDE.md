@@ -319,6 +319,11 @@ both demo transcripts, the acceptance traces and the PDDL artifacts must not cha
 default suite stays offline (no Julia, no Ollama). One phase per turn; each phase ends with
 a dated summary in the running record and a stop for owner approval.
 
+Model generation (phase T9, ADR `docs/decisions/T9_GENERATION.md`): the deterministic core is
+`pomdp/generation.py` and imports no LLM library; the generator's opt-in DSPy binding is
+`tests/t9_live.py` (`MAAOS_LIVE_LM=1`), outside the guarded packages. It is not part of the V1
+runtime, whose only dspy binding stays the live NL seam.
+
 ## Primary manual workflows
 
 Normal maintenance workflows:
