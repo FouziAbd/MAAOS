@@ -12,7 +12,10 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.dbn`        the derived DBN view and its checks;
 - `pomdp.binding`    a domain's calls and public observations bound to table indices (T6);
 - `pomdp.track`      the belief-holding symbolic track, `BeliefTrack` (T6);
-- `pomdp.services`   the POMDP domain services, `PomdpServices` (T6).
+- `pomdp.services`   the POMDP domain services, `PomdpServices` (T6);
+- `pomdp.fit`        the parameter fitter: counts from privileged execution records (T8);
+- `pomdp.tabular`    the tabular baseline: a sparse count model in the tables format (T8);
+- `pomdp.simulate`   the policy audit: a belief planner simulated on its own tables (T8).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
@@ -21,11 +24,23 @@ from pomdp.belief import ObservationOutsideModel, initial_belief, observation_li
 from pomdp.binding import ObservationEncoder, TableBinding
 from pomdp.compile import Tables, compile_tables, fully_observable, problem_digest
 from pomdp.dbn import SkillDBN, check_dbn, dbn_view
+from pomdp.fit import (
+    Episode,
+    FitResult,
+    ParameterFit,
+    Transition,
+    Uncounted,
+    fit_parameters,
+    fitted_domain,
+    posterior_mean,
+)
 from pomdp.ground import GroundAction, Grounding
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
 from pomdp.qmdp import QmdpPolicy, q_values
 from pomdp.reference import ReferenceModel
 from pomdp.services import BeliefPlanner, PomdpServices
+from pomdp.simulate import AuditResult, SimulationResult, audit_policy, simulate_policy
+from pomdp.tabular import RewardRule, episodes_digest, reward_rule, tabular_tables
 from pomdp.track import BeliefState, BeliefStep, BeliefTrack
 
 __all__ = [
@@ -33,10 +48,15 @@ __all__ = [
     "ObservationEncoder", "TableBinding",
     "Tables", "compile_tables", "fully_observable", "problem_digest",
     "SkillDBN", "check_dbn", "dbn_view",
+    "Episode", "FitResult", "ParameterFit", "Transition", "Uncounted", "fit_parameters",
+    "fitted_domain",
+    "posterior_mean",
     "GroundAction", "Grounding",
     "AlphaVectorPolicy", "PolicyMismatch",
     "QmdpPolicy", "q_values",
     "ReferenceModel",
     "BeliefPlanner", "PomdpServices",
+    "AuditResult", "SimulationResult", "audit_policy", "simulate_policy",
+    "RewardRule", "episodes_digest", "reward_rule", "tabular_tables",
     "BeliefState", "BeliefStep", "BeliefTrack",
 ]

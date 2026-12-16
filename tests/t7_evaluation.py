@@ -106,7 +106,13 @@ class Episode:
 
 
 def run(condition: str, seed: int) -> Episode:
-    loop = _loop(condition, seed)
+    return measure(_loop(condition, seed), condition, seed)
+
+
+def measure(loop, condition: str, seed: int) -> Episode:
+    """Run a built loop of CoopGrid-Wedge-PO once and measure the episode, labelled `condition`
+    and `seed`. The discounted return is computed from the TRUE model's reward table on the
+    trace's privileged pre-states, for evaluation only, whatever model the loop planned with."""
     result = loop.run()
     tables = true_tables()
     states = {name: i for i, name in enumerate(tables.states)}

@@ -58,7 +58,9 @@ partial-observation belief reconciliation and calibrated uncertainty is lifted *
   single-outcome case, the golden domain digest, the V1 demos, the acceptance traces and the
   PDDL artifacts stay byte-identical;
 - (b) the new thesis packages: `pomdp/` (DBN view, table compiler, reference evaluator, belief
-  update, policy replay; stdlib + `shared` only), `julia/` (the pinned Julia project and the
+  update, policy replay; and, project owner, 2026-12-15, ADR
+  `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter, the tabular baseline
+  model and the policy audit; stdlib + `shared` only), `julia/` (the pinned Julia project and the
   opt-in juliacall bridge, outside the guarded packages like the dspy live seam),
   `domains/cooperative_grid_po/`, `domains/cooperative_grid_wedge_po/` (the harder door domain;
   project owner, 2026-12-14, ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`) and

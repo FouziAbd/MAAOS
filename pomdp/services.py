@@ -19,6 +19,14 @@ over a `pomdp.track.BeliefState`, wrapping the domain's deterministic twin:
     monitor   a mis-composition: these services monitor observations, so they must be composed
               with an observing track; the `ValueError` becomes the loop's typed fault
 
+The tables guard (phase T8; ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`, decision 8).
+`plan` and `monitor_observation` refuse a belief state that `pomdp.BeliefTrack.state` stamped with
+other tables than this binding's, or that carries no stamp: the services and the track must share
+one binding. Both refusals take the loop's existing typed-fault paths: `plan` answers
+`PlannerFailure` (an exception escaping `plan` is not caught by the loop; the failure becomes a
+`PLANNER_COMPUTATION_FAILURE` fault before any call executes), and `monitor_observation` raises
+`ValueError`, which the loop wraps as an `EXECUTOR_MONITOR_PROTOCOL_FAILURE` fault, as `monitor`.
+
 The planner is any object with the tables' `states` and `actions` and `best_action(belief,
 allowed)`: the POMDP's `AlphaVectorPolicy`, or the MDP relaxation's (QMDP: MDP alpha vectors
 applied to the belief).
@@ -39,7 +47,7 @@ from pomdp.belief import observation_likelihood
 from pomdp.binding import TableBinding
 from pomdp.compile import Number
 from pomdp.policy import PolicyMismatch
-from pomdp.track import BeliefState
+from pomdp.track import BeliefState, TablesIdentity, tables_identity
 
 StateT = TypeVar("StateT", bound=RuntimeState)
 SymbolicT = TypeVar("SymbolicT")
@@ -84,11 +92,28 @@ class PomdpServices(Generic[StateT, SymbolicT, CallT, ObservationT]):
         self._model_version = model_version
         self.low_likelihood = low_likelihood
 
+    def tables_mismatch(self, symbolic_state: BeliefState[SymbolicT]) -> Optional[str]:
+        """Why `symbolic_state` may not be used with these services (a mis-composition), or None
+        when its belief was updated on this binding's tables."""
+        mine = tables_identity(self.binding.tables)
+        theirs = symbolic_state.tables_id
+        if theirs == mine:
+            return None
+        if theirs is None:
+            return (f"the belief state carries no tables stamp (only pomdp.BeliefTrack.state "
+                    f"stamps one); these services are bound to the tables {_show(mine)}")
+        return (f"the belief state was updated on the tables {_show(theirs)}, but these "
+                f"services are bound to the tables {_show(mine)}: compose the services and the "
+                f"track with one binding")
+
     @property
     def model_version(self) -> ModelVersion:
         return self._model_version
 
     def plan(self, symbolic_state: BeliefState[SymbolicT], state: StateT, /) -> PlannerResult:
+        mismatch = self.tables_mismatch(symbolic_state)
+        if mismatch is not None:
+            return PlannerFailure(error=f"mis-composition: {mismatch}")
         if symbolic_state.refuted is not None:
             return NoPlan(reason=f"the belief is refuted by the evidence: {symbolic_state.refuted} "
                                  f"({self._model_version})",
@@ -127,6 +152,9 @@ class PomdpServices(Generic[StateT, SymbolicT, CallT, ObservationT]):
     def monitor_observation(self, pre_symbolic: BeliefState[SymbolicT], call: CallT,
                             outcome: ExecutionOutcome, observation: ObservationT, /
                             ) -> Tuple[ExecutionDiscrepancy[CallT], ...]:
+        mismatch = self.tables_mismatch(pre_symbolic)
+        if mismatch is not None:
+            raise ValueError(f"mis-composition: {mismatch}")
         if pre_symbolic.refuted is not None:
             return ()                       # already reported when it was refuted
         tables = self.binding.tables
@@ -145,6 +173,10 @@ class PomdpServices(Generic[StateT, SymbolicT, CallT, ObservationT]):
                     f"the model {self._model_version}",
             model_version=self._model_version,
         ),)
+
+
+def _show(identity: TablesIdentity) -> str:
+    return "{" + ", ".join(f"{key}={value}" for key, value in identity) + "}"
 
 
 __all__ = ["BeliefPlanner", "PomdpServices"]
