@@ -27,6 +27,19 @@ Command line:
     MAAOS_LIVE_LM=1 python -B -m tests.t9_generation --live jam --run pilot1 \\
         --models gemma4:31b-cloud kimi-k3:cloud --samples 10
     python -B -m tests.t9_generation --replay pilot1 [--write]
+
+The test-domain run (ADR decisions 8 and 9, Amendment 5) runs exactly `TEST_PLAN`: the gated
+model's 20 samples, its one temperature-0 sample (row `gemma4:31b-cloud@t0`, seed 42), the
+stronger model's 20, the small model's 10, with thinking on for every model:
+
+    MAAOS_LIVE_LM=1 python -B -m tests.t9_generation --prepare wedge --run test1
+                            manifest.json and request.json; no LLM call; refused when the run
+                            directory holds replies
+    MAAOS_LIVE_LM=1 python -B -m tests.t9_generation --live wedge --run test1 --test-domain-run
+                            the plan on the prepared run (no --models, no --samples); resumes
+    python -B -m tests.t9_generation --replay test1 [--write]
+                            the run's summary (no data check, no structure markers), written to
+                            replies/test1/summary.json
 """
 from __future__ import annotations
 
@@ -76,6 +89,39 @@ EXAMPLES = 3
 FALLBACK = {"kimi-k3:cloud": "deepseek-v4-pro:cloud"}
 FALLBACK_WINDOW = 10
 FALLBACK_LIMIT = 2
+
+
+# ── the plan of the test-domain run (ADR decision 8, Amendment 5) ───────────────────────────
+@dataclass(frozen=True)
+class PlanRow:
+    """One row of a run: the name it is stored and stamped under, the model called, its
+    samples (each sample is its seed), its temperature and its role."""
+    row: str
+    model: str
+    samples: Tuple[int, ...]
+    temperature: float
+    role: str
+
+    def canonical(self) -> Dict[str, Any]:
+        return {"row": self.row, "model": self.model, "samples": list(self.samples),
+                "temperature": self.temperature, "role": self.role}
+
+
+TEST_RUN = "test1"
+GATED = "gemma4:31b-cloud"
+#: The gated model's one temperature-0 sample (seed 42): its own row, never one of the 20.
+TEMPERATURE_ZERO_ROW = "gemma4:31b-cloud@t0"
+#: The test-domain run, in the order it is run.
+TEST_PLAN: Tuple[PlanRow, ...] = (
+    PlanRow(GATED, GATED, tuple(range(1, 21)), 0.7, "gated"),
+    PlanRow(TEMPERATURE_ZERO_ROW, GATED, (42,), 0.0, "temperature 0, seed 42; reported"),
+    PlanRow("kimi-k3:cloud", "kimi-k3:cloud", tuple(range(1, 21)), 0.7, "stronger; reported"),
+    PlanRow("gemma4:e4b", "gemma4:e4b", tuple(range(1, 11)), 0.7, "small (local); reported"),
+)
+
+
+def plan_canonical(plan: Sequence[PlanRow] = TEST_PLAN) -> List[Dict[str, Any]]:
+    return [r.canonical() for r in plan]
 
 
 # ── the setups ──────────────────────────────────────────────────────────────────────────────
@@ -258,6 +304,67 @@ def run_live(run: str, setup: GenerationSetup, models: Sequence[str], samples: S
                 + f" ({g.verdict})")
 
 
+def prepare(run: str, setup: GenerationSetup, plan: Sequence[PlanRow], *,
+            options_of: Callable[[PlanRow], Dict[str, Any]], versions: Dict[str, str],
+            root: pathlib.Path = REPLIES) -> pathlib.Path:
+    """Write the run's manifest (the plan, the options per row, the prompt part hashes, the
+    versions, the date) and its write request, and make no LLM call. Refused when the run
+    directory already holds a reply."""
+    directory = run_dir(run, root)
+    if directory.exists() and any(directory.glob("*/s[0-9][0-9].json")):
+        raise SystemExit(f"{run}: the run directory already holds replies; a prepared run is "
+                         f"not prepared again")
+    request = setup.request()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "request.json").write_text(_dump(request.canonical()), encoding="utf-8")
+    data = {"run": run, "domain": setup.name, "domain_label": setup.label,
+            "hashes": part_hashes(request), "models": [r.row for r in plan],
+            "plan": plan_canonical(plan),
+            "options": {r.row: options_of(r) for r in plan},
+            "versions": versions, "date": datetime.date.today().isoformat()}
+    (directory / "manifest.json").write_text(_dump(data), encoding="utf-8")
+    return directory
+
+
+def check_prepared(run: str, setup: GenerationSetup, plan: Sequence[PlanRow], *,
+                   options_of: Callable[[PlanRow], Dict[str, Any]],
+                   root: pathlib.Path = REPLIES) -> None:
+    """The prepared manifest and request exist and equal the current sources."""
+    directory = run_dir(run, root)
+    if not (directory / "manifest.json").exists() or not (directory / "request.json").exists():
+        raise SystemExit(f"{run}: not prepared (run --prepare first and commit its output)")
+    data = manifest(run, root)
+    request = setup.request()
+    problems = []
+    if load_request(run, root) != request:
+        problems.append("the write request")
+    if data["hashes"] != part_hashes(request):
+        problems.append("the prompt part hashes")
+    if data["domain"] != setup.name:
+        problems.append("the domain")
+    if data.get("plan") != plan_canonical(plan) or data["models"] != [r.row for r in plan]:
+        problems.append("the plan")
+    if data.get("options") != {r.row: options_of(r) for r in plan}:
+        problems.append("the options")
+    if problems:
+        raise SystemExit(f"{run}: the prepared run differs from the current sources in "
+                         + ", ".join(problems))
+
+
+def run_plan(run: str, setup: GenerationSetup, plan: Sequence[PlanRow],
+             writer_factory: Callable[[PlanRow], Any], *,
+             options_of: Callable[[PlanRow], Dict[str, Any]], root: pathlib.Path = REPLIES,
+             log: Callable[[str], None] = print) -> None:
+    """Exactly the plan, row by row in its order, on a prepared run; resumes at the next missing
+    sample and never asks a stored one again (`run_live`)."""
+    check_prepared(run, setup, plan, options_of=options_of, root=root)
+    data = manifest(run, root)
+    for r in plan:
+        run_live(run, setup, [r.row], r.samples, lambda _row, r=r: writer_factory(r),
+                 live_options=data["options"][r.row], versions=data["versions"], root=root,
+                 log=log)
+
+
 def _calls_in_order(run: str, model: str, root: pathlib.Path = REPLIES) -> List[Dict[str, Any]]:
     """Every call made for a model in a run (stored samples and transport failures), in sample
     order, which is the order the run asks them in."""
@@ -422,6 +529,10 @@ UNMARKED_RUNS = ("pilot1",)
 def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
     """The pilot summary of a run: per model and sample, and totals."""
     data = manifest(run, root)
+    # The test domain gets no data check (that is the grid, `tests.t9_curves`) and no structure
+    # markers (they are written for the development domain).
+    development = not SETUPS[data["domain"]].test_domain
+    marked = development and run not in UNMARKED_RUNS
     out: Dict[str, Any] = {"domain": data["domain"], "prompt": data["hashes"]["prompt"],
                            "models": {}}
     for model in data["models"]:
@@ -437,9 +548,9 @@ def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
                 "revise_problems": list(g.rounds[1].problems) if len(g.rounds) > 1 else None,
                 "verdict": g.verdict, "disagreement": g.disagreement,
                 "parameters": len(g.domain.parameters) if g.domain is not None else None,
-                "data_check": data_check(g, data["domain"]) if g.usable else None,
-                **({} if run in UNMARKED_RUNS else
-                   {"markers": structure_markers(g.rounds[-1].answer)}),
+                **({"data_check": data_check(g, data["domain"]) if g.usable else None}
+                   if development else {}),
+                **({"markers": structure_markers(g.rounds[-1].answer)} if marked else {}),
                 "calls": [{"kind": c["kind"], "seconds": c["seconds"],
                            "prompt_tokens": c["prompt_tokens"],
                            "completion_tokens": c["completion_tokens"],
@@ -458,8 +569,9 @@ def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
                 "samples": len(rows),
                 "usable_first": sum(1 for r in rows if not r["first_problems"]),
                 "usable_after_revise": sum(1 for r in rows if r["verdict"] == "usable"),
-                "consistent": sum(1 for r in rows if r["data_check"] is not None
-                                  and r["data_check"]["unexplained"] == 0),
+                **({"consistent": sum(1 for r in rows if r["data_check"] is not None
+                                      and r["data_check"]["unexplained"] == 0)}
+                   if development else {}),
                 "disagreements": sum(1 for r in rows if r["disagreement"]),
                 "calls": len(all_calls),
                 "attempts": sum(c["attempts"] for c in all_calls),
@@ -477,11 +589,17 @@ def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
                 "mean_thinking_chars": _mean([c["thinking_chars"] or 0 for c in all_calls]),
                 **({} if run in UNMARKED_RUNS else {
                     "max_completion_tokens": max(c["completion_tokens"] or 0
-                                                 for c in all_calls),
-                    "markers": marker_counts([r["markers"] for r in rows])}),
+                                                 for c in all_calls)}),
+                **({"markers": marker_counts([r["markers"] for r in rows])} if marked else {}),
             },
         }
     return out
+
+
+def summary_file(run: str, root: pathlib.Path = REPLIES) -> pathlib.Path:
+    """Where `--replay --write` stores a run's summary: the pilots in pilot.json, a test-domain
+    run beside its replies (`replies/<run>/summary.json`)."""
+    return run_dir(run, root) / "summary.json"
 
 
 def pilot_file(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
@@ -500,7 +618,7 @@ def table(run_summary: Dict[str, Any]) -> str:
         t = m["totals"]
         marks = t.get("markers", {})
         lines.append(f"| {model} | {t['samples']} | {t['usable_first']} | "
-                     f"{t['usable_after_revise']} | {t['consistent']} | "
+                     f"{t['usable_after_revise']} | {t.get('consistent', '-')} | "
                      f"{marks.get('old_place_deleted', '-')} | {marks.get('corridor_right', '-')} "
                      f"| {t['calls']} | {t['transport_errors']} | {t['empty']} | {t['cut']} | "
                      f"{t['mean_seconds']} | {t['mean_completion_tokens']} | "
@@ -509,33 +627,72 @@ def table(run_summary: Dict[str, Any]) -> str:
 
 
 # ── command line ────────────────────────────────────────────────────────────────────────────
+def _plan_options(row: PlanRow) -> Dict[str, Any]:
+    from tests import t9_live
+    return t9_live.options(temperature=row.temperature)
+
+
+def _plan_writer(row: PlanRow) -> Any:
+    from tests import t9_live
+    return t9_live.build_writer(row.model, temperature=row.temperature)
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--live", choices=sorted(SETUPS))
+    parser.add_argument("--prepare", choices=sorted(n for n, s in SETUPS.items()
+                                                    if s.test_domain))
     parser.add_argument("--run")
-    parser.add_argument("--models", nargs="+", default=[])
-    parser.add_argument("--samples", type=int, default=10)
+    parser.add_argument("--models", nargs="+", default=None)
+    parser.add_argument("--samples", type=int, default=None)
     parser.add_argument("--test-domain-run", action="store_true")
     parser.add_argument("--replay")
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args(argv)
     if args.replay:
-        data = pilot_file(args.replay)
-        print(table(data[args.replay]))
+        data = manifest(args.replay)
+        if SETUPS[data["domain"]].test_domain:
+            s = summary(args.replay)
+            print(table(s))
+            if args.write:
+                summary_file(args.replay).write_text(_dump(s), encoding="utf-8")
+                print(f"wrote {summary_file(args.replay).relative_to(REPO)}")
+            return 0
+        pilots = pilot_file(args.replay)
+        print(table(pilots[args.replay]))
         if args.write:
-            PILOT.write_text(_dump(data), encoding="utf-8")
+            PILOT.write_text(_dump(pilots), encoding="utf-8")
             print(f"wrote {PILOT.relative_to(REPO)}")
         return 0
-    if not args.live or not args.run or not args.models:
-        parser.error("--live needs --run and --models (or use --replay RUN)")
+    if args.prepare:
+        if not args.run or args.models is not None or args.samples is not None:
+            parser.error("--prepare needs --run and takes no --models or --samples (the plan "
+                         "is TEST_PLAN)")
+        setup = SETUPS[args.prepare]
+        from tests import t9_live       # the versions: opt-in, asks the daemon; no LLM call
+        directory = prepare(args.run, setup, TEST_PLAN, options_of=_plan_options,
+                            versions=t9_live.versions())
+        print(f"prepared {directory.relative_to(REPO)}; prompt hash "
+              f"{prompt_hash(setup.request())}; no LLM call was made")
+        return 0
+    if not args.live or not args.run:
+        parser.error("--live needs --run (or use --prepare or --replay RUN)")
     setup = SETUPS[args.live]
     request = setup.request()
     print(f"domain {setup.name}; prompt hash {prompt_hash(request)}")
     if setup.test_domain and not args.test_domain_run:
         print("refused: the test-domain run is made once; it needs --test-domain-run")
         return 2
+    if setup.test_domain:
+        if args.models is not None or args.samples is not None:
+            parser.error("the test-domain run runs exactly TEST_PLAN: no --models or --samples")
+        run_plan(args.run, setup, TEST_PLAN, _plan_writer, options_of=_plan_options)
+        return 0
+    if not args.models:
+        parser.error("--live on the development domain needs --models")
     from tests import t9_live           # the opt-in DSPy writer; raises without MAAOS_LIVE_LM=1
-    run_live(args.run, setup, args.models, range(1, args.samples + 1), t9_live.build_writer,
+    samples = range(1, (args.samples or 10) + 1)
+    run_live(args.run, setup, args.models, samples, t9_live.build_writer,
              live_options=t9_live.options(), versions=t9_live.versions())
     return 0
 

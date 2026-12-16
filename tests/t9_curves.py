@@ -183,17 +183,19 @@ def stand_in_set() -> CandidateSet:
     return CandidateSet(STAND_INS, tuple(c.id for c in cands), cands)
 
 
-def llm_sets(run: str) -> List[CandidateSet]:
-    """One set per model of a stored run on the test domain: its usable samples."""
+def llm_sets(run: str, root: Optional[pathlib.Path] = None) -> List[CandidateSet]:
+    """One set per row of a stored run on the test domain (`TEST_PLAN`: the gated model's 20
+    samples, its temperature-0 row, the stronger and the small model): its usable samples."""
     from tests import t9_generation as harness
-    data = harness.manifest(run)
+    root = harness.REPLIES if root is None else root
+    data = harness.manifest(run, root)
     if data["domain"] != "wedge":
         raise SystemExit(f"{run} is a run on {data['domain']!r}; the evaluation grid is "
                          f"CoopGrid-Wedge-PO's")
     out = []
     for model in data["models"]:
         samples, cands = [], []
-        for g in harness.replay(run, model):
+        for g in harness.replay(run, model, root):
             sid = f"{model_slug(model)}-s{g.sample:02d}"
             samples.append(sid)
             if g.usable:

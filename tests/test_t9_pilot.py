@@ -46,6 +46,10 @@ PILOT1_OPTIONS = {"temperature": 0.7, "max_tokens": 16384, "num_ctx": 32768, "ca
                   "num_retries": 0, "transport_retries": 2, "seed": "the sample number",
                   "adapter": "ChatAdapter(use_json_adapter_fallback=False)",
                   "thinking": "service default"}
+#: The options `pilot2` ran with (Amendment 3, before thinking was switched on by Amendment 5).
+PILOT2_OPTIONS = dict(PILOT1_OPTIONS, max_tokens=32768, num_ctx=65536,
+                      adapter="OneMessageAdapter (tests/t9_live.py): pomdp.generation."
+                              "messages_of, the whole completion is the answer")
 
 
 def _module_scope(body: List[ast.stmt]) -> List[ast.AST]:
@@ -105,6 +109,11 @@ class TestLiveSeamIsOptIn(unittest.TestCase):
                          (0.7, 32768, 65536, False))
         self.assertEqual((o["num_retries"], o["transport_retries"]), (0, 2))
         self.assertEqual(o["adapter"], t9_live.LAYOUTS["one_message"])
+        # Amendment 5: thinking on for every model; the temperature is a parameter.
+        self.assertEqual(o["thinking"], "on: reasoning_effort='high', sent to Ollama as "
+                                        "think: true")
+        self.assertEqual(t9_live.options(temperature=0.0)["temperature"], 0.0)
+        self.assertEqual(dict(o, thinking="service default"), PILOT2_OPTIONS)
         self.assertIn("messages_of", o["adapter"])
         self.assertEqual(t9_live.options("chat")["adapter"], PILOT1_OPTIONS["adapter"])
 
@@ -193,7 +202,18 @@ class TestLastPilot(unittest.TestCase):
         self.assertEqual(harness.load_request(LAST_PILOT), request)
         self.assertEqual(self.manifest["hashes"], harness.part_hashes(request))
         self.assertEqual(self.manifest["domain"], "jam")
-        self.assertEqual(self.manifest["options"], t9_live.options())
+        self.assertEqual(self.manifest["options"], PILOT2_OPTIONS)
+
+    def test_the_test_run_request_is_the_amendment_3_prompt_on_the_wedge(self):
+        from pomdp.generation import interface_of, render
+        pilot = harness.load_request(LAST_PILOT)
+        wedge = harness.SETUPS["wedge"]
+        expected = WriteRequest(
+            instructions=pilot.instructions, example_interface=pilot.example_interface,
+            example_model=pilot.example_model,
+            interface=render(interface_of(wedge.domain(), wedge.problem)),
+            description=(harness.STIMULI / "description_wedge.md").read_text(encoding="utf-8"))
+        self.assertEqual(wedge.request(), expected)
 
     def test_every_call_sent_messages_of_its_request(self):
         store = json.loads((harness.run_dir(LAST_PILOT) / "messages.json").read_text(
@@ -218,6 +238,118 @@ class TestLastPilot(unittest.TestCase):
     def test_the_replay_reproduces_pilot_json(self):
         committed = json.loads(harness.PILOT.read_text(encoding="utf-8"))[LAST_PILOT]
         self.assertEqual(harness.summary(LAST_PILOT), committed)
+
+
+# ── the test-domain run: the plan, prepare, run, replay (no LLM, temporary directories) ─────
+class TestTestRunPlan(unittest.TestCase):
+    def test_the_plan_is_decision_8(self):
+        self.assertEqual(harness.TEST_RUN, "test1")
+        self.assertEqual(harness.plan_canonical(), [
+            {"row": "gemma4:31b-cloud", "model": "gemma4:31b-cloud",
+             "samples": list(range(1, 21)), "temperature": 0.7, "role": "gated"},
+            {"row": "gemma4:31b-cloud@t0", "model": "gemma4:31b-cloud", "samples": [42],
+             "temperature": 0.0, "role": "temperature 0, seed 42; reported"},
+            {"row": "kimi-k3:cloud", "model": "kimi-k3:cloud", "samples": list(range(1, 21)),
+             "temperature": 0.7, "role": "stronger; reported"},
+            {"row": "gemma4:e4b", "model": "gemma4:e4b", "samples": list(range(1, 11)),
+             "temperature": 0.7, "role": "small (local); reported"}])
+        self.assertEqual(harness.model_slug(harness.TEMPERATURE_ZERO_ROW), "gemma4-31b-cloud-t0")
+        self.assertEqual(harness.GATED, GATED)
+
+    def test_the_cli_refuses_models_and_samples_on_the_test_domain(self):
+        with mock.patch("builtins.print"), self.assertRaises(SystemExit):
+            harness.main(["--live", "wedge", "--run", "x", "--test-domain-run", "--models",
+                          GATED])
+        with mock.patch("builtins.print"), self.assertRaises(SystemExit):
+            harness.main(["--live", "wedge", "--run", "x", "--test-domain-run", "--samples",
+                          "3"])
+        with mock.patch("builtins.print"), self.assertRaises(SystemExit):
+            harness.main(["--prepare", "wedge", "--run", "x", "--models", GATED])
+
+
+def _options_of(row: Any) -> Dict[str, Any]:
+    return t9_live.options(temperature=row.temperature)
+
+
+class TestTestRunOffline(unittest.TestCase):
+    """A fake test run built offline: every row answers with the true wedge structure as the
+    LLM would write it (`tests.t9_curves.written`), through the pipeline's `run_live`."""
+
+    def run_fake(self, root: pathlib.Path) -> List[Any]:
+        from tests.t9_curves import stand_in_documents
+        answer = json.dumps(stand_in_documents()["true"])
+        made: List[Any] = []
+
+        def factory(row: Any) -> Any:
+            writer = _Writer(row.model, {"write": answer, "revise": answer})
+            made.append(writer)
+            return writer
+
+        harness.prepare("t", harness.SETUPS["wedge"], harness.TEST_PLAN,
+                        options_of=_options_of, versions={"dspy": "x", "ollama": "y"},
+                        root=root)
+        harness.run_plan("t", harness.SETUPS["wedge"], harness.TEST_PLAN, factory,
+                         options_of=_options_of, root=root, log=lambda s: None)
+        return made
+
+    def test_prepare_run_resume_and_candidate_sets(self):
+        from tests import t9_curves
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            made = self.run_fake(root)
+            self.assertEqual(sum(len(w.records) for w in made), 51)
+            m = harness.manifest("t", root)
+            self.assertEqual(m["models"], [r.row for r in harness.TEST_PLAN])
+            self.assertEqual(m["options"]["gemma4:31b-cloud@t0"]["temperature"], 0.0)
+            self.assertEqual(m["plan"], harness.plan_canonical())
+            # Resume: nothing is asked again.
+            again: List[_Writer] = []
+
+            def asked_again(row: Any) -> _Writer:
+                again.append(_Writer(row.model, {}))
+                return again[-1]
+
+            harness.run_plan("t", harness.SETUPS["wedge"], harness.TEST_PLAN, asked_again,
+                             options_of=_options_of, root=root, log=lambda s: None)
+            self.assertEqual(sum(len(w.records) for w in again), 0)
+            # A prepared run with replies is not prepared again.
+            with self.assertRaises(SystemExit):
+                harness.prepare("t", harness.SETUPS["wedge"], harness.TEST_PLAN,
+                                options_of=_options_of, versions={}, root=root)
+            # The candidate sets: one per row; the gated set is its 20 samples only.
+            sets = {s.name: s for s in t9_curves.llm_sets("t", root)}
+            self.assertEqual(list(sets), [r.row for r in harness.TEST_PLAN])
+            self.assertEqual([s.name for s in sets.values() if s.gated], [GATED])
+            self.assertEqual(len(sets[GATED].samples), 20)
+            self.assertEqual(len(sets[GATED].candidates), 20)
+            self.assertEqual(sets["gemma4:31b-cloud@t0"].samples, ("gemma4-31b-cloud-t0-s42",))
+            self.assertEqual((len(sets["kimi-k3:cloud"].samples),
+                              len(sets["gemma4:e4b"].samples)), (20, 10))
+            t0 = sets["gemma4:31b-cloud@t0"].candidates[0]
+            self.assertEqual(t0.domain.model_version.label,
+                             "coopgrid-wedge-po-gen-gemma4-31b-cloud-t0-s42")
+            # The summary: no data check, no structure markers, no consistent count.
+            s = harness.summary("t", root)
+            row = s["models"][GATED]["samples"][0]
+            self.assertNotIn("data_check", row)
+            self.assertNotIn("markers", row)
+            self.assertNotIn("consistent", s["models"][GATED]["totals"])
+            self.assertEqual(s["models"][GATED]["totals"]["usable_after_revise"], 20)
+
+    def test_a_changed_source_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            harness.prepare("t", harness.SETUPS["wedge"], harness.TEST_PLAN,
+                            options_of=_options_of, versions={}, root=root)
+            with self.assertRaises(SystemExit):       # other options than the prepared ones
+                harness.check_prepared("t", harness.SETUPS["wedge"], harness.TEST_PLAN,
+                                       options_of=lambda r: {}, root=root)
+            with self.assertRaises(SystemExit):       # another plan
+                harness.check_prepared("t", harness.SETUPS["wedge"], harness.TEST_PLAN[:1],
+                                       options_of=_options_of, root=root)
+            with self.assertRaises(SystemExit):       # not prepared
+                harness.check_prepared("u", harness.SETUPS["wedge"], harness.TEST_PLAN,
+                                       options_of=_options_of, root=root)
 
 
 # ── the recorded-writer rebuild ─────────────────────────────────────────────────────────────

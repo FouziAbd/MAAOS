@@ -748,6 +748,40 @@ in `docs/thesis/results/t9/replies/diag2/`):
 - The arm `demo` is not adopted and there is nothing to ask the owner about it: it did not
   help.
 
+### Amendment 6 (2026-12-16): the test-domain run `test1`, fixed before its first call
+
+- **Prepared and committed before any call with the test domain's texts**:
+  `docs/thesis/results/t9/replies/test1/manifest.json` and `request.json`, written by
+  `python -B -m tests.t9_generation --prepare wedge --run test1`, which makes no LLM call.
+  Prompt hash `d30a5c608ff8110f7e17a002a61c3ca9b6b540251ed3e89c491ab633272c437e`. The
+  instructions and the lamp example are those of `pilot2`; the interface and the description
+  are the test domain's (`stimuli/description_wedge.md`).
+- **The plan** (`tests.t9_generation.TEST_PLAN`, pinned by a test), in the order it is run:
+
+  | Row | Model | Samples (seed = sample) | Temperature | Role |
+  |---|---|---|---|---|
+  | `gemma4:31b-cloud` | `gemma4:31b-cloud` | 1 to 20 | 0.7 | gated |
+  | `gemma4:31b-cloud@t0` | `gemma4:31b-cloud` | 42 | 0 | reported; never one of the 20 |
+  | `kimi-k3:cloud` | `kimi-k3:cloud` | 1 to 20 | 0.7 | stronger, reported |
+  | `gemma4:e4b` | `gemma4:e4b` (local) | 1 to 10 | 0.7 | small, reported |
+
+- **Options, the same for every row except the temperature**: thinking on, `max_tokens` 32768,
+  `num_ctx` 65536, no cache, one feedback round.
+- **The command**, run once by the reviewer:
+  `MAAOS_LIVE_LM=1 python -B -m tests.t9_generation --live wedge --run test1 --test-domain-run`.
+  It refuses to start unless the committed manifest and request equal the current sources.
+- **During the run.** A sample with a stored reply is never asked again. A sample whose every
+  transport attempt failed has no reply; it is recorded as a transport failure and is asked
+  again only if the command is resumed after an interruption. The transport rule of
+  Amendment 1 was applied on the development domain and did not trigger. In the test run the
+  code stops the stronger row when more than 2 of its first 10 calls fail at the transport
+  level; no other model is started in its place without the owner.
+- **Before the run**: three calls with the toy request (sample 1000) checked the final options
+  on each model. `gemma4:e4b` ran with the full context on the local GPU and returned no
+  thinking text on the toy request, although it lists the capability; what it does on the
+  real prompt is recorded. 111 live calls were made in the phase before this run, none with
+  the test domain's texts.
+
 ## Evidence
 
 Filled in when the phase is done (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Phase T9").
