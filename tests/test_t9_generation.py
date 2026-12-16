@@ -52,6 +52,8 @@ from tests import t5_artifacts, t8_data
 from tests.fixture_ir_coopgrid_jam_po import PROBLEM as JAM_PROBLEM
 from tests.fixture_ir_coopgrid_wedge_po import DOMAIN, PROBLEM, UNTRAINED
 from tests.t7_evaluation import literal_state
+from tests.t9_curves import skill_of as _skill
+from tests.t9_curves import stand_in_documents, written
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SPIKES = REPO / "docs" / "thesis" / "spikes"
@@ -59,29 +61,12 @@ ADR = REPO / "docs" / "decisions" / "T9_GENERATION.md"
 INSTRUCTIONS_SHA256 = "7fde80b78a41f77a66e85b9f97d5dbd7a826d3986acbbe1982373a18b320bbcd"
 STAMP = gen.stamp_for("test", "recorded", 1, "0" * 64)
 
-#: The skill keys of `DomainIR.canonical()` that a written model does not carry (F4, F7, F9).
-_CANONICAL_ONLY = ("cost", "dependencies", "observations", "predicted_world_effects",
-                   "provenance")
+#: `written` (the model as the LLM is asked to write it) and `_skill` live in the evaluation
+#: harness, which builds the stand-ins from them (ADR T9, decision 9).
 
 
 def _load(path: pathlib.Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def written(domain: DomainIR, problem: ProblemIR) -> Dict[str, Any]:
-    """The model as the LLM is asked to write it: the canonical form without the canonical-only
-    skill keys and without parameter values."""
-    d = domain.canonical()
-    for s in d["skills"]:
-        for k in _CANONICAL_ONLY:
-            s.pop(k, None)
-    for q in d.get("parameters", []):
-        q.pop("value", None)
-    return {"domain": d, "problem": problem.canonical()}
-
-
-def _skill(doc: Dict[str, Any], name: str) -> Dict[str, Any]:
-    return next(s for s in doc["domain"]["skills"] if s["name"] == name)
 
 
 def _loads(doc: Any) -> bool:
@@ -830,36 +815,34 @@ class TestFitterVocabulary(unittest.TestCase):
         # The true structure: the data are its own, so nothing is unexplained.
         self.assertEqual(self.unexplained(WEDGE_DOC), 0)
 
+        # The four hand-edited variants are the evaluation harness's stand-ins
+        # (`tests.t9_curves.stand_in_documents`, ADR T9 decision 9).
+        docs = stand_in_documents()
+        self.assertEqual(docs["true"], WEDGE_DOC)
+
         # A pull never wedges (the CoopGrid-Jam-PO behaviour): on a jammed door the pull is
         # deterministically `stuck`; the `wedge` outcome stays declared and unused. In the data
         # a pull on a jammed door wedges it, a post-state this structure gives probability 0.
-        never = copy.deepcopy(WEDGE_DOC)
-        _skill(never, "CooperateOpen")["outcome_cases"][0]["distribution"] = {
-            "deterministic": "stuck"}
-        self.assertEqual(self.unexplained(never), NEVER_WEDGES_UNEXPLAINED)
+        self.assertEqual(_skill(docs["never_wedges"], "CooperateOpen")["outcome_cases"][0][
+            "distribution"], {"deterministic": "stuck"})
+        self.assertEqual(self.unexplained(docs["never_wedges"]), NEVER_WEDGES_UNEXPLAINED)
 
         # One shake parameter for both cases: coarser, but it contradicts no single transition.
-        one = copy.deepcopy(WEDGE_DOC)
-        for case in _skill(one, "ClearJam")["outcome_cases"]:
-            if "bernoulli" in case["distribution"]:
-                case["distribution"]["bernoulli"]["p"] = {"parameter": "shake_success"}
-        one["domain"]["parameters"] = [q for q in one["domain"]["parameters"]
-                                       if q["name"] != "wedged_shake_success"]
-        self.assertEqual(self.unexplained(one), 0)
+        self.assertEqual([q["name"] for q in docs["one_shake"]["domain"]["parameters"]],
+                         ["jam_prior", "pull_success", "shake_success", "inspect_accuracy"])
+        self.assertEqual(self.unexplained(docs["one_shake"]), 0)
 
         # Inspect allowed anywhere: looser than the backend; exploration never tries the extra
         # calls, so the data cannot reject it.
-        anywhere = copy.deepcopy(WEDGE_DOC)
-        _skill(anywhere, "Inspect")["negative_preconditions"] = [
-            {"name": "open", "args": ["door"]}]
-        self.assertEqual(self.unexplained(anywhere), 0)
+        self.assertEqual(_skill(docs["inspect_anywhere"], "Inspect")["negative_preconditions"],
+                         [{"name": "open", "args": ["door"]}])
+        self.assertEqual(self.unexplained(docs["inspect_anywhere"]), 0)
 
         # Inspect only at a handle (the interface fixes Inspect(agent, door), so the handle is
         # a constant: handle_left): the recorded inspections from the hall are not applicable.
-        handle = copy.deepcopy(anywhere)
-        _skill(handle, "Inspect")["preconditions"] = [
-            {"name": "at", "args": ["agent", "handle_left"]}]
-        self.assertEqual(self.unexplained(handle), 69)
+        self.assertEqual(_skill(docs["inspect_at_handle"], "Inspect")["preconditions"],
+                         [{"name": "at", "args": ["agent", "handle_left"]}])
+        self.assertEqual(self.unexplained(docs["inspect_at_handle"]), 69)
 
 
 if __name__ == "__main__":

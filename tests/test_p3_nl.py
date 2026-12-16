@@ -655,7 +655,8 @@ class TestPeerTrackGuards(unittest.TestCase):
             if source.relative_to(REPO_ROOT).as_posix() == "tests/test_p3_live_lm.py":
                 continue                       # the marked live module guards itself by env
             if source.relative_to(REPO_ROOT).as_posix() == "tests/t9_live.py":
-                continue  # thesis generator's opt-in DSPy binding; ADR T9; owner 2026-12-16; pinned by tests/test_t9_pilot.py
+                continue  # the thesis generator's opt-in DSPy binding (ADR T9; owner
+                #           2026-12-16); pinned by tests/test_t9_pilot.py
             with self.subTest(module=source.relative_to(REPO_ROOT).as_posix()):
                 found = self._imports(source)
                 self.assertNotIn("dspy", found)

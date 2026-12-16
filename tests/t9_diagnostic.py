@@ -35,7 +35,7 @@ import time
 import urllib.request
 from typing import Any, Dict, List, Optional, Sequence
 
-from pomdp.generation import Generation, WriteRequest, check_answer, stamp_for
+from pomdp.generation import Generation, WriteRequest, check_answer, extract, stamp_for
 from tests import t9_generation as harness
 
 RUN = "diag1"
@@ -210,6 +210,88 @@ def run_live(root: pathlib.Path = ROOT) -> None:
                   f"unexplained {dc['unexplained'] if dc else '-'}", flush=True)
 
 
+# ── structure markers (offline) ─────────────────────────────────────────────────────────────
+def _skill(doc: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    for s in doc["domain"]["skills"]:
+        if isinstance(s, dict) and str(s.get("name", "")).lower() == name.lower():
+            return s
+    return None
+
+
+def _groups(skill: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
+    """The effect lists of a skill: one per outcome, or the plain effects."""
+    if skill.get("outcomes"):
+        return [list(o.get("effects") or []) for o in skill["outcomes"]]
+    return [list(skill.get("effects") or [])]
+
+
+def _deletes_old_place(skill: Dict[str, Any]) -> bool:
+    first = skill["parameters"][0]
+    for effects in _groups(skill):
+        adds = any(e["positive"] and e["predicate"]["name"] == "at"
+                   and e["predicate"]["args"][:1] == [first] for e in effects)
+        deletes = any(not e["positive"] and e["predicate"]["name"] == "at"
+                      and e["predicate"]["args"] == [first, "*"] for e in effects)
+        if adds and not deletes:
+            return False
+    return True
+
+
+def _corridor_right(goto: Dict[str, Any]) -> bool:
+    p1, p2 = goto["parameters"][0], goto["parameters"][1]
+    refusing = {o["label"] for o in goto.get("outcomes") or []
+                if not any(e["positive"] for e in o.get("effects") or [])}
+    cases = [c for c in goto.get("outcome_cases") or []
+             if c["distribution"].get("deterministic") in refusing and c["when"]]
+
+    def has(case: Dict[str, Any], agent: str, place: str, other: str, other_place: str) -> bool:
+        when = case["when"]
+        return ({"equals": [p1, agent]} in when and {"equals": [p2, place]} in when
+                and {"literal": {"name": "at", "args": [other, other_place]},
+                     "positive": True} in when)
+
+    a = [c for c in cases if has(c, "A", "handle_right", "B", "handle_left")]
+    b = [c for c in cases if has(c, "B", "handle_left", "A", "handle_right")]
+    return len(a) == 1 and len(b) == 1 and len(cases) == 2
+
+
+def structure_markers(answer: str) -> Dict[str, Optional[bool]]:
+    """`old_place_deleted` (Goto and Enter: every outcome that adds at(<first parameter>, ...)
+    also deletes at(<first parameter>, *)) and `corridor_right` (Goto: exactly the two refusing
+    cases with a non-empty `when`, each with the agent, the target handle and the blocker);
+    None when the answer has no JSON object, lacks a skill or is malformed there."""
+    out: Dict[str, Optional[bool]] = {"old_place_deleted": None, "corridor_right": None}
+    try:
+        doc = extract(answer)
+        goto, enter = _skill(doc, "Goto"), _skill(doc, "Enter")
+    except Exception:
+        return out
+    try:
+        if goto is not None and enter is not None:
+            out["old_place_deleted"] = _deletes_old_place(goto) and _deletes_old_place(enter)
+    except Exception:
+        pass
+    try:
+        if goto is not None:
+            out["corridor_right"] = _corridor_right(goto)
+    except Exception:
+        pass
+    return out
+
+
+def pilot_markers(run: str = "pilot1") -> Dict[str, List[Dict[str, Any]]]:
+    """The markers of every final answer of a stored generation run, per model."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for model in harness.manifest(run)["models"]:
+        out[model] = [dict(sample=s["sample"], **structure_markers(s["calls"][-1]["answer"]))
+                      for s in harness.stored_samples(run, model)]
+    return out
+
+
+def marker_counts(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+    return {k: sum(1 for r in rows if r[k]) for k in ("old_place_deleted", "corridor_right")}
+
+
 # ── the summary (offline) ───────────────────────────────────────────────────────────────────
 def _mean(values: Sequence[float]) -> Optional[float]:
     return round(sum(values) / len(values), 1) if values else None
@@ -226,6 +308,7 @@ def summary(root: pathlib.Path = ROOT) -> Dict[str, Any]:
             data = _read(path)
             c = check(arm, data["sample"], data["answer"], prompt_sha)
             rows.append({"sample": data["sample"], "check": c,
+                         "markers": structure_markers(data["answer"]),
                          "prompt_tokens": data["prompt_tokens"],
                          "completion_tokens": data["completion_tokens"],
                          "seconds": data["seconds"], "thinking_chars": data["thinking_chars"]})
@@ -238,6 +321,7 @@ def summary(root: pathlib.Path = ROOT) -> Dict[str, Any]:
                                   and r["check"]["data_check"]["unexplained"] == 0),
                 "unexplained": [r["check"]["data_check"]["unexplained"]
                                 if r["check"]["data_check"] else None for r in rows],
+                "markers": marker_counts([r["markers"] for r in rows]),
                 "mean_prompt_tokens": _mean([r["prompt_tokens"] or 0 for r in rows]),
                 "mean_completion_tokens": _mean([r["completion_tokens"] or 0 for r in rows]),
                 "mean_seconds": _mean([r["seconds"] or 0 for r in rows]),
