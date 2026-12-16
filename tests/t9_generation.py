@@ -46,6 +46,7 @@ from pomdp.generation import (
     RecordedWriter,
     ReviseRequest,
     WriteRequest,
+    extract,
     generate,
     interface_of,
     model_slug,
@@ -311,6 +312,79 @@ def replay(run: str, model: str, root: pathlib.Path = REPLIES) -> List[Generatio
             for s in stored_samples(run, model, root)]
 
 
+# ── structure markers (ADR T9 Amendment 3: the two rules F5 and F7 measure these) ─────────────────────────────────────────────────────────────
+def _skill(doc: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    for s in doc["domain"]["skills"]:
+        if isinstance(s, dict) and str(s.get("name", "")).lower() == name.lower():
+            return s
+    return None
+
+
+def _groups(skill: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
+    """The effect lists of a skill: one per outcome, or the plain effects."""
+    if skill.get("outcomes"):
+        return [list(o.get("effects") or []) for o in skill["outcomes"]]
+    return [list(skill.get("effects") or [])]
+
+
+def _deletes_old_place(skill: Dict[str, Any]) -> bool:
+    first = skill["parameters"][0]
+    for effects in _groups(skill):
+        adds = any(e["positive"] and e["predicate"]["name"] == "at"
+                   and e["predicate"]["args"][:1] == [first] for e in effects)
+        deletes = any(not e["positive"] and e["predicate"]["name"] == "at"
+                      and e["predicate"]["args"] == [first, "*"] for e in effects)
+        if adds and not deletes:
+            return False
+    return True
+
+
+def _corridor_right(goto: Dict[str, Any]) -> bool:
+    p1, p2 = goto["parameters"][0], goto["parameters"][1]
+    refusing = {o["label"] for o in goto.get("outcomes") or []
+                if not any(e["positive"] for e in o.get("effects") or [])}
+    cases = [c for c in goto.get("outcome_cases") or []
+             if c["distribution"].get("deterministic") in refusing and c["when"]]
+
+    def has(case: Dict[str, Any], agent: str, place: str, other: str, other_place: str) -> bool:
+        when = case["when"]
+        return ({"equals": [p1, agent]} in when and {"equals": [p2, place]} in when
+                and {"literal": {"name": "at", "args": [other, other_place]},
+                     "positive": True} in when)
+
+    a = [c for c in cases if has(c, "A", "handle_right", "B", "handle_left")]
+    b = [c for c in cases if has(c, "B", "handle_left", "A", "handle_right")]
+    return len(a) == 1 and len(b) == 1 and len(cases) == 2
+
+
+def structure_markers(answer: str) -> Dict[str, Optional[bool]]:
+    """`old_place_deleted` (Goto and Enter: every outcome that adds at(<first parameter>, ...)
+    also deletes at(<first parameter>, *)) and `corridor_right` (Goto: exactly the two refusing
+    cases with a non-empty `when`, each with the agent, the target handle and the blocker);
+    None when the answer has no JSON object, lacks a skill or is malformed there."""
+    out: Dict[str, Optional[bool]] = {"old_place_deleted": None, "corridor_right": None}
+    try:
+        doc = extract(answer)
+        goto, enter = _skill(doc, "Goto"), _skill(doc, "Enter")
+    except Exception:
+        return out
+    try:
+        if goto is not None and enter is not None:
+            out["old_place_deleted"] = _deletes_old_place(goto) and _deletes_old_place(enter)
+    except Exception:
+        pass
+    try:
+        if goto is not None:
+            out["corridor_right"] = _corridor_right(goto)
+    except Exception:
+        pass
+    return out
+
+
+def marker_counts(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+    return {k: sum(1 for r in rows if r[k]) for k in ("old_place_deleted", "corridor_right")}
+
+
 # ── the pilot summary ───────────────────────────────────────────────────────────────────────
 @functools.lru_cache(maxsize=None)
 def _data(domain: str) -> Tuple[Tuple[int, Tuple[Any, ...]], ...]:
@@ -340,6 +414,11 @@ def _mean(values: List[float]) -> Optional[float]:
     return round(sum(values) / len(values), 1) if values else None
 
 
+#: Runs whose committed summary predates the structure markers and the maximum completion tokens
+#: (pilot.json keeps them as committed); their markers are `t9_diagnostic.pilot_markers(run)`.
+UNMARKED_RUNS = ("pilot1",)
+
+
 def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
     """The pilot summary of a run: per model and sample, and totals."""
     data = manifest(run, root)
@@ -359,6 +438,8 @@ def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
                 "verdict": g.verdict, "disagreement": g.disagreement,
                 "parameters": len(g.domain.parameters) if g.domain is not None else None,
                 "data_check": data_check(g, data["domain"]) if g.usable else None,
+                **({} if run in UNMARKED_RUNS else
+                   {"markers": structure_markers(g.rounds[-1].answer)}),
                 "calls": [{"kind": c["kind"], "seconds": c["seconds"],
                            "prompt_tokens": c["prompt_tokens"],
                            "completion_tokens": c["completion_tokens"],
@@ -394,6 +475,10 @@ def summary(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
                 "mean_completion_tokens": _mean([c["completion_tokens"] or 0
                                                  for c in all_calls]),
                 "mean_thinking_chars": _mean([c["thinking_chars"] or 0 for c in all_calls]),
+                **({} if run in UNMARKED_RUNS else {
+                    "max_completion_tokens": max(c["completion_tokens"] or 0
+                                                 for c in all_calls),
+                    "markers": marker_counts([r["markers"] for r in rows])}),
             },
         }
     return out
@@ -407,16 +492,19 @@ def pilot_file(run: str, root: pathlib.Path = REPLIES) -> Dict[str, Any]:
 
 
 def table(run_summary: Dict[str, Any]) -> str:
-    lines = ["| model | samples | usable first | usable after revise | consistent | calls | "
-             "transport errors | empty | cut | mean s | mean completion tokens | "
-             "mean thinking chars |", "|---|" + "---|" * 11]
+    lines = ["| model | samples | usable first | usable after revise | consistent | "
+             "old place deleted | corridor right | calls | transport errors | empty | cut | "
+             "mean s | mean completion tokens | max completion tokens | mean thinking chars |",
+             "|---|" + "---|" * 14]
     for model, m in run_summary["models"].items():
         t = m["totals"]
+        marks = t.get("markers", {})
         lines.append(f"| {model} | {t['samples']} | {t['usable_first']} | "
-                     f"{t['usable_after_revise']} | {t['consistent']} | {t['calls']} | "
-                     f"{t['transport_errors']} | {t['empty']} | {t['cut']} | "
+                     f"{t['usable_after_revise']} | {t['consistent']} | "
+                     f"{marks.get('old_place_deleted', '-')} | {marks.get('corridor_right', '-')} "
+                     f"| {t['calls']} | {t['transport_errors']} | {t['empty']} | {t['cut']} | "
                      f"{t['mean_seconds']} | {t['mean_completion_tokens']} | "
-                     f"{t['mean_thinking_chars']} |")
+                     f"{t.get('max_completion_tokens', '-')} | {t['mean_thinking_chars']} |")
     return "\n".join(lines)
 
 

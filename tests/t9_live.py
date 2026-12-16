@@ -12,16 +12,26 @@ module scope.
                                  instructions are the request's `instructions` (prompt part 1);
                                  the other parts are input fields; the one output field `model`
                                  is the model as free text
+    OneMessageAdapter            the layout of ADR T9 Amendment 3: `format` rebuilds the request
+                                 from the signature's instructions and the input fields and
+                                 returns `pomdp.generation.messages_of(request)` (one user message;
+                                 a revise request adds the previous answer and the problems);
+                                 `parse` returns the WHOLE completion as the field `model`
     LiveWriter                   a `pomdp.generation.ModelWriter`: one LLM call per round
 
-One LLM call per round:
+One LLM call per round (dspy 3.1.0, read in the source):
 
-- the adapter is `dspy.ChatAdapter(use_json_adapter_fallback=False)`: when it cannot parse the
-  completion it raises `AdapterParseError` instead of calling the LLM again through
-  `JSONAdapter`; the raw completion is then the answer, and `pomdp.generation.extract` reads the
-  JSON object from it;
-- `dspy.Predict.forward` calls the adapter once and the adapter calls the LM once
-  (`dspy/adapters/base.py`, `Adapter.__call__`);
+- `dspy.Predict.forward` calls the adapter once (`dspy/predict/predict.py`);
+- `Adapter.__call__` (`dspy/adapters/base.py`) runs `_call_preprocess` (it changes the signature
+  only for native function calling, off by default, or for native response types such as
+  `Citations`, which the str field `model` is not), then `format` once, then the LM once with the
+  formatted messages as they are, then `_call_postprocess`, which calls `parse` (an empty
+  completion gives `model = None`, and the raw completion is then the answer). `parse` never
+  raises, so there is no fallback call and nothing is added to the messages;
+- after every call the writer checks that the messages the LM received (its history entry) equal
+  `messages_of(request)` and raises `LayoutMismatch` if they do not;
+- the layout of `pilot1` (`dspy.ChatAdapter(use_json_adapter_fallback=False)`, DSPy's field
+  markers) stays available as `layout="chat"`, the record of how `diag1`'s `compact` arm was made;
 - LiteLLM's own retries are off (`num_retries=0`, recorded in the options). A transport error
   (an exception from the LM call) is retried here at most twice; every attempt is recorded. An
   empty completion or one cut at the token limit is an answer: recorded, not retried.
@@ -40,13 +50,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from pomdp.generation import Request, ReviseRequest, WriteRequest
+from pomdp.generation import Request, ReviseRequest, WriteRequest, messages_of
 
 OLLAMA = "http://localhost:11434"
 LIVE_ENV = "MAAOS_LIVE_LM"
 TEMPERATURE = 0.7
-MAX_TOKENS = 16384
-NUM_CTX = 32768
+MAX_TOKENS = 32768               # ADR T9 Amendment 3, item 4 (pilot1 and diag1: 16384)
+NUM_CTX = 65536                  # (pilot1 and diag1: 32768)
 NUM_RETRIES = 0                  # LiteLLM's retries: off; transport retries are done here
 TRANSPORT_RETRIES = 2            # at most two more attempts after a transport error
 
@@ -65,11 +75,22 @@ class LiveDisabled(RuntimeError):
     """The live writer was requested without the opt-in."""
 
 
-def options() -> Dict[str, Any]:
-    """The LM options, the same for every model (ADR decision 8); the seed is the sample."""
+#: The adapters by layout name.
+LAYOUTS = {"one_message": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, "
+                          "the whole completion is the answer",
+           "chat": "ChatAdapter(use_json_adapter_fallback=False)"}
+
+
+class LayoutMismatch(AssertionError):
+    """The messages the LM received are not `messages_of(request)`."""
+
+
+def options(layout: str = "one_message") -> Dict[str, Any]:
+    """The LM options, the same for every model (ADR decision 8, Amendment 3); the seed is the
+    sample."""
     return {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "num_ctx": NUM_CTX,
             "cache": False, "num_retries": NUM_RETRIES, "transport_retries": TRANSPORT_RETRIES,
-            "seed": "the sample number", "adapter": "ChatAdapter(use_json_adapter_fallback=False)",
+            "seed": "the sample number", "adapter": LAYOUTS[layout],
             "thinking": "service default"}
 
 
@@ -85,8 +106,19 @@ def _dspy() -> Any:
     return dspy
 
 
-def _classes(dspy: Any) -> Tuple[Any, Any, Any]:
-    """The two signatures and the module, built on the given dspy."""
+def _request_of(instructions: str, inputs: Dict[str, Any]) -> Request:
+    """The request a signature's instructions and input fields stand for."""
+    write = WriteRequest(instructions=instructions,
+                         example_interface=inputs["example_interface"],
+                         example_model=inputs["example_model"],
+                         interface=inputs["interface"], description=inputs["description"])
+    if "previous_model" in inputs:
+        return ReviseRequest(write, inputs["previous_model"], inputs["problems"])
+    return write
+
+
+def _classes(dspy: Any) -> Tuple[Any, Any, Any, Any]:
+    """The two signatures, the module and the one-message adapter, built on the given dspy."""
     d = FIELD_DESCRIPTIONS
 
     class WriteModelStructure(dspy.Signature):
@@ -125,7 +157,21 @@ def _classes(dspy: Any) -> Tuple[Any, Any, Any]:
             self.write.signature = WriteModelStructure.with_instructions(write.instructions)
             return self.write(**inputs)
 
-    return WriteModelStructure, ReviseModelStructure, ModelStructureGenerator
+    class OneMessageAdapter(dspy.Adapter):
+        """`format`: `messages_of` of the request the signature and inputs stand for, nothing
+        else (no system message, no field markers, no demos). `parse`: the whole completion is
+        the field `model`; it never raises."""
+
+        def format(self, signature: Any, demos: List[Dict[str, Any]],
+                   inputs: Dict[str, Any]) -> List[Dict[str, Any]]:
+            if demos:
+                raise ValueError("the one-message layout has no demos")
+            return messages_of(_request_of(signature.instructions, inputs))
+
+        def parse(self, signature: Any, completion: str) -> Dict[str, Any]:
+            return {"model": completion}
+
+    return WriteModelStructure, ReviseModelStructure, ModelStructureGenerator, OneMessageAdapter
 
 
 @dataclass
@@ -157,20 +203,28 @@ class CallRecord:
 class LiveWriter:
     """The DSPy writer over a local Ollama daemon (`ollama_chat/<model>`)."""
 
-    def __init__(self, model: str, *, api_base: str = OLLAMA) -> None:
+    def __init__(self, model: str, *, api_base: str = OLLAMA,
+                 layout: str = "one_message") -> None:
         dspy = _dspy()
+        if layout not in LAYOUTS:
+            raise ValueError(f"no layout {layout!r}; known: {sorted(LAYOUTS)}")
         self._dspy = dspy
         self.model = model
+        self.layout = layout
         self.lm = dspy.LM(f"ollama_chat/{model}", api_base=api_base, api_key="ollama",
                           temperature=TEMPERATURE, max_tokens=MAX_TOKENS, cache=False,
                           num_retries=NUM_RETRIES, num_ctx=NUM_CTX)
-        self.adapter = dspy.ChatAdapter(use_json_adapter_fallback=False)
-        self.program = _classes(dspy)[2]()
+        classes = _classes(dspy)
+        self.adapter = (classes[3]() if layout == "one_message"
+                        else dspy.ChatAdapter(use_json_adapter_fallback=False))
+        self.program = classes[2]()
         self.records: List[CallRecord] = []
 
     def messages(self, request: Request) -> List[Dict[str, Any]]:
         """The messages the adapter formats for `request` (no LLM call)."""
-        write_sig, revise_sig, _ = _classes(self._dspy)
+        if self.layout == "one_message":
+            return messages_of(request)
+        write_sig, revise_sig, _, _ = _classes(self._dspy)
         write = request.write if isinstance(request, ReviseRequest) else request
         inputs: Dict[str, Any] = {"example_interface": write.example_interface,
                                   "example_model": write.example_model,
@@ -186,7 +240,7 @@ class LiveWriter:
         record = CallRecord(
             request_sha256=hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
             kind="revise" if isinstance(request, ReviseRequest) else "write",
-            sample=sample, model=self.model, options=options(),
+            sample=sample, model=self.model, options=options(self.layout),
             problems=request.problems if isinstance(request, ReviseRequest) else None)
         self.records.append(record)
         from dspy.utils.exceptions import AdapterParseError
@@ -210,7 +264,11 @@ class LiveWriter:
             record.attempts.append({"attempt": attempt, "seconds": record.seconds,
                                     "error": None})
             record.error = None
+            if len(lm.history) != 1:
+                raise LayoutMismatch(f"{len(lm.history)} LM calls in one round")
             _read_entry(record, lm.history[-1])
+            if self.layout == "one_message" and record.messages != messages_of(request):
+                raise LayoutMismatch("the messages the LM received are not messages_of(request)")
             record.parse_error = parse_error
             field_value = getattr(prediction, "model", None) if prediction is not None else None
             record.answer = field_value if field_value else record.raw_completion
@@ -225,7 +283,7 @@ class LiveWriter:
             request_sha256=hashlib.sha256(json.dumps(messages, sort_keys=True).encode(
                 "utf-8")).hexdigest(),
             kind="messages", sample=sample, model=self.model,
-            options=dict(options(), adapter="none (messages sent as given)"))
+            options=dict(options(self.layout), adapter="none (messages sent as given)"))
         self.records.append(record)
         for attempt in range(1 + TRANSPORT_RETRIES):
             lm = self.lm.copy(seed=sample)
@@ -276,10 +334,11 @@ class TransportError(RuntimeError):
         self.record = record
 
 
-def build_writer(model: str, *, api_base: str = OLLAMA) -> LiveWriter:
+def build_writer(model: str, *, api_base: str = OLLAMA,
+                 layout: str = "one_message") -> LiveWriter:
     """The live writer. Raises `LiveDisabled` before importing dspy unless MAAOS_LIVE_LM=1."""
     _require_opt_in()
-    return LiveWriter(model, api_base=api_base)
+    return LiveWriter(model, api_base=api_base, layout=layout)
 
 
 def versions() -> Dict[str, str]:
@@ -291,5 +350,6 @@ def versions() -> Dict[str, str]:
     return {"dspy": str(dspy.__version__), "ollama": str(ollama)}
 
 
-__all__ = ["CallRecord", "LiveDisabled", "LiveWriter", "OLLAMA", "TransportError",
+__all__ = ["CallRecord", "LAYOUTS", "LayoutMismatch", "LiveDisabled", "LiveWriter", "OLLAMA",
+           "TransportError",
            "WriteRequest", "build_writer", "options", "versions"]

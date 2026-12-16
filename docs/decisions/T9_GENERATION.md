@@ -72,7 +72,8 @@ The LLM gets an **interface** and a **description**, and writes one JSON documen
 The prompt has four parts:
 
 1. **Instructions**: the first paragraph and the FORMAT RULES F1-F11 of
-   `docs/thesis/spikes/g0_structure/prompt.md`, with three rules replaced (below).
+   `docs/thesis/spikes/g0_structure/prompt.md`, with four rules replaced (below; F5 was added
+   and F7 extended by Amendment 3).
 2. **Example**: the lamp domain (`docs/thesis/spikes/g0_structure/example_lamp.json`), shown as
    its interface followed by its model.
 3. **Interface** of the target domain, as JSON.
@@ -82,12 +83,24 @@ The prompt has four parts:
 The replaced rules, word for word:
 
 ```text
+F5  "*" as an argument is allowed ONLY in a negative precondition (no grounding holds) or a
+    negative effect (delete every grounding), e.g. not at(agent, *) before adding at(agent, place).
+    An effect changes only the literals it names; every other literal stays as it was. A skill
+    that moves an object MUST therefore delete the old position first, with
+    {"predicate": {"name": "at", "args": ["agent", "*"]}, "positive": false}, and then add the
+    new position. Without the delete the object is at two places at once.
 F7  With two or more outcomes, give "outcome_cases": a decision list
     [{"when": [atoms], "distribution": D}]. The first case whose atoms all hold is used. The
     list MUST end with a case whose "when" is the empty list []. Write this catch-all case even
     when the earlier cases already cover every situation.
     An atom is {"literal": {"name","args"}, "positive": bool} or {"equals": [parameter, constant]}.
     "equals" is an atom, never a predicate.
+    A rule about one particular object needs "equals" atoms on the skill's own parameters: they
+    say WHO acts and ON WHAT. A literal says where ANOTHER object is. Example: "X cannot go to p
+    while Y is at q" is the case {"when": [{"equals": ["agent", "X"]}, {"equals": ["place", "p"]},
+    {"literal": {"name": "at", "args": ["Y", "q"]}, "positive": true}], "distribution":
+    {"deterministic": <the outcome in which nothing changes>}}. A case without "equals" atoms
+    applies to every object.
 F9  "observation_channels": [{"name", "symbols"}]; the first symbol is "none". A skill's
     "observation_cases" is an object {channel: decision list}. Each list follows F7 and MUST
     also end with a case whose "when" is []. Conditions are read on the state AFTER the skill.
@@ -140,6 +153,10 @@ Rules for the DSPy writer:
 - **One LLM call per round.** No adapter fallback that calls the LLM a second time. If the
   adapter cannot find the output field, the raw completion is the answer and `extract`
   (decision 4) reads the JSON object from it.
+- **Layout (owner, 2026-12-16, Amendment 3): one user message.** The core's
+  `messages_of(request)` gives the messages; a small adapter of the generator hands them to
+  the LM unchanged, and the whole completion is the output field. DSPy's default chat layout
+  (pilot `pilot1`) is not used.
 - It stores, per call: the request key, the messages DSPy sent, the raw completion, the answer
   handed to the core, the model name, the options, the seconds and the token counts when the
   service reports them.
@@ -307,8 +324,10 @@ Reported per candidate:
   "reads" (preconditions and outcome cases), "changes" (effects) or "observes:<channel>"
   (observation cases). Literals are reduced to their predicate name; `equals` atoms add no
   edge. Precision and recall over the edge sets, from `pomdp.dbn.dbn_view`.
-- **Preconditions** against the true model, over the true model's 40 states and 16 actions: the
-  number of (state, action) pairs where the candidate is stricter, and where it is looser.
+- **Preconditions** against the true model, over the true model's 20 reachable literal states
+  and 16 actions: the number of (state, action) pairs where the candidate is stricter, and
+  where it is looser. (The compiled model has 40 states: each literal state once more with
+  the no-op mark, which no precondition reads.)
 - The parameter count; the unexplained transitions on the pool with the first examples; for
   each stream the smallest N that rejects the candidate; its own curve.
 
@@ -338,7 +357,15 @@ is solved and run, rejected or not), with its discrepancies and halts.
   loop the hand-written twin filters such a call before it is offered
   (`PomdpServices.plan`). The "looser" count reports it.
 - **A coarser structure passes the data check.** Merging two probabilities into one
-  contradicts no single transition. It shows in the DBN recall and in the return.
+  contradicts no single transition. The DBN edges do not show it either, because they are
+  taken at the level of predicates; the parameter count and the return show it (stand-in
+  `one_shake`: 0 unexplained transitions in 10,000 episodes, return 0.80 against 1.34 at
+  N = 100).
+- **The two domains share the movement skills.** `Goto` and `Enter` are the same in the
+  development domain and the test domain, and two prompt rules were extended from the gated
+  model's errors on exactly these skills (Amendment 3). The test-domain result is therefore
+  not an independent test of the movement rules. It is one for what the test domain adds: the
+  wedge, the two shake cases and the inspection.
 - **The cloud models are not reproducible.** The committed answers are the record.
 - **One description, written by the author of the pipeline.** The description was written once
   and not tuned on the test domain; the prompt was tuned on another domain. A description by a
@@ -507,6 +534,81 @@ Consequence for the gate, stated before the test-domain run: the thresholds stay
 Item 3 (at least 10 of 20 consistent) is unlikely to be met by the gated model. The plan's
 rule for that case holds: both models are reported, the verdict is given on the gated model,
 and the owner chooses the model for T10.
+
+### Amendment 3 (2026-12-16, after `diag1`): the layout, two rules, the output limit
+
+The first of at most two prompt changes (decision 9). It applies to both domains and to every
+model. Pilot run `pilot2` measures it on the development domain.
+
+1. **Layout: one user message, DSPy signature kept** (owner decision, 2026-12-16; asked because
+   the pilot was clearly worse than the spike on the gated model). The signatures and the
+   module stay. The layout is a pure function of the request in the core
+   (`pomdp.generation.messages_of`), so it is tested offline; a small adapter in
+   `tests/t9_live.py` hands these messages to the LM unchanged:
+   - write request, one user message, blocks separated by a blank line: the instructions; the
+     line `EXAMPLE INTERFACE (a different domain)` and the example's interface; the line
+     `EXAMPLE MODEL (written for the example's INTERFACE)` and the example's model; the line
+     `INTERFACE` and the interface; the line `ENVIRONMENT DESCRIPTION` and the description.
+     This is the `one_message` arm of `diag1`.
+   - revise request, three messages, as T2e sent it: that user message, the previous answer as
+     the assistant's message, the problems text as a second user message.
+   - The completion as a whole is the answer; `extract` (decision 4) reads the JSON from it.
+2. **Rule F5 gains four lines**: an effect changes only what it names, so a move must delete
+   the old position, with the effect written out. Reason: 9 of 10 models of the gated model
+   in `pilot1` never deleted it.
+3. **Rule F7 gains six lines**: a rule about one particular object tests the skill's own
+   parameters with `equals` atoms, with one abstract example. Reason: 8 of 10 models of the
+   gated model in `pilot1` wrote the corridor refusals without testing who walks.
+   The exact text of both rules is in decision 2.
+4. **Output limit**: `max_tokens` 32768 and `num_ctx` 65536 for every model (were 16384 and
+   32768). Reason: `kimi-k3:cloud` used up to 14,554 output tokens on the smaller domain, and
+   its thinking counts against the limit.
+
+Not changed: the descriptions, the example, rules F1-F4, F6 and F8-F11, the checks, the
+feedback text, temperature and seeds.
+
+What this means for the test domain: `Goto` and `Enter` are the same skills in both domains, so
+the two rule changes were developed on the very movement rules the test domain has. What the
+test domain adds (the wedge, the two shake cases, the inspection) was never part of prompt
+development. The limits section says so.
+
+### Amendment 4 (2026-12-16): the pilot `pilot2`
+
+`pilot2`: development domain, 10 samples per model, the prompt of Amendment 3 (prompt hash
+`8a88ff6c7636`), one feedback round allowed, replies in
+`docs/thesis/results/t9/replies/pilot2/`, summary in `pilot.json`.
+
+| | `gemma4:31b-cloud` (gated) | `kimi-k3:cloud` |
+|---|---|---|
+| Usable, first answer | 7 of 10 | 10 of 10 |
+| Usable after one revise | 10 of 10 | 10 of 10 |
+| Consistent with the 400 episodes | **2 of 10** | **10 of 10** |
+| Old place deleted in `Goto` and `Enter` | 7 | 10 |
+| Corridor refusals bound to the walking agent | 6 | 10 |
+| Revise calls | 3 | 0 |
+| Mean seconds per call | 7.4 | 75.5 |
+| Completion tokens, mean and maximum | 3,404 and 3,531 | 12,088 and 19,040 |
+
+- The pilot stop rule did not trigger. No transport error, no cut answer.
+- The stronger model's longest answer used 19,040 output tokens, above the old limit of
+  16,384: the higher limit of Amendment 3 was needed.
+- The gated model's three unusable first answers were slips of JSON syntax; the one feedback
+  round repaired all three.
+- Against `pilot1`, the gated model went from 0 to 2 consistent, from 1 to 7 with the old place
+  deleted, and from 0 to 6 with the refusals bound to the walking agent.
+- Its eight inconsistent models all fail in `Goto`:
+  - two have the refusals right but leave out the exception for an agent in the goal room
+    (137 unexplained transitions each);
+  - two allow `Goto` only from the hall (1,836 each);
+  - four still have the refusals reversed or unbound, as in `pilot1` (1,065 to 2,901); two of
+    these also do not delete the old place in `Goto`.
+- This was the last of the three approved pilot runs. The prompt of Amendment 3 is frozen:
+  `tests/test_t9_pilot.py` requires the stored write request of `pilot2` to equal the request
+  built from the current sources.
+
+Open with the owner on 2026-12-16, and the test-domain run waits for both: which model the
+gate is measured on, and whether the gated model gets one more development run in which it
+reasons before it answers.
 
 ## Evidence
 

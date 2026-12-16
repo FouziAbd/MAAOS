@@ -58,7 +58,7 @@ from tests.t9_curves import stand_in_documents, written
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SPIKES = REPO / "docs" / "thesis" / "spikes"
 ADR = REPO / "docs" / "decisions" / "T9_GENERATION.md"
-INSTRUCTIONS_SHA256 = "7fde80b78a41f77a66e85b9f97d5dbd7a826d3986acbbe1982373a18b320bbcd"
+INSTRUCTIONS_SHA256 = "4405af3c92dfb871505a2fab80d736260a34aa0dbcba3691c5dd4044c08197ef"
 STAMP = gen.stamp_for("test", "recorded", 1, "0" * 64)
 
 #: `written` (the model as the LLM is asked to write it) and `_skill` live in the evaluation
@@ -202,7 +202,7 @@ class TestInstructions(unittest.TestCase):
         block = re.search(r"```text\n(.*?)```", ADR.read_text(encoding="utf-8"), re.S)
         assert block is not None
         rules = re.split(r"\n(?=F\d+ )", block.group(1).rstrip("\n"))
-        self.assertEqual([r.split()[0] for r in rules], ["F7", "F9", "F11"])
+        self.assertEqual([r.split()[0] for r in rules], ["F5", "F7", "F9", "F11"])
         for rule in rules:
             self.assertIn(rule + "\n", gen.INSTRUCTIONS + "\n")
         self.assertTrue(gen.INSTRUCTIONS.endswith(rules[-1]))
@@ -211,7 +211,7 @@ class TestInstructions(unittest.TestCase):
         prompt = (SPIKES / "g0_structure" / "prompt.md").read_text(encoding="utf-8")
         head = prompt.split("\nFORMAT RULES\n")[0]
         self.assertTrue(gen.INSTRUCTIONS.startswith(head + "\nFORMAT RULES\nF1  "))
-        for rule in ("F1", "F2", "F3", "F4", "F5", "F6", "F8", "F10"):
+        for rule in ("F1", "F2", "F3", "F4", "F6", "F8", "F10"):
             text = re.search(rf"\n({rule} .*?)\n(?=F\d+ |\n)", prompt, re.S)
             assert text is not None
             self.assertIn("\n" + text.group(1) + "\n", gen.INSTRUCTIONS)

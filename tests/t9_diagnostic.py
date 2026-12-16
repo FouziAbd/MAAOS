@@ -35,8 +35,15 @@ import time
 import urllib.request
 from typing import Any, Dict, List, Optional, Sequence
 
-from pomdp.generation import Generation, WriteRequest, check_answer, extract, stamp_for
+from pomdp.generation import (
+    Generation,
+    WriteRequest,
+    check_answer,
+    messages_of,
+    stamp_for,
+)
 from tests import t9_generation as harness
+from tests.t9_generation import marker_counts, structure_markers
 
 RUN = "diag1"
 MODEL = "gemma4:31b-cloud"
@@ -82,12 +89,9 @@ def pilot_request(compact: bool = False) -> WriteRequest:
 
 
 def one_message(request: WriteRequest) -> List[Dict[str, str]]:
-    blocks = [request.instructions,
-              "EXAMPLE INTERFACE (a different domain)\n" + request.example_interface,
-              "EXAMPLE MODEL (written for the example's INTERFACE)\n" + request.example_model,
-              "INTERFACE\n" + request.interface,
-              "ENVIRONMENT DESCRIPTION\n" + request.description]
-    return [{"role": "user", "content": "\n\n".join(blocks)}]
+    """The one-user-message layout: `pomdp.generation.messages_of` (ADR T9 Amendment 3), which
+    took it over from this arm."""
+    return messages_of(request)
 
 
 def _sha(data: Any) -> str:
@@ -157,7 +161,9 @@ def run_live(root: pathlib.Path = ROOT) -> None:
     if os.environ.get("MAAOS_LIVE_LM") != "1":
         raise SystemExit("opt-in only: set MAAOS_LIVE_LM=1")
     from tests import t9_live
-    writer = t9_live.build_writer(MODEL)
+    # The `compact` arm was made with pilot1's layout (DSPy's ChatAdapter) and pilot1's options;
+    # the current writer keeps that layout as `layout="chat"` (its options are Amendment 3's).
+    writer = t9_live.build_writer(MODEL, layout="chat")
     compact_request = pilot_request(compact=True)
     messages = {
         "spike": [{"role": "user", "content": spike_prompt()}],
@@ -168,7 +174,7 @@ def run_live(root: pathlib.Path = ROOT) -> None:
     live_options = {"spike": dict(SPIKE_OPTIONS, seed="the sample number",
                                   transport="direct POST to /api/chat, no format key"),
                     "one_message": dict(t9_live.options(), adapter="none"),
-                    "compact": t9_live.options(),
+                    "compact": t9_live.options("chat"),
                     "one_message_compact": dict(t9_live.options(), adapter="none")}
     root.mkdir(parents=True, exist_ok=True)
     if not (root / "manifest.json").exists():
@@ -210,75 +216,7 @@ def run_live(root: pathlib.Path = ROOT) -> None:
                   f"unexplained {dc['unexplained'] if dc else '-'}", flush=True)
 
 
-# ── structure markers (offline) ─────────────────────────────────────────────────────────────
-def _skill(doc: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
-    for s in doc["domain"]["skills"]:
-        if isinstance(s, dict) and str(s.get("name", "")).lower() == name.lower():
-            return s
-    return None
-
-
-def _groups(skill: Dict[str, Any]) -> List[List[Dict[str, Any]]]:
-    """The effect lists of a skill: one per outcome, or the plain effects."""
-    if skill.get("outcomes"):
-        return [list(o.get("effects") or []) for o in skill["outcomes"]]
-    return [list(skill.get("effects") or [])]
-
-
-def _deletes_old_place(skill: Dict[str, Any]) -> bool:
-    first = skill["parameters"][0]
-    for effects in _groups(skill):
-        adds = any(e["positive"] and e["predicate"]["name"] == "at"
-                   and e["predicate"]["args"][:1] == [first] for e in effects)
-        deletes = any(not e["positive"] and e["predicate"]["name"] == "at"
-                      and e["predicate"]["args"] == [first, "*"] for e in effects)
-        if adds and not deletes:
-            return False
-    return True
-
-
-def _corridor_right(goto: Dict[str, Any]) -> bool:
-    p1, p2 = goto["parameters"][0], goto["parameters"][1]
-    refusing = {o["label"] for o in goto.get("outcomes") or []
-                if not any(e["positive"] for e in o.get("effects") or [])}
-    cases = [c for c in goto.get("outcome_cases") or []
-             if c["distribution"].get("deterministic") in refusing and c["when"]]
-
-    def has(case: Dict[str, Any], agent: str, place: str, other: str, other_place: str) -> bool:
-        when = case["when"]
-        return ({"equals": [p1, agent]} in when and {"equals": [p2, place]} in when
-                and {"literal": {"name": "at", "args": [other, other_place]},
-                     "positive": True} in when)
-
-    a = [c for c in cases if has(c, "A", "handle_right", "B", "handle_left")]
-    b = [c for c in cases if has(c, "B", "handle_left", "A", "handle_right")]
-    return len(a) == 1 and len(b) == 1 and len(cases) == 2
-
-
-def structure_markers(answer: str) -> Dict[str, Optional[bool]]:
-    """`old_place_deleted` (Goto and Enter: every outcome that adds at(<first parameter>, ...)
-    also deletes at(<first parameter>, *)) and `corridor_right` (Goto: exactly the two refusing
-    cases with a non-empty `when`, each with the agent, the target handle and the blocker);
-    None when the answer has no JSON object, lacks a skill or is malformed there."""
-    out: Dict[str, Optional[bool]] = {"old_place_deleted": None, "corridor_right": None}
-    try:
-        doc = extract(answer)
-        goto, enter = _skill(doc, "Goto"), _skill(doc, "Enter")
-    except Exception:
-        return out
-    try:
-        if goto is not None and enter is not None:
-            out["old_place_deleted"] = _deletes_old_place(goto) and _deletes_old_place(enter)
-    except Exception:
-        pass
-    try:
-        if goto is not None:
-            out["corridor_right"] = _corridor_right(goto)
-    except Exception:
-        pass
-    return out
-
-
+# ── structure markers (offline; the functions live in `tests.t9_generation`) ────────────────
 def pilot_markers(run: str = "pilot1") -> Dict[str, List[Dict[str, Any]]]:
     """The markers of every final answer of a stored generation run, per model."""
     out: Dict[str, List[Dict[str, Any]]] = {}
@@ -286,10 +224,6 @@ def pilot_markers(run: str = "pilot1") -> Dict[str, List[Dict[str, Any]]]:
         out[model] = [dict(sample=s["sample"], **structure_markers(s["calls"][-1]["answer"]))
                       for s in harness.stored_samples(run, model)]
     return out
-
-
-def marker_counts(rows: Sequence[Dict[str, Any]]) -> Dict[str, int]:
-    return {k: sum(1 for r in rows if r[k]) for k in ("old_place_deleted", "corridor_right")}
 
 
 # ── the summary (offline) ───────────────────────────────────────────────────────────────────

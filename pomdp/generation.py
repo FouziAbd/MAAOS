@@ -46,8 +46,8 @@ PLACEHOLDER_PROVENANCE: Dict[str, str] = {"source": "generated",
                                           "model_version": PLACEHOLDER_VERSION}
 
 #: Part 1 of the prompt: the first paragraph and rules F1-F11 of
-#: `docs/thesis/spikes/g0_structure/prompt.md`, with F7, F9 and F11 replaced by the text of
-#: ADR T9 decision 2.
+#: `docs/thesis/spikes/g0_structure/prompt.md`, with F5, F7, F9 and F11 replaced by the text of
+#: ADR T9 decision 2 (F5 and F7 as Amendment 3 extended them).
 INSTRUCTIONS = """You are a POMDP modeling engineer. Convert the ENVIRONMENT DESCRIPTION below into a factored
 POMDP model written ONLY as one JSON object {"domain": {...}, "problem": {...}} in the MAAOS
 skill-IR format. A deterministic compiler (not you) turns it into tables for a POMDP solver, and
@@ -67,6 +67,10 @@ F4  A skill has "name", "parameters" (names), "parameter_types" (parallel types)
     {"predicate": {"name","args"}, "positive": true|false}. Args are parameter names or constants.
 F5  "*" as an argument is allowed ONLY in a negative precondition (no grounding holds) or a
     negative effect (delete every grounding), e.g. not at(agent, *) before adding at(agent, place).
+    An effect changes only the literals it names; every other literal stays as it was. A skill
+    that moves an object MUST therefore delete the old position first, with
+    {"predicate": {"name": "at", "args": ["agent", "*"]}, "positive": false}, and then add the
+    new position. Without the delete the object is at two places at once.
 F6  Hidden (observable=false) predicates must NEVER appear in preconditions. They may appear in
     outcome cases, effects and observation cases.
 F7  With two or more outcomes, give "outcome_cases": a decision list
@@ -75,6 +79,12 @@ F7  With two or more outcomes, give "outcome_cases": a decision list
     when the earlier cases already cover every situation.
     An atom is {"literal": {"name","args"}, "positive": bool} or {"equals": [parameter, constant]}.
     "equals" is an atom, never a predicate.
+    A rule about one particular object needs "equals" atoms on the skill's own parameters: they
+    say WHO acts and ON WHAT. A literal says where ANOTHER object is. Example: "X cannot go to p
+    while Y is at q" is the case {"when": [{"equals": ["agent", "X"]}, {"equals": ["place", "p"]},
+    {"literal": {"name": "at", "args": ["Y", "q"]}, "positive": true}], "distribution":
+    {"deterministic": <the outcome in which nothing changes>}}. A case without "equals" atoms
+    applies to every object.
 F8  D is {"deterministic": label} or
     {"bernoulli": {"p": {"parameter": name}, "then": label1, "else": label2}}.
     Every probability you were not given is a NAMED PARAMETER declared in "parameters" as
@@ -180,6 +190,34 @@ class ReviseRequest:
 
 
 Request = Union[WriteRequest, ReviseRequest]
+
+
+#: The block headings of the one-user-message layout (ADR T9 decision 3, Amendment 3).
+EXAMPLE_INTERFACE_HEADING = "EXAMPLE INTERFACE (a different domain)"
+EXAMPLE_MODEL_HEADING = "EXAMPLE MODEL (written for the example's INTERFACE)"
+INTERFACE_HEADING = "INTERFACE"
+DESCRIPTION_HEADING = "ENVIRONMENT DESCRIPTION"
+
+
+def _user_message(request: WriteRequest) -> Dict[str, str]:
+    blocks = [request.instructions,
+              EXAMPLE_INTERFACE_HEADING + "\n" + request.example_interface,
+              EXAMPLE_MODEL_HEADING + "\n" + request.example_model,
+              INTERFACE_HEADING + "\n" + request.interface,
+              DESCRIPTION_HEADING + "\n" + request.description]
+    return {"role": "user", "content": "\n\n".join(blocks)}
+
+
+def messages_of(request: Request) -> List[Dict[str, str]]:
+    """The chat messages of a request (ADR T9 Amendment 3, item 1). A write request is ONE user
+    message: the instructions, then each part under its heading line, blocks separated by a blank
+    line. A revise request is three messages: that user message, the previous answer as the
+    assistant's message and the problems text as a second user message. No system message."""
+    if isinstance(request, ReviseRequest):
+        return [_user_message(request.write),
+                {"role": "assistant", "content": request.previous_answer},
+                {"role": "user", "content": request.problems}]
+    return [_user_message(request)]
 
 
 def prompt_hash(request: WriteRequest) -> str:
@@ -866,6 +904,7 @@ __all__ = [
     "Request", "ReviseRequest", "Round", "Checked", "Stamp", "USABLE",
     "UnrecordedRequestError", "WriteRequest", "accept", "canonical_key", "check_answer",
     "check_document", "extract", "feedback_text", "generate", "generation_problems",
-    "interface_of", "interface_problems", "model_slug", "prompt_hash", "render", "rule_problems",
+    "interface_of", "interface_problems", "messages_of", "model_slug", "prompt_hash", "render",
+    "rule_problems",
     "stamp_for", "stamped", "write_request",
 ]

@@ -53,11 +53,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from pomdp import Tables, compile_tables
-from pomdp.compile import _Compiler
 from pomdp.dbn import dbn_view
 from pomdp.fit import FitResult, fit_parameters
 from pomdp.generation import Stamp, accept, model_slug
 from pomdp.ground import Grounding, State, sorted_states, state_text
+from pomdp.reference import ReferenceModel
 from shared.skill_ir import DomainIR, ProblemIR
 from shared.versioning import ModelVersion
 from tests import t8_data, t8_learning
@@ -618,7 +618,7 @@ def true_universe() -> Tuple[Tuple[State, ...], Tuple[str, ...]]:
     """The true model's literal states (every compiled state without its no-op bit; the 40
     compiled states are 20 literal states twice) and its ground action names."""
     g = Grounding(DOMAIN, PROBLEM)
-    c = _Compiler(g)
+    m = ReferenceModel(g)
     start = [s for s, _ in g.initial_support()]
     seen = set(start)
     queue = deque(start)
@@ -626,9 +626,10 @@ def true_universe() -> Tuple[Tuple[State, ...], Tuple[str, ...]]:
         state = queue.popleft()
         if g.is_goal(state):
             continue
-        for comp in c.compiled:
-            if c.applicable(state, comp):
-                for post, _ in c.successors(state, comp):
+        for action in g.actions:
+            if m.applicable(state, action):
+                for label, _ in m.outcomes(state, action):
+                    post = m.apply(state, action, label)
                     if post not in seen:
                         seen.add(post)
                         queue.append(post)
@@ -637,12 +638,12 @@ def true_universe() -> Tuple[Tuple[State, ...], Tuple[str, ...]]:
 
 def _applicability(domain: DomainIR, problem: ProblemIR) -> Callable[[State, str], bool]:
     g = Grounding(domain, problem)
-    c = _Compiler(g)
-    by_name = {comp.action.name: comp for comp in c.compiled}
+    m = ReferenceModel(g)
+    by_name = {a.name: a for a in g.actions}
 
     def applicable(state: State, action: str) -> bool:
-        comp = by_name.get(action)
-        return comp is not None and c.applicable(state, comp)
+        ground = by_name.get(action)
+        return ground is not None and m.applicable(state, ground)
     return applicable
 
 

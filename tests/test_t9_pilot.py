@@ -6,8 +6,11 @@ and 11.
   MAAOS_LIVE_LM=1, before dspy is loaded.
 - The committed pilot run `pilot1` replays with no LLM: the replay reproduces the committed
   `pilot.json` exactly, and every stored answer is the one the pipeline consumed.
-- The stored write request of `pilot1` equals the request built from the current sources: the
-  prompt is frozen.
+- The stored write request of `pilot2` (the last pilot, ADR Amendment 3) equals the request
+  built from the current sources: the prompt is frozen; every stored call of `pilot2` sent
+  exactly `messages_of` of its request. `pilot1` keeps its own stored request and options.
+- `messages_of` (the layout of Amendment 3): pilot1's request gives exactly `diag1`'s
+  `one_message` prompt; a revise request gives three messages; no system message.
 - The recorded-writer rebuild: a changed problems text makes the revise lookup miss.
 - Opt-in (MAAOS_LIVE_LM=1): one live write call to the gated model.
 """
@@ -26,6 +29,7 @@ from unittest import mock
 
 from pomdp.generation import (
     ReviseRequest,
+    messages_of,
     UnrecordedRequestError,
     WriteRequest,
     feedback_text,
@@ -35,7 +39,13 @@ from tests import t9_live
 from tests.t9_live import CallRecord
 
 PILOT_RUN = "pilot1"
+LAST_PILOT = "pilot2"
 GATED = "gemma4:31b-cloud"
+#: The options `pilot1` (and `diag1`) ran with, before Amendment 3.
+PILOT1_OPTIONS = {"temperature": 0.7, "max_tokens": 16384, "num_ctx": 32768, "cache": False,
+                  "num_retries": 0, "transport_retries": 2, "seed": "the sample number",
+                  "adapter": "ChatAdapter(use_json_adapter_fallback=False)",
+                  "thinking": "service default"}
 
 
 def _module_scope(body: List[ast.stmt]) -> List[ast.AST]:
@@ -92,8 +102,11 @@ class TestLiveSeamIsOptIn(unittest.TestCase):
     def test_the_options_are_the_adr_options(self):
         o = t9_live.options()
         self.assertEqual((o["temperature"], o["max_tokens"], o["num_ctx"], o["cache"]),
-                         (0.7, 16384, 32768, False))
+                         (0.7, 32768, 65536, False))
         self.assertEqual((o["num_retries"], o["transport_retries"]), (0, 2))
+        self.assertEqual(o["adapter"], t9_live.LAYOUTS["one_message"])
+        self.assertIn("messages_of", o["adapter"])
+        self.assertEqual(t9_live.options("chat")["adapter"], PILOT1_OPTIONS["adapter"])
 
 
 # ── the committed pilot ─────────────────────────────────────────────────────────────────────
@@ -122,18 +135,89 @@ class TestPilotReplay(unittest.TestCase):
                                  [r["problems"] for r in data["rounds"]], (model, g.sample))
                 self.assertEqual(g.verdict, data["verdict"])
 
-    def test_the_prompt_is_frozen(self):
-        request = harness.SETUPS["jam"].request()
-        self.assertEqual(harness.load_request(PILOT_RUN), request)
-        self.assertEqual(self.manifest["hashes"], harness.part_hashes(request))
+    def test_pilot1_keeps_its_own_request(self):
+        stored = harness.load_request(PILOT_RUN)
+        self.assertEqual(self.manifest["hashes"], harness.part_hashes(stored))
         self.assertEqual(self.manifest["domain"], "jam")
+        current = harness.SETUPS["jam"].request()
+        self.assertNotEqual(stored.instructions, current.instructions)     # Amendment 3
+        self.assertEqual((stored.example_interface, stored.example_model, stored.interface,
+                          stored.description),
+                         (current.example_interface, current.example_model, current.interface,
+                          current.description))
 
     def test_the_manifest(self):
         m = self.manifest
-        self.assertEqual(m["options"], t9_live.options())
+        self.assertEqual(m["options"], PILOT1_OPTIONS)
         self.assertEqual(set(m["versions"]), {"dspy", "ollama"})
         self.assertEqual(m["versions"]["dspy"], "3.1.0")
         self.assertIn(GATED, m["models"])
+
+
+# ── the layout (Amendment 3) and the last pilot ─────────────────────────────────────────────
+class TestLayout(unittest.TestCase):
+    def test_pilot1_request_gives_the_one_message_prompt_of_diag1(self):
+        from tests import t9_diagnostic
+        prompts = json.loads((t9_diagnostic.ROOT / "prompts.json").read_text(encoding="utf-8"))
+        request = harness.load_request(PILOT_RUN)
+        self.assertEqual(messages_of(request), prompts["one_message"])
+        self.assertEqual(t9_diagnostic.one_message(request), prompts["one_message"])
+
+    def test_write_and_revise_forms(self):
+        request = harness.SETUPS["jam"].request()
+        [user] = messages_of(request)
+        self.assertEqual(user["role"], "user")
+        blocks = user["content"].split("\n\n")
+        self.assertEqual(blocks[0], request.instructions.split("\n\n")[0])
+        self.assertTrue(user["content"].startswith(request.instructions + "\n\n"
+                                                   "EXAMPLE INTERFACE (a different domain)\n"
+                                                   + request.example_interface + "\n\n"))
+        self.assertTrue(user["content"].endswith("\n\nENVIRONMENT DESCRIPTION\n"
+                                                 + request.description))
+        self.assertIn("\n\nINTERFACE\n" + request.interface + "\n\n", user["content"])
+        self.assertIn("\n\nEXAMPLE MODEL (written for the example's INTERFACE)\n"
+                      + request.example_model + "\n\n", user["content"])
+        revise = messages_of(ReviseRequest(request, "previous", "- problem"))
+        self.assertEqual(revise, [user, {"role": "assistant", "content": "previous"},
+                                  {"role": "user", "content": "- problem"}])
+        self.assertNotIn("system", {m["role"] for m in revise})
+
+
+class TestLastPilot(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = harness.manifest(LAST_PILOT)
+
+    def test_the_prompt_is_frozen(self):
+        request = harness.SETUPS["jam"].request()
+        self.assertEqual(harness.load_request(LAST_PILOT), request)
+        self.assertEqual(self.manifest["hashes"], harness.part_hashes(request))
+        self.assertEqual(self.manifest["domain"], "jam")
+        self.assertEqual(self.manifest["options"], t9_live.options())
+
+    def test_every_call_sent_messages_of_its_request(self):
+        store = json.loads((harness.run_dir(LAST_PILOT) / "messages.json").read_text(
+            encoding="utf-8"))
+        request = harness.load_request(LAST_PILOT)
+        calls = 0
+        for model in self.manifest["models"]:
+            for data in harness.stored_samples(LAST_PILOT, model):
+                previous = None
+                for call in data["calls"]:
+                    if call["kind"] == "write":
+                        r = request
+                    else:
+                        assert previous is not None
+                        r = ReviseRequest(request, previous, call["problems"])
+                    self.assertEqual(store[call["messages_sha256"]], messages_of(r),
+                                     (model, data["sample"], call["kind"]))
+                    previous = call["answer"]
+                    calls += 1
+        self.assertGreaterEqual(calls, 20)
+
+    def test_the_replay_reproduces_pilot_json(self):
+        committed = json.loads(harness.PILOT.read_text(encoding="utf-8"))[LAST_PILOT]
+        self.assertEqual(harness.summary(LAST_PILOT), committed)
 
 
 # ── the recorded-writer rebuild ─────────────────────────────────────────────────────────────
