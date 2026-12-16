@@ -802,4 +802,45 @@ grid; `docs/thesis/results/t9/replies/test1/summary.json`):
 
 ## Evidence
 
-Filled in when the phase is done (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Phase T9").
+Measured on 2026-12-16; the tables and the commands are in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, "Phase T9". The result file is
+`docs/thesis/results/t9/generation_curves.json` (sha256 `32a6e9bf7986...`), regenerated twice
+from the committed replies, byte for byte, with no LLM call.
+
+**Gate G-G passed on the gated model `gemma4:31b`** (test domain, 20 samples, thinking on, one
+feedback round):
+
+| Item | Measured | Threshold |
+|---|---|---|
+| 2. Usable | 19 of 20 | at least 16 |
+| 3. Consistent with the 10,000 episodes | 11 of 20 | at least 10 |
+| 4. Lower bound of `G − F` at N = 100 | −0.0000 (mean −0.0000) | above −0.05 |
+| 5. Lower bound of `G − B` at N = 100 | +0.0918 (mean +0.1146) | above +0.05 |
+| 6. Policies of consistent candidates | 980, no audit failed, 0 faults | none fails |
+
+Items 1, 7 and 8 hold (the suite, the offline re-checks, the two regenerations, the V1 gates).
+
+What the evidence says about the decisions:
+
+- **The data check (decision 7) does the work it was given.** It rejects 8 of the gated
+  model's 19 usable models and 11 of the stronger model's 20. Without it the mean return at
+  N = 100 is 1.2113 for the gated model and 1.0329 for the stronger model, against 1.3431
+  with it. One rejected model faults in every episode; the models that leave out the wedge
+  return 0.779.
+- **Every accepted model performs like the hand-written structure.** At N = 100 the generated
+  curve equals T8's fit of the hand-written structure (1.3431) and is 0.115 above the tabular
+  model.
+- **Consistent does not mean identical.** All 9 consistent models of the stronger model are
+  numerically the hand-written model at all 140 points of the grid. Of the gated model's 11,
+  2 are. The other 9 differ where the data cannot test them: 8 allow calls the true model
+  forbids (22 or 44 of the 320 state-action pairs), and one only leaves out a static
+  precondition of `ClearJam`. They return the same.
+- **The stronger model is not the better writer here.** `kimi-k3:cloud` has 20 usable and 9
+  consistent models: 11 leave out that a pull on a jammed door leaves it wedged, which the
+  description states. It would miss item 3.
+- **Thinking, not wording, moved the gated model** (Amendment 5): 2 of 10 without it and 8 of
+  10 with it on the development domain; 11 of 20 on the test domain.
+- **The yields are from 20 samples.** 11 of 20 has a 95% interval of 0.32 to 0.77
+  (Clopper-Pearson); item 3 is passed by one sample.
+- The small model `gemma4:e4b` has no usable model in 10 samples. The temperature-0 sample of
+  the gated model is usable and not consistent (it wedges the door on every failed pull).
