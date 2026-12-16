@@ -258,6 +258,8 @@ A candidate is **consistent** when the pool of all 10,000 exploration episodes r
   because two of the three models think before they answer and the thinking counts against
   the budget. No cache. Thinking is left at the service default for every model, as in G0; the
   writer stores the length of the thinking text. The options are the same for all models.
+  (Changed on 2026-12-16: the output limit by Amendment 3, and thinking is switched on for
+  every model by Amendment 5.)
 - The thesis plan says "temperature 0". At temperature 0 a model gives one answer, and a yield
   cannot be measured from one answer. Generation is offline work, not the runtime track, which
   stays at temperature 0 (`nl/runtime_config.py`). One temperature-0 sample of the gated model
@@ -606,9 +608,145 @@ development. The limits section says so.
   `tests/test_t9_pilot.py` requires the stored write request of `pilot2` to equal the request
   built from the current sources.
 
-Open with the owner on 2026-12-16, and the test-domain run waits for both: which model the
-gate is measured on, and whether the gated model gets one more development run in which it
-reasons before it answers.
+Open with the owner on 2026-12-16 after this run: which model the gate is measured on, and
+whether the gated model gets one more development run in which it reasons before it answers.
+Both are settled in Amendment 5.
+
+### Amendment 5 (2026-12-16): the reasoning-first run `diag2` and the gated-model rule
+
+**Owner, 2026-12-16** (asked after `pilot2`; the owner's answer: "I will go with what you
+recommend but also maybe to check what of DSPy capabilities can help us with"):
+
+1. One more development run for the gated model, in which it reasons before it answers. It
+   is a fourth development run (three were approved), and it may change the setting "thinking
+   at the service default" of decision 8.
+2. **The gated-model rule.** `gemma4:31b` stays the gated model if at least 5 of its 10 models
+   in the reasoning-first run agree with the 400 episodes. Otherwise `kimi-k3:cloud` is the
+   gated model and `gemma4:31b` is reported as the smaller row. The thresholds of gate G-G do
+   not change. The gated model is fixed by this rule before the test-domain run and is not
+   changed after it.
+3. A check of what else DSPy offers for this task.
+
+**The run `diag2`.** Development domain only, `gemma4:31b-cloud` only, seeds 1 to 10, the
+pipeline exactly as in `pilot2` (one feedback round, the data check on the 400 episodes).
+Three arms. Each differs from the configuration of `pilot2` in one thing:
+
+| Arm | The one difference | DSPy capability |
+|---|---|---|
+| `think` | The model's own thinking is switched on: the LM option `reasoning_effort`, which reaches Ollama as `think: true`. The prompt is unchanged. | the LM's reasoning option |
+| `cot` | `dspy.ChainOfThought` in place of `dspy.Predict`: an output field `reasoning` before `model`. The adapter adds the block below as the last block of the user message. | `dspy.ChainOfThought` |
+| `demo` | One worked example (interface, description and model) as a DSPy demo, shown after the lamp example under the three headings below. | demos (`dspy.LabeledFewShot`) |
+
+The block of the arm `cot`:
+
+```text
+ANSWER FORMAT
+Answer in two parts. First write the line REASONING and, under it, think step by step in order
+to write the model. Then write the line MODEL and, under it, the JSON object and nothing else.
+```
+
+- The answer handed to the pipeline is the text after the last line that is exactly `MODEL`;
+  with no such line it is the whole completion.
+- A revise request of this arm is: the user message with the block, the previous answer as
+  the pipeline holds it, the problems text.
+
+The demo of the arm `demo`:
+
+- The item `lift-24` of the G0 training corpus (`docs/thesis/spikes/g0_dspy/corpus.json`).
+  Rule of choice, stated before the run: the first item of the file that is in the training
+  split, is outside the `rooms` family and has a skill that deletes a position with `*`.
+- The `rooms` family is excluded because its models have the corridor and the door of the two
+  domains of this study; such a demo would show the part of the structure that is under test.
+- `lift-24` passes the production checker against its own interface (all 40 corpus models do).
+- It is shown between the lamp example and the block `INTERFACE`, as three blocks with the
+  heading lines `SECOND EXAMPLE INTERFACE (another domain)`,
+  `SECOND EXAMPLE ENVIRONMENT DESCRIPTION` and
+  `SECOND EXAMPLE MODEL (written for the second example's INTERFACE and DESCRIPTION)`.
+
+**Rules, stated before the run.**
+
+1. The two reasoning arms, `think` and `cot`, are the run the owner approved. Let `c` be the
+   larger of their two counts of consistent models.
+   - `c` at least 5: that arm's configuration is used for every model in the test-domain run,
+     and `gemma4:31b` stays the gated model. On a tie the arm is `think`, which changes no text.
+   - `c` below 5: nothing is adopted. The configuration of Amendment 3 stays, the one the
+     stronger model was measured with, and `kimi-k3:cloud` is the gated model.
+2. The arm `demo` answers the owner's question on DSPy. It is reported. It is not adopted in
+   T9 without a new owner decision.
+3. If `cot` is adopted, it is the second and last wording change, and the stronger model has
+   no development measurement with it. It then gets 3 samples on the development domain with
+   the adopted prompt, only to see that its answers are usable and not cut. Nothing is changed
+   after that check; if one of the three is cut or unusable, the owner is asked.
+4. If the model returns no thinking in the toy call of `think`, that arm is not run.
+5. No call with the test domain's texts. A sample with a stored reply is not asked again.
+
+Calls: at most 4 toy calls and 20 per arm; about 40 are expected.
+
+**What else DSPy 3.1.0 offers, and where it stands for this task.**
+
+| Capability | In T9 |
+|---|---|
+| Typed signature, module, own adapter | Used. |
+| The LM's reasoning option | Arm `think`. |
+| `ChainOfThought` | Arm `cot`. |
+| Demos (`LabeledFewShot`; `BootstrapFewShot` and `KNNFewShot` choose them automatically) | Arm `demo`, one demo chosen by a stated rule. Automatic choice needs a metric over several domains with data; two domains have a backend. |
+| `Refine`, `BestOfN` | The feedback round is the same idea with the checker as the judge. With the data check as the judge it is the repair loop of T10. Over the 20 samples the data check already keeps the models that agree with the data. |
+| `MultiChainComparison` | Not tried. Several drafts compared by the same model; several calls per sample. |
+| `JSONAdapter`, structured output | Not used. It would remove the slips of JSON syntax (3 of 10 first answers in `pilot2`), which the feedback round already repairs. It does not touch the rules that fail. |
+| `MIPROv2`, `GEPA`, `COPRO`, `SIMBA` | Not in T9 (the approved plan). `GEPA` is the plan's stretch goal. The data check gives the textual feedback it needs. Optimized on one development domain, the instructions would fit that domain. |
+| `BootstrapFinetune`, `BetterTogether` | Weights. Phase T2c tuned `gemma4:e4b`: valid on domains like the training ones (9 of 10), 0 of 10 on the unseen domain. Not in T9. |
+
+**Results of `diag2`** (2026-12-16; 38 live calls: 4 toy calls, then 10, 14 and 10; replies
+in `docs/thesis/results/t9/replies/diag2/`):
+
+| | `pilot2` (no change) | `think` | `cot` | `demo` |
+|---|---|---|---|---|
+| Usable, first answer | 7 | 10 | 6 | 10 |
+| Usable after one revise | 10 | 10 | 10 | 10 |
+| Consistent with the 400 episodes | 2 | **8** | **0** | **0** |
+| Old place deleted in `Goto` and `Enter` | 7 | 9 | 3 | 10 |
+| Revise calls | 3 | 0 | 4 | 0 |
+| Mean seconds per call | 7.4 | 17.3 | 8.7 | 7.0 |
+| Completion tokens, mean and maximum | 3,404 and 3,531 | 7,885 and 9,416 | 3,972 and 4,384 | 3,419 and 3,472 |
+| Thinking text, mean characters | 0 | 13,873 | 0 | 0 |
+
+- **The model's own thinking is what helps: 8 of 10 against 2 of 10** (one-sided Fisher exact
+  test, p = 0.012). Every call of the arm returned thinking text (10,547 to 18,176 characters).
+  The two models that fail: one allows `Goto` only for an agent that is at no place, the
+  other allows `Enter` only for such an agent.
+- **Reasoning written into the answer does not help.** With `ChainOfThought` the model wrote
+  about 1,700 characters of reasoning and 0 of 10 models agree with the data; 7 of the 10 do
+  not delete the old place.
+- **A second worked example does not help either.** With the demo all 10 models delete the old
+  place, as the demo shows, and 0 of 10 agree with the data: 7 leave out the exception for an
+  agent in the goal room, 3 have the refusals wrong.
+- The structure marker "corridor refusals bound to the walking agent" passes only 4 of the 8
+  consistent models of `think`. The other four state the two refusals correctly and add
+  further cases to the list (the place is taken, the agent is already there); the marker
+  accepts only the two refusals alone. The data check is the criterion; the marker is a
+  reading aid and is too strict here.
+- Four of the 8 consistent models of `think` have no negative precondition on `Goto` and
+  state "the place is taken" as a refused outcome. That is a looser precondition than the
+  backend's, which the data cannot reject (the limit "A looser precondition passes the data
+  check"); the count of looser pairs is reported per candidate on the test domain.
+- A slip in the stored record: in the options of the arms `cot` and `demo` the field
+  `adapter` still carries the default layout's sentence ("the whole completion is the
+  answer"). The fields `arm`, `module` and `demo` and the manifest's block text say what each
+  arm did; the stored messages are checked against the arm's layout by a test. No number
+  depends on that field.
+
+**What follows, by the rules stated before the run.**
+
+- `c` = 8, at least 5: **`gemma4:31b` stays the gated model.**
+- **The configuration of `think` is used for every model in the test-domain run**: the prompt
+  of Amendment 3 unchanged, and thinking switched on (`reasoning_effort`, which reaches Ollama
+  as `think: true`). `kimi-k3:cloud` thinks by default, so for it the option states what the
+  service already did; its `pilot2` numbers stand. `gemma4:e4b` lists the capability.
+- No wording change was made: one of the two allowed changes is still unused.
+- Rule 3 does not apply (the adopted arm changes no text), so no further call is made on the
+  development domain.
+- The arm `demo` is not adopted and there is nothing to ask the owner about it: it did not
+  help.
 
 ## Evidence
 

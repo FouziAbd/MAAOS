@@ -334,6 +334,124 @@ class TestDiagnostic(unittest.TestCase):
         self.assertEqual([a["totals"]["samples"] for a in stored["arms"].values()], [5] * 4)
 
 
+# ── the diagnostic run diag2 (ADR T9 Amendment 5) ───────────────────────────────────────────
+class TestDiag2Layout(unittest.TestCase):
+    """The arms' texts and layouts, offline (no dspy)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests import t9_diagnostic
+        cls.d = t9_diagnostic
+        cls.request = harness.SETUPS["jam"].request()
+
+    def test_the_block_is_the_adr_text(self):
+        adr = (harness.REPO / "docs" / "decisions" / "T9_GENERATION.md").read_text(
+            encoding="utf-8")
+        section = adr[adr.index("### Amendment 5"):]
+        block = section[section.index("```text\n") + len("```text\n"):]
+        block = block[:block.index("```")].rstrip("\n")
+        self.assertEqual(self.d.ANSWER_FORMAT, block)
+        for heading in (self.d.SECOND_INTERFACE_HEADING, self.d.SECOND_DESCRIPTION_HEADING,
+                        self.d.SECOND_MODEL_HEADING):
+            self.assertIn(f"`{heading}`", section.replace("\n   ", " "))
+
+    def test_the_demo_rule_gives_lift_24_and_it_passes_the_checker(self):
+        from pomdp.generation import check_document, interface_of
+        from shared.skill_ir import DomainIR, ProblemIR
+        item = self.d.choose_demo(self.d.corpus())
+        self.assertEqual(item["id"], "lift-24")
+        model = item["model"]
+        interface = interface_of(DomainIR.from_canonical(model["domain"]),
+                                 ProblemIR.from_canonical(model["problem"]))
+        self.assertEqual(check_document(model, interface), [])
+        self.assertEqual(set(self.d.the_demo()), {"interface", "description", "model"})
+
+    def test_think_is_messages_of(self):
+        r = self.request
+        rev = ReviseRequest(r, "previous", "- problem")
+        self.assertEqual(self.d.diag2_messages(r, "think"), messages_of(r))
+        self.assertEqual(self.d.diag2_messages(rev, "think"), messages_of(rev))
+
+    def test_cot_adds_the_block_last(self):
+        r = self.request
+        [base] = messages_of(r)
+        [cot] = self.d.diag2_messages(r, "cot")
+        self.assertEqual(cot["content"], base["content"] + "\n\n" + self.d.ANSWER_FORMAT)
+        rev = self.d.diag2_messages(ReviseRequest(r, "previous", "- problem"), "cot")
+        self.assertEqual(rev, [cot, {"role": "assistant", "content": "previous"},
+                               {"role": "user", "content": "- problem"}])
+
+    def test_demo_adds_three_blocks_before_the_interface(self):
+        r = self.request
+        [base] = messages_of(r)
+        [demo] = self.d.diag2_messages(r, "demo")
+        parts = self.d.the_demo()
+        added = "\n\n".join([self.d.SECOND_INTERFACE_HEADING + "\n" + parts["interface"],
+                              self.d.SECOND_DESCRIPTION_HEADING + "\n" + parts["description"],
+                              self.d.SECOND_MODEL_HEADING + "\n" + parts["model"]])
+        cut = "\n\nINTERFACE\n" + r.interface
+        self.assertEqual(demo["content"],
+                         base["content"].replace(cut, "\n\n" + added + cut, 1))
+        self.assertEqual(demo["content"].count(added), 1)
+
+    def test_split_at_the_model_line(self):
+        s = self.d.split_answer
+        self.assertEqual(s('REASONING\nfirst\nMODEL\n{"a": 1}'),
+                         {"reasoning": "first", "model": '{"a": 1}', "model_line": True})
+        self.assertEqual(s('{"a": 1}'), {"reasoning": None, "model": '{"a": 1}',
+                                         "model_line": False})
+        # The word inside the reasoning, or a line that only starts with it, does not split.
+        self.assertEqual(s('REASONING\nthe MODEL is\nMODEL:\nMODEL\n{}'),
+                         {"reasoning": "the MODEL is\nMODEL:", "model": "{}",
+                          "model_line": True})
+        # The LAST such line counts.
+        self.assertEqual(s("MODEL\nx\nMODEL\n{}")["model"], "{}")
+
+
+class TestDiag2Stored(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests import t9_diagnostic
+        cls.d = t9_diagnostic
+
+    def test_every_call_sent_its_arms_messages(self):
+        calls = 0
+        for arm in self.d.DIAG2_ARMS:
+            run = self.d.diag2_run(arm)
+            store = json.loads((harness.run_dir(run) / "messages.json").read_text(
+                encoding="utf-8"))
+            request = harness.load_request(run)
+            self.assertEqual(request, harness.SETUPS["jam"].request())
+            for data in harness.stored_samples(run, self.d.MODEL):
+                previous = None
+                for call in data["calls"]:
+                    if call["kind"] == "write":
+                        r: Any = request
+                    else:
+                        assert previous is not None
+                        r = ReviseRequest(request, previous, call["problems"])
+                    self.assertEqual(store[call["messages_sha256"]],
+                                     self.d.diag2_messages(r, arm),
+                                     (arm, data["sample"], call["kind"]))
+                    self.assertEqual(call["options"], harness.manifest(run)["options"])
+                    previous = call["answer"]
+                    calls += 1
+        self.assertGreaterEqual(calls, 30)
+
+    def test_the_manifest(self):
+        stored = json.loads((self.d.DIAG2_ROOT / "manifest.json").read_text(encoding="utf-8"))
+        fixed = self.d.diag2_manifest()
+        self.assertEqual({k: stored[k] for k in fixed}, fixed)
+        self.assertIn("think: true", stored["options"]["think"]["thinking"])
+        self.assertEqual(stored["options"]["cot"]["module"], "dspy.ChainOfThought")
+        self.assertEqual(stored["options"]["demo"]["demo"], "lift-24")
+
+    def test_the_replay_reproduces_summary_json(self):
+        stored = json.loads((self.d.DIAG2_ROOT / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.d.diag2_summary(), stored)
+        self.assertEqual(list(stored["arms"]), list(self.d.DIAG2_ARMS))
+
+
 # ── opt-in: one live call ───────────────────────────────────────────────────────────────────
 @unittest.skipUnless(os.environ.get("MAAOS_LIVE_LM") == "1",
                      "live LM: set MAAOS_LIVE_LM=1 with a local, signed-in Ollama daemon")

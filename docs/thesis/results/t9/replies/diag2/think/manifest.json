@@ -1,0 +1,35 @@
+{
+ "run": "diag2/think",
+ "domain": "jam",
+ "domain_label": "coopgrid-jam-po",
+ "hashes": {
+  "instructions": "4405af3c92dfb871505a2fab80d736260a34aa0dbcba3691c5dd4044c08197ef",
+  "example_interface": "5feec17a19083a2536abc52369d338d014db6ec874f4ba66c7460a94e0bbc4a1",
+  "example_model": "ec613e0660a4e26c50413ff164e5f1befe6bb4151c6e1bb4a597d7bb3ff0c2b2",
+  "interface": "019da78b251705deefd55399170511087226d14bc2d8f0fa888c88816526d4e5",
+  "description": "5a2e509a566b17792a06870c62fbde820575fd1d21c116628fd7c09176b806a8",
+  "prompt": "8a88ff6c763635393a1eee1386a989ea60416abbee1eac4f41fe8d51a6648d61"
+ },
+ "models": [
+  "gemma4:31b-cloud"
+ ],
+ "options": {
+  "temperature": 0.7,
+  "max_tokens": 32768,
+  "num_ctx": 65536,
+  "cache": false,
+  "num_retries": 0,
+  "transport_retries": 2,
+  "seed": "the sample number",
+  "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+  "thinking": "on: reasoning_effort='high', sent to Ollama as think: true",
+  "arm": "think",
+  "module": "dspy.Predict",
+  "demo": null
+ },
+ "versions": {
+  "dspy": "3.1.0",
+  "ollama": "0.21.0"
+ },
+ "date": "2026-12-16"
+}

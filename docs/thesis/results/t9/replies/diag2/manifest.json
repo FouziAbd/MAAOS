@@ -1,0 +1,95 @@
+{
+ "run": "diag2",
+ "domain": "jam",
+ "model": "gemma4:31b-cloud",
+ "samples": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10
+ ],
+ "arms": {
+  "think": {
+   "what": "pilot2's configuration with the model's thinking on (reasoning_effort on the dspy LM; LiteLLM sends Ollama think: true)",
+   "run": "diag2/think"
+  },
+  "cot": {
+   "what": "pilot2's configuration with dspy.ChainOfThought; the ANSWER FORMAT block is the last block of the first user message; the answer is the text after the last line MODEL",
+   "run": "diag2/cot"
+  },
+  "demo": {
+   "what": "pilot2's configuration with one DSPy demo (lift-24) between the lamp example and INTERFACE",
+   "run": "diag2/demo"
+  }
+ },
+ "answer_format_block": "ANSWER FORMAT\nAnswer in two parts. First write the line REASONING and, under it, think step by step in order\nto write the model. Then write the line MODEL and, under it, the JSON object and nothing else.",
+ "demo": {
+  "id": "lift-24",
+  "rule": "the first item of the corpus file in the training split, outside the rooms family, with a skill that deletes a position with *",
+  "sha256": {
+   "interface": "8f81870f6938bf67a72d2320ac228a1b1993daa89811bdb28ba5f0cec5156ad6",
+   "description": "5c46a5da358c639be19f8e320a32f508adda29b45fc30615d4696f4b21df1cf1",
+   "model": "3c3e9fa9de3cee3d152c0c7d7d38aee3d3d75a0543e061f5e80ea3da4068f400"
+  },
+  "headings": [
+   "SECOND EXAMPLE INTERFACE (another domain)",
+   "SECOND EXAMPLE ENVIRONMENT DESCRIPTION",
+   "SECOND EXAMPLE MODEL (written for the second example's INTERFACE and DESCRIPTION)"
+  ]
+ },
+ "options": {
+  "think": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true",
+   "arm": "think",
+   "module": "dspy.Predict",
+   "demo": null
+  },
+  "cot": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+   "thinking": "service default",
+   "arm": "cot",
+   "module": "dspy.ChainOfThought",
+   "demo": null
+  },
+  "demo": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+   "thinking": "service default",
+   "arm": "demo",
+   "module": "dspy.Predict",
+   "demo": "lift-24"
+  }
+ },
+ "versions": {
+  "dspy": "3.1.0",
+  "ollama": "0.21.0"
+ },
+ "date": "2026-12-16"
+}

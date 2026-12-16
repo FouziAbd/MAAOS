@@ -32,6 +32,15 @@ One LLM call per round (dspy 3.1.0, read in the source):
   `messages_of(request)` and raises `LayoutMismatch` if they do not;
 - the layout of `pilot1` (`dspy.ChatAdapter(use_json_adapter_fallback=False)`, DSPy's field
   markers) stays available as `layout="chat"`, the record of how `diag1`'s `compact` arm was made;
+- an `Arm` (the diagnostic run `diag2`, ADR T9 Amendment 5; `tests/t9_diagnostic.py` builds them)
+  changes one thing: `think` passes `reasoning_effort` on the LM, which LiteLLM 1.80.11 sends to
+  Ollama as `think: true`; `module="chain_of_thought"` puts `dspy.ChainOfThought` in place of
+  `dspy.Predict` (its inner `Predict` has the extended signature, output `reasoning` before
+  `model`, and calls the adapter exactly as `Predict` does); `demo` sets one DSPy demo on both
+  predictors with `dspy.LabeledFewShot(k=1)`, which `Predict` hands to the adapter's `format`
+  as `demos`. The arm's `render` (request, demos) and `split` (completion) replace the default
+  layout and parse; after every call the messages the LM received must equal the arm's
+  `expected(request)`. With no arm the writer is pilot2's;
 - LiteLLM's own retries are off (`num_retries=0`, recorded in the options). A transport error
   (an exception from the LM call) is retried here at most twice; every attempt is recorded. An
   empty completion or one cut at the token limit is an answer: recorded, not retried.
@@ -48,7 +57,7 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pomdp.generation import Request, ReviseRequest, WriteRequest, messages_of
 
@@ -57,6 +66,7 @@ LIVE_ENV = "MAAOS_LIVE_LM"
 TEMPERATURE = 0.7
 MAX_TOKENS = 32768               # ADR T9 Amendment 3, item 4 (pilot1 and diag1: 16384)
 NUM_CTX = 65536                  # (pilot1 and diag1: 32768)
+REASONING_EFFORT = "high"       # an arm with `think`: LiteLLM sends Ollama `think: true`
 NUM_RETRIES = 0                  # LiteLLM's retries: off; transport retries are done here
 TRANSPORT_RETRIES = 2            # at most two more attempts after a transport error
 
@@ -85,13 +95,40 @@ class LayoutMismatch(AssertionError):
     """The messages the LM received are not `messages_of(request)`."""
 
 
-def options(layout: str = "one_message") -> Dict[str, Any]:
+Messages = List[Dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class Arm:
+    """One configuration of the diagnostic run `diag2` (ADR T9 Amendment 5); each field that is
+    not its default is the arm's one difference from pilot2."""
+    name: str
+    think: bool = False
+    module: str = "predict"                       # or "chain_of_thought"
+    demo_id: Optional[str] = None
+    demo: Optional[Dict[str, str]] = None         # {"interface", "description", "model"}
+    render: Optional[Callable[[Request, Sequence[Mapping[str, Any]]], Messages]] = None
+    split: Optional[Callable[[str], Dict[str, Any]]] = None
+    expected: Optional[Callable[[Request], Messages]] = None
+
+
+MODULES = {"predict": "dspy.Predict", "chain_of_thought": "dspy.ChainOfThought"}
+
+
+def options(layout: str = "one_message", arm: Optional[Arm] = None) -> Dict[str, Any]:
     """The LM options, the same for every model (ADR decision 8, Amendment 3); the seed is the
-    sample."""
-    return {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "num_ctx": NUM_CTX,
-            "cache": False, "num_retries": NUM_RETRIES, "transport_retries": TRANSPORT_RETRIES,
-            "seed": "the sample number", "adapter": LAYOUTS[layout],
-            "thinking": "service default"}
+    sample. With an arm (`diag2`), also the thinking setting, the module and the demo."""
+    out = {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "num_ctx": NUM_CTX,
+           "cache": False, "num_retries": NUM_RETRIES, "transport_retries": TRANSPORT_RETRIES,
+           "seed": "the sample number", "adapter": LAYOUTS[layout],
+           "thinking": "service default"}
+    if arm is not None:
+        out.update({
+            "arm": arm.name,
+            "thinking": (f"on: reasoning_effort={REASONING_EFFORT!r}, sent to Ollama as "
+                         f"think: true" if arm.think else "service default"),
+            "module": MODULES[arm.module], "demo": arm.demo_id})
+    return out
 
 
 def _require_opt_in() -> None:
@@ -117,6 +154,16 @@ def _request_of(instructions: str, inputs: Dict[str, Any]) -> Request:
     return write
 
 
+def _default_render(request: Request, demos: Sequence[Mapping[str, Any]]) -> Messages:
+    if demos:
+        raise ValueError("the one-message layout has no demos")
+    return messages_of(request)
+
+
+def _default_split(completion: str) -> Dict[str, Any]:
+    return {"model": completion}
+
+
 def _classes(dspy: Any) -> Tuple[Any, Any, Any, Any]:
     """The two signatures, the module and the one-message adapter, built on the given dspy."""
     d = FIELD_DESCRIPTIONS
@@ -140,10 +187,18 @@ def _classes(dspy: Any) -> Tuple[Any, Any, Any, Any]:
         model: str = dspy.OutputField(desc=d["model"])
 
     class ModelStructureGenerator(dspy.Module):
-        def __init__(self) -> None:
+        """`module="predict"` (pilot2) or `"chain_of_thought"` (`diag2` arm `cot`)."""
+
+        def __init__(self, module: str = "predict") -> None:
             super().__init__()
-            self.write = dspy.Predict(WriteModelStructure)
-            self.revise = dspy.Predict(ReviseModelStructure)
+            make = dspy.ChainOfThought if module == "chain_of_thought" else dspy.Predict
+            self.write = make(WriteModelStructure)
+            self.revise = make(ReviseModelStructure)
+
+        @staticmethod
+        def _instruct(module: Any, instructions: str) -> None:
+            predict = module.predict if hasattr(module, "predict") else module
+            predict.signature = predict.signature.with_instructions(instructions)
 
         def forward(self, request: Request) -> Any:
             write = request.write if isinstance(request, ReviseRequest) else request
@@ -151,25 +206,31 @@ def _classes(dspy: Any) -> Tuple[Any, Any, Any, Any]:
                       "example_model": write.example_model,
                       "interface": write.interface, "description": write.description}
             if isinstance(request, ReviseRequest):
-                self.revise.signature = ReviseModelStructure.with_instructions(write.instructions)
+                self._instruct(self.revise, write.instructions)
                 return self.revise(previous_model=request.previous_answer,
                                    problems=request.problems, **inputs)
-            self.write.signature = WriteModelStructure.with_instructions(write.instructions)
+            self._instruct(self.write, write.instructions)
             return self.write(**inputs)
 
     class OneMessageAdapter(dspy.Adapter):
-        """`format`: `messages_of` of the request the signature and inputs stand for, nothing
-        else (no system message, no field markers, no demos). `parse`: the whole completion is
-        the field `model`; it never raises."""
+        """`format`: the layout of the request the signature and inputs stand for, nothing else
+        (no system message, no field markers): `messages_of` by default, an arm's `render` with
+        the demos dspy hands over. `parse`: the whole completion is the field `model` by
+        default, or the arm's `split`; it never raises."""
 
-        def format(self, signature: Any, demos: List[Dict[str, Any]],
+        def __init__(self, render: Optional[Callable[..., Messages]] = None,
+                     split: Optional[Callable[[str], Dict[str, Any]]] = None) -> None:
+            super().__init__()
+            self._render = render or _default_render
+            self._split = split or _default_split
+
+        def format(self, signature: Any, demos: List[Any],
                    inputs: Dict[str, Any]) -> List[Dict[str, Any]]:
-            if demos:
-                raise ValueError("the one-message layout has no demos")
-            return messages_of(_request_of(signature.instructions, inputs))
+            shown = [{k: d[k] for k in ("interface", "description", "model")} for d in demos]
+            return self._render(_request_of(signature.instructions, inputs), shown)
 
         def parse(self, signature: Any, completion: str) -> Dict[str, Any]:
-            return {"model": completion}
+            return self._split(completion)
 
     return WriteModelStructure, ReviseModelStructure, ModelStructureGenerator, OneMessageAdapter
 
@@ -195,35 +256,58 @@ class CallRecord:
     completion_tokens: Optional[int] = None
     parse_error: Optional[str] = None
     error: Optional[str] = None
+    reasoning: Optional[str] = None          # an arm with a reasoning part (`diag2` cot)
+    model_line: Optional[bool] = None        # ... and whether its completion had the MODEL line
 
     def to_json(self) -> Dict[str, Any]:
-        return dict(self.__dict__)
+        out = dict(self.__dict__)
+        for key in ("reasoning", "model_line"):     # pilot2's records do not carry them
+            if out[key] is None:
+                del out[key]
+        return out
 
 
 class LiveWriter:
     """The DSPy writer over a local Ollama daemon (`ollama_chat/<model>`)."""
 
     def __init__(self, model: str, *, api_base: str = OLLAMA,
-                 layout: str = "one_message") -> None:
+                 layout: str = "one_message", arm: Optional[Arm] = None) -> None:
         dspy = _dspy()
         if layout not in LAYOUTS:
             raise ValueError(f"no layout {layout!r}; known: {sorted(LAYOUTS)}")
+        if arm is not None and layout != "one_message":
+            raise ValueError("an arm uses the one-message adapter")
         self._dspy = dspy
         self.model = model
         self.layout = layout
+        self.arm = arm
+        extra = {"reasoning_effort": REASONING_EFFORT} if arm is not None and arm.think else {}
         self.lm = dspy.LM(f"ollama_chat/{model}", api_base=api_base, api_key="ollama",
                           temperature=TEMPERATURE, max_tokens=MAX_TOKENS, cache=False,
-                          num_retries=NUM_RETRIES, num_ctx=NUM_CTX)
+                          num_retries=NUM_RETRIES, num_ctx=NUM_CTX, **extra)
         classes = _classes(dspy)
-        self.adapter = (classes[3]() if layout == "one_message"
-                        else dspy.ChatAdapter(use_json_adapter_fallback=False))
-        self.program = classes[2]()
+        if layout == "chat":
+            self.adapter = dspy.ChatAdapter(use_json_adapter_fallback=False)
+        elif arm is None:
+            self.adapter = classes[3]()
+        else:
+            self.adapter = classes[3](arm.render, arm.split)
+        self.program = classes[2](arm.module if arm is not None else "predict")
+        if arm is not None and arm.demo is not None:
+            example = dspy.Example(**arm.demo).with_inputs("interface", "description")
+            self.program = dspy.LabeledFewShot(k=1).compile(self.program, trainset=[example])
         self.records: List[CallRecord] = []
+
+    def expected(self, request: Request) -> Messages:
+        """The messages a call for `request` must send."""
+        if self.arm is not None and self.arm.expected is not None:
+            return self.arm.expected(request)
+        return messages_of(request)
 
     def messages(self, request: Request) -> List[Dict[str, Any]]:
         """The messages the adapter formats for `request` (no LLM call)."""
         if self.layout == "one_message":
-            return messages_of(request)
+            return self.expected(request)
         write_sig, revise_sig, _, _ = _classes(self._dspy)
         write = request.write if isinstance(request, ReviseRequest) else request
         inputs: Dict[str, Any] = {"example_interface": write.example_interface,
@@ -240,7 +324,7 @@ class LiveWriter:
         record = CallRecord(
             request_sha256=hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
             kind="revise" if isinstance(request, ReviseRequest) else "write",
-            sample=sample, model=self.model, options=options(self.layout),
+            sample=sample, model=self.model, options=options(self.layout, self.arm),
             problems=request.problems if isinstance(request, ReviseRequest) else None)
         self.records.append(record)
         from dspy.utils.exceptions import AdapterParseError
@@ -267,11 +351,16 @@ class LiveWriter:
             if len(lm.history) != 1:
                 raise LayoutMismatch(f"{len(lm.history)} LM calls in one round")
             _read_entry(record, lm.history[-1])
-            if self.layout == "one_message" and record.messages != messages_of(request):
-                raise LayoutMismatch("the messages the LM received are not messages_of(request)")
+            if self.layout == "one_message" and record.messages != self.expected(request):
+                raise LayoutMismatch("the messages the LM received are not the layout's")
             record.parse_error = parse_error
             field_value = getattr(prediction, "model", None) if prediction is not None else None
             record.answer = field_value if field_value else record.raw_completion
+            if self.arm is not None and self.arm.split is not None:
+                parts = self.arm.split(record.raw_completion or "")
+                record.answer = parts["model"]
+                record.reasoning = parts.get("reasoning")
+                record.model_line = parts.get("model_line")
             return record.answer
         raise TransportError(record)
 
@@ -335,10 +424,10 @@ class TransportError(RuntimeError):
 
 
 def build_writer(model: str, *, api_base: str = OLLAMA,
-                 layout: str = "one_message") -> LiveWriter:
+                 layout: str = "one_message", arm: Optional[Arm] = None) -> LiveWriter:
     """The live writer. Raises `LiveDisabled` before importing dspy unless MAAOS_LIVE_LM=1."""
     _require_opt_in()
-    return LiveWriter(model, api_base=api_base, layout=layout)
+    return LiveWriter(model, api_base=api_base, layout=layout, arm=arm)
 
 
 def versions() -> Dict[str, str]:
@@ -350,6 +439,6 @@ def versions() -> Dict[str, str]:
     return {"dspy": str(dspy.__version__), "ollama": str(ollama)}
 
 
-__all__ = ["CallRecord", "LAYOUTS", "LayoutMismatch", "LiveDisabled", "LiveWriter", "OLLAMA",
+__all__ = ["Arm", "CallRecord", "LAYOUTS", "MODULES", "LayoutMismatch", "LiveDisabled", "LiveWriter", "OLLAMA",
            "TransportError",
            "WriteRequest", "build_writer", "options", "versions"]
