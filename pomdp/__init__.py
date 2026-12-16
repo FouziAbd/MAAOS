@@ -15,7 +15,9 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.services`   the POMDP domain services, `PomdpServices` (T6);
 - `pomdp.fit`        the parameter fitter: counts from privileged execution records (T8);
 - `pomdp.tabular`    the tabular baseline: a sparse count model in the tables format (T8);
-- `pomdp.simulate`   the policy audit: a belief planner simulated on its own tables (T8).
+- `pomdp.simulate`   the policy audit: a belief planner simulated on its own tables (T8);
+- `pomdp.generation` model generation: the interface, the prompt instructions, the writer seam
+                     and the recorded writer, the checks, acceptance, `generate` (T9).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
@@ -34,6 +36,31 @@ from pomdp.fit import (
     fitted_domain,
     posterior_mean,
 )
+from pomdp.generation import (
+    INSTRUCTIONS,
+    ExtractError,
+    Generation,
+    ModelWriter,
+    RecordedWriter,
+    ReviseRequest,
+    Round,
+    Stamp,
+    UnrecordedRequestError,
+    WriteRequest,
+    accept,
+    check_answer,
+    check_document,
+    extract,
+    feedback_text,
+    generate,
+    generation_problems,
+    interface_of,
+    interface_problems,
+    model_slug,
+    rule_problems,
+    stamp_for,
+    write_request,
+)
 from pomdp.ground import GroundAction, Grounding
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
 from pomdp.qmdp import QmdpPolicy, q_values
@@ -51,6 +78,11 @@ __all__ = [
     "Episode", "FitResult", "ParameterFit", "Transition", "Uncounted", "fit_parameters",
     "fitted_domain",
     "posterior_mean",
+    "INSTRUCTIONS", "ExtractError", "Generation", "ModelWriter", "RecordedWriter",
+    "ReviseRequest", "Round", "Stamp", "UnrecordedRequestError", "WriteRequest", "accept",
+    "check_answer", "check_document", "extract", "feedback_text", "generate",
+    "generation_problems", "interface_of", "interface_problems", "model_slug", "rule_problems",
+    "stamp_for", "write_request",
     "GroundAction", "Grounding",
     "AlphaVectorPolicy", "PolicyMismatch",
     "QmdpPolicy", "q_values",

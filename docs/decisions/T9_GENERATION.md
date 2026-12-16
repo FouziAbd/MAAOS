@@ -197,8 +197,11 @@ it is rejected and its problems are kept.
 ### 6. Acceptance and identity
 
 - The pipeline replaces the document's `model_version` and every `provenance` before loading.
-  The version label is `<domain label>-gen-<model>-s<NN>` at revision 0; the provenance source
-  names the model, the sample and the first 12 hex digits of the prompt hash.
+  The version label is `<domain label>-gen-<model>-s<NN>` at revision 0. In the label, every
+  character of the model name outside letters, digits, `-` and `_` becomes `-`
+  (`gemma4:31b-cloud` gives `gemma4-31b-cloud`), so that a label is a valid file name
+  everywhere. The provenance source carries the exact model name, the sample and the first 12
+  hex digits of the prompt hash.
 - A usable sample is a **candidate**: a `DomainIR` and a `ProblemIR`, with no parameter value.
 - A fitted candidate gets its own version from the fitter (`fit_parameters(..., version=...)`),
   as in T8.
@@ -341,6 +344,21 @@ is solved and run, rejected or not), with its discrepancies and halts.
   problem, the list checker returns all. The agreement test guards the pair. Cleanup: the T10
   ADR decides whether typed patches validate through the list checker; the two are unified
   then, or the list checker is dropped.
+
+  Known gaps, found in S1 (2026-12-16) and pinned by `tests/test_t9_generation.py`
+  (`TestAuthority`). Each passes the list checker, the interface check and the generation
+  rules; the IR refuses it; its message is then the one problem of the round:
+  - one outcome adds and deletes the same literal (`check_dbn`);
+  - an `equals` atom compares a parameter and a constant of different types;
+  - a value that must be `true` or `false` is another JSON value, in an effect, a case atom or
+    a predicate (the interface comparison treats `1` and `true` as equal);
+  - an outcome label that is not a name;
+  - an unknown key inside a parameter, a case, an outcome or an atom (unknown domain, problem
+    and skill keys are reported by the interface check);
+  - a `hidden_prior` literal whose argument has the wrong type.
+
+  The list checker was not extended: it stays the spike's rule set, whose agreement with the IR
+  was measured on the recorded answers.
 
 ## Code impact
 
