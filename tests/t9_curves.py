@@ -27,6 +27,9 @@ The grid, per candidate c, stream d and N (`t8_learning.NS`):
     5 unchecked        at N = 100 on every stream, every candidate is fitted, solved and run
                        WITHOUT the data check (reported once)
     6 structure        DBN edge precision and recall, stricter/looser preconditions, parameters
+    7 replay           the replay candidate (`replay_candidate`): its stream-0 policies, one per
+                       N, with the record of seeds 0-199 (`t8_learning.replay_record`); written
+                       to `policies/` beside the result file
 
 The document (`maaos-t9-generation-curves/1`) has a fixed key order and no timestamps, paths,
 host names or durations; the same inputs give the same bytes.
@@ -34,6 +37,12 @@ host names or durations; the same inputs give the same bytes.
     python -B -m tests.t9_curves --stand-ins WORKDIR [--julia BIN] [--workers K] [--out DIR]
     python -B -m tests.t9_curves --regenerate WORKDIR --run RUN [--julia BIN] [--workers K]
                                  [--out DIR]
+    python -B -m tests.t9_curves --report [FILE]      no Julia: the report of a result file
+                                                     (default: the committed one)
+
+The document also carries the generation side of every planned sample of every row (usable or
+not, the first verdict, the problems fed back, the rounds, the final problems of an unusable
+one), so no second file lists the candidates.
 """
 from __future__ import annotations
 
@@ -55,7 +64,8 @@ from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequ
 from pomdp import Tables, compile_tables
 from pomdp.dbn import dbn_view
 from pomdp.fit import FitResult, fit_parameters
-from pomdp.generation import Stamp, accept, model_slug
+from pomdp.generation import REJECTED as GEN_REJECTED
+from pomdp.generation import USABLE, Generation, Stamp, accept, model_slug
 from pomdp.ground import Grounding, State, sorted_states, state_text
 from pomdp.reference import ReferenceModel
 from shared.skill_ir import DomainIR, ProblemIR
@@ -64,6 +74,8 @@ from tests import t8_data, t8_learning
 from tests.fixture_ir_coopgrid_wedge_po import DOMAIN, PROBLEM
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+RESULTS = REPO / "docs" / "thesis" / "results" / "t9"
+POLICY_DIR = "policies"
 FORMAT = "maaos-t9-generation-curves/1"
 RESULT_FILE = "generation_curves.json"
 TABLES_DIR = "tables"
@@ -86,6 +98,12 @@ MIN_AVAILABLE = 3 * 2 ** 30
 
 REJECTED = "rejected"
 UNSOLVED = "unsolved"
+#: A planned sample with no stored reply (its calls failed at the transport level).
+MISSING = "missing"
+#: The replay candidate (fixed 2026-12-16, before the test-domain grid).
+REPLAY_RULE = ("the consistent candidate with the lowest sample number in the gated set; if the "
+               "gated set has none, the first consistent candidate of the next set in plan "
+               "order; if no set has one, no policy is written")
 #: One grid value: a return (accepted and solved), REJECTED, or UNSOLVED (accepted, not solved).
 Value = Union[float, str]
 
@@ -172,15 +190,43 @@ class CandidateSet:
     name: str
     samples: Tuple[str, ...]          # every sample id, usable or not: K = len(samples)
     candidates: Tuple[Candidate, ...]
+    #: the generation side of every sample, in sample order (`generation_record`)
+    generation: Tuple[Dict[str, Any], ...] = ()
 
     @property
     def gated(self) -> bool:
         return self.name == GATED
 
 
+def generation_record(sid: str, g: Optional[Generation]) -> Dict[str, Any]:
+    """The generation side of one sample from its replay; `g` None: planned, never stored."""
+    if g is None:
+        return {"sample": sid, "verdict": MISSING, "usable": False, "first_verdict": None,
+                "problems_fed_back": 0, "rounds": 0, "disagreement": False, "version": None,
+                "final_problems": ["no stored reply: every call failed at the transport level"]}
+    first = g.rounds[0]
+    out: Dict[str, Any] = {
+        "sample": sid, "verdict": g.verdict, "usable": g.usable,
+        "first_verdict": USABLE if not first.problems else GEN_REJECTED,
+        "problems_fed_back": len(first.problems) if len(g.rounds) > 1 else 0,
+        "rounds": len(g.rounds), "disagreement": g.disagreement,
+        "version": str(g.domain.model_version) if g.domain is not None else None}
+    if not g.usable:
+        out["final_problems"] = list(g.rounds[-1].problems)
+    return out
+
+
+def stand_in_record(c: Candidate) -> Dict[str, Any]:
+    """A stand-in is accepted as written: one round, nothing fed back."""
+    return {"sample": c.id, "verdict": USABLE, "usable": True, "first_verdict": USABLE,
+            "problems_fed_back": 0, "rounds": 1, "disagreement": False,
+            "version": str(c.domain.model_version)}
+
+
 def stand_in_set() -> CandidateSet:
     cands = stand_ins()
-    return CandidateSet(STAND_INS, tuple(c.id for c in cands), cands)
+    return CandidateSet(STAND_INS, tuple(c.id for c in cands), cands,
+                        tuple(stand_in_record(c) for c in cands))
 
 
 def llm_sets(run: str, root: Optional[pathlib.Path] = None) -> List[CandidateSet]:
@@ -192,16 +238,24 @@ def llm_sets(run: str, root: Optional[pathlib.Path] = None) -> List[CandidateSet
     if data["domain"] != "wedge":
         raise SystemExit(f"{run} is a run on {data['domain']!r}; the evaluation grid is "
                          f"CoopGrid-Wedge-PO's")
+    planned = {r["row"]: list(r["samples"]) for r in data.get("plan", [])}
     out = []
     for model in data["models"]:
-        samples, cands = [], []
-        for g in harness.replay(run, model, root):
-            sid = f"{model_slug(model)}-s{g.sample:02d}"
+        replayed = {g.sample: g for g in harness.replay(run, model, root)}
+        # K counts every planned sample: a sample lost at the transport level stays in it.
+        numbers = planned.get(model, sorted(replayed))
+        if set(replayed) - set(numbers):
+            raise RuntimeError(f"{run}/{model}: stored samples outside the plan")
+        samples, cands, records = [], [], []
+        for n in numbers:
+            sid = f"{model_slug(model)}-s{n:02d}"
+            g = replayed.get(n)
             samples.append(sid)
-            if g.usable:
+            records.append(generation_record(sid, g))
+            if g is not None and g.usable:
                 assert g.domain is not None and g.problem is not None
                 cands.append(Candidate(sid, model, g.domain, g.problem))
-        out.append(CandidateSet(model, tuple(samples), tuple(cands)))
+        out.append(CandidateSet(model, tuple(samples), tuple(cands), tuple(records)))
     return out
 
 
@@ -703,12 +757,14 @@ def index_entry(g: Dict[str, Any], row: Dict[str, Any]) -> Dict[str, Any]:
     return entry
 
 
-def unchecked_report(cid: str, grids: Sequence[Dict[str, Any]],
+def unchecked_report(cid: Union[str, Sequence[str]], grids: Sequence[Dict[str, Any]],
                      records: Mapping[str, Dict[str, Any]]) -> Dict[str, Any]:
-    """The candidate at N = 100 on every stream without the data check."""
+    """The candidate (or every candidate of a set) at N = 100 on every stream without the data
+    check: the mean over the solved (candidate, stream) points."""
+    ids = {cid} if isinstance(cid, str) else set(cid)
     returns, faults, disc, halted, unsolved, rejected = [], 0, 0, 0, 0, 0
     for g in grids:
-        if g["candidate"] != cid:
+        if g["candidate"] not in ids:
             continue
         u = g["unchecked"]
         rejected += u["unexplained"] > 0
@@ -727,11 +783,37 @@ def unchecked_report(cid: str, grids: Sequence[Dict[str, Any]],
             "discrepancies": disc, "halted": halted, "faults": faults}
 
 
-def gate(cset: CandidateSet, curve: Sequence[Dict[str, Any]], consistent: Sequence[str],
-         grids: Sequence[Dict[str, Any]], records: Mapping[str, Dict[str, Any]]
-         ) -> Dict[str, Any]:
+def at_gate_n(ids: Sequence[str], grids: Sequence[Dict[str, Any]],
+              records: Mapping[str, Dict[str, Any]], n: int = GATE_N) -> Dict[str, Any]:
+    """The evaluation episodes of a set's accepted and solved points at N, as T8 reports a
+    point: outcomes, discrepancies and faults summed over the (candidate, stream) points (each
+    point is its model's 2000 seeds; a model shared by two points counts twice)."""
+    mine = set(ids)
+    outcomes: Dict[str, int] = {}
+    points, disc, faults = 0, 0, 0
+    for g in grids:
+        if g["candidate"] not in mine:
+            continue
+        row = next(r for r in g["rows"] if r["n"] == n)
+        rec = records.get(row["model"]) if row["unexplained"] == 0 and row["model"] else None
+        if rec is None or "evaluation" not in rec:
+            continue
+        e = rec["evaluation"]
+        points += 1
+        disc += e["discrepancies"]
+        faults += e["faults"]
+        for k_, v in e["outcomes"].items():
+            outcomes[k_] = outcomes.get(k_, 0) + v
+    return {"n": n, "points": points,
+            "episodes": points * len(t8_learning.EVALUATION_SEEDS),
+            "outcomes": outcomes, "halted": outcomes.get("halted", 0),
+            "discrepancies": disc, "faults": faults}
+
+
+def gate(name: str, k: int, usable: int, curve: Sequence[Dict[str, Any]],
+         consistent: Sequence[str], grids: Sequence[Dict[str, Any]],
+         records: Mapping[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Gate G-G items 2-6 for one set, as measured (thresholds apply to the gated set)."""
-    k = len(cset.samples)
     at = next(row for row in curve if row["n"] == GATE_N)
     lower4, lower5 = at["G_minus_F"]["ci"][0], at["G_minus_B"]["ci"][0]
     keys = sorted({row["model"] for g in grids if g["candidate"] in consistent
@@ -740,10 +822,10 @@ def gate(cset: CandidateSet, curve: Sequence[Dict[str, Any]], consistent: Sequen
     failed = [r["file"] for r in solved if not r["audit"]["passes"]]
     faults = sum(r["evaluation"]["faults"] for r in solved)
     return {
-        "gated": cset.gated,
-        "item_2": {"what": "usable yield at least 16 of 20", "usable": len(cset.candidates),
+        "gated": name == GATED,
+        "item_2": {"what": "usable yield at least 16 of 20", "usable": usable,
                    "k": k, "threshold_fraction": USABLE_FRACTION,
-                   "passes": len(cset.candidates) >= USABLE_FRACTION * k},
+                   "passes": usable >= USABLE_FRACTION * k},
         "item_3": {"what": "consistent yield at least 10 of 20", "consistent": len(consistent),
                    "k": k, "threshold_fraction": CONSISTENT_FRACTION,
                    "passes": len(consistent) >= CONSISTENT_FRACTION * k},
@@ -758,6 +840,56 @@ def gate(cset: CandidateSet, curve: Sequence[Dict[str, Any]], consistent: Sequen
                    "audits_failed": failed, "faults": faults,
                    "passes": not failed and faults == 0 and len(solved) == len(keys)},
     }
+
+
+def replay_candidate(sets: Sequence[CandidateSet], consistent: Mapping[str, bool]
+                     ) -> Optional[Candidate]:
+    """`REPLAY_RULE`: the gated set first, then the others in plan order; in a set, the lowest
+    sample number (the set's candidates are in sample order)."""
+    ordered = sorted(sets, key=lambda s: not s.gated)       # stable: plan order otherwise
+    for s in ordered:
+        for c in s.candidates:
+            if consistent.get(c.id):
+                return c
+    return None
+
+
+def replay_file(cid: str, n: int, d: int = t8_learning.REPLAY_DATASET) -> str:
+    return f"{cid}-d{d:02d}-n{n:03d}{t8_learning.POLICY_SUFFIX}"
+
+
+def replay_keys(cid: str, grids: Sequence[Dict[str, Any]]) -> Dict[int, Optional[str]]:
+    """The replay candidate's model key at each N of the replay stream (None when rejected or
+    not compiled)."""
+    g = next(g for g in grids if g["candidate"] == cid and g["d"] == t8_learning.REPLAY_DATASET)
+    return {r["n"]: (r["model"] if r["unexplained"] == 0 else None) for r in g["rows"]}
+
+
+def replay_block(chosen: Optional[Candidate], grids: Sequence[Dict[str, Any]],
+                 records: Mapping[str, Dict[str, Any]],
+                 replays: Mapping[str, Dict[str, Any]]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"rule": REPLAY_RULE, "dataset": t8_learning.REPLAY_DATASET,
+                           "seeds": [t8_learning.REPLAY_SEEDS.start,
+                                     t8_learning.REPLAY_SEEDS.stop - 1]}
+    if chosen is None:
+        out.update({"candidate": None, "set": None, "points": [],
+                    "note": "no set has a consistent candidate: no policy is written"})
+        return out
+    points = []
+    for n, key in replay_keys(chosen.id, grids).items():
+        rec = records.get(key) if key is not None else None
+        if rec is None or "evaluation" not in rec:
+            points.append({"n": n, "model": key, "file": None,
+                           "status": rec["status"] if rec is not None else REJECTED})
+            continue
+        assert key is not None
+        points.append({"n": n, "model": key, "file": replay_file(chosen.id, n),
+                       "status": "ok", "evaluation_version": str(model_version(key)),
+                       "tables_sha256": rec["tables_sha256"],
+                       "policy_sha256": rec["policy_sha256"], "replay": replays[key]})
+    out.update({"candidate": chosen.id, "set": chosen.set,
+                "version": str(chosen.domain.model_version), "points": points})
+    return out
 
 
 def settings(solver: Optional[Dict[str, Any]], t8_sha: str) -> Dict[str, Any]:
@@ -781,13 +913,19 @@ def settings(solver: Optional[Dict[str, Any]], t8_sha: str) -> Dict[str, Any]:
                          "sha256": t8_sha},
         "gate": {"usable_fraction": USABLE_FRACTION, "consistent_fraction": CONSISTENT_FRACTION,
                  "g_minus_f": GATE_G_F, "g_minus_b": GATE_G_B, "gated_model": GATED},
+        "replay": {"dataset": t8_learning.REPLAY_DATASET,
+                   "seeds": [t8_learning.REPLAY_SEEDS.start, t8_learning.REPLAY_SEEDS.stop - 1],
+                   "rule": REPLAY_RULE, "policies": f"{POLICY_DIR}/{{candidate}}-d00-n{{nnn}}"
+                                                     f"{t8_learning.POLICY_SUFFIX}"},
     }
 
 
 def document(sets: Sequence[CandidateSet], grids: Sequence[Dict[str, Any]],
              pools: Sequence[Dict[str, Any]], records: Sequence[Dict[str, Any]],
-             t8: Mapping[str, Any], t8_sha: str) -> Dict[str, Any]:
-    """The result document from the measured parts (pure)."""
+             t8: Mapping[str, Any], t8_sha: str,
+             replays: Optional[Mapping[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """The result document from the measured parts (pure). `replays`: the seeds 0-199 record
+    of each model of the replay candidate (`evaluate`)."""
     by_key = {r["key"]: r for r in records}
     solvers = {json.dumps(r["solver"], sort_keys=True) for r in records if "solver" in r}
     if len(solvers) > 1:
@@ -798,8 +936,12 @@ def document(sets: Sequence[CandidateSet], grids: Sequence[Dict[str, Any]],
     candidates = [c for s in sets for c in s.candidates]
     pool_of = {c.id: p for c, p in zip(candidates, pools)}
     curves, gates, set_records = {}, {}, {}
+    generation_of: Dict[str, Dict[str, Any]] = {}
     for s in sets:
         ids = [c.id for c in s.candidates]
+        if [r["sample"] for r in s.generation] != list(s.samples):
+            raise RuntimeError(f"set {s.name}: the generation records are not its samples")
+        generation_of.update({r["sample"]: r for r in s.generation})
         consistent = [cid for cid in ids if pool_of[cid]["consistent"]]
         points = set_points(values, ids, B)
         curve = set_curve(points, F, B)
@@ -807,16 +949,22 @@ def document(sets: Sequence[CandidateSet], grids: Sequence[Dict[str, Any]],
             "points": [dict({"d": d, "n": n, "F": F[(d, n)], "B": B[(d, n)]}, **p)
                        for (d, n), p in points.items()],
             "curve": curve}
-        gates[s.name] = gate(s, curve, consistent, grids, by_key)
+        gates[s.name] = gate(s.name, len(s.samples), len(ids), curve, consistent, grids,
+                             by_key)
         set_records[s.name] = {"k": len(s.samples), "usable": len(ids),
                                "consistent": len(consistent), "gated": s.gated,
                                "samples": list(s.samples), "candidates": ids,
-                               "unusable": [x for x in s.samples if x not in ids]}
+                               "unusable": [x for x in s.samples if x not in ids],
+                               "generation": list(s.generation),
+                               "at_gate_n": at_gate_n(ids, grids, by_key),
+                               "unchecked": unchecked_report(ids, grids, by_key)}
+    chosen = replay_candidate(sets, {c.id: pool_of[c.id]["consistent"] for c in candidates})
     reports = []
     for c in candidates:
         mine = [g for g in grids if g["candidate"] == c.id]
         reports.append({
             "candidate": c.id, "set": c.set, "version": str(c.domain.model_version),
+            "generation": generation_of[c.id],
             "pool": pool_of[c.id],
             "smallest_rejecting_n": [g["smallest_rejecting_n"] for g in mine],
             "structure": structure(c),
@@ -828,7 +976,8 @@ def document(sets: Sequence[CandidateSet], grids: Sequence[Dict[str, Any]],
         "model": g["unchecked"]["model"] or g["unchecked"]["status"]}) for g in grids]
     return {"format": FORMAT, "settings": settings(solver, t8_sha), "sets": set_records,
             "models": list(records), "index": index, "unchecked": unchecked,
-            "curves": curves, "gate": gates, "candidates": reports}
+            "curves": curves, "gate": gates, "candidates": reports,
+            "replay": replay_block(chosen, grids, by_key, replays or {})}
 
 
 def dumps(doc: Dict[str, Any]) -> str:
@@ -862,11 +1011,112 @@ def evaluate(sets: Sequence[CandidateSet], workdir: pathlib.Path, julia: str, wo
     stage("solve (solve_many.jl)")
     records = model_records(models, directory, workers, log)
     stage("audit and evaluation")
+    chosen = replay_candidate(sets, {c.id: p["consistent"] for c, p in zip(candidates, pools)})
+    replays = replay_records(chosen, grids, {r["key"]: r for r in records}, directory)
+    stage(f"replay records ({len(replays)} models x {len(t8_learning.REPLAY_SEEDS)} seeds)")
     t8_file = t8_learning.RESULTS / t8_learning.RESULT_FILE
     doc = document(sets, grids, pools, records, t8_learning.load(t8_file),
-                   t8_learning.sha256(t8_file.read_bytes()))
+                   t8_learning.sha256(t8_file.read_bytes()), replays)
     stage("statistics")
     return doc
+
+
+def replay_rows(key: str, directory: pathlib.Path) -> List[t8_learning.Row]:
+    """One solved model on the replay seeds, with its evaluation version: the first 200 rows of
+    its evaluation."""
+    name = model_stem(key)
+    return t8_learning.evaluate_model(
+        t8_learning.read_tables(directory / (name + t8_learning.TABLES_SUFFIX)),
+        t8_learning.read_policy(directory / (name + t8_learning.POLICY_SUFFIX)),
+        model_version(key), t8_learning.REPLAY_SEEDS)
+
+
+def replay_records(chosen: Optional[Candidate], grids: Sequence[Dict[str, Any]],
+                   records: Mapping[str, Dict[str, Any]], directory: pathlib.Path
+                   ) -> Dict[str, Dict[str, Any]]:
+    if chosen is None:
+        return {}
+    keys = [k for k in replay_keys(chosen.id, grids).values()
+            if k is not None and "evaluation" in records.get(k, {})]
+    return {k: t8_learning.replay_record(replay_rows(k, directory)) for k in dict.fromkeys(keys)}
+
+
+def write_results(doc: Dict[str, Any], workdir: pathlib.Path, out: pathlib.Path) -> List[str]:
+    """The result file and the replay candidate's policies (`out/policies/`), copied from the
+    solved tables directory; `out/policies/` must hold no other policy file."""
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / POLICY_DIR
+    wanted = {p["file"]: p["model"] for p in doc["replay"]["points"] if p["file"]}
+    if target.exists():
+        other = sorted(x.name for x in target.glob("*" + t8_learning.POLICY_SUFFIX)
+                       if x.name not in wanted)
+        if other:
+            raise RuntimeError(f"{target} holds other policies than the replay candidate's: "
+                               f"{other[:3]}")
+    if wanted:
+        target.mkdir(parents=True, exist_ok=True)
+    for name, key in wanted.items():
+        data = (workdir / TABLES_DIR / (model_stem(key) + t8_learning.POLICY_SUFFIX)).read_bytes()
+        (target / name).write_bytes(data)
+    (out / RESULT_FILE).write_text(dumps(doc), encoding="utf-8")
+    return sorted(wanted)
+
+
+# ── recomputation from the document (pure; the default suite's statistics check) ──────────
+def document_values(doc: Mapping[str, Any]) -> Dict[Tuple[str, int, int], Value]:
+    """Each grid point's value read back from the document's index and model records."""
+    records = {m["key"]: m for m in doc["models"]}
+    out: Dict[Tuple[str, int, int], Value] = {}
+    for e in doc["index"]:
+        rec = records.get(e["model"])
+        if e["model"] == REJECTED:
+            out[(e["candidate"], e["d"], e["n"])] = REJECTED
+        elif rec is not None and "evaluation" in rec:
+            out[(e["candidate"], e["d"], e["n"])] = rec["evaluation"]["mean_return"]
+        else:
+            out[(e["candidate"], e["d"], e["n"])] = UNSOLVED
+    return out
+
+
+def document_grids(doc: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """The stream grids as far as the statistics read them (rows: n, unexplained, model key)."""
+    keys = {m["key"] for m in doc["models"]}
+    grids: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    for e in doc["index"]:
+        g = grids.setdefault((e["candidate"], e["d"]),
+                             {"candidate": e["candidate"], "d": e["d"], "rows": []})
+        g["rows"].append({"n": e["n"], "unexplained": e["unexplained"],
+                          "model": e["model"] if e["model"] in keys else None})
+    for u in doc["unchecked"]:
+        grids[(u["candidate"], u["d"])]["unchecked"] = {
+            "n": u["n"], "unexplained": u["unexplained"],
+            "model": u["model"] if u["model"] in keys else None}
+    return list(grids.values())
+
+
+def recomputed(doc: Mapping[str, Any]) -> Dict[str, Any]:
+    """The curves, the gate blocks and the per-set N = 100 blocks recomputed from the document's
+    own points (statistics only: no fit, no solve, no episode)."""
+    values = document_values(doc)
+    grids = document_grids(doc)
+    records = {m["key"]: m for m in doc["models"]}
+    consistent = {r["candidate"]: r["pool"]["consistent"] for r in doc["candidates"]}
+    curves, gates, blocks = {}, {}, {}
+    for name, s in doc["sets"].items():
+        stored = doc["curves"][name]["points"]
+        F = {(p["d"], p["n"]): p["F"] for p in stored}
+        B = {(p["d"], p["n"]): p["B"] for p in stored}
+        ids = s["candidates"]
+        points = set_points(values, ids, B)
+        curve = set_curve(points, F, B)
+        curves[name] = {"points": [dict({"d": d, "n": n, "F": F[(d, n)], "B": B[(d, n)]}, **p)
+                                   for (d, n), p in points.items()],
+                        "curve": curve}
+        gates[name] = gate(name, s["k"], len(ids), curve,
+                           [c for c in ids if consistent[c]], grids, records)
+        blocks[name] = {"at_gate_n": at_gate_n(ids, grids, records),
+                        "unchecked": unchecked_report(ids, grids, records)}
+    return {"curves": curves, "gate": gates, "sets": blocks}
 
 
 # ── the report ──────────────────────────────────────────────────────────────────────────────
@@ -887,42 +1137,90 @@ def _range(values: Sequence[Optional[int]]) -> str:
     return span + (f" ({never} streams never)" if never else "")
 
 
+_VERDICT = {True: "PASS", False: "FAIL"}
+
+
+def _gate_lines(g: Dict[str, Any]) -> List[str]:
+    """Gate items 2-6: value, threshold and verdict on the gated set; "reported" elsewhere."""
+    def verdict(item: str) -> str:
+        return _VERDICT[g[item]["passes"]] if g["gated"] else "reported"
+    i2, i3, i4, i5, i6 = (g[f"item_{k}"] for k in range(2, 7))
+    return [
+        f"- item 2: usable {i2['usable']} of {i2['k']} (threshold "
+        f"{i2['threshold_fraction'] * i2['k']:g}): {verdict('item_2')}",
+        f"- item 3: consistent {i3['consistent']} of {i3['k']} (threshold "
+        f"{i3['threshold_fraction'] * i3['k']:g}): {verdict('item_3')}",
+        f"- item 4: lower CI bound of G - F at N = {i4['n']}: {i4['lower_bound']:+.4f} "
+        f"(must be > {i4['threshold']:+.2f}): {verdict('item_4')}",
+        f"- item 5: lower CI bound of G - B at N = {i5['n']}: {i5['lower_bound']:+.4f} "
+        f"(must be > {i5['threshold']:+.2f}): {verdict('item_5')}",
+        f"- item 6: policies of consistent candidates {i6['policies']}, unsolved "
+        f"{i6['unsolved']}, audits failed {len(i6['audits_failed'])}, faults {i6['faults']}: "
+        f"{verdict('item_6')}"]
+
+
 def report(doc: Dict[str, Any]) -> List[str]:
+    """The report of a result document; no Julia, no fit."""
     lines = [f"T9 evaluation, CoopGrid-Wedge-PO: {len(doc['models'])} distinct models, "
              f"{sum('evaluation' in m for m in doc['models'])} solved."]
     by_set: Dict[str, List[Dict[str, Any]]] = {}
     for r in doc["candidates"]:
         by_set.setdefault(r["set"], []).append(r)
     for name, s in doc["sets"].items():
-        lines += ["", f"Set {name}: usable {s['usable']} of {s['k']}, consistent "
-                      f"{s['consistent']} of {s['k']}", "",
-                  "| Candidate | Pool unexplained | Consistent | Smallest rejecting N | Params "
-                  "| Precision | Recall | Stricter | Looser | Return N=100 | Unchecked N=100 "
-                  "| Disc. | Halted | Faults |",
-                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
-        for r in by_set.get(name, []):
-            st = r["structure"]
-            at = next(row for row in r["curve"] if row["n"] == GATE_N)
-            u = r["unchecked"]
-            lines.append(
-                f"| {r['candidate']} | {r['pool']['unexplained']} | {r['pool']['consistent']} "
-                f"| {_range(r['smallest_rejecting_n'])} | {st['parameters']} "
-                f"| {_f(st['dbn']['precision'], '{:.3f}')} | {_f(st['dbn']['recall'], '{:.3f}')} "
-                f"| {st['preconditions']['stricter']} | {st['preconditions']['looser']} "
-                f"| {_f(at['mean_return'])} ({at['streams']}) | {_f(u['mean_return'])} "
-                f"| {u['discrepancies']} | {u['halted']} | {u['faults']} |")
-        c = doc["curves"][name]["curve"]
-        lines += ["", "| N | G [95% CI] | G - F [95% CI] | G - B [95% CI] | Fallbacks |",
-                  "|---|---|---|---|---|"]
-        for row in c:
-            lines.append(f"| {row['n']} | {_ci(row['G'])} | {_ci(row['G_minus_F'])} "
-                         f"| {_ci(row['G_minus_B'])} | {row['fallbacks']} |")
         g = doc["gate"][name]
-        lines += ["", f"Gate G-G as measured on {name}" + (" (gated)" if g["gated"] else
-                                                           " (not gated)") + ":"]
-        for item in ("item_2", "item_3", "item_4", "item_5", "item_6"):
-            body = {k: v for k, v in g[item].items() if k != "what"}
-            lines.append(f"- {item}: {g[item]['what']}: {json.dumps(body)}")
+        lines += ["", f"Set {name} ({'gated' if g['gated'] else 'reported'}): usable "
+                      f"{s['usable']} of {s['k']}, consistent {s['consistent']} of {s['k']}"]
+        for rec in s["generation"]:
+            if not rec["usable"]:
+                first = rec["final_problems"][0] if rec["final_problems"] else ""
+                lines.append(f"  unusable {rec['sample']} ({rec['verdict']}, "
+                             f"{len(rec['final_problems'])} problems): {first[:100]}")
+        stored = doc["curves"][name]["points"]
+        lines += ["", "| N | G [95% CI] | F (T8) | B (T8) | G - F [95% CI] | G - B [95% CI] "
+                      "| Fallbacks |", "|---|---|---|---|---|---|---|"]
+        for row in doc["curves"][name]["curve"]:
+            f = statistics.fmean(p["F"] for p in stored if p["n"] == row["n"])
+            b = statistics.fmean(p["B"] for p in stored if p["n"] == row["n"])
+            lines.append(f"| {row['n']} | {_ci(row['G'])} | {f:.4f} | {b:.4f} "
+                         f"| {_ci(row['G_minus_F'])} | {_ci(row['G_minus_B'])} "
+                         f"| {row['fallbacks']} |")
+        lines += ["", f"Gate G-G on {name}:"] + _gate_lines(g)
+        a, u = s["at_gate_n"], s["unchecked"]
+        lines += [f"- at N = {a['n']}: {a['points']} accepted and solved points, "
+                  f"{a['episodes']} episodes, {a['discrepancies']} discrepancies, "
+                  f"{a['halted']} halted, {a['faults']} faults",
+                  f"- without the data check at N = {u['n']}: mean return "
+                  f"{_f(u['mean_return'])} over {u['streams']} points ({u['unsolved']} unsolved; "
+                  f"the check rejects {u['streams_rejected_by_the_check']})"]
+        lines += ["", "| Candidate | First verdict | Fed back | Params | Precision | Recall "
+                      "| Stricter | Looser | Pool unexplained | Smallest rejecting N "
+                      "| Return N=100 (streams) |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in by_set.get(name, []):
+            st, gen = r["structure"], r["generation"]
+            at = next(row for row in r["curve"] if row["n"] == GATE_N)
+            lines.append(
+                f"| {r['candidate']} | {gen['first_verdict']} | {gen['problems_fed_back']} "
+                f"| {st['parameters']} | {_f(st['dbn']['precision'], '{:.3f}')} "
+                f"| {_f(st['dbn']['recall'], '{:.3f}')} | {st['preconditions']['stricter']} "
+                f"| {st['preconditions']['looser']} | {r['pool']['unexplained']} "
+                f"| {_range(r['smallest_rejecting_n'])} | {_f(at['mean_return'])} "
+                f"({at['streams']}) |")
+    unsolved = [m for m in doc["models"] if m["status"] != "ok"]
+    lines += ["", f"Models not solved (over {MAX_STATES} states or not compiled): "
+                  f"{len(unsolved)}"]
+    for m in unsolved:
+        lines.append(f"- {m['file']}: {m['status']}, {m.get('states')} states, first "
+                     f"{m['first']['candidate']} d{m['first']['d']:02d} n{m['first']['n']}")
+    rp = doc["replay"]
+    if rp["candidate"] is None:
+        lines += ["", f"Replay candidate: none ({rp['note']})"]
+    else:
+        lines += ["", f"Replay candidate: {rp['candidate']} ({rp['set']}), stream "
+                      f"{rp['dataset']}, seeds {rp['seeds'][0]}-{rp['seeds'][1]}: "
+                      + ", ".join(f"N={p['n']} " + (f"{p['replay']['mean_return']:.4f}"
+                                                     if p["file"] else p["status"])
+                                  for p in rp["points"])]
     return lines
 
 
@@ -933,11 +1231,18 @@ def main(argv: Optional[Sequence[str]] = None, out: Callable[[str], object] = pr
                       help="opt-in (Julia): the stand-in grid, end to end")
     what.add_argument("--regenerate", metavar="WORKDIR",
                       help="opt-in (Julia): the grid of a stored run's candidates (--run)")
+    what.add_argument("--report", metavar="FILE", nargs="?", const=str(RESULTS / RESULT_FILE),
+                      help="no Julia: the report of a result file (default: the committed one)")
     parser.add_argument("--run", help="the stored run on the test domain (with --regenerate)")
-    parser.add_argument("--out", help="write the result file here instead of WORKDIR")
+    parser.add_argument("--out", help="write the result file and the replay policies here "
+                                      "instead of WORKDIR")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--julia", default=os.environ.get("MAAOS_JULIA_BIN", "julia"))
     args = parser.parse_args(argv)
+    if args.report is not None:
+        for line in report(json.loads(pathlib.Path(args.report).read_text(encoding="utf-8"))):
+            out(line)
+        return 0
     if args.stand_ins is not None:
         workdir = pathlib.Path(args.stand_ins).resolve()
         sets = [stand_in_set()]
@@ -950,8 +1255,7 @@ def main(argv: Optional[Sequence[str]] = None, out: Callable[[str], object] = pr
     doc = evaluate(sets, workdir, args.julia, args.workers,
                    log=lambda s: print(s, file=sys.stderr))
     target = pathlib.Path(args.out).resolve() if args.out else workdir
-    target.mkdir(parents=True, exist_ok=True)
-    (target / RESULT_FILE).write_text(dumps(doc), encoding="utf-8")
+    write_results(doc, workdir, target)
     for line in report(doc):
         out(line)
     return 0
