@@ -152,8 +152,16 @@ can evolve.
 
 This is a second DSPy site beside the V1 live seam
 (`functional_layer/custom_env/box_push/env/box_push_v1_nl_live.py`). It is not part of the V1
-runtime, the default suite never imports it, and the existing guards
-(`tests/test_p3_nl.py`, `tests/test_no_backend_imports.py`) are unchanged.
+runtime and the default suite never imports it. `tests/test_no_backend_imports.py` is unchanged.
+
+One guard line changes (found in S2). `tests/test_p3_nl.py` scans every file under `tests/`
+for an `import dspy` statement anywhere, also inside a function, with one excepted file,
+`tests/test_p3_live_lm.py`. A lazy import in `tests/t9_live.py` therefore needs a second
+excepted file. The alternative, loading dspy through `importlib` so that the scan does not see
+it, was rejected: it hides the import from the guard. For the excepted file,
+`tests/test_t9_pilot.py` pins what the scan no longer checks: no dspy import at module scope,
+none of the other banned names, and a refusal without `MAAOS_LIVE_LM=1` before dspy is loaded.
+`tests/t9_live.py` is the only file of the generator that imports dspy.
 
 ### 4. The checks
 
@@ -366,7 +374,9 @@ is solved and run, rejected or not), with its discrepancies and halts.
   `tests/test_t9_generation.py`; `tests/test_t9_curves.py`; `docs/thesis/results/t9/`.
 - Changed: `pomdp/__init__.py` (exports); `.claude/rules/v1-scope.md`,
   `.claude/rules/legacy-packages.md`, `CLAUDE.md` (the generation core and the second DSPy
-  site); `docs/thesis/THESIS_IMPLEMENTATION.md`; `docs/refactor/REFACTOR_STATUS.md` (pin).
+  site); `docs/thesis/THESIS_IMPLEMENTATION.md`; `docs/refactor/REFACTOR_STATUS.md` (pin);
+  `tests/test_p3_nl.py` (one line: `tests/t9_live.py` becomes a second excepted file of the
+  dspy scan, decision 3).
   Additive changes to `tests/t8_learning.py` or `tests/t8_data.py` only if the harness needs
   them.
 - Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the four
@@ -408,6 +418,95 @@ the model cards they quote), not from reading the licences.
   the stronger row uses `deepseek-v4-pro:cloud` instead and the record says so. The rule reads
   transport facts only, never the quality of a model, and it is applied on the development
   domain before any test-domain call.
+
+### Amendment 2 (2026-12-16): the pilot `pilot1`, and the diagnostic run `diag1`
+
+**Pilot `pilot1`**: development domain, 10 samples per model, prompt hash `5c0ef02732e7`,
+replies in `docs/thesis/results/t9/replies/pilot1/`, summary in `pilot.json`. "Consistent"
+means 0 unexplained transitions in 400 exploration episodes (streams 0 and 1, 200 each).
+
+| Model | Usable, first answer | Usable after one revise | Consistent | Mean seconds per call | Mean completion tokens | Thinking text |
+|---|---|---|---|---|---|---|
+| `gemma4:31b-cloud` (gated) | 10 of 10 | 10 of 10 | **0 of 10** | 7.8 | 3,375 | none |
+| `kimi-k3:cloud` | 10 of 10 | 10 of 10 | **10 of 10** | 92.7 | 12,527 | 38,627 characters on average |
+
+- The pilot stop rule did not trigger: 10 of 10 usable. No revise call was needed, no
+  transport error, no cut answer, no disagreement between the list checker and the IR.
+- The gated model's ten models are all contradicted by the data, in the two movement skills.
+  - Nine of ten never delete the old place: `Goto` and `Enter` add `at(agent, place)` and have
+    no negative effect `at(agent, *)`, so an agent is at two places. They leave 2,009 and 2,083
+    unexplained transitions in the two streams.
+  - Ten of ten write the corridor rule wrongly. Eight refuse any walk to `handle_right` while
+    A is on `handle_left` (and the mirror case), with no test of which agent walks. That is
+    not the rule of the description, and it forbids the position the joint pull needs.
+- The stronger model's ten models are all right in both points.
+- **This is worse than the spike on the same model.** In the T2e spike `gemma4:31b` deleted
+  the old place in 20 of 20 final models and bound the corridor rule to the walking agent in
+  most. The drop therefore comes from the T9 prompt setup or from a change of the cloud model.
+- What differs from the spike: (1) DSPy's layout, with the rules in a system message and the
+  parts in a user message, against one user message; (2) the prompt has 5,400 tokens against
+  2,000, because the JSON parts are indented and the example's interface is shown twice;
+  (3) the interface and rule F11; (4) the r2 description; (5) possibly the cloud model.
+- Correction to decision 8: `gemma4:31b-cloud` returns no thinking text at the service
+  default, in the pilot and in the spike (about 4 characters per generated token in the
+  spike's replies). Of the two cloud models only `kimi-k3:cloud` thinks by default.
+- Two of the gated model's answers (samples 4 and 10) are byte-identical. Whether the cloud
+  service uses the seed is not known; the request carries it.
+- `kimi-k3:cloud` used up to 14,554 of the 16,384 output tokens. The test domain needs a
+  longer answer, so the output limit is raised before the test-domain run (below).
+
+**Diagnostic run `diag1`** (design fixed before its results; results below when it has run).
+It finds which difference causes the drop, before any wording change. Gated model only,
+development domain only, first answers only (no revise call), seeds 1 to 5, 4 arms, 20 calls.
+It is not a pilot of the frozen prompt and it changes nothing in it.
+
+| Arm | What it is | What it isolates |
+|---|---|---|
+| `spike` | the T2 spike's prompt, description and options, sent as the spike sent them | whether the cloud model still writes the movement skills right |
+| `one_message` | the five parts of `pilot1`, in one user message, with no DSPy adapter | DSPy's layout |
+| `compact` | `pilot1` through DSPy, the three JSON parts without indentation | the length of the prompt |
+| `one_message_compact` | both changes | whether the interface can be kept at all |
+
+Reading: per arm, how many of 5 delete the old place in `Goto` and `Enter`, and how many have
+the corridor rule right (for the three arms with an interface: 0 unexplained transitions in
+the 400 episodes).
+
+**Results of `diag1`** (2026-12-16; 20 calls; replies in
+`docs/thesis/results/t9/replies/diag1/`, usable and consistent counts in its `summary.json`).
+The two structure columns were read from the stored answers by the reviewer: "old place
+deleted" means that every outcome of `Goto` and of `Enter` that adds `at(agent, ...)` also
+deletes `at(agent, *)`; "corridor rule right" means that both refusals test the walking agent,
+the destination and the other agent's place, and that no other case refuses.
+
+| Arm (5 samples each) | Valid JSON | Usable, first answer | Old place deleted | Corridor rule right | Consistent |
+|---|---|---|---|---|---|
+| `spike` | 5 | 3 (rules only) | 5 | 2 | not measurable (own names) |
+| `one_message` | 5 | 4 | 3 | 1 | 1 |
+| `compact` | 1 | 1 | 0 | 1 | 0 |
+| `one_message_compact` | 2 | 1 | 0 | 1 | 0 |
+| for comparison: `pilot1`, gated model (10 samples) | 10 | 10 | 1 | 0 | 0 |
+| for comparison: T2e spike in November, final models (20) | 20 | 20 | 20 | 11 | not measurable |
+
+What the run shows:
+
+1. **The cloud model has not changed.** The spike's prompt gives today what it gave in
+   November: the old place is deleted every time, and the corridor rule is right in about half.
+2. **Shorter JSON is worse.** With the JSON parts unindented the model answers in unindented
+   JSON and breaks it (6 of 10 answers are not valid JSON). The indentation stays.
+3. **DSPy's default layout is one cause.** With the same five parts in one user message the
+   old place is deleted in 3 of 5, against 1 of 10 through DSPy's layout (rules in the system
+   message, parts in the user message). With 5 samples this is an indication, not a proof
+   (one-sided Fisher test, p = 0.08).
+4. **The corridor rule is a limit of the gated model, not of the layout.** It is right in 2,
+   1, 1 and 1 of 5 in the four arms and was right in 11 of 20 in November. The T2 rubric had
+   counted 17 of 20, because it only asked for an `equals` atom in a `Goto` case. The gate's
+   forecast for item 3 ("17 of 20 right on the easier domain") rested on that count and was
+   too high: with the data check, about half is the most this model reaches on this rule.
+
+Consequence for the gate, stated before the test-domain run: the thresholds stay as fixed.
+Item 3 (at least 10 of 20 consistent) is unlikely to be met by the gated model. The plan's
+rule for that case holds: both models are reported, the verdict is given on the gated model,
+and the owner chooses the model for T10.
 
 ## Evidence
 

@@ -1,0 +1,295 @@
+"""Phase T9: the opt-in DSPy writer for model generation (not a test module).
+
+ADR `docs/decisions/T9_GENERATION.md`, decisions 3 and 8. OPT-IN: building a writer needs
+`MAAOS_LIVE_LM=1` and a local Ollama daemon. dspy is imported lazily, inside the functions that
+need it and after the opt-in check, so importing this module never needs the framework and the
+default suite never loads it. This is the only file of `tests/` with a dspy import; the AST guard
+of `tests/test_p3_nl.py` exempts it, and `tests/test_t9_pilot.py` pins that the import is not at
+module scope.
+
+    ModelStructureGenerator      a dspy.Module with two typed signatures, `WriteModelStructure` and
+                                 `ReviseModelStructure`, one `dspy.Predict` each; the signature's
+                                 instructions are the request's `instructions` (prompt part 1);
+                                 the other parts are input fields; the one output field `model`
+                                 is the model as free text
+    LiveWriter                   a `pomdp.generation.ModelWriter`: one LLM call per round
+
+One LLM call per round:
+
+- the adapter is `dspy.ChatAdapter(use_json_adapter_fallback=False)`: when it cannot parse the
+  completion it raises `AdapterParseError` instead of calling the LLM again through
+  `JSONAdapter`; the raw completion is then the answer, and `pomdp.generation.extract` reads the
+  JSON object from it;
+- `dspy.Predict.forward` calls the adapter once and the adapter calls the LM once
+  (`dspy/adapters/base.py`, `Adapter.__call__`);
+- LiteLLM's own retries are off (`num_retries=0`, recorded in the options). A transport error
+  (an exception from the LM call) is retried here at most twice; every attempt is recorded. An
+  empty completion or one cut at the token limit is an answer: recorded, not retried.
+
+Per call the writer keeps: the sha256 of the request key, the kind, the sample, the messages dspy
+sent, the raw completion, the answer handed to the core, the length of the thinking text (Ollama's
+`thinking`, which LiteLLM returns as `reasoning_content`; it is never part of the answer), the
+model, the options, the seconds, the token counts and any error.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+from pomdp.generation import Request, ReviseRequest, WriteRequest
+
+OLLAMA = "http://localhost:11434"
+LIVE_ENV = "MAAOS_LIVE_LM"
+TEMPERATURE = 0.7
+MAX_TOKENS = 16384
+NUM_CTX = 32768
+NUM_RETRIES = 0                  # LiteLLM's retries: off; transport retries are done here
+TRANSPORT_RETRIES = 2            # at most two more attempts after a transport error
+
+FIELD_DESCRIPTIONS = {
+    "example_interface": "the INTERFACE of the example (a different domain)",
+    "example_model": "the model of the example, written for its INTERFACE",
+    "interface": "the INTERFACE of the target domain: copy its fields unchanged",
+    "description": "the ENVIRONMENT DESCRIPTION of the target domain",
+    "previous_model": "your previous answer for this ENVIRONMENT DESCRIPTION and INTERFACE",
+    "problems": "the problems a deterministic checker found in your previous answer",
+    "model": 'the complete JSON object {"domain": {...}, "problem": {...}} and nothing else',
+}
+
+
+class LiveDisabled(RuntimeError):
+    """The live writer was requested without the opt-in."""
+
+
+def options() -> Dict[str, Any]:
+    """The LM options, the same for every model (ADR decision 8); the seed is the sample."""
+    return {"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS, "num_ctx": NUM_CTX,
+            "cache": False, "num_retries": NUM_RETRIES, "transport_retries": TRANSPORT_RETRIES,
+            "seed": "the sample number", "adapter": "ChatAdapter(use_json_adapter_fallback=False)",
+            "thinking": "service default"}
+
+
+def _require_opt_in() -> None:
+    if os.environ.get(LIVE_ENV) != "1":
+        raise LiveDisabled(f"the live DSPy writer is opt-in: set {LIVE_ENV}=1 (with a local Ollama "
+                           f"daemon at {OLLAMA})")
+
+
+def _dspy() -> Any:
+    _require_opt_in()
+    import dspy
+    return dspy
+
+
+def _classes(dspy: Any) -> Tuple[Any, Any, Any]:
+    """The two signatures and the module, built on the given dspy."""
+    d = FIELD_DESCRIPTIONS
+
+    class WriteModelStructure(dspy.Signature):
+        """(The instructions are set per request: prompt part 1.)"""
+        example_interface: str = dspy.InputField(desc=d["example_interface"])
+        example_model: str = dspy.InputField(desc=d["example_model"])
+        interface: str = dspy.InputField(desc=d["interface"])
+        description: str = dspy.InputField(desc=d["description"])
+        model: str = dspy.OutputField(desc=d["model"])
+
+    class ReviseModelStructure(dspy.Signature):
+        """(The instructions are set per request: prompt part 1.)"""
+        example_interface: str = dspy.InputField(desc=d["example_interface"])
+        example_model: str = dspy.InputField(desc=d["example_model"])
+        interface: str = dspy.InputField(desc=d["interface"])
+        description: str = dspy.InputField(desc=d["description"])
+        previous_model: str = dspy.InputField(desc=d["previous_model"])
+        problems: str = dspy.InputField(desc=d["problems"])
+        model: str = dspy.OutputField(desc=d["model"])
+
+    class ModelStructureGenerator(dspy.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.write = dspy.Predict(WriteModelStructure)
+            self.revise = dspy.Predict(ReviseModelStructure)
+
+        def forward(self, request: Request) -> Any:
+            write = request.write if isinstance(request, ReviseRequest) else request
+            inputs = {"example_interface": write.example_interface,
+                      "example_model": write.example_model,
+                      "interface": write.interface, "description": write.description}
+            if isinstance(request, ReviseRequest):
+                self.revise.signature = ReviseModelStructure.with_instructions(write.instructions)
+                return self.revise(previous_model=request.previous_answer,
+                                   problems=request.problems, **inputs)
+            self.write.signature = WriteModelStructure.with_instructions(write.instructions)
+            return self.write(**inputs)
+
+    return WriteModelStructure, ReviseModelStructure, ModelStructureGenerator
+
+
+@dataclass
+class CallRecord:
+    """One call of the writer (one round), as stored."""
+    request_sha256: str
+    kind: str
+    sample: int
+    model: str
+    options: Dict[str, Any]
+    problems: Optional[str] = None           # a revise request's problems text
+    attempts: List[Dict[str, Any]] = field(default_factory=list)
+    messages: Optional[List[Dict[str, Any]]] = None
+    raw_completion: Optional[str] = None
+    answer: Optional[str] = None
+    thinking_chars: Optional[int] = None
+    finish_reason: Optional[str] = None
+    cut: Optional[bool] = None
+    seconds: Optional[float] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    parse_error: Optional[str] = None
+    error: Optional[str] = None
+
+    def to_json(self) -> Dict[str, Any]:
+        return dict(self.__dict__)
+
+
+class LiveWriter:
+    """The DSPy writer over a local Ollama daemon (`ollama_chat/<model>`)."""
+
+    def __init__(self, model: str, *, api_base: str = OLLAMA) -> None:
+        dspy = _dspy()
+        self._dspy = dspy
+        self.model = model
+        self.lm = dspy.LM(f"ollama_chat/{model}", api_base=api_base, api_key="ollama",
+                          temperature=TEMPERATURE, max_tokens=MAX_TOKENS, cache=False,
+                          num_retries=NUM_RETRIES, num_ctx=NUM_CTX)
+        self.adapter = dspy.ChatAdapter(use_json_adapter_fallback=False)
+        self.program = _classes(dspy)[2]()
+        self.records: List[CallRecord] = []
+
+    def messages(self, request: Request) -> List[Dict[str, Any]]:
+        """The messages the adapter formats for `request` (no LLM call)."""
+        write_sig, revise_sig, _ = _classes(self._dspy)
+        write = request.write if isinstance(request, ReviseRequest) else request
+        inputs: Dict[str, Any] = {"example_interface": write.example_interface,
+                                  "example_model": write.example_model,
+                                  "interface": write.interface, "description": write.description}
+        if isinstance(request, ReviseRequest):
+            sig = revise_sig.with_instructions(write.instructions)
+            inputs.update(previous_model=request.previous_answer, problems=request.problems)
+        else:
+            sig = write_sig.with_instructions(write.instructions)
+        return list(self.adapter.format(sig, [], inputs))
+
+    def complete(self, request: Request, sample: int, /) -> str:
+        record = CallRecord(
+            request_sha256=hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
+            kind="revise" if isinstance(request, ReviseRequest) else "write",
+            sample=sample, model=self.model, options=options(),
+            problems=request.problems if isinstance(request, ReviseRequest) else None)
+        self.records.append(record)
+        from dspy.utils.exceptions import AdapterParseError
+        for attempt in range(1 + TRANSPORT_RETRIES):
+            lm = self.lm.copy(seed=sample)
+            start = time.time()
+            prediction = None
+            try:
+                with self._dspy.context(lm=lm, adapter=self.adapter):
+                    prediction = self.program(request=request)
+                parse_error = None
+            except AdapterParseError as e:
+                parse_error = repr(e)[:500]
+            except Exception as e:  # transport: an exception from the LM call
+                seconds = round(time.time() - start, 2)
+                record.attempts.append({"attempt": attempt, "seconds": seconds,
+                                        "error": f"{type(e).__name__}: {e}"[:1000]})
+                record.error = record.attempts[-1]["error"]
+                continue
+            record.seconds = round(time.time() - start, 2)
+            record.attempts.append({"attempt": attempt, "seconds": record.seconds,
+                                    "error": None})
+            record.error = None
+            _read_entry(record, lm.history[-1])
+            record.parse_error = parse_error
+            field_value = getattr(prediction, "model", None) if prediction is not None else None
+            record.answer = field_value if field_value else record.raw_completion
+            return record.answer
+        raise TransportError(record)
+
+    def complete_messages(self, messages: List[Dict[str, Any]], sample: int) -> CallRecord:
+        """One call of the same LM with the given messages and no adapter (the T9 diagnostic,
+        `tests/t9_diagnostic.py`). The answer is the raw completion. Transport errors are
+        retried as in `complete`; when every attempt fails, `TransportError` is raised."""
+        record = CallRecord(
+            request_sha256=hashlib.sha256(json.dumps(messages, sort_keys=True).encode(
+                "utf-8")).hexdigest(),
+            kind="messages", sample=sample, model=self.model,
+            options=dict(options(), adapter="none (messages sent as given)"))
+        self.records.append(record)
+        for attempt in range(1 + TRANSPORT_RETRIES):
+            lm = self.lm.copy(seed=sample)
+            start = time.time()
+            try:
+                lm(messages=messages)
+            except Exception as e:  # transport: an exception from the LM call
+                record.attempts.append({"attempt": attempt,
+                                        "seconds": round(time.time() - start, 2),
+                                        "error": f"{type(e).__name__}: {e}"[:1000]})
+                record.error = record.attempts[-1]["error"]
+                continue
+            record.seconds = round(time.time() - start, 2)
+            record.attempts.append({"attempt": attempt, "seconds": record.seconds,
+                                    "error": None})
+            record.error = None
+            _read_entry(record, lm.history[-1])
+            record.answer = record.raw_completion
+            return record
+        raise TransportError(record)
+
+
+def _read_entry(record: CallRecord, entry: Dict[str, Any]) -> None:
+    """Fill a record from one dspy LM history entry."""
+    output = entry["outputs"][0]
+    text = output.get("text") if isinstance(output, dict) else output
+    thinking = output.get("reasoning_content") if isinstance(output, dict) else None
+    record.messages = entry["messages"]
+    record.raw_completion = text or ""
+    record.thinking_chars = len(thinking) if thinking else 0
+    usage = entry.get("usage") or {}
+    record.prompt_tokens = usage.get("prompt_tokens")
+    record.completion_tokens = usage.get("completion_tokens")
+    choices = getattr(entry.get("response"), "choices", None) or []
+    record.finish_reason = getattr(choices[0], "finish_reason", None) if choices else None
+    # LiteLLM reports "stop" for every non-streamed Ollama reply, so a cut is read from the
+    # token count: Ollama's eval_count counts thinking and answer tokens.
+    record.cut = (record.finish_reason == "length"
+                  or (record.completion_tokens or 0) >= MAX_TOKENS)
+
+
+class TransportError(RuntimeError):
+    """Every attempt of one call failed at the transport level."""
+
+    def __init__(self, record: CallRecord) -> None:
+        super().__init__(f"{record.model} sample {record.sample} {record.kind}: "
+                         f"{len(record.attempts)} attempts failed; last: {record.error}")
+        self.record = record
+
+
+def build_writer(model: str, *, api_base: str = OLLAMA) -> LiveWriter:
+    """The live writer. Raises `LiveDisabled` before importing dspy unless MAAOS_LIVE_LM=1."""
+    _require_opt_in()
+    return LiveWriter(model, api_base=api_base)
+
+
+def versions() -> Dict[str, str]:
+    """dspy's and the Ollama daemon's versions (opt-in: imports dspy, asks the daemon)."""
+    dspy = _dspy()
+    import urllib.request
+    with urllib.request.urlopen(f"{OLLAMA}/api/version", timeout=10) as resp:
+        ollama = json.load(resp).get("version", "")
+    return {"dspy": str(dspy.__version__), "ollama": str(ollama)}
+
+
+__all__ = ["CallRecord", "LiveDisabled", "LiveWriter", "OLLAMA", "TransportError",
+           "WriteRequest", "build_writer", "options", "versions"]

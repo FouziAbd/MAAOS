@@ -1,0 +1,610 @@
+{
+ "run": "diag1",
+ "model": "gemma4:31b-cloud",
+ "arms": {
+  "spike": {
+   "samples": [
+    {
+     "sample": 1,
+     "check": {
+      "mode": "rules only",
+      "problems": [
+       "Goto: outcome_label must name one of the outcomes"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 2012,
+     "completion_tokens": 3217,
+     "seconds": 6.0,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 2,
+     "check": {
+      "mode": "rules only",
+      "problems": [
+       "ClearJam.obs.rattle: last case must have an empty 'when'"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 2012,
+     "completion_tokens": 3519,
+     "seconds": 6.67,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 3,
+     "check": {
+      "mode": "rules only",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": null
+     },
+     "prompt_tokens": 2012,
+     "completion_tokens": 3302,
+     "seconds": 9.71,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 4,
+     "check": {
+      "mode": "rules only",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": null
+     },
+     "prompt_tokens": 2012,
+     "completion_tokens": 3391,
+     "seconds": 6.21,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 5,
+     "check": {
+      "mode": "rules only",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": null
+     },
+     "prompt_tokens": 2012,
+     "completion_tokens": 3507,
+     "seconds": 6.26,
+     "thinking_chars": 0
+    }
+   ],
+   "totals": {
+    "samples": 5,
+    "usable_first": 3,
+    "consistent": 0,
+    "unexplained": [
+     null,
+     null,
+     null,
+     null,
+     null
+    ],
+    "mean_prompt_tokens": 2012.0,
+    "mean_completion_tokens": 3387.2,
+    "mean_seconds": 7.0,
+    "mean_thinking_chars": 0.0
+   }
+  },
+  "one_message": {
+   "samples": [
+    {
+     "sample": 1,
+     "check": {
+      "mode": "interface",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 358,
+        "examples": [
+         {
+          "episode": 1,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 6,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 2,
+          "transition": 4,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 397,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 15,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 755
+      }
+     },
+     "prompt_tokens": 5138,
+     "completion_tokens": 3349,
+     "seconds": 6.71,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 2,
+     "check": {
+      "mode": "interface",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 358,
+        "examples": [
+         {
+          "episode": 1,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 6,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 2,
+          "transition": 4,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 397,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 15,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 755
+      }
+     },
+     "prompt_tokens": 5138,
+     "completion_tokens": 3365,
+     "seconds": 6.86,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 3,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "Goto.outcome_cases[1]: undeclared predicate equals",
+       "Goto.outcome_cases[2]: undeclared predicate equals"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 5138,
+     "completion_tokens": 3309,
+     "seconds": 6.52,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 4,
+     "check": {
+      "mode": "interface",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      }
+     },
+     "prompt_tokens": 5138,
+     "completion_tokens": 3408,
+     "seconds": 6.72,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 5,
+     "check": {
+      "mode": "interface",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 1488,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 1539,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 9,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 3027
+      }
+     },
+     "prompt_tokens": 5138,
+     "completion_tokens": 3257,
+     "seconds": 6.95,
+     "thinking_chars": 0
+    }
+   ],
+   "totals": {
+    "samples": 5,
+    "usable_first": 4,
+    "consistent": 1,
+    "unexplained": [
+     755,
+     755,
+     null,
+     0,
+     3027
+    ],
+    "mean_prompt_tokens": 5138.0,
+    "mean_completion_tokens": 3337.6,
+    "mean_seconds": 6.8,
+    "mean_thinking_chars": 0.0
+   }
+  },
+  "compact": {
+   "samples": [
+    {
+     "sample": 1,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 3957 (char 3956)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3405,
+     "completion_tokens": 1248,
+     "seconds": 3.2,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 2,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting ',' delimiter: line 1 column 1899 (char 1898)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3405,
+     "completion_tokens": 1220,
+     "seconds": 3.08,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 3,
+     "check": {
+      "mode": "interface",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 1488,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Enter(A,door) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "Enter(B,door) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 1539,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 9,
+          "reason": "Enter(A,door) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "unexplained": 3027
+      }
+     },
+     "prompt_tokens": 3405,
+     "completion_tokens": 3343,
+     "seconds": 6.76,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 4,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 3957 (char 3956)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3405,
+     "completion_tokens": 1249,
+     "seconds": 3.02,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 5,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting ',' delimiter: line 1 column 1873 (char 1872)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3405,
+     "completion_tokens": 1207,
+     "seconds": 3.07,
+     "thinking_chars": 0
+    }
+   ],
+   "totals": {
+    "samples": 5,
+    "usable_first": 1,
+    "consistent": 0,
+    "unexplained": [
+     null,
+     null,
+     3027,
+     null,
+     null
+    ],
+    "mean_prompt_tokens": 3405.0,
+    "mean_completion_tokens": 1653.4,
+    "mean_seconds": 3.8,
+    "mean_thinking_chars": 0.0
+   }
+  },
+  "one_message_compact": {
+   "samples": [
+    {
+     "sample": 1,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 3907 (char 3906)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3136,
+     "completion_tokens": 1254,
+     "seconds": 3.09,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 2,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 3907 (char 3906)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3136,
+     "completion_tokens": 1254,
+     "seconds": 3.18,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 3,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "Goto: key 'negative_effects' is not allowed in a skill (F4, F7, F9)",
+       "Enter: key 'negative_effects' is not allowed in a skill (F4, F7, F9)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3136,
+     "completion_tokens": 3429,
+     "seconds": 6.76,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 4,
+     "check": {
+      "mode": "interface",
+      "problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 3908 (char 3907)"
+      ],
+      "disagreement": false,
+      "usable": false,
+      "data_check": null
+     },
+     "prompt_tokens": 3136,
+     "completion_tokens": 1254,
+     "seconds": 3.19,
+     "thinking_chars": 0
+    },
+    {
+     "sample": 5,
+     "check": {
+      "mode": "interface",
+      "problems": [],
+      "disagreement": false,
+      "usable": true,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      }
+     },
+     "prompt_tokens": 3136,
+     "completion_tokens": 3316,
+     "seconds": 6.75,
+     "thinking_chars": 0
+    }
+   ],
+   "totals": {
+    "samples": 5,
+    "usable_first": 1,
+    "consistent": 0,
+    "unexplained": [
+     null,
+     null,
+     null,
+     null,
+     4092
+    ],
+    "mean_prompt_tokens": 3136.0,
+    "mean_completion_tokens": 2101.4,
+    "mean_seconds": 4.6,
+    "mean_thinking_chars": 0.0
+   }
+  }
+ }
+}
