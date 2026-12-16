@@ -782,6 +782,24 @@ in `docs/thesis/results/t9/replies/diag2/`):
   real prompt is recorded. 111 live calls were made in the phase before this run, none with
   the test domain's texts.
 
+**The run, generation side** (2026-12-16; 63 calls, every one answered at the first attempt;
+no transport failure, no empty and no cut answer; raw replies committed before the evaluation
+grid; `docs/thesis/results/t9/replies/test1/summary.json`):
+
+| Row | Samples | Usable, first answer | Usable after one revise | Calls | Mean seconds per call | Completion tokens, mean and maximum | Thinking text, mean characters |
+|---|---|---|---|---|---|---|---|
+| `gemma4:31b-cloud` (gated) | 20 | 18 | **19** | 22 | 17.5 | 8,086 and 9,758 | 12,850 |
+| `gemma4:31b-cloud@t0` | 1 | 1 | 1 | 1 | 20.8 | 8,873 | 15,697 |
+| `kimi-k3:cloud` | 20 | 20 | **20** | 20 | 88.9 | 14,761 and 25,620 | 46,754 |
+| `gemma4:e4b` | 10 | 0 | **0** | 20 | 71.7 | 6,216 and 8,369 | 7,322 |
+
+- The gated model's one unusable sample (s10) gives `Inspect` outcome cases with a single
+  outcome, before and after the feedback round.
+- The small model thinks on the real prompt. Six of its 10 final answers are not valid JSON;
+  the other four have 5 to 16 rule problems.
+- The stronger model's longest answer used 25,620 output tokens, below the limit of 32,768
+  and above the first limit of 16,384.
+
 ## Evidence
 
 Filled in when the phase is done (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Phase T9").
