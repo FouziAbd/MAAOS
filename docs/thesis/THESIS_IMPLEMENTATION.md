@@ -261,6 +261,12 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   ("done, ollama is upgraded, continue"), and the rows were run as their own run `test1b`.
   ADR T9, Amendment 7.
 
+## Owner decisions (2026-12-17, after T9)
+
+- **The guard line is approved**: `tests/t9_live.py` is a second excepted file of the dspy
+  import scan in `tests/test_p3_nl.py` (deviation 1 of phase T9; "1 is approved").
+- The scope of learning during execution is under discussion and still open.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
@@ -2012,8 +2018,8 @@ structure and 0.115 above the tabular model.
 Behavior differences: none in the supported runtime. Debt: DEBT-T9-TWO-CHECKERS (new, above);
 T8's debts unchanged.
 
-**Open with the owner at the end of T9:** the guard line (deviation 1); and, before T10, the
-scope decision on learning during execution left open in T8. The size rows add one point for
+**Open with the owner at the end of T9:** before T10, the scope decision on learning during
+execution left open in T8. The guard line (deviation 1) was approved on 2026-12-17. The size rows add one point for
 the T10 plan: a model that the data has not yet rejected can make the planner fail (below).
 
 **Next after T9:** T10, repair from an incomplete description and gate G2. It gets its own plan
