@@ -1,0 +1,28 @@
+# Paths that must not change without an explicit owner request.
+# One path per line, relative to the repository root; a trailing "/" means the whole tree.
+# Read by .claude/hooks/protect_frozen_paths.py (asks before an Edit/Write there) and by
+# .claude/skills/thesis-gates/gates.sh (checks them against the merge base with origin/main).
+#
+# [code]     frozen V1 code: any edit or new file asks.
+# [evidence] committed evidence: an edit of a file that is already committed asks;
+#            a new, uncommitted file is free.
+
+[code]
+domain/
+symbolic/
+nl/
+domains/box_push/
+domains/cooperative_grid/
+functional_layer/
+uv.lock
+requirements.txt
+
+[evidence]
+docs/refactor/baseline/
+docs/supervisor/
+docs/handoff/section18.md
+docs/implementation/P0_P4_IMPLEMENTATION.md
+docs/implementation/acceptance_traces.md
+docs/decisions/P0_V1_DECISIONS.md
+docs/thesis/results/
+docs/thesis/spikes/
