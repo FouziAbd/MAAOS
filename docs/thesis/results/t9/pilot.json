@@ -1,0 +1,2135 @@
+{
+ "pilot1": {
+  "domain": "jam",
+  "prompt": "5c0ef02732e7aa054a2a5f04cd80ba3cdc6fc7c2598d7fda3bc2e69938e5ea81",
+  "models": {
+   "gemma4:31b-cloud": {
+    "samples": [
+     {
+      "sample": 1,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.15,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3388,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 2,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.04,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3291,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 3,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 9.4,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3391,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 4,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.19,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3388,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 5,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Enter(A,door) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "Enter(B,door) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 6.85,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3359,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 6,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 6.96,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3295,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 7,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 855,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 891,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 14,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 1746
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 8.27,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3588,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 8,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 6.55,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3271,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 9,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 10.05,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3388,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 10,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 2009,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Enter(A,door) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Enter(B,door) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 2083,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 4092
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 8.44,
+        "prompt_tokens": 5407,
+        "completion_tokens": 3388,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     }
+    ],
+    "totals": {
+     "samples": 10,
+     "usable_first": 10,
+     "usable_after_revise": 10,
+     "consistent": 0,
+     "disagreements": 0,
+     "calls": 10,
+     "attempts": 10,
+     "transport_errors": 0,
+     "lost_calls": 0,
+     "empty": 0,
+     "cut": 0,
+     "parse_errors": 0,
+     "seconds": 77.9,
+     "mean_seconds": 7.8,
+     "prompt_tokens": 54070,
+     "completion_tokens": 33747,
+     "mean_completion_tokens": 3374.7,
+     "mean_thinking_chars": 0.0
+    }
+   },
+   "kimi-k3:cloud": {
+    "samples": [
+     {
+      "sample": 1,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 108.17,
+        "prompt_tokens": 4837,
+        "completion_tokens": 14554,
+        "thinking_chars": 46350,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 2,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 94.26,
+        "prompt_tokens": 4837,
+        "completion_tokens": 12112,
+        "thinking_chars": 36228,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 3,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 65.7,
+        "prompt_tokens": 4837,
+        "completion_tokens": 9017,
+        "thinking_chars": 25982,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 4,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 98.5,
+        "prompt_tokens": 4837,
+        "completion_tokens": 13431,
+        "thinking_chars": 42649,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 5,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 77.01,
+        "prompt_tokens": 4837,
+        "completion_tokens": 9914,
+        "thinking_chars": 29245,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 6,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 161.6,
+        "prompt_tokens": 4837,
+        "completion_tokens": 11061,
+        "thinking_chars": 32902,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 7,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 76.68,
+        "prompt_tokens": 4837,
+        "completion_tokens": 13033,
+        "thinking_chars": 41686,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 8,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 88.47,
+        "prompt_tokens": 4837,
+        "completion_tokens": 15490,
+        "thinking_chars": 48806,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 9,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 85.46,
+        "prompt_tokens": 4837,
+        "completion_tokens": 13887,
+        "thinking_chars": 43878,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 10,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 71.27,
+        "prompt_tokens": 4837,
+        "completion_tokens": 12774,
+        "thinking_chars": 38539,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     }
+    ],
+    "totals": {
+     "samples": 10,
+     "usable_first": 10,
+     "usable_after_revise": 10,
+     "consistent": 10,
+     "disagreements": 0,
+     "calls": 10,
+     "attempts": 10,
+     "transport_errors": 0,
+     "lost_calls": 0,
+     "empty": 0,
+     "cut": 0,
+     "parse_errors": 0,
+     "seconds": 927.1,
+     "mean_seconds": 92.7,
+     "prompt_tokens": 48370,
+     "completion_tokens": 125273,
+     "mean_completion_tokens": 12527.3,
+     "mean_thinking_chars": 38626.5
+    }
+   }
+  }
+ },
+ "pilot2": {
+  "domain": "jam",
+  "prompt": "8a88ff6c763635393a1eee1386a989ea60416abbee1eac4f41fe8d51a6648d61",
+  "models": {
+   "gemma4:31b-cloud": {
+    "samples": [
+     {
+      "sample": 1,
+      "rounds": 2,
+      "first_problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 207 column 8 (char 2842)"
+      ],
+      "revise_problems": [],
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 80,
+        "examples": [
+         {
+          "episode": 2,
+          "transition": 11,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 2,
+          "transition": 13,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         },
+         {
+          "episode": 2,
+          "transition": 15,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 57,
+        "examples": [
+         {
+          "episode": 3,
+          "transition": 12,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 3,
+          "transition": 14,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 8,
+          "transition": 14,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 137
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.08,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3313,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       },
+       {
+        "kind": "revise",
+        "seconds": 7.29,
+        "prompt_tokens": 8816,
+        "completion_tokens": 3331,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 2,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 892,
+        "examples": [
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 4,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 944,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 10,
+          "reason": "Goto(A,handle_left) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "unexplained": 1836
+      },
+      "markers": {
+       "old_place_deleted": false,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.35,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3370,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 3,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 80,
+        "examples": [
+         {
+          "episode": 2,
+          "transition": 11,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 2,
+          "transition": 13,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         },
+         {
+          "episode": 2,
+          "transition": 15,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 57,
+        "examples": [
+         {
+          "episode": 3,
+          "transition": 12,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 3,
+          "transition": 14,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 8,
+          "transition": 14,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 137
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.72,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3327,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 4,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 8.68,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3525,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 5,
+      "rounds": 2,
+      "first_problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 207 column 8 (char 2837)"
+      ],
+      "revise_problems": [],
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 8.1,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3481,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       },
+       {
+        "kind": "revise",
+        "seconds": 7.85,
+        "prompt_tokens": 8984,
+        "completion_tokens": 3499,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 6,
+      "rounds": 2,
+      "first_problems": [
+       "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 207 column 8 (char 2833)"
+      ],
+      "revise_problems": [],
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 892,
+        "examples": [
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 4,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 944,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 10,
+          "reason": "Goto(A,handle_left) is not applicable in the pre-state"
+         }
+        ]
+       },
+       "unexplained": 1836
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.25,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3425,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       },
+       {
+        "kind": "revise",
+        "seconds": 6.83,
+        "prompt_tokens": 8928,
+        "completion_tokens": 3443,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 7,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 1413,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 1488,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 2901
+      },
+      "markers": {
+       "old_place_deleted": false,
+       "corridor_right": false
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.4,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3293,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 8,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 855,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 891,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 0,
+          "transition": 14,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 1746
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": false
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 6.77,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3358,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 9,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 521,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 5,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 544,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "no outcome of Goto(B,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 3,
+          "reason": "no outcome of Goto(B,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 1065
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": false
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 7.34,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3531,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 10,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 1413,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         },
+         {
+          "episode": 1,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 1,
+          "transition": 2,
+          "reason": "no outcome of Goto(A,handle_right) produces the post-state"
+         }
+        ]
+       },
+       "stream_1": {
+        "unexplained": 1488,
+        "examples": [
+         {
+          "episode": 0,
+          "transition": 1,
+          "reason": "Goto(B,handle_left) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 3,
+          "reason": "Goto(B,handle_right) is not applicable in the pre-state"
+         },
+         {
+          "episode": 0,
+          "transition": 4,
+          "reason": "no outcome of Goto(A,handle_left) produces the post-state"
+         }
+        ]
+       },
+       "unexplained": 2901
+      },
+      "markers": {
+       "old_place_deleted": false,
+       "corridor_right": false
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 6.79,
+        "prompt_tokens": 5355,
+        "completion_tokens": 3354,
+        "thinking_chars": 0,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     }
+    ],
+    "totals": {
+     "samples": 10,
+     "usable_first": 7,
+     "usable_after_revise": 10,
+     "consistent": 2,
+     "disagreements": 0,
+     "calls": 13,
+     "attempts": 13,
+     "transport_errors": 0,
+     "lost_calls": 0,
+     "empty": 0,
+     "cut": 0,
+     "parse_errors": 0,
+     "seconds": 96.5,
+     "mean_seconds": 7.4,
+     "prompt_tokens": 80278,
+     "completion_tokens": 44250,
+     "mean_completion_tokens": 3403.8,
+     "mean_thinking_chars": 0.0,
+     "max_completion_tokens": 3531,
+     "markers": {
+      "old_place_deleted": 7,
+      "corridor_right": 6
+     }
+    }
+   },
+   "kimi-k3:cloud": {
+    "samples": [
+     {
+      "sample": 1,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 48.56,
+        "prompt_tokens": 4799,
+        "completion_tokens": 8160,
+        "thinking_chars": 22116,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 2,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 53.98,
+        "prompt_tokens": 4799,
+        "completion_tokens": 8569,
+        "thinking_chars": 23977,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 3,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 42.4,
+        "prompt_tokens": 4799,
+        "completion_tokens": 7810,
+        "thinking_chars": 20125,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 4,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 70.42,
+        "prompt_tokens": 4799,
+        "completion_tokens": 11294,
+        "thinking_chars": 33752,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 5,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 81.24,
+        "prompt_tokens": 4799,
+        "completion_tokens": 12947,
+        "thinking_chars": 40837,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 6,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 103.83,
+        "prompt_tokens": 4799,
+        "completion_tokens": 16147,
+        "thinking_chars": 55162,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 7,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 56.19,
+        "prompt_tokens": 4799,
+        "completion_tokens": 10105,
+        "thinking_chars": 28733,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 8,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 74.82,
+        "prompt_tokens": 4799,
+        "completion_tokens": 12079,
+        "thinking_chars": 34878,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 9,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 127.06,
+        "prompt_tokens": 4799,
+        "completion_tokens": 19040,
+        "thinking_chars": 68631,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     },
+     {
+      "sample": 10,
+      "rounds": 1,
+      "first_problems": [],
+      "revise_problems": null,
+      "verdict": "usable",
+      "disagreement": false,
+      "parameters": 4,
+      "data_check": {
+       "stream_0": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "stream_1": {
+        "unexplained": 0,
+        "examples": []
+       },
+       "unexplained": 0
+      },
+      "markers": {
+       "old_place_deleted": true,
+       "corridor_right": true
+      },
+      "calls": [
+       {
+        "kind": "write",
+        "seconds": 96.21,
+        "prompt_tokens": 4799,
+        "completion_tokens": 14724,
+        "thinking_chars": 47119,
+        "attempts": 1,
+        "cut": false,
+        "empty": false,
+        "parse_error": false
+       }
+      ]
+     }
+    ],
+    "totals": {
+     "samples": 10,
+     "usable_first": 10,
+     "usable_after_revise": 10,
+     "consistent": 10,
+     "disagreements": 0,
+     "calls": 10,
+     "attempts": 10,
+     "transport_errors": 0,
+     "lost_calls": 0,
+     "empty": 0,
+     "cut": 0,
+     "parse_errors": 0,
+     "seconds": 754.7,
+     "mean_seconds": 75.5,
+     "prompt_tokens": 47990,
+     "completion_tokens": 120875,
+     "mean_completion_tokens": 12087.5,
+     "mean_thinking_chars": 37533.0,
+     "max_completion_tokens": 19040,
+     "markers": {
+      "old_place_deleted": 10,
+      "corridor_right": 10
+     }
+    }
+   }
+  }
+ }
+}

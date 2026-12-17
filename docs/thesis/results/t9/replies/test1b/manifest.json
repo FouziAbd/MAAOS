@@ -1,0 +1,84 @@
+{
+ "run": "test1b",
+ "domain": "wedge",
+ "domain_label": "coopgrid-wedge-po",
+ "hashes": {
+  "instructions": "4405af3c92dfb871505a2fab80d736260a34aa0dbcba3691c5dd4044c08197ef",
+  "example_interface": "5feec17a19083a2536abc52369d338d014db6ec874f4ba66c7460a94e0bbc4a1",
+  "example_model": "ec613e0660a4e26c50413ff164e5f1befe6bb4151c6e1bb4a597d7bb3ff0c2b2",
+  "interface": "96828f320c67ee4c5bf7ba933f69fafacd7f45e9eccb802ee229ccb450a1de54",
+  "description": "d7e6644696cd7142d7905005bbadbbc5556b3434d901d00bc75a56fb21054d69",
+  "prompt": "d30a5c608ff8110f7e17a002a61c3ca9b6b540251ed3e89c491ab633272c437e"
+ },
+ "models": [
+  "gemma4:12b",
+  "gemma4:26b"
+ ],
+ "plan": [
+  {
+   "row": "gemma4:12b",
+   "model": "gemma4:12b",
+   "samples": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+   ],
+   "temperature": 0.7,
+   "role": "size row; reported"
+  },
+  {
+   "row": "gemma4:26b",
+   "model": "gemma4:26b",
+   "samples": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+   ],
+   "temperature": 0.7,
+   "role": "size row; reported"
+  }
+ ],
+ "options": {
+  "gemma4:12b": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "gemma4:26b": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  }
+ },
+ "versions": {
+  "dspy": "3.1.0",
+  "ollama": "0.40.22"
+ },
+ "date": "2026-12-16"
+}

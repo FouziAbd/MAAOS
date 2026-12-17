@@ -39,6 +39,10 @@ Status of the legacy tree:
   `tests/test_p3_live_lm.py` (`MAAOS_LIVE_LM=1`). It was relocated there on
   2026-09-18 from `model_layer/planner/v1_nl_live.py`; it sits outside the
   guarded packages because the import guard forbids `nl/` from importing dspy.
+  It is the only dspy binding of the V1 runtime. The thesis generator has its own
+  opt-in DSPy binding, `tests/t9_live.py` (project owner, 2026-12-16; ADR
+  `docs/decisions/T9_GENERATION.md`): outside the guarded packages, lazy import,
+  never imported by the default suite, and nothing in it reaches `legacy/`.
 
 The (empty) allowlist and the layout are pinned by
 `tests/test_r6_legacy_boundary.py`; adding a name to the allowlist is a

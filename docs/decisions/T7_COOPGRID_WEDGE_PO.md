@@ -1,6 +1,6 @@
 # ADR-T7 — CoopGrid-Wedge-PO: a second, harder door domain
 
-- Status: Proposed (accepted when the T7 pull request is merged)
+- Status: Accepted (owner, 2026-12-14: PR #38 merged)
 - Date: 2026-12-14
 - Scope: thesis phase T7, gate G-D (`docs/thesis/THESIS_IMPLEMENTATION.md`). Covered by the
   "Thesis exception" (b) in `.claude/rules/v1-scope.md`, which the project owner extended on

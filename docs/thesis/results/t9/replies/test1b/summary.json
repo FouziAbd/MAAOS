@@ -1,0 +1,828 @@
+{
+ "domain": "wedge",
+ "prompt": "d30a5c608ff8110f7e17a002a61c3ca9b6b540251ed3e89c491ab633272c437e",
+ "models": {
+  "gemma4:12b": {
+   "samples": [
+    {
+     "sample": 1,
+     "rounds": 2,
+     "first_problems": [
+      "Goto precondition: missing keys [], unknown keys ['positive']"
+     ],
+     "revise_problems": [
+      "Enter precondition: missing keys [], unknown keys ['positive']"
+     ],
+     "verdict": "rejected",
+     "disagreement": true,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 158.63,
+       "prompt_tokens": 5582,
+       "completion_tokens": 15319,
+       "thinking_chars": 37392,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 132.7,
+       "prompt_tokens": 9855,
+       "completion_tokens": 13716,
+       "thinking_chars": 33981,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 2,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.negpre: at argument 'partner' is not a parameter or constant",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "hidden_prior: undeclared parameter 0"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 170.03,
+       "prompt_tokens": 5582,
+       "completion_tokens": 18325,
+       "thinking_chars": 41983,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 295.86,
+       "prompt_tokens": 11076,
+       "completion_tokens": 32768,
+       "thinking_chars": 119739,
+       "attempts": 1,
+       "cut": true,
+       "empty": true,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 3,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: at argument 'partner' is not a parameter or constant",
+      "Inspect.pre: wildcard not allowed here"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 103.74,
+       "prompt_tokens": 5582,
+       "completion_tokens": 11478,
+       "thinking_chars": 21625,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 105.73,
+       "prompt_tokens": 10460,
+       "completion_tokens": 11378,
+       "thinking_chars": 23618,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 4,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.negpre: at argument 'partner' is not a parameter or constant",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}"
+     ],
+     "revise_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 131.23,
+       "prompt_tokens": 5582,
+       "completion_tokens": 14402,
+       "thinking_chars": 32956,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 204.04,
+       "prompt_tokens": 9931,
+       "completion_tokens": 20601,
+       "thinking_chars": 58166,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 5,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': False}",
+      "Goto.outcome_cases[1]: wildcard not allowed here",
+      "Goto.outcome_cases[2]: wildcard not allowed here",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}"
+     ],
+     "revise_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': False}",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 149.13,
+       "prompt_tokens": 5582,
+       "completion_tokens": 15878,
+       "thinking_chars": 36290,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 238.0,
+       "prompt_tokens": 10109,
+       "completion_tokens": 23834,
+       "thinking_chars": 66246,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 6,
+     "rounds": 2,
+     "first_problems": [
+      "Enter.pre: bad literal {'positive': False}",
+      "CooperateOpen.pre: bad literal {'positive': False}",
+      "ClearJam.pre: bad literal {'positive': False}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: wildcard not allowed here",
+      "Inspect.pre: bad literal {'positive': False}",
+      "Inspect.pre: bad literal {'positive': False}"
+     ],
+     "revise_problems": [
+      "Inspect.pre: wildcard not allowed here"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 168.75,
+       "prompt_tokens": 5582,
+       "completion_tokens": 18155,
+       "thinking_chars": 41168,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 167.12,
+       "prompt_tokens": 10759,
+       "completion_tokens": 15902,
+       "thinking_chars": 35257,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 7,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'positive': False}",
+      "Goto: outcome_label must name one of the outcomes",
+      "Goto.outcome_cases[1]: wildcard not allowed here",
+      "Goto.outcome_cases[2]: wildcard not allowed here",
+      "Enter.pre: bad literal {'positive': False}",
+      "CooperateOpen.pre: bad literal {'positive': False}",
+      "CooperateOpen: outcome_label must name one of the outcomes",
+      "ClearJam.pre: bad literal {'positive': False}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: wildcard not allowed here",
+      "Inspect.pre: bad literal {'positive': False}",
+      "Inspect.pre: bad literal {'positive': False}"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 169.42,
+       "prompt_tokens": 5582,
+       "completion_tokens": 17803,
+       "thinking_chars": 44292,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 86.01,
+       "prompt_tokens": 10473,
+       "completion_tokens": 9126,
+       "thinking_chars": 15304,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 8,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'positive': False, 'literal': {'name': 'at', 'args': ['agent', 'place']}}",
+      "Goto.pre: bad literal {'positive': False, 'literal': {'name': 'at', 'args': ['partner', 'place']}}",
+      "Enter.pre: bad literal {'positive': False, 'literal': {'name': 'at', 'args': ['agent', 'goal']}}",
+      "CooperateOpen.pre: bad literal {'positive': False, 'literal': {'name': 'open', 'args': ['door']}}",
+      "CooperateOpen: outcome_label must name one of the outcomes",
+      "ClearJam.pre: bad literal {'positive': False, 'literal': {'name': 'open', 'args': ['door']}}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: bad literal {'positive': False, 'literal': {'name': 'at', 'args': ['agent', 'handle_left']}}",
+      "Inspect.pre: bad literal {'positive': False, 'literal': {'name': 'at', 'args': ['agent', 'handle_right']}}",
+      "Inspect.pre: bad literal {'positive': False, 'literal': {'name': 'at', 'args': ['agent', 'goal']}}",
+      "Inspect.pre: bad literal {'positive': False, 'literal': {'name': 'open', 'args': ['door']}}"
+     ],
+     "revise_problems": [
+      "Goto.negpre: at argument 'partner' is not a parameter or constant"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 154.76,
+       "prompt_tokens": 5582,
+       "completion_tokens": 16748,
+       "thinking_chars": 38823,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 112.05,
+       "prompt_tokens": 10742,
+       "completion_tokens": 11905,
+       "thinking_chars": 26600,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 9,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: at argument 'partner' is not a parameter or constant",
+      "Enter.pre: bad literal {'positive': False}",
+      "CooperateOpen.pre: bad literal {'positive': False}",
+      "ClearJam.pre: bad literal {'positive': False}",
+      "Inspect.pre: bad literal {'positive': False}",
+      "Inspect.pre: bad literal {'positive': False}",
+      "Inspect.pre: bad literal {'positive': False}",
+      "Inspect.pre: bad literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "init: bad or undeclared literal {'positive': False}",
+      "problem.init differs from the INTERFACE; it must be [{\"name\": \"handle\", \"args\": [\"handle_left\"]}, {\"name\": \"handle\", \"args\": [\"handle_right\"]}]"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 6,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 125.65,
+       "prompt_tokens": 5582,
+       "completion_tokens": 13621,
+       "thinking_chars": 28548,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 139.66,
+       "prompt_tokens": 10953,
+       "completion_tokens": 14395,
+       "thinking_chars": 34131,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 10,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 158.25,
+       "prompt_tokens": 5582,
+       "completion_tokens": 17119,
+       "thinking_chars": 40249,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 179.99,
+       "prompt_tokens": 10613,
+       "completion_tokens": 18527,
+       "thinking_chars": 48602,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "samples": 10,
+    "usable_first": 0,
+    "usable_after_revise": 4,
+    "disagreements": 1,
+    "calls": 20,
+    "attempts": 20,
+    "transport_errors": 0,
+    "lost_calls": 0,
+    "empty": 1,
+    "cut": 1,
+    "parse_errors": 0,
+    "seconds": 3150.8,
+    "mean_seconds": 157.5,
+    "prompt_tokens": 160791,
+    "completion_tokens": 331000,
+    "mean_completion_tokens": 16550.0,
+    "mean_thinking_chars": 41248.5,
+    "max_completion_tokens": 32768
+   }
+  },
+  "gemma4:26b": {
+   "samples": [
+    {
+     "sample": 1,
+     "rounds": 2,
+     "first_problems": [
+      "init: hidden literal jammed",
+      "init: hidden literal wedged",
+      "problem.init differs from the INTERFACE; it must be [{\"name\": \"handle\", \"args\": [\"handle_left\"]}, {\"name\": \"handle\", \"args\": [\"handle_right\"]}]"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 243.63,
+       "prompt_tokens": 5582,
+       "completion_tokens": 13959,
+       "thinking_chars": 30569,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 224.77,
+       "prompt_tokens": 9935,
+       "completion_tokens": 13820,
+       "thinking_chars": 31434,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 2,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'predicate': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': False}",
+      "Enter.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'handle_right']}, 'positive': False}",
+      "Inspect.pre: bad literal {'predicate': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 192.72,
+       "prompt_tokens": 5582,
+       "completion_tokens": 13162,
+       "thinking_chars": 27362,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 246.39,
+       "prompt_tokens": 10559,
+       "completion_tokens": 14968,
+       "thinking_chars": 36040,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 3,
+     "rounds": 2,
+     "first_problems": [
+      "problem.init differs from the INTERFACE; it must be [{\"name\": \"handle\", \"args\": [\"handle_left\"]}, {\"name\": \"handle\", \"args\": [\"handle_right\"]}]"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 246.95,
+       "prompt_tokens": 5582,
+       "completion_tokens": 16145,
+       "thinking_chars": 40446,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 126.9,
+       "prompt_tokens": 9931,
+       "completion_tokens": 7608,
+       "thinking_chars": 11003,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 4,
+     "rounds": 2,
+     "first_problems": [
+      "skill: missing keys ['preconditions'], unknown keys []"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": true,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 272.88,
+       "prompt_tokens": 5582,
+       "completion_tokens": 17577,
+       "thinking_chars": 41571,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 206.98,
+       "prompt_tokens": 9928,
+       "completion_tokens": 12123,
+       "thinking_chars": 28286,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 5,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 189.57,
+       "prompt_tokens": 5582,
+       "completion_tokens": 12686,
+       "thinking_chars": 27785,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 6,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 187.54,
+       "prompt_tokens": 5582,
+       "completion_tokens": 12355,
+       "thinking_chars": 26385,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 7,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.negpre: at argument 'partner' is not a parameter or constant"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 200.3,
+       "prompt_tokens": 5582,
+       "completion_tokens": 12889,
+       "thinking_chars": 27973,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 207.72,
+       "prompt_tokens": 9824,
+       "completion_tokens": 12167,
+       "thinking_chars": 27487,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 8,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.outcome_cases[1]: wildcard not allowed here",
+      "Goto.outcome_cases[2]: wildcard not allowed here"
+     ],
+     "revise_problems": [
+      "Goto outcome case: missing keys ['positive'], unknown keys []"
+     ],
+     "verdict": "rejected",
+     "disagreement": true,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 251.13,
+       "prompt_tokens": 5582,
+       "completion_tokens": 14186,
+       "thinking_chars": 34644,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 199.85,
+       "prompt_tokens": 9676,
+       "completion_tokens": 11858,
+       "thinking_chars": 25347,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 9,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 284.05,
+       "prompt_tokens": 5582,
+       "completion_tokens": 18332,
+       "thinking_chars": 48048,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 10,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 258.54,
+       "prompt_tokens": 5582,
+       "completion_tokens": 17170,
+       "thinking_chars": 41072,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "samples": 10,
+    "usable_first": 4,
+    "usable_after_revise": 9,
+    "disagreements": 2,
+    "calls": 16,
+    "attempts": 16,
+    "transport_errors": 0,
+    "lost_calls": 0,
+    "empty": 0,
+    "cut": 0,
+    "parse_errors": 0,
+    "seconds": 3539.9,
+    "mean_seconds": 221.2,
+    "prompt_tokens": 115673,
+    "completion_tokens": 221005,
+    "mean_completion_tokens": 13812.8,
+    "mean_thinking_chars": 31590.8,
+    "max_completion_tokens": 18332
+   }
+  }
+ }
+}

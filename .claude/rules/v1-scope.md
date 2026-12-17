@@ -60,8 +60,12 @@ partial-observation belief reconciliation and calibrated uncertainty is lifted *
 - (b) the new thesis packages: `pomdp/` (DBN view, table compiler, reference evaluator, belief
   update, policy replay; and, project owner, 2026-12-15, ADR
   `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter, the tabular baseline
-  model and the policy audit; stdlib + `shared` only), `julia/` (the pinned Julia project and the
-  opt-in juliacall bridge, outside the guarded packages like the dspy live seam),
+  model and the policy audit; and, project owner, 2026-12-16, ADR
+  `docs/decisions/T9_GENERATION.md`: the generation core, that is the prompt, the list checker,
+  the interface check and the acceptance step, with no LLM library; stdlib + `shared` only),
+  `julia/` (the pinned Julia project and the opt-in juliacall bridge, outside the guarded
+  packages like the dspy live seam), `tests/t9_live.py` (the generator's opt-in DSPy binding,
+  `MAAOS_LIVE_LM=1`, lazy import, outside the guarded packages; project owner, 2026-12-16),
   `domains/cooperative_grid_po/`, `domains/cooperative_grid_wedge_po/` (the harder door domain;
   project owner, 2026-12-14, ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`) and
   `domains/box_push_po_lite/`;

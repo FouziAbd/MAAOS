@@ -1,0 +1,1479 @@
+{
+ "domain": "wedge",
+ "prompt": "d30a5c608ff8110f7e17a002a61c3ca9b6b540251ed3e89c491ab633272c437e",
+ "models": {
+  "gemma4:31b-cloud": {
+   "samples": [
+    {
+     "sample": 1,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 18.63,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8885,
+       "thinking_chars": 15069,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 2,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 18.22,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8462,
+       "thinking_chars": 13612,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 3,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 22.4,
+       "prompt_tokens": 5582,
+       "completion_tokens": 9758,
+       "thinking_chars": 18216,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 4,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 19.19,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8579,
+       "thinking_chars": 14641,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 5,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 15.18,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7426,
+       "thinking_chars": 10384,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 6,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 16.94,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7991,
+       "thinking_chars": 12589,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 7,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 20.0,
+       "prompt_tokens": 5582,
+       "completion_tokens": 9290,
+       "thinking_chars": 17149,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 8,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 19.49,
+       "prompt_tokens": 5582,
+       "completion_tokens": 9393,
+       "thinking_chars": 15721,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 9,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 17.46,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7745,
+       "thinking_chars": 11333,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 10,
+     "rounds": 2,
+     "first_problems": [
+      "Inspect: outcome_cases without outcomes"
+     ],
+     "revise_problems": [
+      "Inspect: a single outcome takes no outcome_cases"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 20.32,
+       "prompt_tokens": 5582,
+       "completion_tokens": 9570,
+       "thinking_chars": 17679,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 10.35,
+       "prompt_tokens": 9652,
+       "completion_tokens": 4601,
+       "thinking_chars": 2271,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 11,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 19.24,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8711,
+       "thinking_chars": 14846,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 12,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 18.13,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8620,
+       "thinking_chars": 15183,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 13,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 17.69,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8144,
+       "thinking_chars": 12635,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 14,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 17.22,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7665,
+       "thinking_chars": 11773,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 15,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 18.42,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8085,
+       "thinking_chars": 13565,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 16,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 15.61,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7140,
+       "thinking_chars": 10164,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 17,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 15.59,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7317,
+       "thinking_chars": 10827,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 18,
+     "rounds": 2,
+     "first_problems": [
+      "Inspect: outcome_cases without outcomes"
+     ],
+     "revise_problems": [],
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 19.29,
+       "prompt_tokens": 5582,
+       "completion_tokens": 9228,
+       "thinking_chars": 16027,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 10.69,
+       "prompt_tokens": 9861,
+       "completion_tokens": 5167,
+       "thinking_chars": 3652,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 19,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 16.51,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7716,
+       "thinking_chars": 11922,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 20,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 17.84,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8405,
+       "thinking_chars": 13439,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "samples": 20,
+    "usable_first": 18,
+    "usable_after_revise": 19,
+    "disagreements": 0,
+    "calls": 22,
+    "attempts": 22,
+    "transport_errors": 0,
+    "lost_calls": 0,
+    "empty": 0,
+    "cut": 0,
+    "parse_errors": 0,
+    "seconds": 384.4,
+    "mean_seconds": 17.5,
+    "prompt_tokens": 131153,
+    "completion_tokens": 177898,
+    "mean_completion_tokens": 8086.3,
+    "mean_thinking_chars": 12849.9,
+    "max_completion_tokens": 9758
+   }
+  },
+  "gemma4:31b-cloud@t0": {
+   "samples": [
+    {
+     "sample": 42,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 20.76,
+       "prompt_tokens": 5582,
+       "completion_tokens": 8873,
+       "thinking_chars": 15697,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "samples": 1,
+    "usable_first": 1,
+    "usable_after_revise": 1,
+    "disagreements": 0,
+    "calls": 1,
+    "attempts": 1,
+    "transport_errors": 0,
+    "lost_calls": 0,
+    "empty": 0,
+    "cut": 0,
+    "parse_errors": 0,
+    "seconds": 20.8,
+    "mean_seconds": 20.8,
+    "prompt_tokens": 5582,
+    "completion_tokens": 8873,
+    "mean_completion_tokens": 8873.0,
+    "mean_thinking_chars": 15697.0,
+    "max_completion_tokens": 8873
+   }
+  },
+  "kimi-k3:cloud": {
+   "samples": [
+    {
+     "sample": 1,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 114.78,
+       "prompt_tokens": 4995,
+       "completion_tokens": 17093,
+       "thinking_chars": 55887,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 2,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 66.55,
+       "prompt_tokens": 4995,
+       "completion_tokens": 10297,
+       "thinking_chars": 28281,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 3,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 99.1,
+       "prompt_tokens": 4995,
+       "completion_tokens": 15020,
+       "thinking_chars": 46675,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 4,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 99.6,
+       "prompt_tokens": 4995,
+       "completion_tokens": 15758,
+       "thinking_chars": 50732,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 5,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 72.45,
+       "prompt_tokens": 4995,
+       "completion_tokens": 12245,
+       "thinking_chars": 35792,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 6,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 113.59,
+       "prompt_tokens": 4995,
+       "completion_tokens": 19269,
+       "thinking_chars": 64154,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 7,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 61.09,
+       "prompt_tokens": 4995,
+       "completion_tokens": 11130,
+       "thinking_chars": 31671,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 8,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 101.99,
+       "prompt_tokens": 4995,
+       "completion_tokens": 17638,
+       "thinking_chars": 55137,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 9,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 124.13,
+       "prompt_tokens": 4995,
+       "completion_tokens": 20074,
+       "thinking_chars": 65520,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 10,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 180.6,
+       "prompt_tokens": 4995,
+       "completion_tokens": 25620,
+       "thinking_chars": 99354,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 11,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 87.81,
+       "prompt_tokens": 4995,
+       "completion_tokens": 15062,
+       "thinking_chars": 47118,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 12,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 68.14,
+       "prompt_tokens": 4995,
+       "completion_tokens": 11498,
+       "thinking_chars": 33745,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 13,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 87.03,
+       "prompt_tokens": 4995,
+       "completion_tokens": 15458,
+       "thinking_chars": 49825,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 14,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 81.68,
+       "prompt_tokens": 4995,
+       "completion_tokens": 14007,
+       "thinking_chars": 45729,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 15,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 39.67,
+       "prompt_tokens": 4995,
+       "completion_tokens": 6800,
+       "thinking_chars": 15215,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 16,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 102.58,
+       "prompt_tokens": 4995,
+       "completion_tokens": 18255,
+       "thinking_chars": 60006,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 17,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 57.07,
+       "prompt_tokens": 4995,
+       "completion_tokens": 10752,
+       "thinking_chars": 29796,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 18,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 93.55,
+       "prompt_tokens": 4995,
+       "completion_tokens": 16035,
+       "thinking_chars": 53946,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 19,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 83.26,
+       "prompt_tokens": 4995,
+       "completion_tokens": 15029,
+       "thinking_chars": 46843,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 20,
+     "rounds": 1,
+     "first_problems": [],
+     "revise_problems": null,
+     "verdict": "usable",
+     "disagreement": false,
+     "parameters": 5,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 43.11,
+       "prompt_tokens": 4995,
+       "completion_tokens": 8171,
+       "thinking_chars": 19660,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "samples": 20,
+    "usable_first": 20,
+    "usable_after_revise": 20,
+    "disagreements": 0,
+    "calls": 20,
+    "attempts": 20,
+    "transport_errors": 0,
+    "lost_calls": 0,
+    "empty": 0,
+    "cut": 0,
+    "parse_errors": 0,
+    "seconds": 1777.8,
+    "mean_seconds": 88.9,
+    "prompt_tokens": 99900,
+    "completion_tokens": 295211,
+    "mean_completion_tokens": 14760.5,
+    "mean_thinking_chars": 46754.3,
+    "max_completion_tokens": 25620
+   }
+  },
+  "gemma4:e4b": {
+   "samples": [
+    {
+     "sample": 1,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 216 column 13 (char 3991)"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 216 column 13 (char 3991)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 69.1,
+       "prompt_tokens": 5582,
+       "completion_tokens": 5046,
+       "thinking_chars": 2605,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 89.79,
+       "prompt_tokens": 10151,
+       "completion_tokens": 7585,
+       "thinking_chars": 13648,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 2,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 469 column 15 (char 9535)"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 469 column 15 (char 9545)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 62.61,
+       "prompt_tokens": 5582,
+       "completion_tokens": 5327,
+       "thinking_chars": 3704,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 85.29,
+       "prompt_tokens": 10059,
+       "completion_tokens": 6907,
+       "thinking_chars": 11411,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 3,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 840 column 13 (char 18005)"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 794 column 13 (char 16822)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 70.57,
+       "prompt_tokens": 5582,
+       "completion_tokens": 6378,
+       "thinking_chars": 6293,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 56.8,
+       "prompt_tokens": 10343,
+       "completion_tokens": 4858,
+       "thinking_chars": 1131,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 4,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': False}",
+      "Goto: outcome_label must name one of the outcomes",
+      "Goto: a single outcome takes no outcome_cases",
+      "Enter.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "Enter: outcome_cases without outcomes",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen: outcome_label must name one of the outcomes",
+      "ClearJam.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect: outcome_cases without outcomes"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 796 column 13 (char 17206)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 74.47,
+       "prompt_tokens": 5582,
+       "completion_tokens": 6714,
+       "thinking_chars": 6826,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 96.84,
+       "prompt_tokens": 10696,
+       "completion_tokens": 8369,
+       "thinking_chars": 13590,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 5,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 384 column 21 (char 7514)"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 384 column 21 (char 7514)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 69.04,
+       "prompt_tokens": 5582,
+       "completion_tokens": 6223,
+       "thinking_chars": 6720,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 63.5,
+       "prompt_tokens": 10124,
+       "completion_tokens": 5428,
+       "thinking_chars": 4527,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 6,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting property name enclosed in double quotes: line 560 column 15 (char 11620)"
+     ],
+     "revise_problems": [
+      "Goto.pre: bad literal {'literal': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto: a single outcome takes no outcome_cases",
+      "Enter.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "Enter: outcomes together with plain effects",
+      "Enter: a single outcome takes no outcome_cases",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "CooperateOpen: outcome_label must name one of the outcomes",
+      "ClearJam.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect: a single outcome takes no outcome_cases"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 73.45,
+       "prompt_tokens": 5582,
+       "completion_tokens": 6651,
+       "thinking_chars": 9440,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 60.5,
+       "prompt_tokens": 9685,
+       "completion_tokens": 5211,
+       "thinking_chars": 4642,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 7,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.pre: bad literal {'literal': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': False}",
+      "Goto: outcome_label must name one of the outcomes",
+      "Goto.outcome_cases[0]: wildcard not allowed here",
+      "Enter.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "Enter: outcome_label must name one of the outcomes",
+      "Enter: a single outcome takes no outcome_cases",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "CooperateOpen: outcome_label must name one of the outcomes",
+      "ClearJam.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect: outcome_label must name one of the outcomes",
+      "Inspect: a single outcome takes no outcome_cases"
+     ],
+     "revise_problems": [
+      "Goto.pre: bad literal {'literal': {'name': 'handle', 'args': ['place']}, 'positive': True}",
+      "Goto.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': False}",
+      "Enter.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': True}",
+      "Enter.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'goal']}, 'positive': False}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'handle_left']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'at', 'args': ['partner', 'handle_right']}, 'positive': True}",
+      "CooperateOpen.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', 'place']}, 'positive': True}",
+      "ClearJam.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: bad literal {'literal': {'name': 'at', 'args': ['agent', '*']}, 'positive': False}",
+      "Inspect.pre: bad literal {'literal': {'name': 'open', 'args': ['door']}, 'positive': False}",
+      "Inspect: outcome_label must name one of the outcomes",
+      "Inspect: a single outcome takes no outcome_cases"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 77.32,
+       "prompt_tokens": 5582,
+       "completion_tokens": 6971,
+       "thinking_chars": 9026,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 72.41,
+       "prompt_tokens": 10252,
+       "completion_tokens": 6251,
+       "thinking_chars": 7702,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 8,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 535 column 6 (char 8408)"
+     ],
+     "revise_problems": [
+      "Enter.pre: wildcard not allowed here",
+      "CooperateOpen: hidden predicate jammed in a precondition",
+      "CooperateOpen: outcome_label must name one of the outcomes",
+      "ClearJam: outcome_label must name one of the outcomes",
+      "Inspect.pre: wildcard not allowed here"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 59.84,
+       "prompt_tokens": 5582,
+       "completion_tokens": 5387,
+       "thinking_chars": 7902,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 54.85,
+       "prompt_tokens": 8946,
+       "completion_tokens": 4711,
+       "thinking_chars": 5487,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 9,
+     "rounds": 2,
+     "first_problems": [
+      "Goto.negpre: at argument 'other_agent' is not a parameter or constant",
+      "Goto: outcomes together with plain effects",
+      "Goto.outcome_cases[1]: wildcard not allowed here",
+      "Goto.outcome_cases[1]: at argument 'other_agent' is not a parameter or constant",
+      "Goto.outcome_cases[2]: undeclared parameter p_blocked",
+      "Enter: outcomes together with plain effects",
+      "Enter: a single outcome takes no outcome_cases",
+      "CooperateOpen: hidden predicate jammed in a precondition",
+      "CooperateOpen: outcomes together with plain effects",
+      "ClearJam: outcomes together with plain effects",
+      "Inspect.pre: wildcard not allowed here",
+      "Inspect: a single outcome takes no outcome_cases"
+     ],
+     "revise_problems": [
+      "Goto: outcomes together with plain effects",
+      "Enter: outcomes together with plain effects",
+      "Enter: a single outcome takes no outcome_cases",
+      "CooperateOpen: outcomes together with plain effects",
+      "ClearJam: outcomes together with plain effects",
+      "Inspect: a single outcome takes no outcome_cases"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 71.58,
+       "prompt_tokens": 5582,
+       "completion_tokens": 6355,
+       "thinking_chars": 8789,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 83.91,
+       "prompt_tokens": 9802,
+       "completion_tokens": 7377,
+       "thinking_chars": 13424,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    },
+    {
+     "sample": 10,
+     "rounds": 2,
+     "first_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 402 column 17 (char 8548)"
+     ],
+     "revise_problems": [
+      "the reply is not valid JSON: Expecting ',' delimiter: line 402 column 17 (char 8548)"
+     ],
+     "verdict": "rejected",
+     "disagreement": false,
+     "parameters": null,
+     "calls": [
+      {
+       "kind": "write",
+       "seconds": 79.14,
+       "prompt_tokens": 5582,
+       "completion_tokens": 7084,
+       "thinking_chars": 7469,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      },
+      {
+       "kind": "revise",
+       "seconds": 63.83,
+       "prompt_tokens": 10679,
+       "completion_tokens": 5488,
+       "thinking_chars": 2109,
+       "attempts": 1,
+       "cut": false,
+       "empty": false,
+       "parse_error": false
+      }
+     ]
+    }
+   ],
+   "totals": {
+    "samples": 10,
+    "usable_first": 0,
+    "usable_after_revise": 0,
+    "disagreements": 0,
+    "calls": 20,
+    "attempts": 20,
+    "transport_errors": 0,
+    "lost_calls": 0,
+    "empty": 0,
+    "cut": 0,
+    "parse_errors": 0,
+    "seconds": 1434.8,
+    "mean_seconds": 71.7,
+    "prompt_tokens": 156557,
+    "completion_tokens": 124321,
+    "mean_completion_tokens": 6216.1,
+    "mean_thinking_chars": 7322.2,
+    "max_completion_tokens": 8369
+   }
+  }
+ }
+}
