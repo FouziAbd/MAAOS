@@ -265,7 +265,42 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 
 - **The guard line is approved**: `tests/t9_live.py` is a second excepted file of the dspy
   import scan in `tests/test_p3_nl.py` (deviation 1 of phase T9; "1 is approved").
-- The scope of learning during execution is under discussion and still open.
+- **Learning during execution: the alarm rings during the task, the repair happens in a
+  controlled phase** ("ok we will go with option 2"). Three options were put to the owner:
+  (1) the model is improved only offline, from exploration data; (2) while it does the task the
+  system notices that its model is wrong, a controlled exploration phase then gives the typed
+  evidence, the LLM proposes a fix and the data decides; (3) all learning happens during the
+  task. The owner chose (2). For T10 this means:
+  - the repair stays the core, as planned: an incomplete description, exploration data with
+    the hidden facts visible, a proposal by the LLM, acceptance by the data;
+  - the alarm is a separate measured item with its own threshold, fixed before any run; it is
+    measured in the test harness first, with no runtime change;
+  - if the alarm misses its threshold, T10 falls back to (1) and reports the alarm as a limit;
+  - open, for the supervisor: the wording of thesis claim 2 ("evidence from the real
+    monitor"). Under (2) the monitor triggers the repair and the evidence for the repair comes
+    from the controlled phase.
+- The decision followed an **exploratory analysis, not a gate**, of the T9 results. Its scripts
+  were scratch files and are not in the repository; T10 repeats the measurement under a gate.
+  - Data: the 53 usable candidates of `test1` and `test1b`, each fitted on the first 100
+    episodes of the 20 streams whatever the data check says (the `unchecked` entries of both
+    result files), 2,000 real episodes per model.
+  - Statistic: the solved policy's own value at the start (`value_b0`) minus the mean real
+    return. The reward of this domain does not depend on a hidden fact, so the system can
+    compute its own return.
+  - The rule stated before the analysis was **missed**: at most 5% false alarms on the 24
+    consistent candidates and at least 80% of the 29 candidates the pool rejects flagged. With
+    the threshold taken from one half of the streams and applied to the other, 393 of 580
+    points were flagged (67.8%), with 26 of 480 false alarms (5.4%).
+  - Grouping made after seeing the data: the 18 candidates whose DBN misses `CooperateOpen
+    changes wedged` and that run without a fault or a discrepancy predict 1.55 and earn 0.77 on
+    average; they are flagged in 79.0%, 90.6% and 100% of the windows of 10, 20 and 50 task
+    episodes. The 8 candidates with another mistake (mean return 1.318 against 1.340) are
+    flagged in 7 to 9% of the windows, close to the false-alarm rate. The other 3 fault or
+    halt in every episode.
+  - Limits: one domain and one missing mechanism; the threshold was set from candidates known
+    to be consistent, which a running system does not know; a consistent structure fitted on
+    5 to 20 episodes shows gaps as large as the candidates without the wedge, so the alarm
+    says that the model is wrong where it costs, not what is wrong.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
@@ -2019,8 +2054,10 @@ Behavior differences: none in the supported runtime. Debt: DEBT-T9-TWO-CHECKERS 
 T8's debts unchanged.
 
 **Open with the owner at the end of T9:** before T10, the scope decision on learning during
-execution left open in T8. The guard line (deviation 1) was approved on 2026-12-17. The size rows add one point for
-the T10 plan: a model that the data has not yet rejected can make the planner fail (below).
+execution left open in T8. The guard line (deviation 1) was approved on 2026-12-17, and the
+scope decision was taken on the same day ("Owner decisions (2026-12-17, after T9)"). The size
+rows add one point for the T10 plan: a model that the data has not yet rejected can make the
+planner fail (below).
 
 **Next after T9:** T10, repair from an incomplete description and gate G2. It gets its own plan
 and needs the owner's go.
