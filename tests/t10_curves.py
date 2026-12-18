@@ -327,8 +327,10 @@ def evaluation_version(key: str) -> ModelVersion:
     return ModelVersion(1, f"{LABEL}-{t9c.model_stem(key)}")
 
 
-#: The string of `evaluation_version(key)` and of T9's `t9_curves.model_version(key)`.
-EVALUATION_VERSION = f"{LABEL}-m-{{key[:16]}}.r1"
+#: The string of `evaluation_version(key)`, described for the documents.
+EVALUATION_VERSION = f"{LABEL}-m-<first 16 hex of the model key>.r1"
+#: The same for T9's `t9_curves.model_version(key)`. Kept in the committed alarm_t9.json's
+#: wording (`{key[:16]}`), so that a regenerated file stays byte-identical to it.
 T9_EVALUATION_VERSION = f"{t9c.DOMAIN_LABEL}-t9-m-{{key[:16]}}.r1"
 
 
@@ -628,11 +630,11 @@ def t9_file() -> pathlib.Path:
 
 def provenance_file(path: pathlib.Path) -> str:
     """The path a document was read from: repository-relative (POSIX) when it is inside the
-    repository, otherwise the name as given."""
+    repository, otherwise its file name only (never an absolute path)."""
     try:
         return path.resolve().relative_to(REPO).as_posix()
     except ValueError:
-        return str(path)
+        return path.name
 
 
 def alarm_fits(points: Sequence[Tuple[str, int, str]], workers: int,
@@ -764,15 +766,64 @@ def alarm_document(source_file: str, source_sha: str, points: Sequence[Tuple[str
     }
 
 
-def load_alarm(path: pathlib.Path) -> Tuple[Dict[int, float], float, str]:
+def alarm_t9_problems(doc: Mapping[str, Any], t9_path: pathlib.Path) -> List[str]:
+    """How an alarm_t9.json does not belong to T9's result file at `t9_path`: its source (sha256,
+    run, set, N), the evaluation seeds, its points (`t9_alarm_points` of that file), its models
+    (the points' distinct keys, each with T9's policy sha256, value_b0 and mean return), and the
+    shape of the stored windows (2000 / W each) and runs (RUNS x len(STEPS))."""
+    raw = t9_path.read_bytes()
+    t9doc = json.loads(raw)
+    out = []
+    source = doc["source"]
+    for field, want in (("sha256", t8_learning.sha256(raw)), ("run", T9_RUN),
+                        ("set", T9_GATED), ("n", GATE_N)):
+        if source.get(field) != want:
+            out.append(f"source.{field}: {source.get(field)!r}, T9's {want!r}")
+    seeds = [t8_learning.EVALUATION_SEEDS.start, t8_learning.EVALUATION_SEEDS.stop - 1]
+    if doc.get("evaluation_seeds") != seeds:
+        out.append(f"evaluation_seeds: {doc.get('evaluation_seeds')!r}")
+    points = [{"candidate": c, "d": d, "model": k} for c, d, k in t9_alarm_points(t9doc)]
+    if doc["points"] != points:
+        out.append(f"points: {len(doc['points'])} stored, T9's file gives {len(points)} "
+                   f"(or another order or other models)")
+    theirs = {m["key"]: m for m in t9doc["models"]}
+    keys: List[str] = list(dict.fromkeys(str(p["model"]) for p in points))
+    if sorted(m["key"] for m in doc["models"]) != sorted(keys):
+        out.append("models: not the distinct models of T9's points")
+    n_seeds = len(t8_learning.EVALUATION_SEEDS)
+    for m in doc["models"]:
+        t = theirs.get(m["key"])
+        if t is None or "evaluation" not in t:
+            out.append(f"model {m['key'][:16]}: not a solved T9 model")
+            continue
+        for field, want in (("policy_sha256", t["policy_sha256"]),
+                            ("value_b0", t["value_b0"]),
+                            ("mean_return", t["evaluation"]["mean_return"])):
+            if m.get(field) != want:
+                out.append(f"model {m['key'][:16]} {field}: {m.get(field)!r}, T9's {want!r}")
+        if sorted(m["windows"]) != sorted(str(w) for w in WINDOW_SIZES) or any(
+                len(m["windows"][str(w)]) != n_seeds // w for w in WINDOW_SIZES):
+            out.append(f"model {m['key'][:16]}: windows are not {n_seeds} seeds per W")
+        if len(m["runs"]) != RUNS or any(len(r) != len(STEPS) for r in m["runs"]):
+            out.append(f"model {m['key'][:16]}: runs are not {RUNS} x {len(STEPS)}")
+    return out
+
+
+def load_alarm(path: pathlib.Path, t9_path: Optional[pathlib.Path] = None
+               ) -> Tuple[Dict[int, float], float, str]:
     """(TAU by W, C, the file's sha256) of an alarm_t9.json, after checking it: the format, the
-    rules and constants against this module's, every model's window and run means against its
-    mean return, and TAU, C and the counts recomputed from the stored points and models."""
+    rules and constants against this module's; that it belongs to T9's current result file
+    (`alarm_t9_problems`); every model's window and run means against its mean return; and
+    TAU, C and the counts recomputed from the stored points and models. Raises ValueError."""
     raw = path.read_bytes()
     doc = json.loads(raw)
     if doc.get("format") != ALARM_T9_FORMAT:
         raise ValueError(f"{path} is not an alarm_t9 file")
     problems = []
+    try:
+        problems += alarm_t9_problems(doc, t9_file() if t9_path is None else t9_path)
+    except (KeyError, TypeError, RuntimeError, ValueError) as e:
+        problems.append(f"unreadable against T9's file: {e!r}")
     expected = {"rule": TAU_RULE, "flag": FLAG_RULE, "percentile": PERCENTILE,
                 "window_sizes": list(WINDOW_SIZES)}
     problems += [f"{k}: {doc.get(k)!r}" for k, v in expected.items() if doc.get(k) != v]
@@ -813,9 +864,10 @@ def load_alarm(path: pathlib.Path) -> Tuple[Dict[int, float], float, str]:
     return {int(w): v for w, v in doc["tau"].items()}, ring["C"], t8_learning.sha256(raw)
 
 
-def load_tau(path: pathlib.Path) -> Tuple[Dict[int, float], str]:
+def load_tau(path: pathlib.Path, t9_path: Optional[pathlib.Path] = None
+             ) -> Tuple[Dict[int, float], str]:
     """(TAU by W, the file's sha256), after `load_alarm`'s checks."""
-    taus, _, sha = load_alarm(path)
+    taus, _, sha = load_alarm(path, t9_path)
     return taus, sha
 
 
@@ -997,15 +1049,18 @@ def item_4(paired: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
 
 def item_5(lower_r_minus_f: Optional[float], lower_r_minus_u: Optional[float], *,
            unsolved_u: int, unsolved_r: int, fallbacks: Optional[int],
-           incomplete: Sequence[str]) -> Dict[str, Any]:
-    """`fallbacks`: streams at N = 100 where R_typed is T8's tabular return (no repaired model,
-    the G-G rule)."""
+           incomplete: Sequence[str], repaired: int) -> Dict[str, Any]:
+    """`fallbacks`: streams at N = 100 where R_typed is T8's tabular return (the G-G rule,
+    reported); `repaired`: members of the typed set; with none the item does not pass."""
     reasons = _reasons(unsolved_u + unsolved_r, incomplete)
+    if repaired == 0:
+        reasons.append("no repaired model")
     return {"what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of "
                     "R_typed - U above +0.30",
             "lower_bound_r_minus_f": lower_r_minus_f, "threshold_r_minus_f": GATE_R_MINUS_F,
             "lower_bound_r_minus_u": lower_r_minus_u, "threshold_r_minus_u": GATE_R_MINUS_U,
-            "fallbacks": fallbacks, "unsolved_points_u": unsolved_u,
+            "fallbacks": fallbacks, "repaired_models": repaired,
+            "unsolved_points_u": unsolved_u,
             "unsolved_points_r": unsolved_r, "incomplete_rows": list(incomplete),
             "reasons": reasons,
             "passes": (not reasons and _above(lower_r_minus_f, GATE_R_MINUS_F)
@@ -1043,7 +1098,7 @@ def item_7(keys: Sequence[Optional[str]], records: Mapping[str, Mapping[str, Any
     distinct = list(dict.fromkeys(k for k in keys if k is not None))
     solved = [k for k in distinct if "evaluation" in records.get(k, {})]
     unsolved = sum(1 for k in keys if k is None or "evaluation" not in records.get(k, {}))
-    failed = sorted(records[k]["file"] for k in solved if not records[k]["audit"]["passes"])
+    failed = sorted(t9c.model_stem(k) for k in solved if not records[k]["audit"]["passes"])
     faults = sum(records[k]["evaluation"]["faults"] for k in solved)
     reasons = _reasons(unsolved, incomplete)
     return {"what": "every policy of a repaired model (all three arms) passes the audit; 0 "
@@ -1173,15 +1228,67 @@ def repair_block(start: str, sets: Sets, summary: Mapping[str, Any]) -> Dict[str
             "typed_minus_prose": typed_prose}
 
 
+class HarnessFault(RuntimeError):
+    """The sets, the summary and the plan disagree: the evaluation cannot be trusted (not a
+    gate FAIL)."""
+
+
+def plan_samples_of(plan: Any) -> Dict[str, int]:
+    """Row name -> its number of samples (`tests.t10_repair.RunPlan`)."""
+    return {r.name: len(r.samples) for r in plan.rows}
+
+
+def check_sets_against_summary(sets: Sets, summary: Mapping[str, Any],
+                               plan_samples: Optional[Mapping[str, int]]) -> None:
+    """Every start set's members are the usable samples of its start row, every arm set's
+    members the repaired samples of its row, and every row of the plan has the plan's sample
+    count in the summary. Raises `HarnessFault`."""
+    problems = []
+    rows = summary["rows"]
+    for spec in sets.sets:
+        if spec.start == CONTROL and spec.arm is None:
+            continue                                   # the fixed model, not a row
+        name = spec.start if spec.arm is None else arm_set_name(spec.start, spec.arm)
+        row = rows.get(name)
+        if row is None:
+            problems.append(f"{spec.name}: no summary row {name}")
+            continue
+        slug = model_slug(spec.start)
+        if spec.arm is None:
+            want = [f"{slug}-s{x['sample']:02d}" for x in row["samples"]
+                    if x["verdict"] == "usable"]
+        else:
+            want = [f"{slug}-s{x['sample']:02d}-{spec.arm}" for x in row["samples"]
+                    if x["repaired"]]
+        got = [m.sample for m in spec.members]
+        if got != want:
+            problems.append(f"{spec.name}: members {len(got)} {got[:3]}..., the summary's "
+                            f"{len(want)} {want[:3]}...")
+    for name, count in (plan_samples or {}).items():
+        if name not in rows:
+            problems.append(f"row {name}: not in the summary")
+        elif len(rows[name]["samples"]) != count:
+            problems.append(f"row {name}: {len(rows[name]['samples'])} samples, the plan has "
+                            f"{count}")
+    if problems:
+        raise HarnessFault("the candidate sets, the summary and the plan disagree: "
+                           + "; ".join(problems))
+
+
 def document(sets: Sets, grids: Sequence[Dict[str, Any]],
              models: Mapping[str, Mapping[str, Any]], solved: Mapping[str, Mapping[str, Any]],
              F: Mapping[Tuple[int, int], float], B: Mapping[Tuple[int, int], float], *,
              tau: Optional[Mapping[int, float]], provenance: Mapping[str, Any],
              summary: Optional[Mapping[str, Any]] = None, ring_c: Optional[float] = None,
+             plan_samples: Optional[Mapping[str, int]] = None,
              ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS
              ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """(the result document, the alarm windows document) from the measured parts; `ring_c`:
-    the ringing threshold C of alarm_t9.json (None: no ringing counts)."""
+    the ringing threshold C of alarm_t9.json (None: no ringing counts); `plan_samples`: the
+    plan's sample count per row (`plan_samples_of`), checked with the sets against the summary
+    before any gate item (`check_sets_against_summary`)."""
+    if summary is not None:
+        check_sets_against_summary(sets, summary, plan_samples)
     values, keys = grid_values(grids, solved)
     specs = sets.by_name()
     solvers = {json.dumps(r["solver"], sort_keys=True) for r in solved.values() if "solver" in r}
@@ -1259,7 +1366,8 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
                              unsolved_u=u_unsolved,
                              unsolved_r=typed_at["unsolved_points"] if typed_at else 0,
                              fallbacks=typed_at["fallbacks"] if typed_at else None,
-                             incomplete=incomplete(*start_rows, typed_name)),
+                             incomplete=incomplete(*start_rows, typed_name),
+                             repaired=len(typed_spec.members) if typed_spec else 0),
             "item_6": item_6(alarm_sets[start_spec.name][gated],
                              alarm_sets[typed_spec.name][gated]
                              if typed_spec is not None else None,
@@ -1344,6 +1452,7 @@ def settings(solver: Optional[Dict[str, Any]], provenance: Mapping[str, Any],
 def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
              tau: Optional[Mapping[int, float]], provenance: Mapping[str, Any],
              summary: Optional[Mapping[str, Any]] = None, ring_c: Optional[float] = None,
+             plan_samples: Optional[Mapping[str, int]] = None,
              ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS,
              log: Callable[[str], object] = print) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     clock = time.monotonic()
@@ -1357,6 +1466,8 @@ def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
     candidates = list(sets.candidates)
     all_streams = t9c.streams(workers)
     stage("data (20 streams)")
+    if summary is not None:          # before the grid and the solve
+        check_sets_against_summary(sets, summary, plan_samples)
     grids = grid(candidates, all_streams, ds, ns, workers)
     check_repaired_explain_everything(sets, grids)
     stage(f"grid ({len(candidates)} candidates x {len(ds)} streams x {len(ns)} N)")
@@ -1382,7 +1493,7 @@ def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
     prov = dict(provenance, t8_reference={
         "file": provenance_file(t8_file), "sha256": t8_learning.sha256(t8_file.read_bytes())})
     out = document(sets, grids, models, solved, F, B, tau=tau, provenance=prov,
-                   summary=summary, ring_c=ring_c, ds=ds, ns=ns)
+                   summary=summary, ring_c=ring_c, plan_samples=plan_samples, ds=ds, ns=ns)
     stage("statistics")
     return out
 
@@ -1523,25 +1634,40 @@ def main(argv: Optional[Sequence[str]] = None, out: Callable[[str], object] = pr
     from tests import t10_repair as h
     root = pathlib.Path(args.replies).resolve() if args.replies else h.REPLIES
     workdir = pathlib.Path(args.regenerate).resolve()
-    alarm_path = pathlib.Path(args.alarm)
-    tau_values, ring_c, alarm_sha = load_alarm(alarm_path)    # its rules, TAU and C recomputed
+    target = pathlib.Path(args.out).resolve() if args.out else workdir
+    doc = regenerate(args.run, root, workdir, target, pathlib.Path(args.alarm), args.julia,
+                     args.workers, log)
+    for line in report(doc):
+        out(line)
+    return 0
+
+
+def regenerate(run: str, root: pathlib.Path, workdir: pathlib.Path, target: pathlib.Path,
+               alarm_path: pathlib.Path, julia: str, workers: int,
+               log: Callable[[str], object]) -> Dict[str, Any]:
+    """`--regenerate`: the alarm file checked (its rules, TAU and C recomputed, tied to T9's
+    current result file), the run's sets from its replayed summary, the grid, the documents
+    written. Refuses (SystemExit) before reading the run when the alarm file does not check."""
+    from tests import t10_repair as h
+    try:
+        tau_values, ring_c, alarm_sha = load_alarm(alarm_path)
+    except ValueError as e:
+        raise SystemExit(str(e))
     check_alarm_source(alarm_path)
-    sets, summary, repair_sha = run_sets(args.run, root)
+    sets, summary, repair_sha = run_sets(run, root)
     workdir.mkdir(parents=True, exist_ok=True)
     t9_path = t9_file()
-    provenance = {"run": args.run,
-                  "repair": {"file": provenance_file(h.summary_path(args.run, root)),
+    provenance = {"run": run,
+                  "repair": {"file": provenance_file(h.summary_path(run, root)),
                              "sha256": repair_sha},
                   "alarm_t9": {"file": provenance_file(alarm_path), "sha256": alarm_sha},
                   "t9_reference": {"file": provenance_file(t9_path),
                                    "sha256": t8_learning.sha256(t9_path.read_bytes())}}
-    doc, windows_doc = evaluate(sets, workdir, args.julia, args.workers, tau=tau_values,
-                                provenance=provenance, summary=summary, ring_c=ring_c, log=log)
-    target = pathlib.Path(args.out).resolve() if args.out else workdir
+    doc, windows_doc = evaluate(sets, workdir, julia, workers, tau=tau_values,
+                                provenance=provenance, summary=summary, ring_c=ring_c,
+                                plan_samples=plan_samples_of(h.plan_of(run)), log=log)
     write_results(doc, windows_doc, workdir, target)
-    for line in report(doc):
-        out(line)
-    return 0
+    return doc
 
 
 if __name__ == "__main__":

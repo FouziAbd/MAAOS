@@ -25,7 +25,6 @@ without it.
 """
 from __future__ import annotations
 
-import dataclasses
 import hashlib
 import json
 import os
@@ -34,7 +33,7 @@ import statistics
 import tempfile
 import unittest
 from fractions import Fraction
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 from tests import t8_data, t8_learning
@@ -166,6 +165,18 @@ class TestTimeToAlarm(unittest.TestCase):
         self.assertEqual((unknown["share"], unknown["ring"]), (None, None))
         self.assertEqual(tc.ringing([], windows, 2.0)["share"], None)
 
+    def test_twenty_distinct_ringing_times(self):
+        """Runs ringing at t = 10, 20, ..., 200 (one each): the median is 105 and the 90th
+        percentile the 18th time, 180 (the 95th would be 190)."""
+        c = 2.0
+        runs = [[1.0 - c / (t - 5) ** 0.5] * 20 for t in tc.STEPS]   # gap g: rings at t
+        windows = {"a": {"value_b0": 1.0, "runs": runs[:10]},
+                   "b": {"value_b0": 1.0, "runs": runs[10:]}}
+        self.assertEqual([tc.first_ring(1.0, r, c) for r in runs], list(tc.STEPS))
+        out = tc.ringing(["a", "b"], windows, c)
+        self.assertEqual((out["runs"], out["ring"], out["share"]), (20, 20, 1.0))
+        self.assertEqual((out["median"], out["p90"]), (105, 180))
+
 
 # ── U, R and the curves ─────────────────────────────────────────────────────────────────────
 class TestCurves(unittest.TestCase):
@@ -274,9 +285,9 @@ class TestGateItems(unittest.TestCase):
         self.assertFalse(tc.item_4(None)["passes"])
 
     def test_item_5(self):
-        def item(rf, ru, uu=0, ur=0, incomplete=()):
+        def item(rf, ru, uu=0, ur=0, incomplete=(), repaired=12):
             return tc.item_5(rf, ru, unsolved_u=uu, unsolved_r=ur, fallbacks=0,
-                             incomplete=incomplete)
+                             incomplete=incomplete, repaired=repaired)
         self.assertTrue(item(-0.04, 0.31)["passes"])
         self.assertFalse(item(-0.05, 0.31)["passes"])
         self.assertFalse(item(-0.04, 0.30)["passes"])
@@ -286,7 +297,11 @@ class TestGateItems(unittest.TestCase):
         self.assertEqual(item(0.0, 0.5, uu=1, ur=2)["reasons"], ["3 points not solved"])
         self.assertFalse(item(0.0, 0.5, incomplete=["s/typed"])["passes"])
         self.assertEqual(tc.item_5(0.0, 0.5, unsolved_u=0, unsolved_r=0, fallbacks=4,
-                                   incomplete=())["fallbacks"], 4)
+                                   incomplete=(), repaired=1)["fallbacks"], 4)
+        # No repaired model: R is T8's tabular return everywhere, and the item does not pass.
+        empty = item(0.0, 0.5, repaired=0)
+        self.assertFalse(empty["passes"])
+        self.assertEqual(empty["reasons"], ["no repaired model"])
 
     def test_item_6(self):
         def share(x, unsolved=0):
@@ -306,11 +321,11 @@ class TestGateItems(unittest.TestCase):
         self.assertFalse(tc.item_6(share(0.9), None, incomplete=())["passes"])
 
     def test_item_7(self):
-        good = {"audit": {"passes": True}, "evaluation": {"faults": 0}, "file": "m-a"}
-        records = {"a": good, "b": dict(good, file="m-b"),
-                   "c": {"audit": {"passes": False}, "evaluation": {"faults": 0}, "file": "m-c"},
-                   "d": dict(good, evaluation={"faults": 2}, file="m-d"),
-                   "e": {"file": "m-e", "status": "too_large"}}
+        # The record shape `solved_records` gives (T9's `_audit` plus the evaluation): no "file".
+        good = {"tables_sha256": "t", "policy_sha256": "p", "alpha_vectors": 3, "value_b0": 1.0,
+                "audit": {"passes": True}, "solver": {}, "evaluation": {"faults": 0}}
+        records = {"a": good, "b": good, "c": dict(good, audit={"passes": False}),
+                   "d": dict(good, evaluation={"faults": 2})}             # "e": not solved
         def item(keys, incomplete=()):
             return tc.item_7(keys, records, incomplete=incomplete)
         ok = item(["a", "b", "a"])
@@ -617,82 +632,104 @@ def _windows(mean: float, flagged_at: Tuple[int, ...]) -> Dict[str, List[float]]
     return out
 
 
+def _record(mean: float, value_b0: float) -> Dict[str, Any]:
+    """A solved record in the shape `solved_records` gives (no "file")."""
+    return {"tables_sha256": "t" * 64, "policy_sha256": "p" * 64, "alpha_vectors": 3,
+            "value_b0": value_b0, "audit": {"passes": True}, "solver": {"name": "fake"},
+            "evaluation": {"mean_return": mean, "outcomes": {}, "faults": 0,
+                           "discrepancies": 0},
+            "replay": {"mean_return": mean}}
+
+
 class TestWholeGate(unittest.TestCase):
-    """Gate items 2-7 wired from `document()` on hand-made parts: 20 usable start samples (one
-    candidate), the typed arm repairs 12, prose 10, public log 2 (one candidate); streams 0-2,
-    N = 20 and 100. At N = 100 the start models' windows of 50 are all flagged and those of 10
-    and 20 half (TAU 0.4, 0.3, 0.2; gaps 0.6 and 0.1 / 1.1); the repaired models' never."""
+    """Gate items 2-7 wired from `document()` on hand-made parts. 20 usable start samples:
+    1-18 and 20 wrote candidate `start` (wrong; sample 20 explains the pool but keeps a flagged
+    pair), sample 19 wrote `startok` (repaired as written). The typed arm repairs samples 1-12
+    (candidate `rep`), prose 1-10 (`rep2`), public log 1-2 (`rep3`), each with its own returns.
+    Streams 0-2, N = 20 and 100. At N = 100, with TAU 0.4 / 0.3 / 0.2: `start` is flagged in all
+    its windows of 50 and in half of those of 10 and 20 (gap 0.6, or 0.1 / 1.1); `startok`,
+    `rep2` and `rep3` never (gap 0.1); `rep` in half of its windows of 20 only."""
     DS, NS = (0, 1, 2), (20, 100)
     U = {(0, 20): 0.3, (1, 20): 0.35, (2, 20): 0.4, (0, 100): 0.50, (1, 100): 0.55,
          (2, 100): 0.45}
     R = {(0, 20): 1.0, (1, 20): 1.05, (2, 20): 1.1, (0, 100): 1.30, (1, 100): 1.32,
          (2, 100): 1.28}
+    R2 = {p: v - 0.2 for p, v in R.items()}
+    R3 = {p: v - 0.4 for p, v in R.items()}
+    OK = {p: v + 0.01 for p, v in R.items()}
     F = {(0, 20): 1.2, (1, 20): 1.2, (2, 20): 1.25, (0, 100): 1.31, (1, 100): 1.30,
          (2, 100): 1.30}
     B = {p: 1.0 for p in F}
     TAU = {10: 0.4, 20: 0.3, 50: 0.2}
     SLUG = "gemma4-31b-cloud"
+    REPAIRED = {"typed": range(1, 13), "prose": range(1, 11), "public_log": range(1, 3)}
+    ARM_CANDIDATE = {"typed": "rep", "prose": "rep2", "public_log": "rep3"}
+
+    def values(self, cid: str) -> Dict[Tuple[int, int], float]:
+        return {"start": self.U, "startok": self.OK, "rep": self.R, "rep2": self.R2,
+                "rep3": self.R3}[cid]
+
+    def u(self, d: int, n: int) -> float:
+        return statistics.fmean([self.U[(d, n)]] * 19 + [self.OK[(d, n)]])
 
     def parts(self) -> Dict[str, Any]:
         import types
         from shared.versioning import ModelVersion
+        ids = ("start", "startok", "rep", "rep2", "rep3")
+
         def candidate(cid: str) -> Any:
             domain: Any = types.SimpleNamespace(model_version=ModelVersion(0, cid))
             problem: Any = None                  # `document()` reads only the version
             return t9c.Candidate(cid, cid, domain, problem)
-        cands = (candidate("start"), candidate("rep"))
+        cands = tuple(candidate(c) for c in ids)
         info = tuple({"candidate": c.id, "document_sha256": _key(c.id), "first_sample": c.id,
                       "first_set": c.id, "evidence_key": None,
                       "true_structure": c.id == "rep", "one_shake": False} for c in cands)
-        repaired = {"typed": range(1, 13), "prose": range(1, 11), "public_log": range(1, 3)}
         sets = [tc.SetSpec(f"start:{GATED}", GATED, None, tuple(
-            tc.Member(f"{self.SLUG}-s{n:02d}", "start") for n in range(1, 21)))]
+            tc.Member(f"{self.SLUG}-s{n:02d}", "startok" if n == 19 else "start")
+            for n in range(1, 21)))]
         sets += [tc.SetSpec(f"{GATED}/{arm}", GATED, arm, tuple(
-            tc.Member(f"{self.SLUG}-s{n:02d}-{arm}", "rep") for n in repaired[arm]))
-            for arm in tc.ARMS]
+            tc.Member(f"{self.SLUG}-s{n:02d}-{arm}", self.ARM_CANDIDATE[arm])
+            for n in self.REPAIRED[arm])) for arm in tc.ARMS]
         grids: List[Dict[str, Any]] = [{"candidate": cid, "d": d, "rows": [
             {"n": n, "unexplained": 5 if cid == "start" else 0, "model": _key(cid, d, n),
-             "states": 10, "status": "ok"} for n in self.NS]}
-            for cid in ("start", "rep") for d in self.DS]
+             "states": 10, "status": "ok"} for n in self.NS]} for cid in ids for d in self.DS]
         solved = {}
         for g in grids:
             for row in g["rows"]:
-                bad = g["candidate"] == "start"
-                mean = (self.U if bad else self.R)[(g["d"], row["n"])]
-                rec: Dict[str, Any] = {
-                    "tables_sha256": "t" * 64, "policy_sha256": "p" * 64, "alpha_vectors": 3,
-                    "value_b0": mean + (0.6 if bad else 0.1), "file": t9c.model_stem(row["model"]),
-                    "audit": {"passes": True}, "solver": {"name": "fake"},
-                    "evaluation": {"mean_return": mean, "outcomes": {}, "faults": 0,
-                                   "discrepancies": 0},
-                    "replay": {"mean_return": mean}}
+                cid = g["candidate"]
+                mean = self.values(cid)[(g["d"], row["n"])]
+                rec = _record(mean, mean + (0.6 if cid == "start" else 0.1))
                 if row["n"] == 100:
-                    rec["windows"] = _windows(mean, (10, 20) if bad else ())
+                    rec["windows"] = _windows(mean, {"start": (10, 20), "rep": (20,)}.get(
+                        cid, ()))
                     rec["runs"] = [[mean] * 20 for _ in range(10)]
                 solved[row["model"]] = rec
-        start_samples = [{"sample": n, "verdict": "usable",
-                          "pool": {"unexplained": 0 if n == 20 else 7,
-                                   "flagged": [{"literal": "wedged(door)"}] if n == 20 else [],
-                                   "repaired": False}} for n in range(1, 21)]
+        start_samples = [{"sample": n, "verdict": "usable", "pool": {
+            "unexplained": 0 if n in (19, 20) else 7,
+            "flagged": [{"literal": "wedged(door)"}] if n == 20 else [],
+            "repaired": n == 19}} for n in range(1, 21)]
         rows: Dict[str, Any] = {GATED: {"complete": True, "totals": {"usable": 20},
                                         "samples": start_samples}}
         for arm in tc.ARMS:
             rows[f"{GATED}/{arm}"] = {
                 "complete": True,
-                "totals": {"repaired": len(repaired[arm]), "with_start_model": 20},
-                "samples": [{"sample": n, "repaired": n in repaired[arm], "rounds": [{}],
+                "totals": {"repaired": len(self.REPAIRED[arm]), "with_start_model": 20},
+                "samples": [{"sample": n, "repaired": n in self.REPAIRED[arm], "rounds": [{}],
                              "stop": "no_evidence"} for n in range(1, 21)]}
         summary = {"complete": True, "rows": rows, "paired": {GATED: {"comparison": {
             "typed_only": 10, "public_log_only": 0, "sign_test_p_exact": "1/1024"},
             "reason": None}}}
+        plan_samples = {name: 20 for name in rows}
         return {"sets": tc.Sets(cands, tuple(sets), info), "grids": grids, "solved": solved,
-                "summary": summary}
+                "summary": summary, "plan_samples": plan_samples}
 
     def gate(self, parts: Dict[str, Any]) -> Dict[str, Any]:
         models = tc.distinct_models(parts["grids"])
         doc, _ = tc.document(parts["sets"], parts["grids"], models, parts["solved"], self.F,
                              self.B, tau=self.TAU, provenance={}, summary=parts["summary"],
-                             ring_c=2.0, ds=self.DS, ns=self.NS)
+                             ring_c=2.0, plan_samples=parts["plan_samples"], ds=self.DS,
+                             ns=self.NS)
         return doc
 
     def items(self, doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -705,9 +742,10 @@ class TestWholeGate(unittest.TestCase):
                          {f"item_{i}": True for i in range(2, 8)})
         self.assertTrue(g["passes"])
         self.assertEqual((g["item_2"]["rejected"], g["item_2"]["not_rejected_but_flagged"]),
-                         (19, 1))
-        self.assertEqual((g["item_7"]["points"], g["item_7"]["models"]), (6, 6))
-        self.assertEqual(g["item_5"]["fallbacks"], 0)
+                         (18, 1))
+        # Item 7: the three arms' candidates (rep, rep2, rep3) x 3 streams x 2 N.
+        self.assertEqual((g["item_7"]["points"], g["item_7"]["models"]), (18, 18))
+        self.assertEqual((g["item_5"]["fallbacks"], g["item_5"]["repaired_models"]), (0, 12))
 
     def test_an_incomplete_summary_does_not_pass(self):
         parts = self.parts()
@@ -719,34 +757,45 @@ class TestWholeGate(unittest.TestCase):
 
     def test_items_2_and_5_read_the_lower_bound_at_n_100(self):
         g = self.gate(self.parts())["gate"][GATED]
-        f_u = [self.F[(d, 100)] - self.U[(d, 100)] for d in self.DS]
-        r_f = [self.R[(d, 100)] - self.F[(d, 100)] for d in self.DS]
-        r_u = [self.R[(d, 100)] - self.U[(d, 100)] for d in self.DS]
-        expected = {name: t8_learning.interval(v)["ci"]
-                    for name, v in (("f_u", f_u), ("r_f", r_f), ("r_u", r_u))}
-        self.assertEqual(g["item_2"]["lower_bound_f_minus_u"], expected["f_u"][0])
-        self.assertEqual(g["item_5"]["lower_bound_r_minus_f"], expected["r_f"][0])
-        self.assertEqual(g["item_5"]["lower_bound_r_minus_u"], expected["r_u"][0])
-        # The mutations these values exclude: the upper bound, R - F and R - U swapped, N = 20.
-        for name in expected:
-            self.assertNotEqual(expected[name][0], expected[name][1])
-        self.assertNotEqual(expected["r_f"][0], expected["r_u"][0])
-        at_20 = {name: t8_learning.interval(
-            [a[(d, 20)] - b[(d, 20)] for d in self.DS])["ci"][0]
-            for name, (a, b) in (("f_u", (self.F, self.U)), ("r_f", (self.R, self.F)),
-                                 ("r_u", (self.R, self.U)))}
-        for name in expected:
-            self.assertNotEqual(expected[name][0], at_20[name])
 
-    def test_item_6_reads_the_windows_of_50(self):
+        def lower(values: List[float], end: int = 0) -> float:
+            return t8_learning.interval(values)["ci"][end]
+        f_u = [self.F[(d, 100)] - self.u(d, 100) for d in self.DS]
+        r_f = [self.R[(d, 100)] - self.F[(d, 100)] for d in self.DS]
+        r_u = [self.R[(d, 100)] - self.u(d, 100) for d in self.DS]
+        self.assertEqual(g["item_2"]["lower_bound_f_minus_u"], lower(f_u))
+        self.assertEqual(g["item_5"]["lower_bound_r_minus_f"], lower(r_f))
+        self.assertEqual(g["item_5"]["lower_bound_r_minus_u"], lower(r_u))
+        # The mutations these values exclude: the upper bound, R - F and R - U swapped, N = 20,
+        # and another arm's R (prose: rep2).
+        for v in (f_u, r_f, r_u):
+            self.assertNotEqual(lower(v), lower(v, 1))
+        self.assertNotEqual(lower(r_f), lower(r_u))
+        self.assertNotEqual(lower(r_f), lower([self.R[(d, 20)] - self.F[(d, 20)]
+                                               for d in self.DS]))
+        self.assertNotEqual(lower(f_u), lower([self.F[(d, 20)] - self.u(d, 20)
+                                               for d in self.DS]))
+        self.assertNotEqual(lower(r_f), lower([self.R2[(d, 100)] - self.F[(d, 100)]
+                                               for d in self.DS]))
+
+    def test_item_6_reads_the_windows_of_50_of_all_usable_start_models(self):
         doc = self.gate(self.parts())
-        shares = {w: doc["alarm"]["sets"][f"start:{GATED}"][w]["share"]
-                  for w in ("10", "20", "50")}
-        self.assertEqual(shares, {"10": 0.5, "20": 0.5, "50": 1.0})
+        alarm = doc["alarm"]["sets"]
+        # Start: `start` (19 members) flagged in all windows of 50, half of those of 10 and 20;
+        # `startok` (1 member) never.
+        self.assertEqual({w: alarm[f"start:{GATED}"][w]["share"] for w in ("10", "20", "50")},
+                         {"10": 0.475, "20": 0.475, "50": 0.95})
+        # Typed: flagged in half of its windows of 20 only.
+        self.assertEqual({w: alarm[f"{GATED}/typed"][w]["share"] for w in ("10", "20", "50")},
+                         {"10": 0.0, "20": 0.5, "50": 0.0})
         item = doc["gate"][GATED]["item_6"]
         self.assertEqual((item["window"], item["detection"], item["false_alarms"]),
-                         (50, 1.0, 0.0))
-        self.assertTrue(item["passes"])               # 0.5 at W = 10 or 20 would not pass
+                         (50, 0.95, 0.0))
+        # Not repaired as written: sample 19 left out, the 19 `start` members remain.
+        self.assertEqual(item["detection_not_repaired_as_written"], 1.0)
+        self.assertEqual(doc["alarm"]["start_models_not_repaired_as_written"]
+                         [f"start:{GATED}"]["50"]["points"], 19 * len(self.DS))
+        self.assertTrue(item["passes"])
 
     def test_an_unsolved_member_fails_the_items_that_read_it(self):
         parts = self.parts()
@@ -754,7 +803,7 @@ class TestWholeGate(unittest.TestCase):
         g = self.gate(parts)["gate"][GATED]
         for item in ("item_2", "item_5", "item_6"):
             self.assertFalse(g[item]["passes"], item)
-            self.assertIn("20 points not solved", g[item]["reasons"], item)   # 20 members
+            self.assertIn("19 points not solved", g[item]["reasons"], item)   # 19 members
         self.assertTrue(g["item_7"]["passes"])                                # not repaired
         parts = self.parts()
         del parts["solved"][_key("rep", 2, 20)]        # a repaired model, N = 20
@@ -764,44 +813,67 @@ class TestWholeGate(unittest.TestCase):
         self.assertEqual(g["item_7"]["unsolved_points"], 1)
 
     def test_an_incomplete_row_fails_the_items_that_read_it(self):
-        parts = self.parts()
-        parts["summary"]["rows"][f"{GATED}/typed"]["complete"] = False
-        g = self.gate(parts)["gate"][GATED]
-        self.assertEqual({k: g[k]["passes"] for k in ("item_2", "item_3", "item_5", "item_6",
-                                                       "item_7")},
+        def passes(row: str) -> Dict[str, bool]:
+            parts = self.parts()
+            parts["summary"]["rows"][row]["complete"] = False
+            g = self.gate(parts)["gate"][GATED]
+            return {k: g[k]["passes"] for k in ("item_2", "item_3", "item_5", "item_6",
+                                                 "item_7")}
+        self.assertEqual(passes(GATED), {"item_2": False, "item_3": True, "item_5": False,
+                                         "item_6": False, "item_7": True})
+        self.assertEqual(passes(f"{GATED}/typed"),
                          {"item_2": True, "item_3": False, "item_5": False, "item_6": False,
                           "item_7": False})
-        parts = self.parts()
-        parts["summary"]["rows"][f"{GATED}/prose"]["complete"] = False
-        g = self.gate(parts)["gate"][GATED]
-        self.assertFalse(g["item_7"]["passes"])                 # item 7 reads all three arms
-        self.assertTrue(g["item_5"]["passes"])
+        self.assertEqual(passes(f"{GATED}/prose"),        # item 7 reads all three arms
+                         {"item_2": True, "item_3": True, "item_5": True, "item_6": True,
+                          "item_7": False})
 
-    def test_item_7_reads_all_three_arms(self):
+    def test_item_7_fails_on_a_failed_audit_and_names_the_model(self):
         parts = self.parts()
-        # The prose arm's only model fails the audit: item 7 fails although typed is clean.
-        sets = parts["sets"]
-        spec = {s.name: s for s in sets.sets}
-        prose = tc.SetSpec(f"{GATED}/prose", GATED, "prose",
-                           (tc.Member(f"{self.SLUG}-s01-prose", "odd"),))
-        cands = sets.candidates + (dataclasses.replace(sets.candidates[1], id="odd"),)
-        info = sets.info + (dict(sets.info[1], candidate="odd"),)
-        parts["sets"] = tc.Sets(cands, tuple(prose if s.name == prose.name else s
-                                             for s in spec.values()), info)
-        for d in self.DS:
-            rows = []
-            for n in self.NS:
-                key = _key("odd", d, n)
-                rows.append({"n": n, "unexplained": 0, "model": key, "states": 10,
-                             "status": "ok"})
-                parts["solved"][key] = dict(parts["solved"][_key("rep", d, n)],
-                                            file=t9c.model_stem(key),
-                                            audit={"passes": n != 100 or d != 0})
-            parts["grids"].append({"candidate": "odd", "d": d, "rows": rows})
+        key = _key("rep2", 0, 100)                       # the prose arm's model
+        parts["solved"][key] = dict(parts["solved"][key], audit={"passes": False})
         g = self.gate(parts)["gate"][GATED]
         self.assertFalse(g["item_7"]["passes"])
-        self.assertEqual(g["item_7"]["audits_failed"], [t9c.model_stem(_key("odd", 0, 100))])
-        self.assertEqual((g["item_7"]["points"], g["item_7"]["models"]), (12, 12))
+        self.assertEqual(g["item_7"]["audits_failed"], [t9c.model_stem(key)])
+        self.assertTrue(g["item_5"]["passes"])             # typed is clean
+
+    def test_item_5_needs_a_repaired_model(self):
+        parts = self.parts()
+        sets = parts["sets"]
+        parts["sets"] = tc.Sets(sets.candidates, tuple(
+            tc.SetSpec(s.name, s.start, s.arm, ()) if s.arm == "typed" else s
+            for s in sets.sets), sets.info)
+        for x in parts["summary"]["rows"][f"{GATED}/typed"]["samples"]:
+            x["repaired"] = False
+        g = self.gate(parts)["gate"][GATED]
+        self.assertFalse(g["item_5"]["passes"])
+        self.assertIn("no repaired model", g["item_5"]["reasons"])
+        self.assertEqual(g["item_5"]["fallbacks"], 3)    # R is B on the three streams
+
+    def test_the_sets_must_match_the_summary_and_the_plan(self):
+        def fault(change: Any) -> str:
+            parts = self.parts()
+            change(parts)
+            with self.assertRaises(tc.HarnessFault) as caught:
+                self.gate(parts)
+            return str(caught.exception)
+
+        def cut(name: str) -> Any:
+            def change(parts: Dict[str, Any]) -> None:
+                sets = parts["sets"]
+                parts["sets"] = tc.Sets(sets.candidates, tuple(
+                    tc.SetSpec(s.name, s.start, s.arm, s.members[:1]) if s.name == name else s
+                    for s in sets.sets), sets.info)
+            return change
+
+        def rows_cut(parts: Dict[str, Any]) -> None:
+            for arm in tc.ARMS:
+                row = parts["summary"]["rows"][f"{GATED}/{arm}"]
+                row["samples"] = row["samples"][:12]
+        self.assertIn(f"start:{GATED}", fault(cut(f"start:{GATED}")))
+        self.assertIn(f"{GATED}/typed", fault(cut(f"{GATED}/typed")))
+        text = fault(rows_cut)
+        self.assertIn("12 samples, the plan has 20", text)
 
 
 def alarm_parts(c_gap: float = 0.3) -> Tuple[List[Tuple[str, int, str]], Dict[str, Any]]:
@@ -819,35 +891,104 @@ def alarm_parts(c_gap: float = 0.3) -> Tuple[List[Tuple[str, int, str]], Dict[st
     return points, solved
 
 
-def alarm_doc(source_sha: str = "0" * 64) -> Dict[str, Any]:
-    points, solved = alarm_parts()
-    return tc.alarm_document("t9.json", source_sha, points, solved)
+def fake_t9(points: List[Tuple[str, int, str]], solved: Dict[str, Any],
+            tables: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """A T9 result file whose consistent gated candidate g-s01 gives `points` (g-s02 is not
+    consistent), with the models' policy, value_b0 and mean return."""
+    return {"candidates": [{"candidate": "g-s01", "set": GATED, "pool": {"consistent": True}},
+                           {"candidate": "g-s02", "set": GATED,
+                            "pool": {"consistent": False}}],
+            "index": [{"candidate": c, "d": d, "n": 100, "model": k} for c, d, k in points]
+            + [{"candidate": "g-s02", "d": 0, "n": 100, "model": _key("x")}],
+            "models": [{"key": k, "status": "ok",
+                        "tables_sha256": (tables or {}).get(k, "t"),
+                        "policy_sha256": solved[k]["policy_sha256"],
+                        "value_b0": solved[k]["value_b0"], "alpha_vectors": 3,
+                        "evaluation": {"mean_return": solved[k]["evaluation"]["mean_return"]}}
+                       for k in dict.fromkeys(k for _, _, k in points)]}
+
+
+class FakeAlarm:
+    """A fake T9 file and the alarm document computed from it, written in a directory."""
+
+    def __init__(self, directory: pathlib.Path) -> None:
+        self.points, self.solved = alarm_parts()
+        self.t9 = directory / "t9.json"
+        self.t9.write_text(json.dumps(fake_t9(self.points, self.solved)), encoding="utf-8")
+        self.doc = tc.alarm_document("t9.json", t8_learning.sha256(self.t9.read_bytes()),
+                                     self.points, self.solved)
+        self.path = directory / tc.ALARM_T9_FILE
+        self.write(self.doc)
+
+    def write(self, doc: Dict[str, Any]) -> None:
+        self.path.write_text(tc.dumps(doc), encoding="utf-8")
+
+
+def recomputed(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """TAU, C and the counts of an alarm document recomputed from its points and models."""
+    windows = {m["key"]: m for m in doc["models"]}
+    keys = [p["model"] for p in doc["points"]]
+    for w in tc.WINDOW_SIZES:
+        values, _ = tc.point_gaps(keys, windows, w)
+        doc["tau"][str(w)] = tc.tau(values)
+        doc["counts"]["windows"][str(w)] = len(values)
+    doc["ring"]["C"], doc["counts"]["runs"] = tc.ring_threshold(keys, windows)
+    doc["counts"]["points"], doc["counts"]["models"] = len(keys), len(windows)
+    return doc
+
+
+COMMITTED_ALARM = tc.RESULTS / tc.ALARM_T9_FILE
 
 
 class TestAlarmFile(unittest.TestCase):
-    def test_the_document_and_its_checks(self):
-        doc = alarm_doc()
-        self.assertEqual(doc["counts"], {"points": 2, "models": 2,
-                                         "windows": {"10": 400, "20": 200, "50": 80},
-                                         "runs": 20})
-        self.assertEqual(doc["source"]["evaluation_version"],
-                         "coopgrid-wedge-po-t9-m-{key[:16]}.r1 (tests.t9_curves.model_version, "
-                         "as T9 evaluated them)")
+    def test_the_committed_file_loads_through_every_check(self):
+        """docs/thesis/results/t10/alarm_t9.json (ADR T10, Amendment 4) against T9's committed
+        result file."""
+        taus, c, sha = tc.load_alarm(COMMITTED_ALARM)
+        self.assertEqual(taus[50], 0.24214649577350533)
+        self.assertEqual(c, 2.927468005052886)
+        self.assertEqual((taus[10], taus[20]), (0.42202585126057746, 0.3419493035424004))
+        self.assertEqual(sha, t8_learning.sha256(COMMITTED_ALARM.read_bytes()))
+        tc.check_alarm_source(COMMITTED_ALARM)
+
+    def test_a_reduced_self_consistent_file_is_refused(self):
+        doc = json.loads(COMMITTED_ALARM.read_text(encoding="utf-8"))
+        doc["points"] = doc["points"][:20]
+        kept = {p["model"] for p in doc["points"]}
+        doc["models"] = [m for m in doc["models"] if m["key"] in kept]
+        recomputed(doc)
         with tempfile.TemporaryDirectory() as tmp:
             path = pathlib.Path(tmp) / tc.ALARM_T9_FILE
             path.write_text(tc.dumps(doc), encoding="utf-8")
-            taus, c, sha = tc.load_alarm(path)
+            with self.assertRaises(ValueError) as caught:
+                tc.load_alarm(path)
+        text = str(caught.exception)
+        self.assertIn("points: 20 stored, T9's file gives 220", text)
+        self.assertIn("models: not the distinct models", text)
+        self.assertNotIn("tau.", text)                   # it is self-consistent
+
+    def test_the_document_and_its_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeAlarm(pathlib.Path(tmp))
+            doc = fake.doc
+            self.assertEqual(doc["counts"], {"points": 2, "models": 2,
+                                             "windows": {"10": 400, "20": 200, "50": 80},
+                                             "runs": 20})
+            self.assertEqual(doc["source"]["evaluation_version"],
+                             "coopgrid-wedge-po-t9-m-{key[:16]}.r1 (tests.t9_curves."
+                             "model_version, as T9 evaluated them)")
+            taus, c, sha = tc.load_alarm(fake.path, fake.t9)
             self.assertEqual(taus, {int(w): v for w, v in doc["tau"].items()})
             self.assertEqual(c, doc["ring"]["C"])
-            self.assertEqual(sha, t8_learning.sha256(path.read_bytes()))
-            self.assertEqual(tc.load_tau(path), (taus, sha))
+            self.assertEqual(sha, t8_learning.sha256(fake.path.read_bytes()))
+            self.assertEqual(tc.load_tau(fake.path, fake.t9), (taus, sha))
 
-            def broken(change: Any) -> str:
+            def broken(change: Any, recompute: bool = False) -> str:
                 d = json.loads(tc.dumps(doc))
                 change(d)
-                path.write_text(tc.dumps(d), encoding="utf-8")
+                fake.write(recomputed(d) if recompute else d)
                 with self.assertRaises(ValueError) as caught:
-                    tc.load_alarm(path)
+                    tc.load_alarm(fake.path, fake.t9)
                 return str(caught.exception)
             self.assertIn("tau.20", broken(lambda d: d["tau"].update({"20": 0.31})))
             self.assertIn("ring.C", broken(lambda d: d["ring"].update(C=d["ring"]["C"] + 1)))
@@ -856,26 +997,39 @@ class TestAlarmFile(unittest.TestCase):
             self.assertIn("rule", broken(lambda d: d.update(rule="another")))
             self.assertIn("ring.runs", broken(lambda d: d["ring"].update(runs=5)))
             self.assertIn("counts", broken(lambda d: d["counts"].update(points=3)))
-            self.assertIn("unreadable", broken(lambda d: d["models"][0]["windows"]["50"]
-                                               .__setitem__(0, 9.0)))      # mean != return
             self.assertIn("not an alarm_t9 file", broken(lambda d: d.update(format="other")))
+            # Against T9's file, even when TAU, C and the counts are recomputed.
+            self.assertIn("source.sha256", broken(
+                lambda d: d["source"].update(sha256="0" * 64), True))
+            self.assertIn("source.n", broken(lambda d: d["source"].update(n=50), True))
+            self.assertIn("source.run", broken(lambda d: d["source"].update(run="pilot"), True))
+            self.assertIn("evaluation_seeds", broken(
+                lambda d: d.update(evaluation_seeds=[0, 999]), True))
+            self.assertIn("policy_sha256", broken(
+                lambda d: d["models"][0].update(policy_sha256="x"), True))
+            self.assertIn("value_b0", broken(lambda d: d["models"][0].update(
+                value_b0=d["models"][0]["value_b0"] + 0.5), True))
+            self.assertIn("windows are not 2000 seeds", broken(
+                lambda d: d["models"][0]["windows"].update(
+                    {"50": d["models"][0]["windows"]["50"] * 2}), True))
+            self.assertIn("runs are not 10 x 20", broken(
+                lambda d: d["models"][0].update(runs=d["models"][0]["runs"][:5] * 2
+                                                + [d["models"][0]["runs"][0][:19]])))
+
+            # A run's full-length mean changed and C recomputed: only `check_run_means` sees it
+            # (the maximum of s_t of that run is at t = 10, t = 200 does not move C).
+            def run_mean(d: Dict[str, Any]) -> None:
+                d["models"][0]["runs"][1][-1] += 0.05
+            self.assertIn("runs average", broken(run_mean, True))
+            # A window mean changed: the window means no longer average the mean return.
+            self.assertIn("window means", broken(
+                lambda d: d["models"][0]["windows"]["50"].__setitem__(0, 9.0), True))
 
     def test_alarm_t9_offline(self):
         """`alarm_t9` with the fits and tables, the solve and the evaluation injected."""
         points, solved = alarm_parts()
         tables = {k: f"t{i}" for i, (_, _, k) in enumerate(points)}
-        t9doc = {"candidates": [{"candidate": "g-s01", "set": GATED,
-                                 "pool": {"consistent": True}},
-                                {"candidate": "g-s02", "set": GATED,
-                                 "pool": {"consistent": False}}],
-                 "index": [{"candidate": c, "d": d, "n": 100, "model": k}
-                           for c, d, k in points]
-                 + [{"candidate": "g-s02", "d": 0, "n": 100, "model": _key("x")}],
-                 "models": [{"key": k, "status": "ok", "tables_sha256": tables[k],
-                             "policy_sha256": solved[k]["policy_sha256"],
-                             "value_b0": solved[k]["value_b0"], "alpha_vectors": 3,
-                             "evaluation": {"mean_return": solved[k]["evaluation"]
-                                            ["mean_return"]}} for _, _, k in points]}
+        t9doc = fake_t9(points, solved, tables)
 
         def run(theirs: Dict[str, Any], mine: Dict[str, Any], tables_: Dict[str, str]) -> Any:
             with tempfile.TemporaryDirectory() as tmp:
@@ -883,56 +1037,142 @@ class TestAlarmFile(unittest.TestCase):
                 t9.write_text(json.dumps(theirs), encoding="utf-8")
                 with mock.patch.object(tc, "alarm_tables", return_value=tables_), \
                         mock.patch.object(t9c, "solve") as solve, \
-                        mock.patch.object(tc, "solved_records", return_value=mine):
+                        mock.patch.object(tc, "solved_records", return_value=mine) as rec:
                     try:
-                        return tc.alarm_t9(pathlib.Path(tmp) / "w", "J", 1, log=lambda s: None,
-                                           t9_path=t9), solve.call_count
+                        doc = tc.alarm_t9(pathlib.Path(tmp) / "w", "J", 1, log=lambda s: None,
+                                          t9_path=t9)
                     except RuntimeError as e:
-                        return e, solve.call_count
+                        return e, solve.call_count, rec
+                    # Its own output loads against its own T9 file.
+                    path = pathlib.Path(tmp) / tc.ALARM_T9_FILE
+                    path.write_text(tc.dumps(doc), encoding="utf-8")
+                    tc.load_alarm(path, t9)
+                    return doc, solve.call_count, rec
 
-        doc, solves = run(t9doc, solved, tables)
+        doc, solves, rec = run(t9doc, solved, tables)
         self.assertEqual(solves, 1)
+        # T9's models are evaluated under T9's own version (`t9_curves.model_version`).
+        label = rec.call_args.args[2]
+        k0 = points[0][2]
+        self.assertEqual(label(k0), t9c.model_version(k0))
+        self.assertNotEqual(label(k0), tc.evaluation_version(k0))
         self.assertEqual(doc["source"]["sha256"],
                          t8_learning.sha256(json.dumps(t9doc).encode("utf-8")))
-        self.assertTrue(doc["source"]["file"].endswith("/t9.json"))       # outside the repo
-        self.assertEqual(doc["tau"], alarm_doc()["tau"])
-        self.assertEqual(doc["ring"]["C"], alarm_doc()["ring"]["C"])
+        self.assertEqual(doc["source"]["file"], "t9.json")     # outside the repo: the name
         self.assertEqual(doc["points"], [{"candidate": c, "d": d, "model": k}
                                          for c, d, k in points])
-        k0 = points[0][2]
         # Each mismatch raises; a tables mismatch before the solve.
-        error, solves = run(t9doc, solved, dict(tables, **{k0: "other"}))
+        error, solves, _ = run(t9doc, solved, dict(tables, **{k0: "other"}))
         self.assertIsInstance(error, RuntimeError)
         self.assertIn("tables files differ", str(error))
         self.assertEqual(solves, 0)
         for field, value in (("policy_sha256", "other"), ("value_b0", 9.0),
                              ("alpha_vectors", 4)):
             mine = dict(solved, **{k0: dict(solved[k0], **{field: value})})
-            error, _ = run(t9doc, mine, tables)
+            error, _, _ = run(t9doc, mine, tables)
             self.assertIsInstance(error, RuntimeError, field)
             self.assertIn(field, str(error))
         mine = dict(solved, **{k0: dict(solved[k0], evaluation={"mean_return": 1.5,
                                                                 "faults": 0})})
-        error, _ = run(t9doc, mine, tables)
+        error, _, _ = run(t9doc, mine, tables)
         self.assertIsInstance(error, RuntimeError)
         self.assertIn("mean_return", str(error))
         self.assertIn("window means", str(error))       # the windows average 1.0, not 1.5
 
 
+class TestSolvedRecords(unittest.TestCase):
+    """`solved_records` with T9's audit and the evaluation injected through `_map`: its own
+    post-processing (the version passed, the window and run means checked) runs."""
+
+    def run_it(self, windows: Dict[str, List[float]], runs: List[List[float]]) -> Any:
+        keys = [_key("a"), _key("b")]
+        tasks: List[Any] = []
+
+        def fake_map(fn: Any, items: List[Any], workers: int) -> List[Any]:
+            if fn is t9c._audit:
+                return [{"policy_sha256": "p", "audit": {"passes": True}} for _ in items]
+            tasks.extend(items)
+            return [{"evaluation": {"mean_return": 1.0, "faults": 0}, "windows": windows,
+                     "runs": runs} for _ in items]
+        with mock.patch.object(t8_learning, "_map", side_effect=fake_map):
+            out = tc.solved_records(keys, pathlib.Path("/nowhere"), tc.evaluation_version,
+                                    keys, [], 1, lambda s: None)
+        return out, tasks, keys
+
+    def test_the_version_and_the_checks(self):
+        good_runs = [[1.0] * 20 for _ in range(10)]
+        out, tasks, keys = self.run_it(_windows(1.0, (20,)), good_runs)
+        self.assertEqual(sorted(out), sorted(keys))
+        self.assertEqual([t[2] for t in tasks], [tc.evaluation_version(k) for k in keys])
+        bad = _windows(1.0, ())
+        bad["50"][0] = 2.0
+        with self.assertRaises(RuntimeError):
+            self.run_it(bad, good_runs)
+        with self.assertRaises(RuntimeError):
+            self.run_it(_windows(1.0, ()), [[1.0] * 19 + [1.5] for _ in range(10)])
+
+    def test_the_evaluation_version_is_pinned(self):
+        key = _key("m")
+        self.assertEqual(str(tc.evaluation_version(key)),
+                         f"coopgrid-wedge-po-t10-m-{key[:16]}.r1")
+        self.assertEqual(tc.EVALUATION_VERSION.replace("<first 16 hex of the model key>",
+                                                       key[:16]),
+                         str(tc.evaluation_version(key)))
+        self.assertEqual(tc.T9_EVALUATION_VERSION.replace("{key[:16]}", key[:16]),
+                         str(t9c.model_version(key)))
+
+
+class TestRegenerateWiring(unittest.TestCase):
+    """`--regenerate` offline: the committed alarm file checked and passed on (TAU and C), the
+    plan's sample counts, the provenance; the run, the grid and the writing injected."""
+
+    def test_the_wiring(self):
+        from tests import test_t10_harness as mini
+        captured: Dict[str, Any] = {}
+
+        def fake_evaluate(sets: Any, workdir: Any, julia: Any, workers: Any,
+                          **kwargs: Any) -> Any:
+            captured.update(kwargs, julia=julia, workers=workers)
+            return {"doc": 1}, {"windows": 1}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            with mock.patch.object(tc, "run_sets", return_value=("SETS", {"s": 1}, "r" * 64)), \
+                    mock.patch.object(tc, "evaluate", side_effect=fake_evaluate), \
+                    mock.patch.object(tc, "write_results") as write, \
+                    mock.patch.object(h, "plan_of", lambda run: mini.PLAN):
+                doc = tc.regenerate("mini", root, root / "w", root / "o", COMMITTED_ALARM, "J",
+                                    3, lambda s: None)
+        taus, c, sha = tc.load_alarm(COMMITTED_ALARM)
+        self.assertEqual(doc, {"doc": 1})
+        self.assertEqual(captured["tau"], taus)
+        self.assertEqual(captured["ring_c"], c)
+        self.assertEqual(captured["summary"], {"s": 1})
+        self.assertEqual(captured["plan_samples"], tc.plan_samples_of(mini.PLAN))
+        self.assertEqual((captured["julia"], captured["workers"]), ("J", 3))
+        prov = captured["provenance"]
+        self.assertEqual(prov["alarm_t9"], {"file": "docs/thesis/results/t10/alarm_t9.json",
+                                            "sha256": sha})
+        self.assertEqual(prov["t9_reference"]["file"],
+                         "docs/thesis/results/t9/generation_curves.json")
+        self.assertEqual(prov["repair"], {"file": "repair.json", "sha256": "r" * 64})
+        self.assertEqual(write.call_args.args[:2], ({"doc": 1}, {"windows": 1}))
+
+
 class TestCommandLine(unittest.TestCase):
     def test_alarm_t9_writes_its_file_where_asked(self):
-        fake = alarm_doc()
         with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeAlarm(pathlib.Path(tmp))
             work, out = pathlib.Path(tmp) / "w", pathlib.Path(tmp) / "o"
             lines: List[str] = []
-            with mock.patch.object(tc, "alarm_t9", return_value=fake) as called:
+            with mock.patch.object(tc, "alarm_t9", return_value=fake.doc) as called:
                 self.assertEqual(tc.main(["--alarm-t9", str(work), "--out", str(out),
                                           "--julia", "J", "--workers", "3"],
                                          out=lines.append), 0)
             self.assertEqual(called.call_args.args[1:3], ("J", 3))
             path = out / tc.ALARM_T9_FILE
-            self.assertEqual(path.read_text(encoding="utf-8"), tc.dumps(fake))
-            self.assertEqual(tc.load_tau(path)[0], {int(w): v for w, v in fake["tau"].items()})
+            self.assertEqual(path.read_text(encoding="utf-8"), tc.dumps(fake.doc))
+            self.assertEqual(tc.load_tau(path, fake.t9)[0],
+                             {int(w): v for w, v in fake.doc["tau"].items()})
             self.assertFalse((work / tc.ALARM_T9_FILE).exists())
 
     def test_regenerate_needs_a_run(self):
@@ -941,23 +1181,18 @@ class TestCommandLine(unittest.TestCase):
 
     def test_the_alarm_file_must_come_from_the_current_t9_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            t9 = pathlib.Path(tmp) / "t9.json"
-            t9.write_bytes(b'{"t9": 1}')
-            alarm = pathlib.Path(tmp) / tc.ALARM_T9_FILE
-
-            def write(sha: str) -> None:
-                alarm.write_text(tc.dumps(alarm_doc(sha)), encoding="utf-8")
-            write(hashlib.sha256(b'{"t9": 1}').hexdigest())
-            self.assertIsNone(tc.check_alarm_source(alarm, t9))
-            write("0" * 64)
+            fake = FakeAlarm(pathlib.Path(tmp))
+            self.assertIsNone(tc.check_alarm_source(fake.path, fake.t9))
+            other = pathlib.Path(tmp) / "other.json"
+            other.write_bytes(fake.t9.read_bytes() + b" ")
             with self.assertRaises(SystemExit) as caught:
-                tc.check_alarm_source(alarm, t9)
+                tc.check_alarm_source(fake.path, other)
             self.assertIn("run --alarm-t9 again", str(caught.exception))
-            # --regenerate refuses before it reads the run (t9_file() is the real T9 file).
+            # --regenerate refuses before it reads the run (against the real T9 file).
             with mock.patch.object(tc, "run_sets") as run_sets:
                 with self.assertRaises(SystemExit):
                     tc.main(["--regenerate", str(pathlib.Path(tmp) / "w"), "--run", "t10x",
-                             "--alarm", str(alarm)])
+                             "--alarm", str(fake.path)])
             run_sets.assert_not_called()
             self.assertFalse((pathlib.Path(tmp) / "w").exists())
 
@@ -967,7 +1202,7 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(tc.provenance_file(tc.REPO / "docs" / ".." / "docs" / "x.json"),
                          "docs/x.json")
         self.assertEqual(tc.provenance_file(pathlib.Path("/elsewhere/alarm.json")),
-                         "/elsewhere/alarm.json")
+                         "alarm.json")                  # outside: the file name, never a path
 
     def test_write_results_refuses_other_policies(self):
         doc = {"replay": {"points": []}}
@@ -1036,8 +1271,9 @@ class TestStandInsWithJulia(unittest.TestCase):
               f"{share}, patch A+B {false}; control rings {ring['share']} (median "
               f"{ring['median']}, p90 {ring['p90']}), patch A+B rings "
               f"{tc.ringing(self.keys['patch-a-b'], self.windows['models'], c)['share']}")
-        self.assertGreater(share, tc.GATE_FALSE_ALARMS)
-        self.assertGreater(share, false)
+        # Gate item 6's thresholds on W = 50 (measured on 5 streams: control 0.92, A+B 0.0).
+        self.assertGreaterEqual(share, tc.GATE_DETECTION)
+        self.assertLessEqual(false, tc.GATE_FALSE_ALARMS)
 
 
 if __name__ == "__main__":
