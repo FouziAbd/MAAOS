@@ -1,4 +1,4 @@
-# Thesis POMDP extension — implementation record (phases T0-T9)
+# Thesis POMDP extension — implementation record (phases T0-T10)
 
 Running record of the thesis work approved on 2026-11-07. The plan is
 `docs/thesis/pomdp-plan-time-estimate.md`, the design `docs/thesis/pomdp-julia-dspy-plan.md`,
@@ -156,6 +156,52 @@ smallest N at which each stream rejects it, and its own curve; the mean at N = 1
 data check; the temperature-0 sample; gemma4:e4b (10 samples); LLM calls, tokens and seconds;
 the pilot on CoopGrid-Jam-PO.
 
+## Success criterion (gate G2, end of T10)
+
+**Main criterion.** When the description leaves the wedge out, the written models are wrong and
+cost return; from typed evidence the LLM repairs at least half of 20 of them, more than from
+the public episode log; and the repaired models, fitted on 100 episodes, perform within 0.05
+of the hand-written structure.
+
+Test domain CoopGrid-Wedge-PO with the incomplete description
+(`docs/thesis/results/t10/stimuli/description_wedge_incomplete.md`). Gated model
+gemma4:31b (Ollama cloud); K = 20 samples with T9's prompt rules and options. Data: the T8
+stage-A streams, unchanged. Evaluation: the real loop on the real backend, seeds 0-1999, paired
+with T8's points. Confidence intervals: 95% bootstrap over the 20 streams, as in G-F and G-G.
+Thresholds were fixed on 2026-12-18, before any T10 code. The forecasts beside them come from
+T9's stand-ins and from a pre-check with scratch code on the hand-written structures (ADR T10,
+decision 4); no LLM was asked.
+
+Definitions (ADR T10): a **start model** is a usable sample written from the incomplete
+description. A sample is **repaired** in an arm when, after at most 4 repair rounds, its final
+model fitted on the pool of 10,000 episodes has 0 unexplained transitions and no flagged
+(parameter, fact) pair. `U(d, N)` is the mean return of the start models fitted on the first N
+episodes of stream d, without the data check; `R_arm(d, N)` that of the arm's repaired models,
+or the tabular model's return when the arm has none. `F` and `B` are T8's true-structure fit
+and tabular model.
+
+| # | Item | Threshold | Forecast |
+|---|---|---|---|
+| 1 | The pipeline is exact and offline: the default suite replays the committed answers to the committed patches, verdicts and final models byte for byte; for one repaired model the fitted tables equal the reference evaluator on every row | equality | pass |
+| 2 | The omission is real: usable start models of 20; share of them that the pool rejects; lower CI bound of `F − U` at N = 100 | at least 16; at least 80%; above +0.30 | 19; all; about +0.56 |
+| 3 | Typed repair works: gated samples repaired in the typed arm | at least 10 of 20 | 10 to 14 |
+| 4 | Typed evidence beats the public log: samples repaired with typed evidence minus samples repaired with the public log; exact one-sided sign test on the discordant samples | at least 5; p < 0.05 | about 8 |
+| 5 | Performance is restored: at N = 100 the lower CI bound of `R_typed − F`; of `R_typed − U` | above −0.05; above +0.30 | −0.00; about +0.5 |
+| 6 | The alarm (ADR T10, decision 7), windows of 20 task episodes at N = 100: flagged share for the start models; for the repaired models | at least 80%; at most 10% | about 90%; about 5% |
+| 7 | The solver output is sound: every solved policy of a repaired model passes the T8 audit, and its evaluation episodes have 0 infrastructure faults | none | pass |
+| 8 | Reproducible offline: the default suite regenerates the fits and replays the committed policies on seeds 0-199; opt-in Julia regenerates the result file byte for byte from the committed answers, with no LLM call | equality | pass |
+| 9 | Nothing else moved: `validate-domain` gives 0 FAIL for the four domains; V1 is byte-identical (as in G-W3 item 4); the T5-T9 tests, artifacts and result files are unchanged; the default suite imports no dspy; the suite, ruff and mypy pass; the pin is updated | | pass |
+
+If item 6 is missed and items 1-5 and 7-9 pass, the owner's rule of 2026-12-17 applies: T10
+reports repair from exploration data and the alarm as a limit.
+
+Reported and not gated: the prose arm and typed minus prose; the control row (one fixed wrong
+model, 20 repairs per arm); kimi-k3 (start models and arms); the rounds used; the patches
+rolled back and why; the size of the patches; whether a repaired structure equals the
+hand-written one; the samples that stop at the one-probability model; the `R` curves at every
+N; the alarm at windows of 10 and 50; LLM calls, tokens and seconds; the development runs on
+CoopGrid-Jam-PO.
+
 ## Phase table
 
 | Phase | Week | Deliverable | Gate | Status |
@@ -174,6 +220,7 @@ the pilot on CoopGrid-Jam-PO.
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
 | T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | **done 2026-12-16; G-F passed** (stage A, 2026-12-15). Stage B (reported, not gated): the greedy on-policy fit never inspects and levels off 0.098 below the true model |
 | T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
+| T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness | G2 | planned (approved 2026-12-18) |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -302,6 +349,31 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
     5 to 20 episodes shows gaps as large as the candidates without the wedge, so the alarm
     says that the model is wrong where it costs, not what is wrong.
 
+## Owner decisions (2026-12-18, T10 planning session)
+
+- **The test description omits the whole wedge** ("Whole wedge"). The predicate `wedged` stays
+  in the interface, because the fitter counts from true states by name.
+- **Three evidence arms, and the gate is on typed against the public log** ("Three arms, gate
+  on public log"): typed records; the same records as prose; the public episode log.
+- **Start models: both** ("Both"): the LLM writes them from the incomplete description
+  (gated), and one fixed wrong model is a reported control row.
+- **The plan is approved, with the working mode** ("the plan approved. use fable as adviser and
+  code-review and opus to implement"): gate G2; `pomdp/repair.py` joins the `pomdp/` list of
+  the "Thesis exception" (b); the live calls of the plan; an additive change to
+  `tests/t9_live.py`; the decision on DEBT-T9-TWO-CHECKERS; no change to `runtime/`, `shared/`,
+  the domain packages, `julia/` or the T5-T9 tests, artifacts and result files.
+- **A likelihood stage is added to the repair** ("Add a likelihood stage"; asked the same day,
+  before any code, after a pre-check). The pre-check: the smallest patch that explains every
+  transition keeps one shake probability, is numerically T9's stand-in `one_shake` (0
+  unexplained transitions, return 0.80 against 1.34), and under the approved rule would count
+  as repaired while the patch that splits the probability would be rolled back. Changed
+  against the approved plan (ADR T10, decisions 4 and 6): a second kind of evidence (a
+  probability whose success rate differs with a fact of the state); one commit rule for both
+  kinds (unexplained does not increase, and held-out log-likelihood improves by more than a
+  BIC penalty); "repaired" also needs no flagged pair on the pool; 4 rounds instead of 3. The
+  forecasts of items 3 and 4 were lowered with it; no threshold was changed.
+- Open, for the supervisor (unchanged from 2026-12-17): the wording of thesis claim 2.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
@@ -330,6 +402,9 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   round. An agreement test guards the pair, and the known gaps are pinned (ADR T9, "Debt").
   Cleanup: the T10 ADR decides whether typed patches validate through the list checker; the two
   are unified then, or the list checker is dropped.
+  **Decided 2026-12-18 (ADR T10, "Debt"):** patches validate through the list checker, so it
+  stays. What remains is DEBT-T10-TWO-CHECKERS: the IR rules exist twice. Cleanup: unify at the
+  next change of the IR rules in `shared/skill_ir.py`.
 - DEBT-T1-SAS: the IR has boolean predicates only (no multi-valued state variables). Cleanup:
   decided in extension package X3, where pose becomes a partially observed factor; dated review
   at gate G-W3.

@@ -1,0 +1,299 @@
+# ADR-T10 — Model repair: the LLM proposes a typed patch, held-out data decides
+
+- Status: Proposed (accepted when the T10 pull request is merged)
+- Date: 2026-12-18
+- Scope: thesis phase T10, gate G2 (`docs/thesis/THESIS_IMPLEMENTATION.md`). Covered by the
+  "Thesis exception" (b) in `.claude/rules/v1-scope.md`, whose `pomdp/` list the project owner
+  extended on 2026-12-18 to name the repair core.
+
+## Context
+
+T9 gave the LLM a **complete** description of CoopGrid-Wedge-PO: 11 of 20 written structures
+agree with 10,000 exploration episodes, and each of them, fitted on 100 episodes, performs like
+the hand-written structure. Thesis claim 2 is about an **incomplete** description: a mechanism
+is left out, the written model is wrong, and typed evidence lets the LLM repair it more
+reliably than a free-text failure log or no repair.
+
+Decisions that already bind this phase:
+
+- **LLM proposes, statistics decides** (`docs/thesis/HANDOFF.md`, decision 6): repairs are typed
+  patches, provisional until held-out data accepts them, with rollback. The DSPy module is
+  named `ModelHypothesisGenerator`.
+- **The alarm rings during the task; the repair happens in a controlled phase** (owner,
+  2026-12-17). The alarm is measured in the test harness with no runtime change. If it misses
+  its threshold, T10 reports offline repair only and the alarm as a limit.
+- **The fitter counts from the simulator's true state** (owner, 2026-12-14), so the hidden facts
+  stay named in the interface.
+- T9's pipeline, prompt (hash `d30a5c608ff8` on the complete wedge description), options and
+  gated model `gemma4:31b-cloud` are used unchanged to write the start models.
+- Owner decisions of the T10 planning session (2026-12-18) are in the running record: the whole
+  wedge is omitted; three evidence arms with the gate on typed against the public log; start
+  models written by the LLM, plus one fixed wrong model as a reported control.
+
+## Decisions
+
+### 1. The incomplete descriptions
+
+- **Test domain, CoopGrid-Wedge-PO**: `docs/thesis/results/t10/stimuli/description_wedge_incomplete.md`.
+  It is T9's description without the wedge: a pull on a jammed door "never opens it" (the text
+  does not say what else happens), one shake probability, no sentence about a wedge, four
+  unknown probabilities. Nothing false is stated; a mechanism is missing.
+- **Development domain, CoopGrid-Jam-PO r2**: `description_jam_r2_incomplete.md`. It leaves out
+  that a shake can free the jam: the shake only gives a rattle. Three unknown probabilities.
+- **The interface is unchanged** (`pomdp.generation.interface_of`). On the test domain it still
+  declares the hidden predicate `wedged`, which the description never mentions. This is a
+  limit (section "Limits").
+
+### 2. Start models
+
+- **LLM-written (gated).** `pomdp.generation.generate` with T9's instructions, example,
+  options and one feedback round, on the incomplete description: samples 1-20 per model. A
+  usable sample is a start model, whatever the data says about it.
+- **Fixed wrong model (reported control).** The hand-written structure as the incomplete
+  description states it: `CooperateOpen` has no `wedge` outcome, `ClearJam` has one jammed case
+  and deletes only `jammed`, and there are four parameters. It is repaired 20 times per arm
+  (samples 1-20). T9's stand-in "a pull never wedges" is not used: it keeps the fifth parameter
+  and the split shake, which the incomplete description does not contain.
+
+### 3. The typed patch
+
+A patch is a JSON object `{"diagnosis": [text, ...], "patch": [operation, ...]}`. The
+operations form a closed list over the canonical document:
+
+| Operation | Fields | Meaning |
+|---|---|---|
+| `replace_skill` | `skill`, `body` | Replaces the written fields of one skill (`preconditions`, `negative_preconditions`, `outcomes` or `effects`, `outcome_label`, `outcome_cases`, `observation_cases`) with those of `body`. A written field that `body` does not give is removed. |
+| `add_parameter` | `name`, `prior` | Adds a named parameter with a Beta prior. |
+| `remove_parameter` | `name` | Removes a parameter. |
+| `set_hidden_prior` | `hidden_prior` | Replaces the problem's `hidden_prior`. |
+
+- A patch cannot name an interface field: the operations have no way to express it, and the
+  interface check runs on the patched document anyway.
+- A patch cannot set a number: the generation rules G1-G3 of ADR T9 hold for the patched
+  document (no parameter value, weak Beta priors, every probability names a parameter).
+- An empty `patch` is allowed and means "no structural change"; the round is spent.
+- The design document proposed RFC 6902 JSON Patch. It was not taken: its paths index into
+  arrays by position, and a wrong index silently edits another case. A whole-skill replacement
+  is the smallest unit the IR validates on its own terms.
+- **Validation.** `apply_patch(document, patch)` returns the patched canonical document or a
+  list of problems (unknown operation, unknown skill, a field outside the written ones, a
+  duplicate or missing parameter). The patched document then goes through
+  `pomdp.generation.check_document` and `accept`, as a generated one does. A patch with
+  problems gets **one** revise with the problems text, as in T9.
+
+### 4. The evidence, three arms
+
+Evidence comes from the fit of the current model on the **evidence episodes** (decision 6).
+It has two kinds. A round uses the first kind while the fit leaves an unexplained transition,
+and the second kind otherwise.
+
+**Kind 1, impossible steps.** The fitter's unexplained transitions are grouped by condition = (skill name, reason kind). At
+most 5 conditions, the most frequent first; at most 5 examples per condition, the first in
+episode order; each condition carries its total count.
+
+- **typed**: per example a JSON record: the call with its arguments, the true pre-state and
+  post-state as literal lists (hidden literals included), the recorded observation, the reason
+  kind (`not_applicable`, `no_outcome`, `no_observation`, `initial_state`, `unknown_action`)
+  and, for `no_outcome`, the post-states the model allows.
+- **prose**: the same records, each written as one English sentence by a fixed template. Same
+  content, other format.
+- **public log**: for the episodes of the same examples, the episode as the runtime shows it:
+  one line per executed call with its public observation (positions, door open or closed,
+  status, reading), with a mark on the line of the example ("the model gives this step
+  probability 0"). No hidden literal, no reason, no allowed post-states.
+
+All three arms get the same current model, the same interface, the same instructions and the
+same examples; only the evidence block differs. The request also carries the fit report
+(parameters flagged `no_data` or `boundary`) and the history of the sample's earlier patches
+with their verdicts, in all arms.
+
+**Kind 2, a probability that depends on a fact (added 2026-12-18 after the pre-check, owner
+decision).** The smallest patch that explains every transition of the test domain keeps one
+shake probability; it is T9's stand-in `one_shake`, with 0 unexplained transitions and a return
+of 0.80 against 1.34. Zero-probability evidence cannot see it. So, when nothing is unexplained:
+
+- For every parameter `q` and every ground literal `L` of the recorded states, the counted
+  trials of `q` are split by whether `L` holds (in the pre-state for an outcome case and a
+  hidden prior's episode start, in the post-state for an observation case): `k1/n1` with `L`,
+  `k0/n0` without. The **split score** is
+  `ll(k1, n1) + ll(k0, n0) − ll(k1 + k0, n1 + n0) − ½ ln(n1 + n0)`, with `ll` the binomial
+  log-likelihood at the maximum-likelihood rate. A pair with `n1 = 0` or `n0 = 0` has no score.
+- A pair is **flagged** when its score is above `SPLIT_MARGIN = 2`. The evidence is at most
+  the 5 flagged pairs with the highest scores.
+- **typed**: per pair a JSON record: the parameter, the skill and case that use it, the
+  literal, and the four counts. **prose**: the same as one sentence per pair. **public log**:
+  the public lines of up to 5 episodes that hold a trial of the top pair's parameter from each
+  side of the split, with a mark on those steps ("the model's probability for this step is
+  the same in both situations; the data disagree"). No hidden literal and no counts.
+
+Pre-check of the rule (scratch code, 2026-12-18, before this ADR was committed; S1 repeats it
+as tests): for `one_shake` the pair (`shake_success`, `wedged(door)`) is flagged on the first
+100 episodes of all 20 streams (score 15.5 on stream 0: 9 of 58 against 46 of 69) and scores
+2,715 on the pool; the hand-written structure has no pair above 0 on the pool and none above
+0.8 on any stream's first 100 episodes.
+
+**No repair** is the fourth condition: the start model as written.
+
+### 5. The writer seam and the DSPy binding
+
+- The core gets a `RepairRequest` (instructions, interface, current model, evidence block, fit
+  report, history) and a `RepairReviseRequest` (the request, the previous answer, the problems
+  text). `messages_of` gives one user message, as in T9. The core imports no LLM library, and
+  `pomdp.generation.RecordedWriter` replays stored answers.
+- The DSPy module `ModelHypothesisGenerator` (two typed signatures, each behind one
+  `dspy.Predict`, the one-message adapter) is added **inside `tests/t9_live.py`**, the
+  generator's opt-in binding, so the dspy import scan keeps its two excepted files. The change
+  to that file is additive; the T9 replay tests are unchanged.
+- Options: T9's (temperature 0.7, seed = sample number, thinking on, `max_tokens` 32768,
+  `num_ctx` 65536). One LLM call per round; every call is stored with its raw completion.
+
+### 6. Acceptance: provisional, commit, rollback
+
+Per sample and arm, at most **4 repair rounds** (the plan said 3; the test domain needs at
+least two, one per evidence kind). Data, from the T8 stage-A streams:
+
+- **evidence episodes**: the first 100 episodes of stream 0 (the controlled exploration
+  phase);
+- **held-out episodes**: all of streams 1-19 (9,500 episodes);
+- **pool**: all 10,000.
+
+A round: fit the current model on the evidence episodes; build the evidence (kind 1 if
+something is unexplained there, otherwise kind 2); if there is none, stop; ask for a patch;
+validate it (decision 3). A valid patch gives a **provisional** model. With both models fitted
+on the evidence episodes, `u` the number of unexplained held-out transitions and initial
+states, `LL` the held-out log-likelihood and `k` the number of parameters, it is **committed**
+when
+
+- `u_new ≤ u_old`, and
+- `LL_new − LL_old > ½ (k_new − k_old) ln(n)`, and the left side is above 0, where `n` is the
+  number of held-out transitions.
+
+`LL` sums over every held-out episode: an unexplained transition or initial state counts as
+probability `EPSILON = 1e-6`, an explained one as the product of its initial, outcome and
+reading probabilities under the fitted values. The rule is the same for both evidence kinds:
+a patch that removes impossible steps gains about 13.8 per step, and a patch that only adds a
+parameter must pay for it. (The approved plan asked for "unexplained strictly decreases and
+the likelihood improves"; that rule would roll back every patch of kind 2.)
+
+Otherwise it is **rolled back**: the current model stays, the round is spent, and the verdict
+with both numbers goes into the history. An invalid patch after its one revise also spends the
+round.
+
+A sample is **repaired** in an arm when its final model, fitted on the pool, has 0 unexplained
+transitions (T9's "consistent") **and no flagged pair**. The constants `EPSILON`,
+`SPLIT_MARGIN` and the penalty are fixed here and are not tuned on the test domain.
+
+The public-log arm's acceptance still reads true states: the arms differ in what the LLM is
+shown, not in what the statistics may use.
+
+### 7. The alarm
+
+Measured in the harness on evaluation episodes, with no runtime change.
+
+- Statistic, for a fitted model's solved policy and a window of W consecutive evaluation
+  seeds: `gap = value_b0 − mean discounted return over the window`. The reward of this domain
+  reads no hidden fact, so a running system can compute it.
+- Windows: the 2,000 evaluation seeds cut into consecutive blocks of W = 20 (gated), and of 10
+  and 50 (reported).
+- **Threshold `TAU`**: the 95th percentile of the W = 20 gaps of T9's consistent candidates of
+  `test1` fitted at N = 100, over all 20 streams. T9's result file stores only mean returns, so
+  the per-episode returns are regenerated (opt-in Julia solve of the same fitted models, then
+  the real loop). It is computed by committed code from T9's committed replies before the T10 evaluation grid, and its value is recorded in an amendment
+  with the per-episode file it came from. T9's models are the development data of the alarm;
+  T10's models are its test data.
+- Flag when `gap > TAU`. Detection is the flagged share of the windows of unrepaired start
+  models at N = 100 (data check off); false alarms are the flagged share of the windows of
+  repaired models at N = 100.
+
+### 8. The protocol
+
+- **Development: CoopGrid-Jam-PO r2 only.** 10 start samples of the gated model, three arms.
+  The repair instructions, the evidence templates and the limits (5 × 5 examples, 4 rounds) may
+  change only from development runs, at most twice; every run is kept and labelled. Stop rule:
+  fewer than 5 of 10 repaired in the typed arm after the allowed changes means stop and ask the
+  owner. "Repaired" on the development domain is 0 unexplained transitions in 400 exploration
+  episodes (T9's pilot data: 2 streams × 200), evidence = the first 100 episodes of stream 0,
+  held-out = the other 300.
+- **Test: one run `t10test1`.** Rows, in order: `gemma4:31b-cloud` start samples 1-20;
+  `kimi-k3:cloud` start samples 1-20; then per start model the three arms; then the control
+  row (the fixed wrong model, gated model, samples 1-20, three arms). Prepared and committed
+  before its first call: the stimuli, the plan, the options and the hashes of every prompt
+  part. Made once by the reviewer. A stored answer is never asked again. The raw replies are
+  committed before the evaluation grid.
+- The evaluation harness is finished and tested on stand-ins before any test-domain reply
+  exists: the fixed wrong model with the two hand-written correct patches (the wedge, then the
+  split shake), a wrong patch and an invalid patch.
+
+### 9. The evaluation
+
+T9's grid code, unchanged in method: for every model, stream d and N in {5, 10, 20, 50, 100,
+200, 500}, fit on the first N episodes, compile, solve with `julia/solve_many.jl` under the
+memory watchdog, audit, evaluate on seeds 0-1999 through the real loop.
+
+- `U(d, N)`: mean return of the usable start models, data check off.
+- `R_arm(d, N)`: mean return of the arm's repaired models; T8's tabular return when the arm
+  has none (the G-G rule).
+- `F`, `B`: T8's true-structure fit and tabular model.
+- Paired comparison of the arms (gate item 4): over the 20 gated samples, a sample counts for
+  typed when it is repaired in the typed arm and not in the public-log arm, and against when
+  the reverse holds; exact one-sided sign test on the discordant samples. An unusable start
+  sample is "not repaired" in every arm.
+
+### 10. Where the results live
+
+`docs/thesis/results/t10/`: `stimuli/`; `replies/<run>/...` (every call); `repair.json` (per
+sample and arm: rounds, patches, verdicts, held-out numbers, the final document);
+`repair_curves.json` (models, index, curves, the alarm, the gate); `alarm_t9.json` (the
+per-window gaps behind `TAU`); `policies/` (the stream-0 policies of one repaired model, for
+the offline replay).
+
+## Limits
+
+- **`wedged` is named in the interface** although the description omits the wedge. The LLM
+  sees an unexplained hidden predicate. Repair here means finding what a named fact does, not
+  inventing a fact.
+- **The evidence comes from privileged states** in the typed and prose arms, and acceptance
+  reads them in every arm. Repair from observations only is not tested.
+- **The typed-against-public-log contrast mixes format and content**; the prose arm separates
+  them and is reported, not gated.
+- **One omitted mechanism on one domain**, chosen by the author of the pipeline, who knew from
+  T9 that this omission costs 0.56 in return and gives 791 unexplained transitions.
+- **Uniform exploration supplies the evidence.** The alarm says that the model is wrong where
+  it costs; it does not supply the counterexamples (T8 stage B: on-policy data avoids them).
+- **Evidence of kind 2 names the dependency.** The statistics find which probability depends
+  on which fact; the LLM turns that into structure. On this domain the typed record is close
+  to the answer. The public-log arm does not get it.
+- **The alarm's false-alarm rate is partly fixed by construction.** A repaired model that is
+  numerically the hand-written structure is, on the same streams and seeds, one of the models
+  `TAU` was set on, so its windows are flagged in 5% of the cases by definition. The detection
+  half is a real test.
+- **A coarser structure can still pass**: one whose merged probabilities do not differ along
+  any single ground literal.
+- 20 samples per row; the cloud models cannot be asked again.
+
+## Debt
+
+- **DEBT-T9-TWO-CHECKERS is decided**: a patch is validated on the patched document through the
+  list checker and then the IR, so the list checker stays. The gap seen live in T9 (the key
+  `positive` in the wrong object) is added to the list checker with a test. What remains is
+  renamed **DEBT-T10-TWO-CHECKERS**: the IR rules exist twice. Cleanup: unify at the next
+  change of the IR rules in `shared/skill_ir.py`.
+
+## Code impact
+
+- New: `pomdp/repair.py`; `tests/t10_repair.py`, `tests/t10_curves.py`; `tests/test_t10_*.py`;
+  `docs/thesis/results/t10/`.
+- Changed: `pomdp/__init__.py` (exports); `pomdp/generation.py` (the one list-checker rule);
+  `tests/t9_live.py` (additive); `.claude/rules/v1-scope.md`, `CLAUDE.md` (the repair core);
+  `docs/thesis/THESIS_IMPLEMENTATION.md`; `docs/refactor/REFACTOR_STATUS.md` (pin).
+- Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the domain
+  packages, `julia/`, the T5-T9 tests, artifacts and result files.
+
+## Amendments
+
+Any change from a development run, and the value of `TAU`, is recorded here before the
+test-domain run it governs.
+
+## Evidence
+
+Added after the runs.

@@ -324,6 +324,10 @@ Model generation (phase T9, ADR `docs/decisions/T9_GENERATION.md`): the determin
 `tests/t9_live.py` (`MAAOS_LIVE_LM=1`), outside the guarded packages. It is not part of the V1
 runtime, whose only dspy binding stays the live NL seam.
 
+Model repair (phase T10, ADR `docs/decisions/T10_REPAIR.md`): the deterministic core is
+`pomdp/repair.py` and imports no LLM library; its opt-in DSPy module `ModelHypothesisGenerator`
+lives in the same binding file `tests/t9_live.py`.
+
 ## Primary manual workflows
 
 Normal maintenance workflows:
