@@ -150,11 +150,76 @@ def posterior_mean(prior: BetaPrior, successes: int, trials: int) -> Fraction:
 
 
 # ── counting ────────────────────────────────────────────────────────────────────────────────
-#: One counted sample: (parameter name, success).
-_Count = Tuple[str, bool]
+#: The kinds of an unexplained sample (the reasons of the module docstring, in its order).
+UNKNOWN_ACTION = "unknown_action"
+GOAL_STATE = "goal_state"
+NOT_APPLICABLE = "not_applicable"
+NO_OUTCOME = "no_outcome"
+NO_OBSERVATION = "no_observation"
+INITIAL_STATE = "initial_state"
+REASON_KINDS = (UNKNOWN_ACTION, GOAL_STATE, NOT_APPLICABLE, NO_OUTCOME, NO_OBSERVATION,
+                INITIAL_STATE)
+
+#: The kinds of a counting site.
+OUTCOME_SITE = "outcome"
+OBSERVATION_SITE = "observation"
+HIDDEN_PRIOR_SITE = "hidden_prior"
 
 
-class _Counter:
+@dataclass(frozen=True)
+class Site:
+    """Where a counted sample comes from: an outcome case of a skill, an observation case of a
+    skill's channel, or an entry of the problem's hidden prior. `case` is the index in that
+    decision list (or in `hidden_prior`); `skill` and `channel` are "" where they do not apply."""
+    kind: str
+    skill: str
+    channel: str
+    case: int
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One counted sample: the parameter, the success, the site, and the state the site's case
+    was matched on (`pre` for an outcome case, `post` for an observation case, the episode's
+    `initial` for a hidden prior)."""
+    parameter: str
+    success: bool
+    site: Site
+    state: State
+
+
+@dataclass(frozen=True)
+class InitialCheck:
+    """The verdict on an episode's initial state: its samples, or why it is unexplained."""
+    samples: Tuple[Sample, ...]
+    reason: Optional[str]
+    kind: Optional[str]
+
+
+@dataclass(frozen=True)
+class TransitionCheck:
+    """The verdict on one transition: the counted samples, whether the outcome sample was
+    unidentified, and, when unexplained, why (`reason`, the fitter's text) and the reason kind.
+    `allowed` lists the post-states the model allows (set when the kind is `no_outcome`);
+    `symbols` are the channel symbols identified from the observation name (set when the
+    transition is explained)."""
+    samples: Tuple[Sample, ...]
+    unidentified: bool
+    reason: Optional[str]
+    kind: Optional[str]
+    allowed: Tuple[State, ...] = ()
+    symbols: Optional[Tuple[str, ...]] = None
+
+
+def _index(cases: Sequence[object], case: object) -> int:
+    return next(i for i, c in enumerate(cases) if c is case)
+
+
+class SampleChecker:
+    """The fitter's per-sample rules over one (domain, problem): which samples an initial state
+    or a transition yields, or why it is unexplained. `fit_parameters` tallies these; the repair
+    core (`pomdp.repair`) reads the details."""
+
     def __init__(self, domain: DomainIR, problem: ProblemIR) -> None:
         self.g = Grounding(domain, problem)
         self.ref = ReferenceModel(self.g)
@@ -169,37 +234,47 @@ class _Counter:
             return True
         return (p if branch_then else 1 - p) != 0
 
-    def initial(self, initial: State) -> Tuple[List[_Count], Optional[str]]:
+    def check_initial(self, initial: State) -> InitialCheck:
         if initial not in self.support:
-            return [], "the initial state is outside the initial-state support"
-        return [(h.p, self.g.holds(initial, (str(h.literal.name), tuple(h.literal.args))))
-                for h in self.problem.hidden_prior if isinstance(h.p, str)], None
+            return InitialCheck((), "the initial state is outside the initial-state support",
+                                INITIAL_STATE)
+        return InitialCheck(tuple(
+            Sample(h.p, self.g.holds(initial, (str(h.literal.name), tuple(h.literal.args))),
+                   Site(HIDDEN_PRIOR_SITE, "", "", i), initial)
+            for i, h in enumerate(self.problem.hidden_prior) if isinstance(h.p, str)),
+            None, None)
 
-    def transition(self, t: Transition) -> Tuple[List[_Count], bool, Optional[str]]:
-        """(the counted samples, whether the outcome sample was unidentified, why the
-        transition is unexplained or None)."""
+    def check_transition(self, t: Transition) -> TransitionCheck:
         action = self.actions.get(t.action)
         if action is None:
-            return [], False, f"{t.action!r} is not an action of the model"
+            return TransitionCheck((), False, f"{t.action!r} is not an action of the model",
+                                   UNKNOWN_ACTION)
         if self.g.is_goal(t.pre):
-            return [], False, "the pre-state is a goal state (absorbing)"
+            return TransitionCheck((), False, "the pre-state is a goal state (absorbing)",
+                                   GOAL_STATE)
         if not self.ref.applicable(t.pre, action):
-            return [], False, f"{t.action} is not applicable in the pre-state"
-        counts: List[_Count] = []
+            return TransitionCheck((), False, f"{t.action} is not applicable in the pre-state",
+                                   NOT_APPLICABLE)
+        samples: List[Sample] = []
+        no_outcome = f"no outcome of {t.action} produces the post-state"
 
         # the outcome rule, on `pre`
         skill = self.g.skill_of(action)
         binding = self.g.binding(action)
+        name = str(skill.name)
         unidentified = False
+        case_index = 0
         if len(skill.outcomes) >= 2:
             case = self.ref.first_case(t.pre, skill.outcome_cases, binding)
+            case_index = _index(skill.outcome_cases, case)
             distribution = case.distribution
         else:
             label = skill.outcomes[0].label if skill.outcomes else skill.outcome_label
             distribution = Deterministic(label)
         if isinstance(distribution, Deterministic):
-            if t.post != self.ref.apply(t.pre, action, distribution.label):
-                return [], False, f"no outcome of {t.action} produces the post-state"
+            post = self.ref.apply(t.pre, action, distribution.label)
+            if t.post != post:
+                return TransitionCheck((), False, no_outcome, NO_OUTCOME, (post,))
         else:
             assert isinstance(distribution, Bernoulli)
             then_post = self.ref.apply(t.pre, action, distribution.then_label)
@@ -207,18 +282,21 @@ class _Counter:
             possible = [post for post, branch in ((then_post, True), (else_post, False))
                         if self._possible(distribution.p, branch)]
             if t.post not in possible:
-                return [], False, f"no outcome of {t.action} produces the post-state"
+                return TransitionCheck((), False, no_outcome, NO_OUTCOME,
+                                       tuple(dict.fromkeys(possible)))
             if isinstance(distribution.p, str):
                 if then_post == else_post:
                     unidentified = True
                 else:
-                    counts.append((distribution.p, t.post == then_post))
+                    samples.append(Sample(distribution.p, t.post == then_post,
+                                          Site(OUTCOME_SITE, name, "", case_index), t.pre))
 
         # the observation rules, on `post`
         symbols = self._symbols(action, t.post, t.observation)
         if symbols is None:
-            return [], False, (f"no combination of the channels' symbols after {t.action} "
-                               f"produces the observation {t.observation!r}")
+            return TransitionCheck((), False, (
+                f"no combination of the channels' symbols after {t.action} "
+                f"produces the observation {t.observation!r}"), NO_OBSERVATION)
         listed: Dict[str, ChannelObservations] = {co.channel: co
                                                   for co in skill.observation_cases}
         for channel, symbol in zip(self.channel_names, symbols):
@@ -228,8 +306,10 @@ class _Counter:
             ocase = self.ref.first_case(t.post, co.cases, binding)
             dist = ocase.distribution
             if isinstance(dist, Bernoulli) and isinstance(dist.p, str):
-                counts.append((dist.p, symbol == dist.then_label))
-        return counts, unidentified, None
+                samples.append(Sample(dist.p, symbol == dist.then_label,
+                                      Site(OBSERVATION_SITE, name, channel,
+                                           _index(co.cases, ocase)), t.post))
+        return TransitionCheck(tuple(samples), unidentified, None, None, (), symbols)
 
     def _symbols(self, action: GroundAction, post: State, name: str
                  ) -> Optional[Tuple[str, ...]]:
@@ -245,37 +325,37 @@ class _Counter:
 def fit_parameters(domain: DomainIR, problem: ProblemIR, episodes: Iterable[Episode], *,
         version: ModelVersion) -> FitResult:
     """Count every named Bernoulli over `episodes` and return the fitted IR and the report."""
-    counter = _Counter(domain, problem)
+    checker = SampleChecker(domain, problem)
     tally: Dict[str, List[int]] = {p.name: [0, 0] for p in domain.parameters}
     unidentified: List[Uncounted] = []
     unexplained: List[Uncounted] = []
     n_unidentified = n_unexplained = 0
 
-    def add(counts: Sequence[_Count]) -> None:
-        for name, success in counts:
-            tally[name][0] += success
-            tally[name][1] += 1
+    def add(samples: Sequence[Sample]) -> None:
+        for sample in samples:
+            tally[sample.parameter][0] += sample.success
+            tally[sample.parameter][1] += 1
 
     for ei, episode in enumerate(episodes):
-        counts, reason = counter.initial(episode.initial)
-        if reason is not None:
+        start = checker.check_initial(episode.initial)
+        if start.reason is not None:
             n_unexplained += 1
             if len(unexplained) < EXAMPLES:
-                unexplained.append(Uncounted(ei, None, reason))
-        add(counts)
+                unexplained.append(Uncounted(ei, None, start.reason))
+        add(start.samples)
         for ti, transition in enumerate(episode.transitions):
-            tcounts, unknown, why = counter.transition(transition)
-            if why is not None:
+            checked = checker.check_transition(transition)
+            if checked.reason is not None:
                 n_unexplained += 1
                 if len(unexplained) < EXAMPLES:
-                    unexplained.append(Uncounted(ei, ti, why))
+                    unexplained.append(Uncounted(ei, ti, checked.reason))
                 continue
-            if unknown:
+            if checked.unidentified:
                 n_unidentified += 1
                 if len(unidentified) < EXAMPLES:
                     unidentified.append(Uncounted(
                         ei, ti, f"both branches of {transition.action} give the same post-state"))
-            add(tcounts)
+            add(checked.samples)
 
     fits = tuple(
         ParameterFit(p.name, p.prior, tally[p.name][0], tally[p.name][1],
@@ -308,5 +388,8 @@ def fitted_domain(domain: DomainIR, values: Mapping[str, Fraction],
     )
 
 
-__all__ = ["EXAMPLES", "Episode", "FitResult", "ParameterFit", "Transition", "Uncounted",
-           "fit_parameters", "fitted_domain", "posterior_mean"]
+__all__ = ["EXAMPLES", "Episode", "FitResult", "GOAL_STATE", "HIDDEN_PRIOR_SITE", "INITIAL_STATE",
+           "InitialCheck", "NOT_APPLICABLE", "NO_OBSERVATION", "NO_OUTCOME", "OBSERVATION_SITE",
+           "OUTCOME_SITE", "ParameterFit", "REASON_KINDS", "Sample", "SampleChecker", "Site",
+           "Transition", "TransitionCheck", "UNKNOWN_ACTION", "Uncounted", "fit_parameters",
+           "fitted_domain", "posterior_mean"]

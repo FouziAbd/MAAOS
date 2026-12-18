@@ -93,7 +93,8 @@ episode order; each condition carries its total count.
 
 - **typed**: per example a JSON record: the call with its arguments, the true pre-state and
   post-state as literal lists (hidden literals included), the recorded observation, the reason
-  kind (`not_applicable`, `no_outcome`, `no_observation`, `initial_state`, `unknown_action`)
+  kind (`not_applicable`, `no_outcome`, `no_observation`, `initial_state`, `unknown_action`,
+  `goal_state`: the fitter's six reasons)
   and, for `no_outcome`, the post-states the model allows.
 - **prose**: the same records, each written as one English sentence by a fixed template. Same
   content, other format.
@@ -104,7 +105,8 @@ episode order; each condition carries its total count.
 
 All three arms get the same current model, the same interface, the same instructions and the
 same examples; only the evidence block differs. The request also carries the fit report
-(parameters flagged `no_data` or `boundary`) and the history of the sample's earlier patches
+(each parameter's name with its flags `no_data` or `boundary`; no counts and no values, which
+come from hidden states) and the history of the sample's earlier patches
 with their verdicts, in all arms.
 
 **Kind 2, a probability that depends on a fact (added 2026-12-18 after the pre-check, owner
@@ -118,19 +120,24 @@ of 0.80 against 1.34. Zero-probability evidence cannot see it. So, when nothing 
   `k0/n0` without. The **split score** is
   `ll(k1, n1) + ll(k0, n0) − ll(k1 + k0, n1 + n0) − ½ ln(n1 + n0)`, with `ll` the binomial
   log-likelihood at the maximum-likelihood rate. A pair with `n1 = 0` or `n0 = 0` has no score.
+  A hidden prior is not split by its own literal: its success is that literal holding at the
+  start, so the split would always be perfect (found in S1, 2026-12-18; without the exclusion
+  the hand-written structure scores 66.5 on that pair).
 - A pair is **flagged** when its score is above `SPLIT_MARGIN = 2`. The evidence is at most
   the 5 flagged pairs with the highest scores.
 - **typed**: per pair a JSON record: the parameter, the skill and case that use it, the
   literal, and the four counts. **prose**: the same as one sentence per pair. **public log**:
   the public lines of up to 5 episodes that hold a trial of the top pair's parameter from each
-  side of the split, with a mark on those steps ("the model's probability for this step is
-  the same in both situations; the data disagree"). No hidden literal and no counts.
+  side of the split, with a mark on **every** call of a skill that uses the parameter ("a call
+  of a skill whose probability the model keeps the same in every situation; the data
+  disagree"). Marking only the trial steps would show the hidden case of each call (S1
+  review). No hidden literal and no counts.
 
 Pre-check of the rule (scratch code, 2026-12-18, before this ADR was committed; S1 repeats it
 as tests): for `one_shake` the pair (`shake_success`, `wedged(door)`) is flagged on the first
 100 episodes of all 20 streams (score 15.5 on stream 0: 9 of 58 against 46 of 69) and scores
 2,715 on the pool; the hand-written structure has no pair above 0 on the pool and none above
-0.8 on any stream's first 100 episodes.
+0.81 on any stream's first 100 episodes (the largest is 0.8009, stream 19).
 
 **No repair** is the fourth condition: the start model as written.
 
@@ -267,6 +274,11 @@ the offline replay).
   numerically the hand-written structure is, on the same streams and seeds, one of the models
   `TAU` was set on, so its windows are flagged in 5% of the cases by definition. The detection
   half is a real test.
+- **The public log is not free of privileged information.** Which steps are marked, and which
+  episodes are shown, is chosen from true states; and the flags of the fit report come from
+  counts over true states. The log's text itself holds no hidden literal, reason or count.
+- **A patch can choose a prior** within T9's rule G2 (a + b at most 2). With no data such a
+  parameter keeps the prior mean the LLM chose.
 - **A coarser structure can still pass**: one whose merged probabilities do not differ along
   any single ground literal.
 - 20 samples per row; the cloud models cannot be asked again.
