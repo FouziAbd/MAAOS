@@ -43,6 +43,10 @@
       "Read",
       "Grep",
       "Glob",
+      "WebFetch(domain:dspy.ai)",
+      "WebFetch(domain:arxiv.org)",
+      "WebFetch(domain:doi.org)",
+      "WebFetch(domain:github.com)",
       "Bash(python -B -m unittest discover -s tests -t .*)",
       "Bash(python -m unittest *)",
       "Bash(python -B -m unittest *)",
@@ -64,8 +68,7 @@
       "Bash(git clean*)",
       "Bash(rm -rf*)",
       "Bash(python box_push_v1_run.py --nl live*)",
-      "Bash(pip install*)",
-      "WebFetch"
+      "Bash(pip install*)"
     ]
   }
 }
