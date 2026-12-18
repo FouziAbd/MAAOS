@@ -36,6 +36,7 @@ from fractions import Fraction
 from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
+from pomdp import repair as rp
 from tests import t8_data, t8_learning
 from tests import t9_curves as t9c
 from tests import t10_curves as tc
@@ -614,6 +615,171 @@ class TestMiniPipeline(unittest.TestCase):
             (d / "x.tables.json").write_text("{}")
             with self.assertRaises(RuntimeError):
                 tc.write_tables(d, {}, {}, ())
+
+
+# ── a run with an unusable start sample (offline, scripted answers) ─────────────────────────
+class TestUnusableStartSamples(unittest.TestCase):
+    """Four gated samples on the S2 miniature setup: sample 2 writes no JSON twice (unusable:
+    no start model after the feedback round); samples 1, 3 and 4 write the control model. The
+    typed arm repairs 1 and 3 (patches A then B); the public log repairs 3 only; prose and
+    sample 4 get invalid answers. Through the real `h.run_plan`, `h.summary`, `tc.run_sets`,
+    `tc.check_sets_against_summary` with `tc.plan_samples_of(plan)` and `tc.document`."""
+    RUN = "unusable"
+    SAMPLES = (1, 2, 3, 4)
+    REPAIRED = {"typed": (1, 3), "public_log": (3,), "prose": ()}
+    summary: Dict[str, Any]
+
+    @classmethod
+    def setUpClass(cls):
+        from tests import test_t10_harness as mini
+        from tests.test_t10_repair import A, B
+        cls.mini = mini
+        cls.plan = h.RunPlan("wedge_incomplete", (
+            h.StartRow(GATED, GATED, cls.SAMPLES, "start"),
+            *(h.RepairRow(GATED, GATED, arm, cls.SAMPLES, "repair") for arm in tc.ARMS),
+        ), prompt="v2")
+        repaired = cls.REPAIRED
+
+        class StartWriter:
+            def __init__(self, model: str) -> None:
+                self.model = model
+                self.records: List[Any] = []
+
+            def complete(self, request: Any, sample: int, /) -> str:
+                kind = "revise" if isinstance(request, mini.ReviseRequest) else "write"
+                answer = "no JSON here" if sample == 2 else json.dumps(h.control_document())
+                self.records.append(mini._record(request, sample, kind, self.model, answer))
+                return answer
+
+        class RepairWriter:
+            def __init__(self, row: Any) -> None:
+                self.row = row
+                self.model = row.model
+                self.asked: Dict[int, int] = {}
+                self.records: List[Any] = []
+
+            def complete(self, request: Any, sample: int, /) -> str:
+                i = self.asked.get(sample, 0)
+                self.asked[sample] = i + 1
+                script = [A, B] if sample in repaired[self.row.arm] else []
+                answer = script[i] if i < len(script) else mini.INVALID
+                kind = ("repair_revise" if isinstance(request, rp.RepairReviseRequest)
+                        else "repair")
+                self.records.append(mini._record(request, sample, kind, self.model, answer))
+                return answer
+
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = pathlib.Path(cls.tmp.name)
+        h.prepare(cls.RUN, cls.plan, mini.SETUP, root=cls.root)
+        h.run_plan(cls.RUN, cls.plan, mini.SETUP, start_writer=lambda row: StartWriter(row.model),
+                   repair_writer=lambda row: RepairWriter(row), root=cls.root,
+                   log=lambda s: None)
+        cls.summary = h.summary(cls.RUN, cls.plan, mini.SETUP, root=cls.root)
+        h.summary_path(cls.RUN, cls.root).write_text(h.dumps(cls.summary), encoding="utf-8")
+        with mock.patch.object(h, "plan_of", lambda run: cls.plan), \
+                mock.patch.dict(h.SETUPS, {"wedge_incomplete": mini.SETUP}):
+            cls.sets, replayed, _ = tc.run_sets(cls.RUN, cls.root)
+        assert tc.dumps(replayed) == tc.dumps(cls.summary)
+        grids = tc.grid(list(cls.sets.candidates), t9c.streams(), MINI_DS, MINI_NS)
+        models = tc.distinct_models(grids)
+        solved = fake_solved(models, grids, ("gemma4-31b-cloud-s01",))
+        F, B_ = t9c.t8_points(t8_learning.load())
+        cls.doc, _ = tc.document(cls.sets, grids, models, solved, F, B_, tau=TAU,
+                                 provenance={}, summary=cls.summary, ring_c=RING_C,
+                                 plan_samples=tc.plan_samples_of(cls.plan), ds=MINI_DS,
+                                 ns=MINI_NS)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def row(self, name: str) -> Dict[str, Any]:
+        return self.summary["rows"][name]
+
+    def test_1_the_summary_and_the_guard(self):
+        self.assertTrue(self.summary["complete"])
+        self.assertEqual(self.summary["missing"], [])
+        start = self.row(GATED)
+        self.assertEqual([x["sample"] for x in start["samples"]], list(self.SAMPLES))
+        unusable = start["samples"][1]
+        self.assertEqual(unusable["sample"], 2)
+        self.assertEqual(unusable["verdict"], "rejected")       # no model after the revise
+        self.assertNotIn("pool", unusable)                  # no model, no pool verdict
+        self.assertEqual(start["totals"]["usable"], 3)
+        # Each arm row holds the unusable sample: "no start model", not repaired, no rounds.
+        for arm in tc.ARMS:
+            arm_row = self.row(f"{GATED}/{arm}")
+            self.assertTrue(arm_row["complete"], arm)
+            self.assertEqual([x["sample"] for x in arm_row["samples"]], list(self.SAMPLES))
+            s2 = arm_row["samples"][1]
+            self.assertEqual((s2["state"], s2["verdict"], s2["start"], s2["repaired"]),
+                             (h.NO_START, h.NO_START, None, False))
+            self.assertNotIn("rounds", s2)
+            self.assertEqual(arm_row["totals"]["with_start_model"], 3)
+            self.assertEqual(arm_row["totals"]["repaired"], len(self.REPAIRED[arm]))
+        # The guard agrees: no HarnessFault on this legitimate run.
+        tc.check_sets_against_summary(self.sets, self.summary, tc.plan_samples_of(self.plan))
+        self.assertEqual(tc.plan_samples_of(self.plan),
+                         {name: 4 for name in [GATED] + [f"{GATED}/{a}" for a in tc.ARMS]})
+
+    def test_2_item_2_counts_usable_of_the_plan(self):
+        item = self.doc["gate"][GATED]["item_2"]
+        self.assertEqual((item["usable"], item["rejected"], item["rejected_share"]),
+                         (3, 3, 1.0))                     # 3 of the plan's 4; over the 3 usable
+        self.assertEqual(item["not_rejected_but_flagged"], 0)
+
+    def test_3_item_3_counts_repaired_samples(self):
+        item = self.doc["gate"][GATED]["item_3"]
+        self.assertEqual(item["repaired"], 2)               # samples 1 and 3; 2 is not repaired
+        typed = self.row(f"{GATED}/typed")
+        self.assertEqual(len(typed["samples"]), 4)          # the denominator is the plan's N
+        self.assertEqual([x["repaired"] for x in typed["samples"]], [True, False, True, False])
+
+    def test_4_the_pairing_ignores_the_unusable_sample(self):
+        comparison = self.summary["paired"][GATED]["comparison"]
+        self.assertEqual(comparison["samples"][1],
+                         {"sample": 2, "typed": False, "public_log": False})
+        # By hand: typed {1, 3}, public log {3}: typed-only 1 (sample 1), public-only 0; the
+        # sign test has n = 1 (samples 2, 3 and 4 are not discordant): p = 1/2.
+        self.assertEqual((comparison["typed"], comparison["public_log"],
+                          comparison["typed_only"], comparison["public_log_only"],
+                          comparison["sign_test_p_exact"]), (2, 1, 1, 0, "1/2"))
+        item = self.doc["gate"][GATED]["item_4"]
+        self.assertEqual((item["typed_only"], item["public_log_only"], item["difference"],
+                          item["p"]), (1, 0, 1, "1/2"))
+
+    def test_5_the_start_set_and_the_detection_population(self):
+        start = self.sets.by_name()[f"start:{GATED}"]
+        self.assertEqual([m.sample for m in start.members],
+                         ["gemma4-31b-cloud-s01", "gemma4-31b-cloud-s03",
+                          "gemma4-31b-cloud-s04"])
+        typed = self.sets.by_name()[f"{GATED}/typed"]
+        self.assertEqual([m.sample for m in typed.members],
+                         ["gemma4-31b-cloud-s01-typed", "gemma4-31b-cloud-s03-typed"])
+        alarm = self.doc["alarm"]["sets"][f"start:{GATED}"][str(tc.GATE_WINDOW)]
+        self.assertEqual((alarm["points"], alarm["unsolved_points"]), (3 * len(MINI_DS), 0))
+        point = {(p["d"], p["n"]): p for p in self.doc["curves"][GATED]["points"]}
+        self.assertEqual(point[(0, 100)]["solved"] + point[(0, 100)]["unsolved"], 3)
+
+    def test_6_a_start_sample_not_asked_yet_leaves_the_summary_incomplete(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            shutil.copytree(self.root / self.RUN, root / self.RUN)
+            stored = root / self.RUN / "gemma4-31b-cloud" / "s04.json"
+            self.assertTrue(stored.exists())
+            stored.unlink()                                 # sample 4 never asked
+            out = h.summary(self.RUN, self.plan, self.mini.SETUP, root=root)
+        self.assertFalse(out["complete"])
+        self.assertFalse(out["rows"][GATED]["complete"])
+        self.assertEqual(out["rows"][GATED]["samples"][3]["verdict"], "missing")
+        self.assertIn({"row": GATED, "sample": 4, "state": "missing"}, out["missing"])
+        for arm in tc.ARMS:
+            self.assertIn({"row": f"{GATED}/{arm}", "sample": 4, "state": "start not stored"},
+                          out["missing"])
+        # The asked-and-unusable sample 2 is final, not missing.
+        self.assertFalse(any(m["sample"] == 2 for m in out["missing"]))
+        self.assertIsNone(out["paired"][GATED]["comparison"])
 
 
 # ── the whole gate on hand-made parts ───────────────────────────────────────────────────────

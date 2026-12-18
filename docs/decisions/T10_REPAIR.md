@@ -473,6 +473,15 @@ table.
   replies are committed before the evaluation grid.
 - T9's transport fallback for `kimi-k3:cloud` (ADR T9, Amendment 1) is not used here: if the
   model does not answer, its rows stay incomplete and are reported as such.
+- **Added 2026-12-18, while `t10test1` was running and before any of its replies was read or
+  replayed.** (1) A start sample that was asked and gave no model stays in every row as "no
+  start model": it counts in the 20 of gate items 2 and 3, is not repaired in any arm, and is
+  neither a win nor a loss in the paired comparison of item 4. Tested offline on scripted
+  answers (`tests/test_t10_curves.py`, `TestUnusableStartSamples`); the development runs had
+  no such sample. (2) The overall verdict of the gate block needs the whole run complete,
+  the reported rows (`kimi-k3:cloud`, the control) included; this is what the harness does
+  and it is not changed. If a reported row ends incomplete, the items are reported as
+  computed, the overall verdict is "not complete", and the owner decides.
 
 ## Evidence
 
