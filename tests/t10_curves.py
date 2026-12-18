@@ -579,6 +579,17 @@ def load_tau(path: pathlib.Path) -> Tuple[Dict[int, float], str]:
     return {int(w): v for w, v in doc["tau"].items()}, t8_learning.sha256(raw)
 
 
+def check_alarm_source(path: pathlib.Path, t9_path: Optional[pathlib.Path] = None) -> None:
+    """Refuse an alarm_t9.json whose recorded T9 source sha256 is not the current T9 result
+    file's (its TAU would come from other models)."""
+    recorded = json.loads(path.read_bytes())["source"]["sha256"]
+    current = t8_learning.sha256((t9_file() if t9_path is None else t9_path).read_bytes())
+    if recorded != current:
+        raise SystemExit(f"{path}: TAU was computed from a T9 result file with sha256 "
+                         f"{recorded[:12]}, the current one has {current[:12]}; run --alarm-t9 "
+                         f"again")
+
+
 def dumps(doc: Any) -> str:
     return json.dumps(doc, indent=1, ensure_ascii=True) + "\n"
 
@@ -1128,6 +1139,7 @@ def report(doc: Mapping[str, Any]) -> List[str]:
         for k in ("item_2", "item_3", "item_4", "item_5", "item_6", "item_7"):
             item = {f: v for f, v in g[k].items() if f not in ("what", "passes")}
             lines.append(f"- {k}: {json.dumps(item, sort_keys=True)}: {verdict(g[k]['passes'])}")
+        lines.append(f"- overall (items 2-7 and a complete summary): {verdict(g['passes'])}")
     rp = doc["replay"]
     lines += ["", f"Replay: {rp['sample']} ({rp['candidate']}): "
                   + ", ".join(f"N={p['n']} " + (f"{p['replay']['mean_return']:.4f}"
@@ -1174,8 +1186,9 @@ def main(argv: Optional[Sequence[str]] = None, out: Callable[[str], object] = pr
     from tests import t10_repair as h
     root = pathlib.Path(args.replies).resolve() if args.replies else h.REPLIES
     workdir = pathlib.Path(args.regenerate).resolve()
+    tau_values, alarm_sha = load_tau(pathlib.Path(args.alarm))      # checks the format
+    check_alarm_source(pathlib.Path(args.alarm))
     sets, summary, repair_sha = run_sets(args.run, root)
-    tau_values, alarm_sha = load_tau(pathlib.Path(args.alarm))
     workdir.mkdir(parents=True, exist_ok=True)
     t9_raw = t9_file().read_bytes()
     provenance = {"run": args.run,

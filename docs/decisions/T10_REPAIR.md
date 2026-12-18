@@ -208,9 +208,12 @@ Measured in the harness on evaluation episodes, with no runtime change.
   the real loop). It is computed by committed code from T9's committed replies before the T10 evaluation grid, and its value is recorded in an amendment
   with the per-episode file it came from. T9's models are the development data of the alarm;
   T10's models are its test data.
-- Flag when `gap > TAU`. Detection is the flagged share of the windows of unrepaired start
-  models at N = 100 (data check off); false alarms are the flagged share of the windows of
-  repaired models at N = 100.
+- Flag when `gap > TAU`. Detection is the flagged share of the windows of the usable start
+  models at N = 100 (data check off), as gate item 6 says; the share over the start models
+  that are not repaired as written is reported beside it. False alarms are the flagged share
+  of the windows of the typed arm's repaired models at N = 100. The percentile is the
+  nearest-rank one (the k-th smallest gap, k = ceil(0.95 n)); the unit is one (candidate,
+  stream) point. A share is computed only when every model in it was solved.
 
 ### 8. The protocol
 
@@ -238,7 +241,12 @@ T9's grid code, unchanged in method: for every model, stream d and N in {5, 10, 
 200, 500}, fit on the first N episodes, compile, solve with `julia/solve_many.jl` under the
 memory watchdog, audit, evaluate on seeds 0-1999 through the real loop.
 
-- `U(d, N)`: mean return of the usable start models, data check off.
+- `U(d, N)`: mean return of the usable start models, data check off. In gate item 2 "the
+  pool rejects" a start model when its fit on the pool leaves an unexplained transition (T9's
+  data check); a start model with 0 unexplained transitions and a flagged pair is reported
+  separately.
+- A gate item that reads a mean or a share passes only when every model in it was solved.
+  Gate item 7 reads the repaired models of all three arms of the gated row.
 - `R_arm(d, N)`: mean return of the arm's repaired models; T8's tabular return when the arm
   has none (the G-G rule).
 - `F`, `B`: T8's true-structure fit and tabular model.
@@ -252,8 +260,9 @@ memory watchdog, audit, evaluate on seeds 0-1999 through the real loop.
 `docs/thesis/results/t10/`: `stimuli/`; `replies/<run>/...` (the manifest and every call);
 `replies/<run>/repair.json` (one per run; per sample and arm: rounds, patches, verdicts,
 held-out numbers, the final document);
-`repair_curves.json` (models, index, curves, the alarm, the gate); `alarm_t9.json` (the
-per-window gaps behind `TAU`); `policies/` (the stream-0 policies of one repaired model, for
+`repair_curves.json` (models, index, curves, the alarm, the gate); `alarm_t9.json` (T9's
+models with `value_b0` and their window means, and `TAU`); `alarm_windows.json` (the same for
+the T10 models at N = 100); `policies/` (the stream-0 policies of one repaired model, for
 the offline replay).
 
 ## Limits
@@ -362,10 +371,10 @@ replies.
    for the wedge alone (the pull wedges; the shake clears the wedge; the second probability).
 
 Nothing else changes: the evidence, the three renderings, the commit rule and the constants
-`EPSILON` and `SPLIT_MARGIN` stay. `t10dev1` stays as stored; its manifest pins the old
-instructions, so its replay is run from its own commit (`python -B -m tests.t10_repair
---replay t10dev1` at the commit that stored it); the harness keeps the old instructions and
-round limit selectable by run name so that the committed replay stays in the default suite.
+`EPSILON` and `SPLIT_MARGIN` stay. `t10dev1` stays as stored. The core keeps both versions of
+the instructions, of the history text and of the round limit, selected by a named prompt
+version (`v1`: `t10dev1`; `v2`: from `t10dev2` on), so that `t10dev1` still replays byte for
+byte from its committed replies.
 
 ## Evidence
 

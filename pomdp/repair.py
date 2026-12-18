@@ -12,7 +12,11 @@ only reads `request.key()`).
     render_evidence(evidence, arm)    the evidence block of one arm: typed, prose, public_log
     RepairRequest, RepairReviseRequest, repair_messages_of, repair_prompt_hash   (decision 5)
     held_out(...), commit(...)        the held-out numbers and the commit rule (decision 6)
-    repair(...)                       the loop: at most `ROUNDS` rounds per sample and arm
+    repair(...)                       the loop: at most the prompt version's rounds per sample
+                                      and arm
+    PROMPTS, LATEST_PROMPT            the named prompt versions (Amendment 1): `v1` (t10dev1)
+                                      and `v2` (from t10dev2 on): instructions, history text,
+                                      rounds
     repaired(...)                     the verdict on a final model over the pool
 
 Floats. The split scores and the held-out log-likelihood are floats (`math.log`, summed with
@@ -75,8 +79,10 @@ from pomdp.ground import GroundLiteral, State, literal_text
 SPLIT_MARGIN = 2.0
 #: The probability an unexplained held-out sample counts as (decision 6).
 EPSILON = 1e-6
-#: Repair rounds per sample and arm (decision 6).
+#: Repair rounds per sample and arm (decision 6): prompt version v1 (`ROUNDS`) and v2
+#: (Amendment 1, `ROUNDS_V2`).
 ROUNDS = 4
+ROUNDS_V2 = 6
 #: Kind 1: at most this many conditions, and this many examples per condition.
 CONDITIONS = 5
 EXAMPLES_PER_CONDITION = 5
@@ -148,6 +154,18 @@ R4  Change only what the evidence calls for. Leave every other skill untouched.
 R5  Every predicate of the INTERFACE is real, also one the description never mentioned. If the
     evidence shows a fact changing, some skill changes it.
 R6  If the evidence does not call for a structural change, answer with "patch": []."""
+
+#: Rule R4 of prompt version v2 (ADR T10, Amendment 1), verbatim.
+R4_V2 = """R4  Fix ONE problem per answer: the one the evidence shows most clearly. The data accept or
+    reject your patch as a whole, so a wrong change to one skill also undoes a right change
+    to another. You will be asked again for what is left. Leave every other skill untouched.
+    An example shows that something CAN happen in one situation; keep what the model already
+    gets right in the other situations.
+"""
+#: The repair instructions of prompt version v2: v1 with rule R4 replaced (a test pins the
+#: sha256).
+REPAIR_INSTRUCTIONS_V2 = REPAIR_INSTRUCTIONS.replace(
+    "R4  Change only what the evidence calls for. Leave every other skill untouched.\n", R4_V2)
 
 
 # ── decision 3: the typed patch ─────────────────────────────────────────────────────────────
@@ -841,24 +859,121 @@ class Numbers:
 
 @dataclass(frozen=True)
 class HistoryEntry:
+    """One earlier round. `replaced`, `added`, `removed`: the patch's operation summary
+    (`patch_summary`; read by the v2 history text only)."""
     round: int
     diagnosis: Tuple[str, ...]
     verdict: str
     numbers: Optional[Numbers] = None
+    replaced: Tuple[str, ...] = ()
+    added: Tuple[str, ...] = ()
+    removed: Tuple[str, ...] = ()
+
+
+#: How `patch_summary` names a `set_hidden_prior` operation among the replaced parts.
+HIDDEN_PRIOR_PART = "the hidden prior"
+
+
+def patch_summary(patch: Sequence[Mapping[str, Any]]
+                  ) -> Tuple[Tuple[str, ...], Tuple[str, ...], Tuple[str, ...]]:
+    """(replaced skills, added parameters, removed parameters) of a patch, in operation order
+    without repeats; a `set_hidden_prior` counts as replacing `HIDDEN_PRIOR_PART`."""
+    replaced: List[str] = []
+    added: List[str] = []
+    removed: List[str] = []
+    for op in patch:
+        kind = op.get("op")
+        if kind == "replace_skill":
+            target, name = replaced, str(op.get("skill"))
+        elif kind == "set_hidden_prior":
+            target, name = replaced, HIDDEN_PRIOR_PART
+        elif kind == "add_parameter":
+            target, name = added, str(op.get("name"))
+        elif kind == "remove_parameter":
+            target, name = removed, str(op.get("name"))
+        else:
+            continue
+        if name not in target:
+            target.append(name)
+    return tuple(replaced), tuple(added), tuple(removed)
+
+
+def _numbers_line(n: Numbers) -> str:
+    return (f"\nHeld-out data: unexplained {n.u_old} -> {n.u_new}, log-likelihood "
+            f"{n.ll_old:.3f} -> {n.ll_new:.3f}, penalty {n.penalty:.3f}")
 
 
 def history_text(history: Sequence[HistoryEntry]) -> str:
-    """The earlier rounds of the sample, one paragraph each; "" when there is none."""
+    """Prompt version v1: the earlier rounds of the sample, one paragraph each; "" when there
+    is none."""
     out = []
     for h in history:
         diagnosis = " ".join(h.diagnosis) if h.diagnosis else "(none)"
         line = f"Round {h.round}: {h.verdict}. Diagnosis: {diagnosis}"
         if h.numbers is not None:
-            n = h.numbers
-            line += (f"\nHeld-out data: unexplained {n.u_old} -> {n.u_new}, log-likelihood "
-                     f"{n.ll_old:.3f} -> {n.ll_new:.3f}, penalty {n.penalty:.3f}")
+            line += _numbers_line(h.numbers)
         out.append(line)
     return "\n".join(out)
+
+
+def _listed(names: Sequence[str]) -> str:
+    return ", ".join(names) if names else "nothing"
+
+
+def history_text_v2(history: Sequence[HistoryEntry]) -> str:
+    """Prompt version v2 (Amendment 1): what happened to each earlier round and what its patch
+    touched; "" when there is none."""
+    out = []
+    for h in history:
+        diagnosis = " ".join(h.diagnosis) if h.diagnosis else "(none)"
+        touched = (f"It replaced: {_listed(h.replaced)}; added: {_listed(h.added)}; "
+                   f"removed: {_listed(h.removed)}.")
+        if h.verdict == COMMITTED:
+            line = (f"Round {h.round}: ACCEPTED and now part of the CURRENT MODEL. {touched} "
+                    f"Diagnosis: {diagnosis}")
+        elif h.verdict == ROLLED_BACK:
+            line = (f"Round {h.round}: REJECTED by held-out data and undone. {touched} "
+                    f"Diagnosis: {diagnosis}")
+        elif h.verdict == INVALID:
+            line = f"Round {h.round}: INVALID, not applied. Diagnosis: {diagnosis}"
+        elif h.verdict == EMPTY:
+            line = f"Round {h.round}: no change proposed. Diagnosis: {diagnosis}"
+        else:
+            raise ValueError(f"no history wording for the verdict {h.verdict!r}")
+        if h.numbers is not None:
+            line += _numbers_line(h.numbers)
+        if h.verdict == ROLLED_BACK:
+            line += "\nDo not send this patch again."
+        out.append(line)
+    return "\n".join(out)
+
+
+# ── the prompt versions (ADR T10, Amendment 1) ─────────────────────────────────────────────
+#: v1: the instructions `REPAIR_INSTRUCTIONS`, `history_text`, `ROUNDS` (t10dev1); v2: the
+#: instructions `REPAIR_INSTRUCTIONS_V2`, `history_text_v2`, `ROUNDS_V2` (from t10dev2 on).
+PROMPTS: Tuple[str, ...] = ("v1", "v2")
+LATEST_PROMPT = "v2"
+
+
+def _prompt(prompt: str) -> str:
+    if prompt not in PROMPTS:
+        raise ValueError(f"unknown prompt version {prompt!r}; the versions are "
+                         f"{', '.join(PROMPTS)}")
+    return prompt
+
+
+def prompt_instructions(prompt: str) -> str:
+    """The instructions of a prompt version (read from the module at call time)."""
+    return REPAIR_INSTRUCTIONS if _prompt(prompt) == "v1" else REPAIR_INSTRUCTIONS_V2
+
+
+def prompt_rounds(prompt: str) -> int:
+    return ROUNDS if _prompt(prompt) == "v1" else ROUNDS_V2
+
+
+def prompt_history_text(prompt: str, history: Sequence[HistoryEntry]) -> str:
+    """The history paragraph of a prompt version (the function looked up at call time)."""
+    return history_text(history) if _prompt(prompt) == "v1" else history_text_v2(history)
 
 
 # ── decision 6: held-out likelihood and the commit rule ─────────────────────────────────────
@@ -994,12 +1109,16 @@ def repair(writer: RepairWriter, start_domain: DomainIR, start_problem: ProblemI
            start_document: Mapping[str, Any], *, arm: str, sample: int, model: str,
            domain_label: str, interface: Mapping[str, Any],
            evidence_episodes: Sequence[Episode], held_out_episodes: Sequence[Episode],
-           rounds: int = ROUNDS) -> Repair:
+           prompt: str = LATEST_PROMPT, rounds: Optional[int] = None) -> Repair:
     """At most `rounds` repair rounds (ADR T10, decision 6). Per round: fit the current model
     on the evidence episodes; build the evidence; none: stop; ask; on problems one revise;
     still invalid: `invalid`; an empty patch: `empty`; otherwise the provisional model is
     `committed` or `rolled_back` by `commit` on the held-out episodes, both models fitted on
-    the evidence episodes. Every verdict spends the round."""
+    the evidence episodes. Every verdict spends the round. `prompt` names the prompt version
+    (its instructions, history text and, unless `rounds` is given, its round limit)."""
+    if rounds is None:
+        rounds = prompt_rounds(prompt)
+    instructions = prompt_instructions(prompt)
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}; the arms are {', '.join(ARMS)}")
     domain, problem = start_domain, start_problem
@@ -1016,9 +1135,9 @@ def repair(writer: RepairWriter, start_domain: DomainIR, start_problem: ProblemI
         if evidence is None:
             stop = NO_EVIDENCE
             break
-        request = RepairRequest(REPAIR_INSTRUCTIONS, interface_text, render(document), arm,
+        request = RepairRequest(instructions, interface_text, render(document), arm,
                                 render_evidence(evidence, arm), fit_report_text(fit),
-                                history_text(history))
+                                prompt_history_text(prompt, history))
         digest = repair_prompt_hash(request)
         stamp = repair_stamp(domain_label, model, sample, arm, r, digest)
         answer = writer.complete(request, sample)
@@ -1055,7 +1174,9 @@ def repair(writer: RepairWriter, start_domain: DomainIR, start_problem: ProblemI
                 current_held = new_held
             else:
                 verdict = ROLLED_BACK
-        history.append(HistoryEntry(r, checked.diagnosis, verdict, numbers))
+        history.append(HistoryEntry(r, checked.diagnosis, verdict, numbers,
+                                    *(patch_summary(checked.patch)
+                                      if verdict in (COMMITTED, ROLLED_BACK) else ((), (), ()))))
         out.append(RepairRound(r, evidence.kind, request.key(), digest, stamp, tuple(answers),
                                tuple(problems), disagreement, checked.diagnosis, checked.patch,
                                verdict, numbers))
@@ -1080,7 +1201,9 @@ def repaired(domain: DomainIR, problem: ProblemIR, pool_episodes: Sequence[Episo
 
 
 __all__ = [
-    "ARMS", "AnyRepairRequest", "COMMITTED", "CONDITIONS", "Condition", "EMPTY", "EPSILON",
+    "ARMS", "AnyRepairRequest", "HIDDEN_PRIOR_PART", "LATEST_PROMPT", "PROMPTS",
+    "REPAIR_INSTRUCTIONS_V2", "ROUNDS_V2", "R4_V2", "history_text_v2", "patch_summary",
+    "prompt_history_text", "prompt_instructions", "prompt_rounds", "COMMITTED", "CONDITIONS", "Condition", "EMPTY", "EPSILON",
     "EXAMPLES_PER_CONDITION", "Evidence", "Example", "HeldOut", "HistoryEntry",
     "IMPOSSIBLE_STEPS", "INVALID", "LOG_EPISODES", "LogEpisode", "NO_EVIDENCE", "Numbers",
     "OPERATIONS", "PAIRS", "PROSE", "PUBLIC_LOG", "PatchCheck", "REPAIR_INSTRUCTIONS",

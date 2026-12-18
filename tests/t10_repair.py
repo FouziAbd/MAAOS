@@ -316,8 +316,12 @@ Row = Union[StartRow, RepairRow]
 
 @dataclass(frozen=True)
 class RunPlan:
+    """A run: its setup, its rows and its prompt version (`pomdp.repair.PROMPTS`). The manifest
+    records the version as `prompt`, except for v1: `t10dev1` was prepared before prompt
+    versions existed, and a manifest without `prompt` is v1."""
     setup: str
     rows: Tuple[Row, ...]
+    prompt: str = rp.LATEST_PROMPT
 
     def canonical(self) -> Dict[str, Any]:
         return {"setup": self.setup, "rows": [r.canonical() for r in self.rows]}
@@ -337,14 +341,19 @@ PLANS: Dict[str, RunPlan] = {
     "t10dev1": RunPlan("jam_incomplete", (
         StartRow(GATED, GATED, _DEV, "development start models"),
         *_arms(GATED, GATED, _DEV, "development repair"),
-    )),
+    ), prompt="v1"),
+    # ADR T10, Amendment 1: the first wording change (prompt version v2), same rows.
+    "t10dev2": RunPlan("jam_incomplete", (
+        StartRow(GATED, GATED, _DEV, "development start models"),
+        *_arms(GATED, GATED, _DEV, "development repair"),
+    ), prompt="v2"),
     "t10test1": RunPlan("wedge_incomplete", (
         StartRow(GATED, GATED, _TEST, "gated start models"),
         StartRow(STRONGER, STRONGER, _TEST, "stronger start models; reported"),
         *_arms(GATED, GATED, _TEST, "gated repair"),
         *_arms(STRONGER, STRONGER, _TEST, "stronger repair; reported"),
         *_arms(CONTROL, GATED, _TEST, "control: the fixed wrong model; reported"),
-    )),
+    ), prompt="v2"),
 }
 
 
@@ -394,6 +403,17 @@ FIXTURE_HISTORY = (
     rp.HistoryEntry(1, ("The fixture's first diagnosis.",), rp.COMMITTED,
                     rp.Numbers(3, 0, -120.5, -100.25, 2.5)),
     rp.HistoryEntry(2, ("The fixture's second diagnosis.",), rp.INVALID, None),
+)
+#: Prompt version v2's history fixture: committed, rolled back (both with the operation
+#: summary), invalid and empty, so that every v2 wording is pinned.
+FIXTURE_HISTORY_V2 = (
+    rp.HistoryEntry(1, ("The fixture's first diagnosis.",), rp.COMMITTED,
+                    rp.Numbers(3, 0, -120.5, -100.25, 2.5), ("ClearJam",), ("fixture_p",), ()),
+    rp.HistoryEntry(2, ("The fixture's second diagnosis.",), rp.ROLLED_BACK,
+                    rp.Numbers(0, 4, -100.25, -130.75, 0.0),
+                    ("Goto", rp.HIDDEN_PRIOR_PART), (), ("fixture_p",)),
+    rp.HistoryEntry(3, ("The fixture's third diagnosis.",), rp.INVALID, None),
+    rp.HistoryEntry(4, (), rp.EMPTY, None),
 )
 
 
@@ -464,15 +484,18 @@ def _messages_sha(request: rp.AnyRepairRequest) -> str:
     return _sha(json.dumps(rp.repair_messages_of(request), sort_keys=True))
 
 
-def prompt_fixtures(setup: RepairSetup) -> Dict[str, Dict[str, str]]:
+def prompt_fixtures(setup: RepairSetup, prompt: str) -> Dict[str, Dict[str, str]]:
     """Per arm, the sha256 of `repair_messages_of` of fixed requests built as the loop builds
     them (every part looked up in `pomdp.repair` at call time, nothing memoized as text):
 
         request       round 1 on the setup's reference model (kind-1 evidence)
         revise        its revise request, FIXTURE_ANSWER and FIXTURE_PROBLEMS
-        second_round  round 1's parts with FIXTURE_HISTORY
+        second_round  round 1's parts with FIXTURE_HISTORY (v2: FIXTURE_HISTORY_V2)
         split         (when the setup has one) round 1 on the split reference (kind 2)
+
+    The instructions and the history text are the prompt version's.
     """
+    history = FIXTURE_HISTORY if prompt == "v1" else FIXTURE_HISTORY_V2
     if setup.reference is None:
         raise ValueError(f"{setup.name} has no reference model")
     data = setup.data()
@@ -488,9 +511,9 @@ def prompt_fixtures(setup: RepairSetup) -> Dict[str, Dict[str, str]]:
             raise ValueError(f"{setup.name}: the {name} fixture has evidence {evidence.kind}, "
                              f"not {kind}")
         for arm in rp.ARMS:
-            parts = (rp.REPAIR_INSTRUCTIONS, interface, render(document), arm,
+            parts = (rp.prompt_instructions(prompt), interface, render(document), arm,
                      rp.render_evidence(evidence, arm), rp.fit_report_text(fit))
-            first = rp.RepairRequest(*parts, rp.history_text([]))
+            first = rp.RepairRequest(*parts, rp.prompt_history_text(prompt, []))
             out[arm][name] = _messages_sha(first)
             if name != "request":
                 continue
@@ -498,14 +521,14 @@ def prompt_fixtures(setup: RepairSetup) -> Dict[str, Dict[str, str]]:
                                             rp.repair_feedback_text(list(FIXTURE_PROBLEMS)))
             out[arm]["revise"] = _messages_sha(revise)
             out[arm]["second_round"] = _messages_sha(
-                rp.RepairRequest(*parts, rp.history_text(list(FIXTURE_HISTORY))))
+                rp.RepairRequest(*parts, rp.prompt_history_text(prompt, list(history))))
     return out
 
 
 def manifest_of(run: str, plan: RunPlan, setup: RepairSetup) -> Dict[str, Any]:
     """The manifest the code prepares now (no date, no package versions)."""
     request = setup.generation.request()
-    return {
+    out: Dict[str, Any] = {
         "format": FORMAT, "run": run, "setup": setup.name,
         # T9's `run_live` reads these two keys on resume.
         "domain": setup.name, "models": [r.row for r in plan.start_rows],
@@ -513,7 +536,7 @@ def manifest_of(run: str, plan: RunPlan, setup: RepairSetup) -> Dict[str, Any]:
         "plan": plan.canonical(),
         "hashes": {
             "description": _sha(setup.generation.description()),
-            "repair_instructions": _sha(rp.REPAIR_INSTRUCTIONS),
+            "repair_instructions": _sha(rp.prompt_instructions(plan.prompt)),
             "t9_instructions": _sha(INSTRUCTIONS),
             "t9_example_interface": _sha(request.example_interface),
             "t9_example_model": _sha(request.example_model),
@@ -525,17 +548,20 @@ def manifest_of(run: str, plan: RunPlan, setup: RepairSetup) -> Dict[str, Any]:
                           if setup.reference is not None else None),
             "split_reference": (_sha(json.dumps(setup.split_reference(), sort_keys=True))
                                 if setup.split_reference is not None else None),
-            "prompt_fixture": prompt_fixtures(setup),
+            "prompt_fixture": prompt_fixtures(setup, plan.prompt),
             "data": data_hashes(setup.data()),
             "sources": source_hashes()},
         "options": {r.name: row_options(r) for r in plan.rows},
         "constants": {"EPSILON": rp.EPSILON, "SPLIT_MARGIN": rp.SPLIT_MARGIN,
-                      "ROUNDS": rp.ROUNDS, "CONDITIONS": rp.CONDITIONS,
+                      "ROUNDS": rp.prompt_rounds(plan.prompt), "CONDITIONS": rp.CONDITIONS,
                       "EXAMPLES_PER_CONDITION": rp.EXAMPLES_PER_CONDITION,
                       "PAIRS": rp.PAIRS, "LOG_EPISODES": rp.LOG_EPISODES,
                       "penalty": "max(0, 1/2 (k_new - k_old) ln n), n = held-out transitions"},
         "data": DATA_TEXT.get(setup.name, {}),
     }
+    if plan.prompt != "v1":
+        out["prompt"] = plan.prompt
+    return out
 
 
 def run_dir(run: str, root: pathlib.Path = REPLIES) -> pathlib.Path:
@@ -582,18 +608,29 @@ def manifest_differences(stored: Dict[str, Any], current: Dict[str, Any]) -> Lis
 
 
 def check_prepared(run: str, plan: RunPlan, setup: RepairSetup, *,
-                   root: pathlib.Path = REPLIES) -> None:
-    """The stored manifest and request equal what the code prepares now."""
+                   root: pathlib.Path = REPLIES, ignore: Sequence[str] = ()) -> List[str]:
+    """The stored manifest and request equal what the code prepares now, except the keys under
+    the dotted prefixes `ignore` (returned: the ignored keys that differ)."""
     directory = run_dir(run, root)
     if not (directory / "manifest.json").exists() or not (directory / "request.json").exists():
         raise SystemExit(f"{run}: not prepared (run --prepare first and commit its output)")
-    problems = manifest_differences(_read(directory / "manifest.json"),
-                                    manifest_of(run, plan, setup))
+    differs = manifest_differences(_read(directory / "manifest.json"),
+                                   manifest_of(run, plan, setup))
+
+    def ignored(key: str) -> bool:
+        return any(key == p or key.startswith(p + ".") for p in ignore)
+    problems = [k for k in differs if not ignored(k)]
     if t9g.load_request(run, root) != setup.generation.request():
         problems.append("request.json")
     if problems:
         raise SystemExit(f"{run}: the prepared run differs from the current sources in "
                          + ", ".join(problems))
+    return [k for k in differs if ignored(k)]
+
+
+#: The manifest keys a replay does not check: the replay recomputes the summary from the stored
+#: calls, and the source files change by design between runs (ADR T10, Amendment 1).
+REPLAY_IGNORES = ("hashes.sources",)
 
 
 # ── the budget and the caching writer ───────────────────────────────────────────────────────
@@ -840,12 +877,12 @@ def repair_label(setup: RepairSetup, row: RepairRow) -> str:
 
 
 def repair_sample(run: str, row: RepairRow, sample: int, start: StartModel,
-                  setup: RepairSetup, writer: CachingWriter) -> rp.Repair:
+                  setup: RepairSetup, writer: CachingWriter, prompt: str) -> rp.Repair:
     data = setup.data()
     return rp.repair(writer, start.domain, start.problem, start.document, arm=row.arm,
                      sample=sample, model=row.model, domain_label=repair_label(setup, row),
                      interface=setup.interface(), evidence_episodes=data.evidence,
-                     held_out_episodes=data.held_out)
+                     held_out_episodes=data.held_out, prompt=prompt)
 
 
 # ── the live run ────────────────────────────────────────────────────────────────────────────
@@ -925,7 +962,7 @@ def _run_rows(run: str, plan: RunPlan, setup: RepairSetup, chosen: Sequence[Row]
                 live = repair_writer(row)
             writer = CachingWriter(run, row, sample, live=live, budget=budget, root=root)
             try:
-                result = repair_sample(run, row, sample, start, setup, writer)
+                result = repair_sample(run, row, sample, start, setup, writer, plan.prompt)
             except TransportError as e:
                 log(f"{row.name} s{sample:02d}: transport failure: {e}")
                 continue
@@ -1093,7 +1130,7 @@ def summary(run: str, plan: RunPlan, setup: RepairSetup,
                 samples.append(rec)
                 continue
             cached = CachingWriter(run, row, s, root=root)
-            result = repair_sample(run, row, s, start, setup, cached)
+            result = repair_sample(run, row, s, start, setup, cached, plan.prompt)
             if cached.used != set(range(len(stored["calls"]))):
                 raise AssertionError(f"{row.name} s{s:02d}: the replay consumed "
                                      f"{sorted(cached.used)} of {len(stored['calls'])} stored "
@@ -1226,6 +1263,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(table(_read(summary_path(run, root))))
         return 0
     if args.replay:
+        skipped = check_prepared(run, plan, setup, root=root, ignore=REPLAY_IGNORES)
+        if skipped:
+            print(f"not checked by the replay (changed by design): {', '.join(skipped)}")
         document = summary(run, plan, setup, root=root)
         write_atomic(summary_path(run, root), dumps(document))
         print(table(document))

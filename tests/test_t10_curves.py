@@ -18,6 +18,7 @@ Opt-in (`MAAOS_JULIA=1`, `MAAOS_JULIA_BIN`): the stand-ins end to end on a reduc
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
@@ -419,6 +420,7 @@ class TestMiniPipeline(unittest.TestCase):
             self.assertEqual(tc.main(["--report", str(out / tc.RESULT_FILE)], out=lines.append),
                              0)
         self.assertIn("Gate G2 on gemma4:31b-cloud (gated", "\n".join(lines))
+        self.assertIn("- overall (items 2-7 and a complete summary): FAIL", lines)
 
     def test_run_sets_replays_the_summary(self):
         mini = self.mini
@@ -474,6 +476,29 @@ class TestCommandLine(unittest.TestCase):
     def test_regenerate_needs_a_run(self):
         with self.assertRaises(SystemExit):
             tc.main(["--regenerate", "/nonexistent-work"])
+
+    def test_the_alarm_file_must_come_from_the_current_t9_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t9 = pathlib.Path(tmp) / "t9.json"
+            t9.write_bytes(b'{"t9": 1}')
+            alarm = pathlib.Path(tmp) / tc.ALARM_T9_FILE
+
+            def write(sha: str) -> None:
+                alarm.write_text(json.dumps({"format": tc.ALARM_T9_FORMAT, "tau": {"20": 0.3},
+                                             "source": {"sha256": sha}}), encoding="utf-8")
+            write(hashlib.sha256(b'{"t9": 1}').hexdigest())
+            self.assertIsNone(tc.check_alarm_source(alarm, t9))
+            write("0" * 64)
+            with self.assertRaises(SystemExit) as caught:
+                tc.check_alarm_source(alarm, t9)
+            self.assertIn("run --alarm-t9 again", str(caught.exception))
+            # --regenerate refuses before it reads the run (t9_file() is the real T9 file).
+            with mock.patch.object(tc, "run_sets") as run_sets:
+                with self.assertRaises(SystemExit):
+                    tc.main(["--regenerate", str(pathlib.Path(tmp) / "w"), "--run", "t10x",
+                             "--alarm", str(alarm)])
+            run_sets.assert_not_called()
+            self.assertFalse((pathlib.Path(tmp) / "w").exists())
 
     def test_load_tau_refuses_another_file(self):
         with tempfile.TemporaryDirectory() as tmp:

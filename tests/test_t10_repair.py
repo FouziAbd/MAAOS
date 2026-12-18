@@ -224,14 +224,17 @@ class ScriptedWriter:
         return answer
 
 
-def run(answers: List[str], start=None, *, arm=rp.TYPED, rounds=rp.ROUNDS, writer=None):
+def run(answers: List[str], start=None, *, arm=rp.TYPED, rounds=None, writer=None,
+        prompt="v1"):
+    """The loop on the scripted answers; prompt version v1 unless named (the S1 tests pin v1;
+    `TestPromptV2` runs v2)."""
     doc = no_wedge() if start is None else start
     domain, problem = accepted(doc)
     writer = ScriptedWriter(answers) if writer is None else writer
     result = rp.repair(writer, domain, problem, doc, arm=arm, sample=3, model=MODEL,
                        domain_label=LABEL, interface=INTERFACE,
                        evidence_episodes=evidence_episodes(),
-                       held_out_episodes=held_out_episodes(), rounds=rounds)
+                       held_out_episodes=held_out_episodes(), prompt=prompt, rounds=rounds)
     return result, writer
 
 
@@ -247,6 +250,34 @@ class TestInstructions(unittest.TestCase):
                          "f8e41ae07992c845c06eb9ea7437c933044ffa4e9106ffae9b99f9b5ad7602b0")
         self.assertTrue(rp.REPAIR_INSTRUCTIONS.startswith("You are a POMDP modeling engineer."))
         self.assertTrue(rp.REPAIR_INSTRUCTIONS.endswith('answer with "patch": [].'))
+
+    def test_the_v2_instructions_are_pinned(self):
+        """ADR T10, Amendment 1: v2 is v1 with rule R4 replaced, and nothing else."""
+        digest = hashlib.sha256(rp.REPAIR_INSTRUCTIONS_V2.encode("utf-8")).hexdigest()
+        self.assertEqual(digest,
+                         "00767ec60e6229a4b1b976f65d5ddb2310c85b5f3d844a87c2877557e5a09c89")
+        old = "R4  Change only what the evidence calls for. Leave every other skill untouched.\n"
+        self.assertIn(old, rp.REPAIR_INSTRUCTIONS)
+        self.assertNotIn(old, rp.REPAIR_INSTRUCTIONS_V2)
+        self.assertEqual(rp.REPAIR_INSTRUCTIONS_V2,
+                         rp.REPAIR_INSTRUCTIONS.replace(old, rp.R4_V2))
+        self.assertEqual(rp.R4_V2.splitlines()[0],
+                         "R4  Fix ONE problem per answer: the one the evidence shows most "
+                         "clearly. The data accept or")
+        self.assertEqual(len(rp.R4_V2.splitlines()), 5)
+
+    def test_the_prompt_versions(self):
+        self.assertEqual(rp.PROMPTS, ("v1", "v2"))
+        self.assertEqual(rp.LATEST_PROMPT, "v2")
+        self.assertEqual((rp.ROUNDS, rp.ROUNDS_V2), (4, 6))
+        self.assertEqual([rp.prompt_rounds(p) for p in rp.PROMPTS], [4, 6])
+        self.assertIs(rp.prompt_instructions("v1"), rp.REPAIR_INSTRUCTIONS)
+        self.assertIs(rp.prompt_instructions("v2"), rp.REPAIR_INSTRUCTIONS_V2)
+        for f in (rp.prompt_rounds, rp.prompt_instructions):
+            with self.assertRaises(ValueError):
+                f("v3")
+        with self.assertRaises(ValueError):
+            rp.prompt_history_text("v0", [])
 
     def test_the_adr_constants(self):
         """ADR T10, decisions 4 and 6, as literals."""
@@ -871,6 +902,47 @@ class TestRequests(unittest.TestCase):
                                "Round 2: invalid. Diagnosis: (none)")
         self.assertEqual(rp.history_text([]), "")
 
+    def test_patch_summary(self):
+        self.assertEqual(rp.patch_summary(patch_a()["patch"]),
+                         (("CooperateOpen", "ClearJam"), (), ()))
+        self.assertEqual(rp.patch_summary(patch_b()["patch"]),
+                         (("ClearJam",), ("wedged_shake_success",), ()))
+        ops = [{"op": "set_hidden_prior", "hidden_prior": []},
+               {"op": "replace_skill", "skill": "Goto", "body": {}},
+               {"op": "remove_parameter", "name": "p"},
+               {"op": "replace_skill", "skill": "Goto", "body": {}},
+               {"op": "add_parameter", "name": "q", "prior": {}},
+               {"op": "remove_parameter", "name": "p"},
+               {"op": "no_such_op"}]
+        self.assertEqual(rp.patch_summary(ops),
+                         (("the hidden prior", "Goto"), ("q",), ("p",)))
+        self.assertEqual(rp.patch_summary([]), ((), (), ()))
+
+    def test_history_text_v2(self):
+        n = rp.Numbers(3, 0, -10.0, -5.25, 0.5)
+        text = rp.history_text_v2([
+            rp.HistoryEntry(1, ("a", "b"), rp.COMMITTED, n, ("ClearJam",), ("p",), ()),
+            rp.HistoryEntry(2, ("c",), rp.ROLLED_BACK, rp.Numbers(0, 2, -5.25, -9.0, 0.0),
+                            ("Goto", "the hidden prior"), (), ("p", "q")),
+            rp.HistoryEntry(3, (), rp.INVALID),
+            rp.HistoryEntry(4, ("d",), rp.EMPTY)])
+        self.assertEqual(text.split("\n"), [
+            "Round 1: ACCEPTED and now part of the CURRENT MODEL. It replaced: ClearJam; added: "
+            "p; removed: nothing. Diagnosis: a b",
+            "Held-out data: unexplained 3 -> 0, log-likelihood -10.000 -> -5.250, penalty 0.500",
+            "Round 2: REJECTED by held-out data and undone. It replaced: Goto, the hidden prior; "
+            "added: nothing; removed: p, q. Diagnosis: c",
+            "Held-out data: unexplained 0 -> 2, log-likelihood -5.250 -> -9.000, penalty 0.000",
+            "Do not send this patch again.",
+            "Round 3: INVALID, not applied. Diagnosis: (none)",
+            "Round 4: no change proposed. Diagnosis: d"])
+        self.assertEqual(rp.history_text_v2([]), "")
+        with self.assertRaises(ValueError):
+            rp.history_text_v2([rp.HistoryEntry(1, (), "other")])
+        # v1 ignores the operation summary.
+        self.assertEqual(rp.history_text([rp.HistoryEntry(3, (), rp.INVALID, None, ("X",))]),
+                         "Round 3: invalid. Diagnosis: (none)")
+
     def test_the_stamp(self):
         s = rp.repair_stamp(LABEL, MODEL, 3, rp.PUBLIC_LOG, 2, "ab" * 32)
         self.assertEqual(str(s.version),
@@ -1030,6 +1102,44 @@ class TestLoop(unittest.TestCase):
         for r, (request, _) in zip(result.rounds, writer.calls):
             self.assertEqual(r.request_key, request.key())
             self.assertEqual(r.prompt_hash, rp.repair_prompt_hash(request))
+
+    def test_prompt_v2_in_the_loop(self):
+        """v2: its instructions, six rounds by default, and the history names what each decided
+        round touched; the default prompt is v2."""
+        result, writer = run([A] * 6, prompt="v2")
+        self.assertEqual([r.verdict for r in result.rounds],
+                         [rp.COMMITTED] + [rp.ROLLED_BACK] * 5)
+        self.assertEqual(result.stop, rp.ROUNDS_SPENT)
+        self.assertEqual(len(writer.calls), 6)
+        requests = [request for request, _ in writer.calls]
+        self.assertTrue(all(r.instructions == rp.REPAIR_INSTRUCTIONS_V2 for r in requests))
+        self.assertEqual(requests[0].history, "")
+        touched = "It replaced: CooperateOpen, ClearJam; added: nothing; removed: nothing."
+        lines = requests[2].history.split("\n")
+        self.assertEqual(lines[0], "Round 1: ACCEPTED and now part of the CURRENT MODEL. "
+                                   f"{touched} Diagnosis: {patch_a()['diagnosis'][0]}")
+        self.assertTrue(lines[1].startswith("Held-out data: unexplained 66 -> 0"))
+        self.assertEqual(lines[2], "Round 2: REJECTED by held-out data and undone. "
+                                   f"{touched} Diagnosis: {patch_a()['diagnosis'][0]}")
+        self.assertEqual(lines[4], "Do not send this patch again.")
+        self.assertEqual(len(lines), 5)
+        # The same answers under v1: four rounds, the v1 wording.
+        result, writer = run([A] * 4)
+        self.assertEqual(len(result.rounds), 4)
+        self.assertTrue(all(r.instructions == rp.REPAIR_INSTRUCTIONS for r, _ in writer.calls))
+        self.assertIn("Round 2: rolled_back. Diagnosis:", writer.calls[2][0].history)
+        # The default is the newest version.
+        doc = no_wedge()
+        domain, problem = accepted(doc)
+        writer = ScriptedWriter([A] * 6)
+        result = rp.repair(writer, domain, problem, doc, arm=rp.TYPED, sample=3, model=MODEL,
+                           domain_label=LABEL, interface=INTERFACE,
+                           evidence_episodes=evidence_episodes(),
+                           held_out_episodes=held_out_episodes())
+        self.assertEqual(len(result.rounds), 6)
+        self.assertEqual(writer.calls[0][0].instructions, rp.REPAIR_INSTRUCTIONS_V2)
+        with self.assertRaises(ValueError):
+            run([A], prompt="v9")
 
     def test_replay_is_deterministic(self):
         first, writer = run([A, B])

@@ -109,7 +109,7 @@ PLAN = h.RunPlan("wedge_incomplete", (
     h.StartRow(GATED, GATED, (1, 2), "start"),
     h.RepairRow(GATED, GATED, rp.TYPED, (1, 2), "repair"),
     *(h.RepairRow(h.CONTROL, GATED, arm, (1,), "control") for arm in rp.ARMS),
-))
+), prompt="v1")
 RUN = "mini"
 
 
@@ -119,7 +119,7 @@ def run_mini(root: pathlib.Path, calls: List[Tuple[str, int]], **kwargs: Any) ->
                       log=lambda s: None, **kwargs)
 
 
-def first_request(arm: str, document: Any = None) -> rp.RepairRequest:
+def first_request(arm: str, document: Any = None, prompt: str = "v1") -> rp.RepairRequest:
     """The request round 1 of the loop sends for `document` (default: the control model) on
     the mini data."""
     data = SETUP.data()
@@ -134,7 +134,8 @@ def first_request(arm: str, document: Any = None) -> rp.RepairRequest:
 
     rp.repair(Once(), domain, problem, document, arm=arm, sample=1, model=GATED,
               domain_label=SETUP.label, interface=SETUP.interface(),
-              evidence_episodes=data.evidence, held_out_episodes=data.held_out, rounds=1)
+              evidence_episodes=data.evidence, held_out_episodes=data.held_out, prompt=prompt,
+              rounds=1)
     return sent[0]
 
 
@@ -160,9 +161,15 @@ class TestPlans(unittest.TestCase):
                          [GATED, "kimi-k3:cloud"] + [GATED] * 3 + ["kimi-k3:cloud"] * 3
                          + [GATED] * 3)
         self.assertTrue(all(r.samples == tuple(range(1, 21)) for r in test.rows))
-        self.assertEqual(sorted(h.PLANS), ["t10dev1", "t10test1"])
+        self.assertEqual(sorted(h.PLANS), ["t10dev1", "t10dev2", "t10test1"])
         with self.assertRaises(SystemExit):
-            h.plan_of("t10dev2")
+            h.plan_of("t10dev3")
+        # ADR T10, Amendment 1: t10dev1 is v1; t10dev2 is v2 with t10dev1's setup and rows.
+        self.assertEqual({run: plan.prompt for run, plan in h.PLANS.items()},
+                         {"t10dev1": "v1", "t10dev2": "v2", "t10test1": "v2"})
+        dev1, dev2 = h.plan_of("t10dev1"), h.plan_of("t10dev2")
+        self.assertEqual((dev2.setup, dev2.rows), (dev1.setup, dev1.rows))
+        self.assertEqual(h.RunPlan("x", ()).prompt, rp.LATEST_PROMPT)
 
     def test_the_setups(self):
         jam, wedge = h.SETUPS["jam_incomplete"], h.SETUPS["wedge_incomplete"]
@@ -307,7 +314,40 @@ class TestPrepare(unittest.TestCase):
                 hashes = [v for arm in m["hashes"]["prompt_fixture"].values()
                           for v in arm.values()]
                 self.assertEqual(len(hashes), len(set(hashes)))      # every fixture differs
+            # Amendment 1: t10dev2 is t10dev1 with prompt version v2; v1 records no `prompt`
+            # (t10dev1 was prepared before the versions existed).
+            dev2 = json.loads((root / "t10dev2" / "manifest.json").read_text(encoding="utf-8"))
+            self.assertNotIn("prompt", dev)
+            self.assertEqual((dev2["prompt"], test["prompt"]), ("v2", "v2"))
+            self.assertEqual((dev["constants"]["ROUNDS"], dev2["constants"]["ROUNDS"],
+                              test["constants"]["ROUNDS"]), (4, 6, 6))
+            self.assertEqual((dev["hashes"]["repair_instructions"],
+                              dev2["hashes"]["repair_instructions"]),
+                             (hashlib.sha256(rp.REPAIR_INSTRUCTIONS.encode()).hexdigest(),
+                              hashlib.sha256(rp.REPAIR_INSTRUCTIONS_V2.encode()).hexdigest()))
+            fixtures = [f"hashes.prompt_fixture.{arm}.{name}" for arm in rp.ARMS
+                        for name in ("request", "revise", "second_round")]
+            self.assertEqual(h.manifest_differences(dev, dev2),
+                             sorted(["constants.ROUNDS", "hashes.repair_instructions", "prompt",
+                                     "run", *fixtures]))
             self.assertNotIn("dspy", sys.modules)
+
+    def test_the_committed_t10dev1_replays_byte_for_byte(self):
+        """ADR T10, Amendment 1: the committed t10dev1 (prompt v1) still checks against its
+        manifest except for `hashes.sources`, and its replay from a copy of the committed
+        replies gives the committed repair.json byte for byte."""
+        committed = h.REPLIES / "t10dev1"
+        plan = h.plan_of("t10dev1")
+        setup = h.SETUPS[plan.setup]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            shutil.copytree(committed, root / "t10dev1")
+            skipped = h.check_prepared("t10dev1", plan, setup, root=root,
+                                       ignore=h.REPLAY_IGNORES)
+            self.assertTrue(all(k.startswith("hashes.sources.") for k in skipped), skipped)
+            document = h.summary("t10dev1", plan, setup, root=root)
+        self.assertEqual(h.dumps(document).encode("utf-8"),
+                         (committed / h.SUMMARY).read_bytes())
 
     def test_the_control_model_shows_no_bookkeeping_of_the_true_model(self):
         text = render(h.control_document())
@@ -398,6 +438,45 @@ class TestManifestPins(unittest.TestCase):
         self.assertIn("hashes.prompt_fixture.prose.second_round", text)
         self.assertNotIn("hashes.prompt_fixture.prose.request", text)
 
+    def test_the_v2_history_text_leaves_a_v1_run_alone(self):
+        real = rp.history_text_v2
+        with mock.patch.object(rp, "history_text_v2",
+                               lambda entries: real(entries) + (" " if entries else "")):
+            h.check_prepared(RUN, PLAN, SETUP, root=self.root)        # PLAN is v1
+
+    def test_the_v2_manifest(self):
+        """A v2 run pins the v2 texts: a change of the v2 history text or of R4_V2's text
+        refuses it; a change of the v1 history text does not."""
+        plan = dataclasses.replace(PLAN, prompt="v2")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, plan, SETUP, root=root)
+            h.check_prepared(RUN, plan, SETUP, root=root)
+            m = json.loads((root / RUN / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual((m["prompt"], m["constants"]["ROUNDS"]), ("v2", 6))
+            with self.assertRaises(SystemExit) as caught:
+                h.check_prepared(RUN, PLAN, SETUP, root=root)             # the v1 plan
+            self.assertIn("prompt", str(caught.exception))
+            real1, real2 = rp.history_text, rp.history_text_v2
+            with mock.patch.object(rp, "history_text",
+                                   lambda entries: real1(entries) + (" " if entries else "")):
+                h.check_prepared(RUN, plan, SETUP, root=root)
+            with mock.patch.object(rp, "history_text_v2",
+                                   lambda entries: real2(entries) + (" " if entries else "")):
+                with self.assertRaises(SystemExit) as caught:
+                    h.check_prepared(RUN, plan, SETUP, root=root)
+            text = str(caught.exception)
+            self.assertIn("hashes.prompt_fixture.prose.second_round", text)
+            self.assertNotIn("hashes.prompt_fixture.prose.request", text)
+            with mock.patch.object(rp, "REPAIR_INSTRUCTIONS_V2",
+                                   rp.REPAIR_INSTRUCTIONS_V2 + " "):
+                with self.assertRaises(SystemExit) as caught:
+                    h.check_prepared(RUN, plan, SETUP, root=root)
+            self.assertIn("hashes.repair_instructions", str(caught.exception))
+            for wording in ("ACCEPTED", "REJECTED", "INVALID", "no change proposed",
+                            "Do not send this patch again."):
+                self.assertIn(wording, rp.history_text_v2(list(h.FIXTURE_HISTORY_V2)))
+
     def test_the_fit_report(self):
         with mock.patch.object(rp, "fit_report_text", _changed(rp.fit_report_text)):
             text = self.refusal()
@@ -454,16 +533,19 @@ class TestManifestPins(unittest.TestCase):
 
     def test_the_fixtures_are_the_requests_the_loop_sends(self):
         """Round 1 of the loop on the reference model (and on one_shake) sends exactly the
-        fixture's request, in every arm."""
-        fixtures = h.prompt_fixtures(SETUP)
-        for name, document in (("request", h.control_document()),
-                               ("split", h.one_shake_document())):
-            for arm in rp.ARMS:
-                request = first_request(arm, document)
-                self.assertEqual(
-                    hashlib.sha256(json.dumps(rp.repair_messages_of(request),
-                                              sort_keys=True).encode("utf-8")).hexdigest(),
-                    fixtures[arm][name], (name, arm))
+        fixture's request, in every arm and for each prompt version."""
+        for prompt in rp.PROMPTS:
+            fixtures = h.prompt_fixtures(SETUP, prompt)
+            for name, document in (("request", h.control_document()),
+                                   ("split", h.one_shake_document())):
+                for arm in rp.ARMS:
+                    request = first_request(arm, document, prompt)
+                    self.assertEqual(
+                        hashlib.sha256(json.dumps(rp.repair_messages_of(request),
+                                                  sort_keys=True).encode("utf-8")).hexdigest(),
+                        fixtures[arm][name], (prompt, name, arm))
+        self.assertNotEqual(h.prompt_fixtures(SETUP, "v1")[rp.TYPED]["request"],
+                            h.prompt_fixtures(SETUP, "v2")[rp.TYPED]["request"])
 
 
 class TestWriteAtomic(unittest.TestCase):
@@ -583,7 +665,10 @@ class TestMiniRun(unittest.TestCase):
         self.assertEqual(h.dumps(h.summary(RUN, PLAN, SETUP, root=self.root)), first)
         self.assertEqual(first, h.dumps(json.loads(first)))       # sorted keys, stable
         out: List[str] = []
-        with mock.patch.object(h, "REPLIES", self.root), \
+        # REPO points at the temporary root (for the printed paths), where no source file is:
+        # SOURCES = () shows that --replay does not check `hashes.sources` (Amendment 1).
+        with mock.patch.object(h, "SOURCES", ()), \
+                mock.patch.object(h, "REPLIES", self.root), \
                 mock.patch.object(h, "plan_of", lambda run: PLAN), \
                 mock.patch.dict(h.SETUPS, {"wedge_incomplete": SETUP}), \
                 mock.patch.object(h, "REPO", self.root), \
@@ -593,6 +678,20 @@ class TestMiniRun(unittest.TestCase):
         written = (self.root / RUN / h.SUMMARY).read_bytes()
         self.assertEqual(written, first.encode("utf-8"))
         self.assertIn("control/typed", out[-1])
+        self.assertTrue(out[0].startswith("not checked by the replay (changed by design): "
+                                          "hashes.sources.pomdp/"), out[0])
+
+    def test_the_replay_refuses_another_prepared_run(self):
+        """--replay checks the stored manifest (all but `hashes.sources`): a changed prompt
+        text refuses before any summary is written."""
+        with mock.patch.object(h, "REPLIES", self.root), \
+                mock.patch.object(h, "plan_of", lambda run: PLAN), \
+                mock.patch.dict(h.SETUPS, {"wedge_incomplete": SETUP}), \
+                mock.patch.object(rp, "REPAIR_INSTRUCTIONS", rp.REPAIR_INSTRUCTIONS + " "):
+            with self.assertRaises(SystemExit) as caught:
+                h.main(["--replay", RUN])
+        self.assertIn("hashes.repair_instructions", str(caught.exception))
+        self.assertNotIn("hashes.sources", str(caught.exception))
 
     def test_the_cache_is_per_sample_and_per_row(self):
         typed = PLAN.rows[2]
@@ -645,7 +744,7 @@ class TestMiniRun(unittest.TestCase):
 PLAN_ALL = h.RunPlan("wedge_incomplete", (
     h.StartRow(GATED, GATED, (1, 2), "start"),
     *(h.RepairRow(GATED, GATED, arm, (1, 2), "repair") for arm in rp.ARMS),
-))
+), prompt="v1")
 
 
 class TestPartialRuns(unittest.TestCase):
