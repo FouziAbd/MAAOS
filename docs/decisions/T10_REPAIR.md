@@ -381,6 +381,37 @@ copied into the run's directory (only the run name in each file is changed) befo
 call, so the two development runs differ in the repair prompt alone. The start request of the
 two runs is the same file byte for byte. The v2 instructions have sha256 `00767ec60e62`.
 
+### Amendment 2 (2026-12-18, owner decision, before any T10 model was evaluated): the alarm is gated on windows of 50 episodes
+
+- **What was measured, on development data only.** `TAU` from T9's 11 consistent candidates of
+  the gated model at N = 100 (220 points, 140 distinct models; every policy and mean return
+  regenerated equal to T9's file): 0.4220 for W = 10, 0.3419 for W = 20, 0.2421 for W = 50. On
+  the fixed wrong model of decision 2 (hand-written, no LLM), 20 streams at N = 100, the
+  flagged share of the windows is 0.6105 (W = 10), 0.74 (W = 20) and 0.94 (W = 50). The
+  hand-written true structure is flagged in 0.05 of its windows at every W, by construction.
+  These are the implementer's numbers of subtask S3; the reviewer regenerates `alarm_t9.json`
+  independently before it is committed.
+- **The cause.** The model without the wedge loses return only when the door starts jammed,
+  about half of the episodes. Twenty episodes do not separate that loss from noise at a 5%
+  false-alarm threshold.
+- **The change (owner: "yes" to the recommendation, 2026-12-18).** Gate item 6 reads the
+  windows of **50** episodes. Its thresholds are unchanged: at least 80% flagged for the start
+  models and at most 10% for the typed arm's repaired models. The windows of 10 and 20 are
+  reported. No LLM-written T10 model had been solved or evaluated when this was decided; the
+  test run `t10test1` had not been prepared.
+- **A second, reported statistic: the time to the alarm.** The 2,000 evaluation seeds of a
+  (model, stream) point at N = 100 are cut into 10 runs of 200 consecutive episodes. In a run,
+  after every 10 episodes (t = 10, 20, ..., 200), `s_t = sqrt(t) · (value_b0 − mean return of
+  the run's first t episodes)`. The alarm rings at the first t with `s_t > C`. `C` is the
+  nearest-rank 95th percentile of the run maxima of `s_t` over T9's consistent candidates (the
+  models `TAU` is set on), so at most 5% of their runs ring within 200 episodes. Reported for
+  the start models and for the typed arm's repaired models: the share of runs that ring
+  within 200 episodes, and the median and the 90th percentile of the ringing time among the
+  runs that ring. Not gated.
+- **What this costs.** The claim is weaker: the alarm needs 50 task episodes. The limit of
+  decision 7 stands: for a repaired model that is numerically the hand-written structure the
+  false-alarm share is fixed by construction.
+
 ## Evidence
 
 Added after the runs.

@@ -187,7 +187,7 @@ and tabular model.
 | 3 | Typed repair works: gated samples repaired in the typed arm | at least 10 of 20 | 10 to 14 |
 | 4 | Typed evidence beats the public log: samples repaired with typed evidence minus samples repaired with the public log; exact one-sided sign test on the discordant samples | at least 5; p < 0.05 | about 8 |
 | 5 | Performance is restored: at N = 100 the lower CI bound of `R_typed − F`; of `R_typed − U` | above −0.05; above +0.30 | −0.00; about +0.5 |
-| 6 | The alarm (ADR T10, decision 7), windows of 20 task episodes at N = 100: flagged share for the start models; for the repaired models | at least 80%; at most 10% | about 90%; about 5% |
+| 6 | The alarm (ADR T10, decision 7), windows of 50 task episodes at N = 100 (changed from 20 on 2026-12-18 before any T10 model was evaluated; ADR T10, Amendment 2): flagged share for the start models; for the repaired models | at least 80%; at most 10% | about 94% (was: about 90% at 20 episodes, where the stand-in gives 74%); about 5% |
 | 7 | The solver output is sound: every solved policy of a repaired model passes the T8 audit, and its evaluation episodes have 0 infrastructure faults | none | pass |
 | 8 | Reproducible offline: the default suite regenerates the fits and replays the committed policies on seeds 0-199; opt-in Julia regenerates the result file byte for byte from the committed answers, with no LLM call | equality | pass |
 | 9 | Nothing else moved: `validate-domain` gives 0 FAIL for the four domains; V1 is byte-identical (as in G-W3 item 4); the T5-T9 tests, artifacts and result files are unchanged; the default suite imports no dspy; the suite, ruff and mypy pass; the pin is updated | | pass |
@@ -198,8 +198,8 @@ reports repair from exploration data and the alarm as a limit.
 Reported and not gated: the prose arm and typed minus prose; the control row (one fixed wrong
 model, 20 repairs per arm); kimi-k3 (start models and arms); the rounds used; the patches
 rolled back and why; the size of the patches; whether a repaired structure equals the
-hand-written one; the samples that stop at the one-probability model; the `R` curves at every
-N; the alarm at windows of 10 and 50; LLM calls, tokens and seconds; the development runs on
+hand-written one; the alarm's time to ring; the samples that stop at the one-probability model; the `R` curves at every
+N; the alarm at windows of 10 and 20; LLM calls, tokens and seconds; the development runs on
 CoopGrid-Jam-PO.
 
 ## Phase table
@@ -375,6 +375,17 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   BIC penalty); "repaired" also needs no flagged pair on the pool; 4 rounds instead of 3. The
   forecasts of items 3 and 4 were lowered with it; no threshold was changed.
 - Open, for the supervisor (unchanged from 2026-12-17): the wording of thesis claim 2.
+
+### Owner decision (2026-12-18, during T10, before any T10 model was evaluated)
+
+- **Gate item 6 is measured on windows of 50 task episodes, and the time to the alarm is a
+  reported row** ("can we improve this", then "yes" to the recommendation). On development data
+  (T9's consistent candidates for the threshold, the hand-written model without the wedge for
+  detection) the alarm flags 74% of the windows of 20 episodes and 94% of the windows of 50;
+  the gate needs 80%. The thresholds of item 6 are unchanged; the windows of 10 and 20 stay in
+  the report. Options put to the owner and not taken: a 90th-percentile threshold (false
+  alarms on the gate's limit by construction); the time to the alarm as the gated statistic;
+  leaving item 6 as it was. ADR T10, Amendment 2.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
