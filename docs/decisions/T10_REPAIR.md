@@ -311,6 +311,62 @@ the offline replay).
 Any change from a development run, and the value of `TAU`, is recorded here before the
 test-domain run it governs.
 
+### Amendment 1 (2026-12-18): the development run `t10dev1`, and the first wording change
+
+`t10dev1` (CoopGrid-Jam-PO r2, incomplete description, `gemma4:31b-cloud`, samples 1-10, the
+instructions with sha256 `f8e41ae07992`, 4 rounds): 70 LLM requests, each answered at the first
+attempt. `python -B -m tests.t10_repair --replay t10dev1` prints the table from the committed
+replies.
+
+| Row | Samples | Usable start models | Repaired | Structure equals the hand-written one | Rounds | Calls |
+|---|---|---|---|---|---|---|
+| start models | 10 | 10 (none agrees with the 400 episodes) | | | | 10 |
+| typed | 10 | | 8 | 3 | 18 | 19 |
+| prose | 10 | | 8 | 3 | 17 | 18 |
+| public log | 10 | | 8 | 3 | 19 | 23 |
+
+- **The stop rule is met** (at least 5 of 10 repaired in the typed arm): 8.
+- **The three arms do not differ on the development domain.** The same 8 samples are repaired
+  in each arm, and samples 3 and 10 in none. The omitted mechanism here ("a shake can free the
+  jam") shows in the public log as a door that opens after a shake, so the log carries what the
+  typed record carries. This is a warning for gate item 4; its threshold is not changed.
+- **Why samples 3 and 10 fail.** Both start models also have the corridor mistake of T9 (the
+  goal-room exception of `Goto`). The evidence then has `Goto` examples next to the `ClearJam`
+  ones. The model sends one patch with a right `ClearJam` change and a wrong `Goto` change (it
+  drops the refusal altogether); the held-out data reject the whole patch (unexplained 252 to
+  467 or 532); and in the next rounds it sends the same patch again (sample 3, typed: four
+  times). Sample 10 (typed) then explains the refusals with an invented probability, which
+  kind 2 flags, and runs out of rounds.
+- Kind 2 was used once (sample 10, typed, round 4). The development domain has no probability
+  that depends on a fact, so it cannot develop the kind-2 wording. The test run's control row
+  is where kind 2 is first exercised on LLM answers; that is a limit of this protocol.
+
+**The first of the two allowed changes**, made from these results, for the development run
+`t10dev2`:
+
+1. Rule R4 of the instructions becomes:
+
+   ```text
+   R4  Fix ONE problem per answer: the one the evidence shows most clearly. The data accept or
+       reject your patch as a whole, so a wrong change to one skill also undoes a right change
+       to another. You will be asked again for what is left. Leave every other skill untouched.
+       An example shows that something CAN happen in one situation; keep what the model already
+       gets right in the other situations.
+   ```
+
+2. The history paragraph of a rolled-back round says what happened and what was touched:
+   `Round n: REJECTED by held-out data and undone. It replaced: <skills>; added: <parameters>;
+   removed: <parameters>.` then the numbers as before, then `Do not send this patch again.`
+   A committed round says `ACCEPTED and now part of the CURRENT MODEL`, with the same list.
+3. **6 rounds** instead of 4. With one problem per answer the test domain needs three rounds
+   for the wedge alone (the pull wedges; the shake clears the wedge; the second probability).
+
+Nothing else changes: the evidence, the three renderings, the commit rule and the constants
+`EPSILON` and `SPLIT_MARGIN` stay. `t10dev1` stays as stored; its manifest pins the old
+instructions, so its replay is run from its own commit (`python -B -m tests.t10_repair
+--replay t10dev1` at the commit that stored it); the harness keeps the old instructions and
+round limit selectable by run name so that the committed replay stays in the default suite.
+
 ## Evidence
 
 Added after the runs.
