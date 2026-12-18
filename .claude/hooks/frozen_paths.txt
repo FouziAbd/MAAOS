@@ -1,6 +1,7 @@
 # Paths that must not change without an explicit owner request.
 # One path per line, relative to the repository root; a trailing "/" means the whole tree.
-# Read by .claude/hooks/protect_frozen_paths.py (asks before an Edit/Write there) and by
+# Read by .claude/hooks/protect_frozen_paths.py (asks before an Edit/Write there), by
+# .claude/hooks/check_frozen_after_bash.py (reports a change made by a shell command) and by
 # .claude/skills/thesis-gates/gates.sh (checks them against the merge base with origin/main).
 #
 # [code]     frozen V1 code: any edit or new file asks.
