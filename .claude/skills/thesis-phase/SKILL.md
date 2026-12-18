@@ -51,6 +51,9 @@ stale. Never work on `main`.
 - The main session writes the ADR (before the code it governs), the stimuli and the running
   record; reviews every diff; re-runs every command; recomputes every reported number with
   its own code, or hands that to the `numbers-auditor` agent.
+- The `thesis-reviewer` agent gives an independent read of a subtask's diff from the brief,
+  the ADR and the diff alone. Its findings are input: the main session stays the reviewer,
+  checks each finding, and decides.
 - A subtask is committed only when the review has no open finding and `/thesis-gates`
   passes. The suite-count pin moves in the same commit as the tests.
 - An ADR amendment is dated and committed before the run it governs. Results are added to
