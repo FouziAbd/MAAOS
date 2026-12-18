@@ -386,6 +386,10 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   the report. Options put to the owner and not taken: a 90th-percentile threshold (false
   alarms on the gate's limit by construction); the time to the alarm as the gated statistic;
   leaving item 6 as it was. ADR T10, Amendment 2.
+- **The test run may use up to 1,000 LLM calls, with all rows** ("Up to 1,000, all rows"; asked
+  after the second development run). The plan said about 600; with 6 rounds per sample the
+  estimate is 770 to 950. Not taken: only the typed arm for kimi-k3 (up to 700); no kimi-k3
+  repair (600). ADR T10, Amendment 4.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 

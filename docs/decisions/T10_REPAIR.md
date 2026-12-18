@@ -443,6 +443,37 @@ table.
   least three committed rounds per sample, so the test run will need more than the plan's 600
   calls; the owner decides the budget before the run is prepared.
 
+### Amendment 4 (2026-12-18): the alarm thresholds, the call budget, and the test run `t10test1` fixed before its first call
+
+- **The alarm thresholds, from T9's data only.** `docs/thesis/results/t10/alarm_t9.json`
+  (sha256 `0e6f6f91926d`), regenerated twice byte for byte (the implementer and the reviewer,
+  `python -B -m tests.t10_curves --alarm-t9 WORKDIR --julia ...`): the 11 consistent
+  candidates of T9's gated set at N = 100, 220 points, 140 distinct models; every table,
+  policy, `value_b0` and mean return equals T9's result file. `TAU` = 0.4220 (W = 10), 0.3419
+  (W = 20), **0.2421 (W = 50, gated)**; `C` = 2.9275. The reviewer recomputed the four numbers
+  from the stored window and run means with its own code: equal, and 5.0% of T9's own windows
+  are flagged at each W.
+- **On the stand-ins (hand-written, development data):** the model without the wedge is
+  flagged in 0.94 of its windows of 50 (0.74 at 20, 0.61 at 10) and rings in all 200 runs
+  (median after 40 episodes, 90th percentile 80); the true structure is flagged in 0.05 and
+  rings in 0.05, by construction. These are the implementer's scratch numbers; the committed
+  result file of the test run repeats the control row.
+- **The call budget (owner, 2026-12-18: "Up to 1,000, all rows").** The plan said about 600.
+  With 6 rounds and three rows the estimate is 770 to 950. The run is started with
+  `--max-calls 1000`; the harness stops there and the owner is asked again.
+- **Prepared and committed before any call with the test domain's texts**:
+  `docs/thesis/results/t10/replies/t10test1/manifest.json` (sha256 `047746879f24`) and
+  `request.json`. Prompt version v2 (instructions `00767ec60e62`), 6 rounds;
+  the plan of decision 8 (`tests.t10_repair.PLANS["t10test1"]`, pinned by a test); the
+  incomplete description `61de18daa0a7`; T9's write prompt and options for the start rows; the
+  fixtures of every repair prompt part, the data hashes and the source hashes.
+- **The command**, run once by the reviewer:
+  `MAAOS_LIVE_LM=1 python -B -m tests.t10_repair --live t10test1 --max-calls 1000`. A stored
+  answer is never asked again; an interrupted run resumes at the next missing call. The raw
+  replies are committed before the evaluation grid.
+- T9's transport fallback for `kimi-k3:cloud` (ADR T9, Amendment 1) is not used here: if the
+  model does not answer, its rows stay incomplete and are reported as such.
+
 ## Evidence
 
 Added after the runs.
