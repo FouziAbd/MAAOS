@@ -1,0 +1,199 @@
+{
+ "format": "maaos-t10-repair/1",
+ "run": "t10dev1",
+ "setup": "jam_incomplete",
+ "domain": "jam_incomplete",
+ "models": [
+  "gemma4:31b-cloud"
+ ],
+ "domain_label": "coopgrid-jam-po-inc",
+ "plan": {
+  "setup": "jam_incomplete",
+  "rows": [
+   {
+    "kind": "start",
+    "row": "gemma4:31b-cloud",
+    "model": "gemma4:31b-cloud",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "development start models"
+   },
+   {
+    "kind": "repair",
+    "start": "gemma4:31b-cloud",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "development repair"
+   },
+   {
+    "kind": "repair",
+    "start": "gemma4:31b-cloud",
+    "model": "gemma4:31b-cloud",
+    "arm": "prose",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "development repair"
+   },
+   {
+    "kind": "repair",
+    "start": "gemma4:31b-cloud",
+    "model": "gemma4:31b-cloud",
+    "arm": "public_log",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "development repair"
+   }
+  ]
+ },
+ "hashes": {
+  "description": "4d4b75152a0e9443a39583b14f0452c7723b755bcf6b7f7eccc692ea3c9825d2",
+  "repair_instructions": "f8e41ae07992c845c06eb9ea7437c933044ffa4e9106ffae9b99f9b5ad7602b0",
+  "t9_instructions": "4405af3c92dfb871505a2fab80d736260a34aa0dbcba3691c5dd4044c08197ef",
+  "t9_example_interface": "5feec17a19083a2536abc52369d338d014db6ec874f4ba66c7460a94e0bbc4a1",
+  "t9_example_model": "ec613e0660a4e26c50413ff164e5f1befe6bb4151c6e1bb4a597d7bb3ff0c2b2",
+  "interface": "019da78b251705deefd55399170511087226d14bc2d8f0fa888c88816526d4e5",
+  "t9_prompt": "9571c28ebcb76e95501d39fe7c7c2362affc64bd49a10ce457577587fd507135",
+  "control": null,
+  "reference": "a7abf85f3fb34391d7b89d591757ee0096f26185f53dfb708772ef570f88f006",
+  "split_reference": null,
+  "prompt_fixture": {
+   "typed": {
+    "request": "25c987261313c7d81b0c35baf394ee33c6f50d35bcabcada4a2f3abc1e306a16",
+    "revise": "f5216703de695e38fe965c3cef4c736dd9ab34f855e5eb5d3a96804536e34fb9",
+    "second_round": "99322ce3f597798347da07605a058014b4fb34519208f7b7bd245e8ccedbaea0"
+   },
+   "prose": {
+    "request": "453db0113137d0b1d725a3dbf4f5d7bc9cfdaa4026d022ef6b358874a11f8d47",
+    "revise": "1bb699a478b58d48a3bc32fb6afe330281ad47e6f17ce6c205ac4a837f304950",
+    "second_round": "09a4da818a73f60e6f75c573218770077b5ad319fe908589ccdbe32197d5eace"
+   },
+   "public_log": {
+    "request": "f62fcb222ad3446ec3b103f7a5cdd1bbed75c39432cb3333bfefbb41fd879b03",
+    "revise": "984df03f8225111140a91426c04b7f85f4a92228474f4b19f818ec5c5d3796ec",
+    "second_round": "6cb388545db7a778e0ca381220b9ba083d219de251ed5fcc95b2f0f7301a5eba"
+   }
+  },
+  "data": {
+   "evidence": "75717690153a32db5cfebaf728d3f5901473e0142f695db76f62935e1becbdde",
+   "held_out": "49c2f59492a3918c00267ccec61174b16ec7e2da411b76c899566546ed671465",
+   "pool": "86307f518caccd039a5ca6db6bea655edbd6f29fae48ffc9a8f1c5e4a7411481"
+  },
+  "sources": {
+   "pomdp/repair.py": "eda9b40770ee36733c3dea31ad30e8220259629bb0126b1c2fa00a16c791acff",
+   "pomdp/generation.py": "96f40b1d6a8a2e774d05cdf4fdbc4e74adf18a071e0af0f4c52fc1d56617d13e",
+   "pomdp/fit.py": "5c8c9d5d97bfa0ae43634a55465b1f7b323b285dfba7874ea6b2ca372b0c735a"
+  }
+ },
+ "options": {
+  "gemma4:31b-cloud": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "OneMessageAdapter (tests/t9_live.py): pomdp.generation.messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "gemma4:31b-cloud/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "gemma4:31b-cloud/prose": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "gemma4:31b-cloud/public_log": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  }
+ },
+ "constants": {
+  "EPSILON": 1e-06,
+  "SPLIT_MARGIN": 2.0,
+  "ROUNDS": 4,
+  "CONDITIONS": 5,
+  "EXAMPLES_PER_CONDITION": 5,
+  "PAIRS": 5,
+  "LOG_EPISODES": 5,
+  "penalty": "max(0, 1/2 (k_new - k_old) ln n), n = held-out transitions"
+ },
+ "data": {
+  "evidence": "T9 pilot data (CoopGrid-Jam-PO stage A, streams 0-1, first 200 episodes each): stream 0 episodes 0-99",
+  "held_out": "stream 0 episodes 100-199 and stream 1 episodes 0-199 (300)",
+  "pool": "both streams, 400 episodes"
+ },
+ "date": "2026-12-18",
+ "package_versions": {
+  "dspy": "3.1.0",
+  "litellm": "1.80.11"
+ }
+}
