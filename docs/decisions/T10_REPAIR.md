@@ -274,8 +274,12 @@ the offline replay).
 ## Debt
 
 - **DEBT-T9-TWO-CHECKERS is decided**: a patch is validated on the patched document through the
-  list checker and then the IR, so the list checker stays. The gap seen live in T9 (the key
-  `positive` in the wrong object) is added to the list checker with a test. What remains is
+  list checker and then the IR, so the list checker stays. The list checker is **not
+  extended** (corrected 2026-12-18, before any code; the plan had said the gap seen live in T9,
+  the key `positive` in the wrong object, would be added): its exact output is part of the
+  committed T9 feedback requests, so a new rule would change what the T9 replays ask for. A
+  patched document that the list checker passes and the IR refuses gets the IR's message as
+  the one problem of the round, as in T9. What remains is
   renamed **DEBT-T10-TWO-CHECKERS**: the IR rules exist twice. Cleanup: unify at the next
   change of the IR rules in `shared/skill_ir.py`.
 
@@ -283,11 +287,10 @@ the offline replay).
 
 - New: `pomdp/repair.py`; `tests/t10_repair.py`, `tests/t10_curves.py`; `tests/test_t10_*.py`;
   `docs/thesis/results/t10/`.
-- Changed: `pomdp/__init__.py` (exports); `pomdp/generation.py` (the one list-checker rule);
-  `tests/t9_live.py` (additive); `.claude/rules/v1-scope.md`, `CLAUDE.md` (the repair core);
+- Changed: `pomdp/__init__.py` (exports); `tests/t9_live.py` (additive); `.claude/rules/v1-scope.md`, `CLAUDE.md` (the repair core);
   `docs/thesis/THESIS_IMPLEMENTATION.md`; `docs/refactor/REFACTOR_STATUS.md` (pin).
 - Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the domain
-  packages, `julia/`, the T5-T9 tests, artifacts and result files.
+  packages, `julia/`, `pomdp/generation.py`, the T5-T9 tests, artifacts and result files.
 
 ## Amendments
 

@@ -360,7 +360,9 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 - **The plan is approved, with the working mode** ("the plan approved. use fable as adviser and
   code-review and opus to implement"): gate G2; `pomdp/repair.py` joins the `pomdp/` list of
   the "Thesis exception" (b); the live calls of the plan; an additive change to
-  `tests/t9_live.py`; the decision on DEBT-T9-TWO-CHECKERS; no change to `runtime/`, `shared/`,
+  `tests/t9_live.py`; the decision on DEBT-T9-TWO-CHECKERS (without the plan's extra
+  list-checker rule, which would change what the committed T9 replays ask for; ADR T10,
+  "Debt"); no change to `runtime/`, `shared/`,
   the domain packages, `julia/` or the T5-T9 tests, artifacts and result files.
 - **A likelihood stage is added to the repair** ("Add a likelihood stage"; asked the same day,
   before any code, after a pre-check). The pre-check: the smallest patch that explains every
