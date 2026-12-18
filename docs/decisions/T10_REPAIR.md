@@ -412,6 +412,35 @@ two runs is the same file byte for byte. The v2 instructions have sha256 `00767e
   decision 7 stands: for a repaired model that is numerically the hand-written structure the
   false-alarm share is fixed by construction.
 
+### Amendment 3 (2026-12-18): the development run `t10dev2`; prompt v2 is frozen for the test run
+
+`t10dev2` (prompt v2, 6 rounds, the ten start models of `t10dev1`): 64 repair requests, each
+answered at the first attempt. `python -B -m tests.t10_repair --replay t10dev2` prints the
+table.
+
+| Arm | Repaired, v1 (`t10dev1`) | Repaired, v2 (`t10dev2`) | Rounds, v1 | Rounds, v2 | Calls, v1 | Calls, v2 |
+|---|---|---|---|---|---|---|
+| typed | 8 of 10 | 8 of 10 | 18 | 24 | 19 | 26 |
+| prose | 8 of 10 | 8 of 10 | 17 | 22 | 18 | 25 |
+| public log | 8 of 10 | 9 of 10 | 19 | 19 | 23 | 23 |
+
+- **The yield did not change in the typed and prose arms.** Samples 3 and 10 still fail, but
+  they now get further: with v1 no patch of sample 3 was committed (345 unexplained
+  transitions in the 400 episodes at the end); with v2 the `ClearJam` fix is committed and 137
+  remain. All 137 are the corridor rule of `Goto`, which the start model has wrong and which
+  the gated model does not repair in the remaining rounds. This is the limit T9 measured for
+  this model (ADR T9, Amendment 2), not a matter of the repair wording.
+- The public-log arm repairs sample 3 with v2 (9 of 10). One sample in 10 is within what two
+  runs of a sampled LLM differ by.
+- **The arms still do not differ on the development domain.** The warning of Amendment 1 for
+  gate item 4 stands.
+- **Decision: v2 is the prompt of the test run.** The second allowed change is not used:
+  nothing in `t10dev2` points to a wording that would repair the corridor rule, and that rule
+  is fully described in the test description too.
+- Calls: 2.1 to 2.6 per sample and arm on the development domain. The test domain needs at
+  least three committed rounds per sample, so the test run will need more than the plan's 600
+  calls; the owner decides the budget before the run is prepared.
+
 ## Evidence
 
 Added after the runs.
