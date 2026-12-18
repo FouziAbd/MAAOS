@@ -173,7 +173,8 @@ T9's stand-ins and from a pre-check with scratch code on the hand-written struct
 decision 4); no LLM was asked.
 
 Definitions (ADR T10): a **start model** is a usable sample written from the incomplete
-description. A sample is **repaired** in an arm when, after at most 4 repair rounds, its final
+description. A sample is **repaired** in an arm when, after at most 6 repair rounds (4 until
+2026-12-18; ADR T10, Amendment 1, from the development run `t10dev1`), its final
 model fitted on the pool of 10,000 episodes has 0 unexplained transitions and no flagged
 (parameter, fact) pair. `U(d, N)` is the mean return of the start models fitted on the first N
 episodes of stream d, without the data check; `R_arm(d, N)` that of the arm's repaired models,
