@@ -1,9 +1,29 @@
 """Phase T10 harness, part 2: the evaluation of start and repaired models (not a test module).
 
-ADR `docs/decisions/T10_REPAIR.md`, decisions 7, 9 and 10; gate G2 items 2-7 in
-`docs/thesis/THESIS_IMPLEMENTATION.md`. CoopGrid-Wedge-PO, the T8 stage-A data, T8's solver,
-audit and evaluation (`tests/t8_learning.py`) and T9's grid pieces (`tests/t9_curves.py`:
-`compiled`, `model_key`, `write_tables`, the watchdog `solve`, `_audit`), unchanged.
+ADR `docs/decisions/T10_REPAIR.md`, decisions 7, 9 and 10 and Amendment 2; gate G2 items 2-7
+in `docs/thesis/THESIS_IMPLEMENTATION.md`. CoopGrid-Wedge-PO, the T8 stage-A data, T8's
+solver, audit and evaluation (`tests/t8_learning.py`: `evaluate_model`, `interval`, `_map`,
+`replay_record`) and T9's grid pieces, imported and called unchanged (`tests/t9_curves.py`:
+`compiled`, `model_key`, `model_stem`, `streams`, the watchdog `solve`, `_audit`,
+`evaluation_record`, `t8_points`; for `--alarm-t9` also `fit_point`, `model_version`,
+`llm_sets` and `write_tables`).
+
+Local versions of T9 grid functions, and why they are not T9's:
+
+    fit_at, point_version   T10's fit version label (`coopgrid-wedge-po-t10-...`), so a T10
+                            model is never mistaken for a T9 one; the fit itself is T9's call
+    stream_grid, grid       no data check: T9's `stream_grid` compiles a point only when it
+                            explains every transition (plus one unchecked point at N = 100);
+                            T10 compiles every point (decision 9, U is "data check off")
+    distinct_models         T9's counts grid and unchecked points separately; T10 has one kind
+    model_tables,           T9's `write_tables` re-fits with T9's `fit_point` (T9's label) and
+    write_tables            accepts a used directory; T10's re-fits with `fit_at` and refuses a
+                            non-empty directory
+    _evaluate_task,         T9's `_evaluate` keeps only the mean return; T10 also keeps the
+    solved_records          per-seed window means and run prefixes (the alarm) and the replay
+                            record
+    grid_values             T9's marks a point with unexplained transitions REJECTED; T10 has
+                            no data check
 
 Candidate sets (`build_sets`), from a run's replayed summary (`tests.t10_repair.summary`, which
 must equal the stored `repair.json` byte for byte) and its start models:
@@ -49,6 +69,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import pathlib
 import shutil
@@ -90,7 +111,8 @@ T9_GATED = t9c.GATED
 
 # ── the alarm (ADR T10, decision 7) ─────────────────────────────────────────────────────────
 WINDOW_SIZES: Tuple[int, ...] = (10, 20, 50)
-GATED_WINDOW = 20
+#: Gate item 6 reads the windows of 50 episodes (ADR T10, Amendment 2); 10 and 20 are reported.
+GATE_WINDOW = 50
 PERCENTILE = 95
 TAU_RULE = ("TAU[W] = the smallest gap g of the list such that at least 95% of the gaps are at "
             "or below g: the k-th smallest gap with k = ceil(95 n / 100) in integer arithmetic "
@@ -98,6 +120,21 @@ TAU_RULE = ("TAU[W] = the smallest gap g of the list such that at least 95% of t
             "(candidate, stream) point at N = 100 of T9's consistent candidates of test1's "
             "gated set (a model shared by two points counts twice)")
 FLAG_RULE = "a window is flagged when gap = value_b0 - window mean > TAU[W] (strictly)"
+
+# The time to the alarm (ADR T10, Amendment 2; reported, not gated).
+RUNS = 10
+RUN_LENGTH = 200
+RUN_STEP = 10
+STEPS: Tuple[int, ...] = tuple(range(RUN_STEP, RUN_LENGTH + 1, RUN_STEP))
+RING_PERCENTILE = 90
+RING_RULE = ("the 2,000 evaluation seeds of a (model, stream) point at N = 100 in order are cut "
+             "into 10 runs of 200; in a run s_t = sqrt(t) (value_b0 - mean return of the run's "
+             "first t episodes) for t = 10, 20, ..., 200; C = the nearest-rank 95th percentile "
+             "(as TAU_RULE) of the run maxima of s_t over the points TAU is set on; a run rings "
+             "at the first t with s_t > C (strictly)")
+RING_REPORT = ("share of the runs that ring within 200 episodes; among the runs that ring, the "
+               "median ringing time (statistics.median) and its nearest-rank 90th percentile; "
+               "null when no run rings")
 
 # ── gate G2 (thresholds fixed 2026-12-18) ───────────────────────────────────────────────────
 GATE_USABLE = 16               # item 2: usable start models, of 20
@@ -285,7 +322,14 @@ def point_version(cid: str, d: int, n: int) -> ModelVersion:
 
 
 def evaluation_version(key: str) -> ModelVersion:
+    """The version a T10 model is evaluated under (passed to the loop as it is; its string,
+    `EVALUATION_VERSION`, is what the documents record)."""
     return ModelVersion(1, f"{LABEL}-{t9c.model_stem(key)}")
+
+
+#: The string of `evaluation_version(key)` and of T9's `t9_curves.model_version(key)`.
+EVALUATION_VERSION = f"{LABEL}-m-{{key[:16]}}.r1"
+T9_EVALUATION_VERSION = f"{t9c.DOMAIN_LABEL}-t9-m-{{key[:16]}}.r1"
 
 
 def fit_at(c: Candidate, d: int, n: int, stream: Sequence[t8_data.Episode]) -> FitResult:
@@ -396,20 +440,22 @@ def window_means(returns: Sequence[float], w: int) -> List[float]:
     return [statistics.fmean(returns[i:i + w]) for i in range(0, len(returns), w)]
 
 
-def _evaluate_task(task: Tuple[str, str, str, bool, bool]) -> Dict[str, Any]:
-    """One solved model on the evaluation seeds: T9's record; with `windows` the window means
-    of its returns; with `replay` the record of the first `REPLAY_SEEDS`."""
-    key, directory, label, windows, replay = task
+def _evaluate_task(task: Tuple[str, str, ModelVersion, bool, bool]) -> Dict[str, Any]:
+    """One solved model on the evaluation seeds under `version` (used as given): T9's record;
+    with `windows` the window means and the run prefix means of its returns; with `replay` the
+    record of the first `REPLAY_SEEDS`."""
+    key, directory, version, windows, replay = task
     base = pathlib.Path(directory)
     name = t9c.model_stem(key)
     rows = t8_learning.evaluate_model(
         t8_learning.read_tables(base / (name + t8_learning.TABLES_SUFFIX)),
         t8_learning.read_policy(base / (name + t8_learning.POLICY_SUFFIX)),
-        ModelVersion(1, label), t8_learning.EVALUATION_SEEDS)
+        version, t8_learning.EVALUATION_SEEDS)
     out: Dict[str, Any] = {"evaluation": t9c.evaluation_record(rows)}
     if windows:
         returns = [r[0] for r in rows]
         out["windows"] = {str(w): window_means(returns, w) for w in WINDOW_SIZES}
+        out["runs"] = run_prefix_means(returns)
     if replay:
         out["replay"] = t8_learning.replay_record(rows[:len(t8_learning.REPLAY_SEEDS)])
     return out
@@ -427,11 +473,39 @@ def solved_records(keys: Sequence[str], directory: pathlib.Path,
     clock = time.monotonic()
     wk, rk = set(window_keys), set(replay_keys)
     evaluations = t8_learning._map(
-        _evaluate_task, [(k, str(directory), str(label(k)), k in wk, k in rk) for k in keys],
+        _evaluate_task, [(k, str(directory), label(k), k in wk, k in rk) for k in keys],
         workers)
     log(f"evaluation: {time.monotonic() - clock:.1f} s ({len(keys)} models x "
         f"{len(t8_learning.EVALUATION_SEEDS)} seeds)")
-    return {k: dict(a, **e) for k, a, e in zip(keys, audits, evaluations)}
+    out = {k: dict(a, **e) for k, a, e in zip(keys, audits, evaluations)}
+    for k, rec in out.items():
+        if "windows" in rec:
+            check_window_means(k, rec["windows"], rec["evaluation"]["mean_return"])
+            check_run_means(k, rec["runs"], rec["evaluation"]["mean_return"])
+    return out
+
+
+#: The mean of a model's window means equals its mean return within this.
+WINDOW_MEAN_TOLERANCE = 1e-9
+
+
+def check_window_means(key: str, windows: Mapping[str, Sequence[float]],
+                       mean_return: float) -> None:
+    """For every W (the gated one among them) the mean of the window means equals the model's
+    recorded mean return within `WINDOW_MEAN_TOLERANCE`."""
+    for w in WINDOW_SIZES:
+        got = statistics.fmean(windows[str(w)])
+        if abs(got - mean_return) > WINDOW_MEAN_TOLERANCE:
+            raise RuntimeError(f"model {key[:16]}: the mean of its W = {w} window means {got!r} "
+                               f"is not its mean return {mean_return!r}")
+
+
+def check_run_means(key: str, runs: Sequence[Sequence[float]], mean_return: float) -> None:
+    """The runs' full-length means (t = 200) average to the model's mean return."""
+    got = statistics.fmean(r[-1] for r in runs)
+    if len(runs) != RUNS or abs(got - mean_return) > WINDOW_MEAN_TOLERANCE:
+        raise RuntimeError(f"model {key[:16]}: its {len(runs)} runs average {got!r}, not its "
+                           f"mean return {mean_return!r}")
 
 
 # ── the alarm statistics (pure) ─────────────────────────────────────────────────────────────
@@ -463,6 +537,66 @@ def point_gaps(keys: Sequence[Optional[str]], windows: Mapping[str, Mapping[str,
     return out, missing
 
 
+def run_prefix_means(returns: Sequence[float]) -> List[List[float]]:
+    """Per run (`RUNS` consecutive blocks of `RUN_LENGTH` returns, the seeds in order) the mean
+    return of its first t episodes for t in `STEPS`."""
+    if len(returns) != RUNS * RUN_LENGTH:
+        raise ValueError(f"{len(returns)} returns do not cut into {RUNS} runs of {RUN_LENGTH}")
+    out = []
+    for r in range(RUNS):
+        block = returns[r * RUN_LENGTH:(r + 1) * RUN_LENGTH]
+        out.append([statistics.fmean(block[:t]) for t in STEPS])
+    return out
+
+
+def run_scores(value_b0: float, prefix: Sequence[float]) -> List[float]:
+    """s_t = sqrt(t) (value_b0 - prefix mean at t), for t in `STEPS`."""
+    if len(prefix) != len(STEPS):
+        raise ValueError(f"a run has {len(prefix)} prefix means, not {len(STEPS)}")
+    return [math.sqrt(t) * (value_b0 - m) for t, m in zip(STEPS, prefix)]
+
+
+def first_ring(value_b0: float, prefix: Sequence[float], c: float) -> Optional[int]:
+    """The first t with s_t > C (strictly); None when the run does not ring."""
+    return next((t for t, x in zip(STEPS, run_scores(value_b0, prefix)) if x > c), None)
+
+
+def point_runs(keys: Sequence[Optional[str]], windows: Mapping[str, Mapping[str, Any]]
+               ) -> Tuple[List[Tuple[float, Sequence[float]]], int]:
+    """(value_b0, prefix means) of every run of every point, and the points left out."""
+    out: List[Tuple[float, Sequence[float]]] = []
+    missing = 0
+    for key in keys:
+        entry = windows.get(key) if key is not None else None
+        if entry is None:
+            missing += 1
+            continue
+        out += [(entry["value_b0"], prefix) for prefix in entry["runs"]]
+    return out, missing
+
+
+def ring_threshold(keys: Sequence[str], windows: Mapping[str, Mapping[str, Any]]
+                   ) -> Tuple[float, int]:
+    """(C, the number of runs): the nearest-rank 95th percentile of the run maxima of s_t."""
+    runs, missing = point_runs(keys, windows)
+    if missing:
+        raise RuntimeError(f"{missing} points have no run prefixes")
+    return tau([max(run_scores(v, prefix)) for v, prefix in runs]), len(runs)
+
+
+def ringing(keys: Sequence[Optional[str]], windows: Mapping[str, Mapping[str, Any]],
+            c: Optional[float]) -> Dict[str, Any]:
+    """The time to the alarm of the points (`RING_RULE`, `RING_REPORT`)."""
+    runs, missing = point_runs(keys, windows)
+    times = ([t for t in (first_ring(v, p, c) for v, p in runs) if t is not None]
+             if c is not None else [])
+    return {"points": len(keys) - missing, "unsolved_points": missing, "runs": len(runs),
+            "ring": len(times) if c is not None else None,
+            "share": len(times) / len(runs) if runs and c is not None else None,
+            "median": statistics.median(times) if times else None,
+            "p90": tau(times, RING_PERCENTILE) if times else None}
+
+
 def flagged_share(keys: Sequence[Optional[str]], windows: Mapping[str, Mapping[str, Any]],
                   w: int, threshold: Optional[float]) -> Dict[str, Any]:
     """The flagged share of the W-windows of the points (`FLAG_RULE`)."""
@@ -492,11 +626,77 @@ def t9_file() -> pathlib.Path:
     return t9c.RESULTS / t9c.RESULT_FILE
 
 
+def provenance_file(path: pathlib.Path) -> str:
+    """The path a document was read from: repository-relative (POSIX) when it is inside the
+    repository, otherwise the name as given."""
+    try:
+        return path.resolve().relative_to(REPO).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def alarm_fits(points: Sequence[Tuple[str, int, str]], workers: int,
+               log: Callable[[str], object]) -> Tuple[Dict[str, Candidate],
+                                                      Tuple[Tuple[t8_data.Episode, ...], ...]]:
+    """T9's candidates and streams; every point's fit at N = 100 gives T9's model key again."""
+    clock = time.monotonic()
+    by_id = {c.id: c for s in t9c.llm_sets(T9_RUN) for c in s.candidates}
+    all_streams = t9c.streams(workers)
+    for cid, d, key in points:
+        c = by_id[cid]
+        _, entry = t9c.compiled(t9c.fit_point(c, d, GATE_N, all_streams[d]), c)
+        if entry["model"] != key:
+            raise RuntimeError(f"{cid} d{d:02d}: the fit gives {entry['model']}, T9 has {key}")
+    log(f"fits: {time.monotonic() - clock:.1f} s ({len(points)} points)")
+    return by_id, all_streams
+
+
+def alarm_tables(directory: pathlib.Path, points: Sequence[Tuple[str, int, str]],
+                 records: Mapping[str, Mapping[str, Any]], workers: int,
+                 log: Callable[[str], object]) -> Dict[str, str]:
+    """Re-fit, write the tables of T9's models; their sha256 by key."""
+    keys = list(dict.fromkeys(k for _, _, k in points))
+    by_id, all_streams = alarm_fits(points, workers, log)
+    t9c.write_tables(directory, {k: dict(records[k]) for k in keys}, by_id, all_streams)
+    return {k: t8_learning.sha256(
+        (directory / (t9c.model_stem(k) + t8_learning.TABLES_SUFFIX)).read_bytes()) for k in keys}
+
+
+def regenerated_mismatches(keys: Sequence[str], records: Mapping[str, Mapping[str, Any]],
+                           tables: Mapping[str, str], solved: Mapping[str, Mapping[str, Any]]
+                           ) -> List[str]:
+    """Every difference between the regenerated T9 models and T9's file: tables, policy,
+    value_b0, alpha vectors, mean return, and the mean of the window means."""
+    out = []
+    for k in keys:
+        theirs = records[k]
+        if tables.get(k) != theirs["tables_sha256"]:
+            out.append(f"{k[:16]} tables_sha256: {tables.get(k)} != {theirs['tables_sha256']}")
+        mine = solved.get(k)
+        if mine is None or "evaluation" not in mine:
+            out.append(f"{k[:16]}: not solved again")
+            continue
+        for field in ("policy_sha256", "value_b0", "alpha_vectors"):
+            if mine[field] != theirs[field]:
+                out.append(f"{k[:16]} {field}: {mine[field]} != {theirs[field]}")
+        mean = theirs["evaluation"]["mean_return"]
+        if mine["evaluation"]["mean_return"] != mean:
+            out.append(f"{k[:16]} mean_return: {mine['evaluation']['mean_return']} != {mean}")
+        for recorded in dict.fromkeys((mean, mine["evaluation"]["mean_return"])):
+            try:        # against T9's mean return and against the regenerated one
+                check_window_means(k, mine["windows"], recorded)
+                check_run_means(k, mine["runs"], recorded)
+            except (KeyError, RuntimeError) as e:
+                out.append(f"{k[:16]} windows: {e}")
+    return out
+
+
 def alarm_t9(workdir: pathlib.Path, julia: str, workers: int,
              log: Callable[[str], object] = print,
              t9_path: Optional[pathlib.Path] = None) -> Dict[str, Any]:
-    """Regenerate the per-seed returns of T9's consistent gated candidates at N = 100 and the
-    thresholds `TAU[W]`. Every tables file, policy and mean return must equal T9's file."""
+    """Regenerate the per-seed returns of T9's consistent gated candidates at N = 100, the
+    thresholds `TAU[W]` and the ringing threshold `C`. Every tables file, policy, value_b0,
+    alpha-vector count and mean return must equal T9's file."""
     path = t9_file() if t9_path is None else t9_path
     raw = path.read_bytes()
     t9doc = json.loads(raw)
@@ -505,78 +705,118 @@ def alarm_t9(workdir: pathlib.Path, julia: str, workers: int,
     records = {m["key"]: m for m in t9doc["models"]}
     if any(records[k]["status"] != "ok" or "evaluation" not in records[k] for k in keys):
         raise RuntimeError("a T9 model at N = 100 of a consistent candidate was not solved")
-    clock = time.monotonic()
-    sets = t9c.llm_sets(T9_RUN)
-    by_id = {c.id: c for s in sets for c in s.candidates}
-    all_streams = t9c.streams(workers)
-    for cid, d, key in points:           # the fits again: each point's key
-        c = by_id[cid]
-        _, entry = t9c.compiled(t9c.fit_point(c, d, GATE_N, all_streams[d]), c)
-        if entry["model"] != key:
-            raise RuntimeError(f"{cid} d{d:02d}: the fit gives {entry['model']}, T9 has {key}")
-    log(f"fits: {time.monotonic() - clock:.1f} s ({len(points)} points, {len(keys)} models)")
     directory = workdir / TABLES_DIR
     if directory.exists() and any(directory.iterdir()):
         raise RuntimeError(f"{directory} is not empty: use a fresh work directory")
-    t9c.write_tables(directory, {k: records[k] for k in keys}, by_id, all_streams)
-    bad_tables = [k for k in keys if t8_learning.sha256(
-        (directory / (t9c.model_stem(k) + t8_learning.TABLES_SUFFIX)).read_bytes())
-        != records[k]["tables_sha256"]]
-    if bad_tables:
-        raise RuntimeError(f"{len(bad_tables)} tables files differ from T9's: {bad_tables[:3]}")
+    tables = alarm_tables(directory, points, records, workers, log)
+    bad = [k for k in keys if tables.get(k) != records[k]["tables_sha256"]]
+    if bad:       # before the solve: nothing is solved from other tables
+        raise RuntimeError(f"{len(bad)} tables files differ from T9's: {bad[:3]}")
     clock = time.monotonic()
     t9c.solve(directory, julia, log)
     log(f"solve: {time.monotonic() - clock:.1f} s")
     solved = solved_records(keys, directory, t9c.model_version, keys, [], workers, log)
-    mismatches = []
-    for k in keys:
-        mine, theirs = solved[k], records[k]
-        for field in ("policy_sha256", "value_b0", "alpha_vectors"):
-            if mine[field] != theirs[field]:
-                mismatches.append(f"{k[:16]} {field}: {mine[field]} != {theirs[field]}")
-        if mine["evaluation"]["mean_return"] != theirs["evaluation"]["mean_return"]:
-            mismatches.append(f"{k[:16]} mean_return: {mine['evaluation']['mean_return']} != "
-                              f"{theirs['evaluation']['mean_return']}")
+    mismatches = regenerated_mismatches(keys, records, tables, solved)
     if mismatches:
         raise RuntimeError("the regenerated T9 models differ from T9's file:\n"
                            + "\n".join(mismatches))
-    windows = {k: {"value_b0": solved[k]["value_b0"], "windows": solved[k]["windows"]}
-               for k in keys}
+    return alarm_document(provenance_file(path), t8_learning.sha256(raw), points, solved)
+
+
+def alarm_document(source_file: str, source_sha: str, points: Sequence[Tuple[str, int, str]],
+                   solved: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
+    """alarm_t9.json from the points and their solved records (windows and runs)."""
+    keys = list(dict.fromkeys(k for _, _, k in points))
+    windows = {k: {"value_b0": solved[k]["value_b0"], "windows": solved[k]["windows"],
+                   "runs": solved[k]["runs"]} for k in keys}
     point_keys = [k for _, _, k in points]
     taus, counts = {}, {}
     for w in WINDOW_SIZES:
         values, missing = point_gaps(point_keys, windows, w)
-        assert missing == 0
+        if missing:
+            raise RuntimeError(f"{missing} points have no windows")
         taus[str(w)] = tau(values)
         counts[str(w)] = len(values)
+    c, runs = ring_threshold(point_keys, windows)
     return {
         "format": ALARM_T9_FORMAT,
-        "source": {"file": "docs/thesis/results/t9/generation_curves.json",
-                   "sha256": t8_learning.sha256(raw), "run": T9_RUN, "set": T9_GATED,
+        "source": {"file": source_file, "sha256": source_sha, "run": T9_RUN, "set": T9_GATED,
                    "candidates": list(dict.fromkeys(c for c, _, _ in points)), "n": GATE_N,
-                   "evaluation_version": "coopgrid-wedge-po-t9-m-{key[:16]} (T9's)"},
+                   "evaluation_version": T9_EVALUATION_VERSION
+                   + " (tests.t9_curves.model_version, as T9 evaluated them)"},
         "rule": TAU_RULE, "flag": FLAG_RULE, "percentile": PERCENTILE,
         "evaluation_seeds": [t8_learning.EVALUATION_SEEDS.start,
                              t8_learning.EVALUATION_SEEDS.stop - 1],
         "window_sizes": list(WINDOW_SIZES),
         "checks": {"models": len(keys), "tables_sha256": "equal", "policy_sha256": "equal",
-                   "value_b0": "equal", "alpha_vectors": "equal", "mean_return": "equal"},
-        "solver": next(iter(solved.values()))["solver"] if solved else None,
-        "counts": {"points": len(points), "models": len(keys), "windows": counts},
+                   "value_b0": "equal", "alpha_vectors": "equal", "mean_return": "equal",
+                   "window_means": f"their mean equals the mean return within "
+                                   f"{WINDOW_MEAN_TOLERANCE}"},
+        "solver": next(iter(solved.values())).get("solver") if solved else None,
+        "counts": {"points": len(points), "models": len(keys), "windows": counts, "runs": runs},
         "tau": taus,
-        "points": [{"candidate": c, "d": d, "model": k} for c, d, k in points],
+        "ring": {"rule": RING_RULE, "runs": RUNS, "run_length": RUN_LENGTH, "steps": list(STEPS),
+                 "percentile": PERCENTILE, "C": c},
+        "points": [{"candidate": cid, "d": d, "model": k} for cid, d, k in points],
         "models": [dict({"key": k, "policy_sha256": solved[k]["policy_sha256"],
                          "mean_return": solved[k]["evaluation"]["mean_return"]}, **windows[k])
                    for k in sorted(keys)],
     }
 
 
-def load_tau(path: pathlib.Path) -> Tuple[Dict[int, float], str]:
+def load_alarm(path: pathlib.Path) -> Tuple[Dict[int, float], float, str]:
+    """(TAU by W, C, the file's sha256) of an alarm_t9.json, after checking it: the format, the
+    rules and constants against this module's, every model's window and run means against its
+    mean return, and TAU, C and the counts recomputed from the stored points and models."""
     raw = path.read_bytes()
     doc = json.loads(raw)
-    if doc["format"] != ALARM_T9_FORMAT:
+    if doc.get("format") != ALARM_T9_FORMAT:
         raise ValueError(f"{path} is not an alarm_t9 file")
-    return {int(w): v for w, v in doc["tau"].items()}, t8_learning.sha256(raw)
+    problems = []
+    expected = {"rule": TAU_RULE, "flag": FLAG_RULE, "percentile": PERCENTILE,
+                "window_sizes": list(WINDOW_SIZES)}
+    problems += [f"{k}: {doc.get(k)!r}" for k, v in expected.items() if doc.get(k) != v]
+    ring = doc.get("ring") or {}
+    expected_ring = {"rule": RING_RULE, "runs": RUNS, "run_length": RUN_LENGTH,
+                     "steps": list(STEPS), "percentile": PERCENTILE}
+    problems += [f"ring.{k}: {ring.get(k)!r}" for k, v in expected_ring.items()
+                 if ring.get(k) != v]
+    if not problems:
+        try:
+            windows = {m["key"]: m for m in doc["models"]}
+            for k, m in windows.items():
+                check_window_means(k, m["windows"], m["mean_return"])
+                check_run_means(k, m["runs"], m["mean_return"])
+            keys = [p["model"] for p in doc["points"]]
+            if sorted(doc["tau"]) != sorted(str(w) for w in WINDOW_SIZES):
+                problems.append(f"tau: windows {sorted(doc['tau'])}")
+            for w in WINDOW_SIZES:
+                values, missing = point_gaps(keys, windows, w)
+                if missing or not values:
+                    problems.append(f"tau.{w}: {missing} points without windows")
+                    continue
+                if tau(values) != doc["tau"].get(str(w)):
+                    problems.append(f"tau.{w}: stored {doc['tau'].get(str(w))!r}, recomputed "
+                                    f"{tau(values)!r}")
+                if doc["counts"]["windows"].get(str(w)) != len(values):
+                    problems.append(f"counts.windows.{w}")
+            c, runs = ring_threshold(keys, windows)
+            if c != ring.get("C"):
+                problems.append(f"ring.C: stored {ring.get('C')!r}, recomputed {c!r}")
+            if (doc["counts"]["points"], doc["counts"]["models"], doc["counts"]["runs"]) != (
+                    len(keys), len(windows), runs):
+                problems.append("counts")
+        except (KeyError, TypeError, RuntimeError, ValueError) as e:
+            problems.append(f"unreadable: {e!r}")
+    if problems:
+        raise ValueError(f"{path}: not the alarm file this code computes: " + "; ".join(problems))
+    return {int(w): v for w, v in doc["tau"].items()}, ring["C"], t8_learning.sha256(raw)
+
+
+def load_tau(path: pathlib.Path) -> Tuple[Dict[int, float], str]:
+    """(TAU by W, the file's sha256), after `load_alarm`'s checks."""
+    taus, _, sha = load_alarm(path)
+    return taus, sha
 
 
 def check_alarm_source(path: pathlib.Path, t9_path: Optional[pathlib.Path] = None) -> None:
@@ -658,7 +898,8 @@ def start_curves(start: SetSpec, arms: Sequence[SetSpec], values: Mapping[Point,
         row: Dict[str, Any] = {
             "n": n, "U": _interval(u),
             "F_minus_U": _interval([None if x is None else y - x for x, y in zip(u, f)]),
-            "streams_without_U": sum(x is None for x in u), "arms": {}}
+            "streams_without_U": sum(x is None for x in u),
+            "U_unsolved_points": sum(at[(d, n)]["unsolved"] for d in ds), "arms": {}}
         for s in arms:
             assert s.arm is not None
             r = [at[(d, n)]["arms"][s.arm]["R"] for d in ds]
@@ -667,7 +908,8 @@ def start_curves(start: SetSpec, arms: Sequence[SetSpec], values: Mapping[Point,
                 "R_minus_F": _interval([x - y for x, y in zip(r, f)]),
                 "R_minus_U": _interval([None if y is None else x - y for x, y in zip(r, u)]),
                 "R_minus_B": _interval([x - B[(d, n)] for x, d in zip(r, ds)]),
-                "fallbacks": sum(at[(d, n)]["arms"][s.arm]["fallback"] for d in ds)}
+                "fallbacks": sum(at[(d, n)]["arms"][s.arm]["fallback"] for d in ds),
+                "unsolved_points": sum(at[(d, n)]["arms"][s.arm]["unsolved"] for d in ds)}
         curve.append(row)
     return {"points": points, "curve": curve}
 
@@ -687,31 +929,54 @@ def set_point_keys(spec: SetSpec, keys: Mapping[Point, Optional[str]],
 
 
 # ── gate G2 (pure) ──────────────────────────────────────────────────────────────────────────
+# An item that reads a mean or a share passes only when every model in it was solved (ADR T10,
+# decision 9) and every summary row it reads is complete; it then says why not in `reasons`.
 def _above(x: Optional[float], threshold: float) -> bool:
     return x is not None and x > threshold
 
 
-def item_2(usable: Optional[int], rejected: Optional[int], lower: Optional[float]
+def _reasons(unsolved: int, incomplete: Sequence[str]) -> List[str]:
+    out = []
+    if unsolved:
+        out.append(f"{unsolved} points not solved")
+    if incomplete:
+        out.append("rows not complete: " + ", ".join(incomplete))
+    return out
+
+
+def item_2(usable: Optional[int], rejected: Optional[int], lower: Optional[float], *,
+           unsolved: int, incomplete: Sequence[str], clean_but_flagged: Optional[int]
            ) -> Dict[str, Any]:
+    """`rejected`: usable start models with an unexplained transition on the pool (T9's data
+    check); `clean_but_flagged` (reported): usable ones with 0 unexplained and a flagged pair."""
     share = rejected / usable if usable and rejected is not None else None
+    reasons = _reasons(unsolved, incomplete)
     return {"what": "usable start models at least 16 of 20; share of them that leave a "
                     "transition unexplained on the pool at least 0.8; lower CI bound of F - U "
                     "at N = 100 above +0.30",
             "usable": usable, "threshold_usable": GATE_USABLE,
             "rejected": rejected, "rejected_share": share,
             "threshold_rejected_share": GATE_REJECTED_SHARE,
+            "not_rejected_but_flagged": clean_but_flagged,
             "lower_bound_f_minus_u": lower, "threshold_f_minus_u": GATE_F_MINUS_U,
-            "passes": (usable is not None and usable >= GATE_USABLE and share is not None
-                       and share >= GATE_REJECTED_SHARE and _above(lower, GATE_F_MINUS_U))}
+            "unsolved_points": unsolved, "incomplete_rows": list(incomplete),
+            "reasons": reasons,
+            "passes": (not reasons and usable is not None and usable >= GATE_USABLE
+                       and share is not None and share >= GATE_REJECTED_SHARE
+                       and _above(lower, GATE_F_MINUS_U))}
 
 
-def item_3(repaired: Optional[int]) -> Dict[str, Any]:
+def item_3(repaired: Optional[int], *, incomplete: Sequence[str]) -> Dict[str, Any]:
+    reasons = _reasons(0, incomplete)
     return {"what": "samples repaired in the typed arm at least 10 of 20",
             "repaired": repaired, "threshold": GATE_REPAIRED_TYPED,
-            "passes": repaired is not None and repaired >= GATE_REPAIRED_TYPED}
+            "incomplete_rows": list(incomplete), "reasons": reasons,
+            "passes": not reasons and repaired is not None and repaired >= GATE_REPAIRED_TYPED}
 
 
 def item_4(paired: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The summary's paired comparison, which exists only when every row of the start is
+    complete (`tests.t10_repair.paired`)."""
     out: Dict[str, Any] = {
         "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < "
                 "0.05", "threshold_difference": GATE_TYPED_MINUS_PUBLIC,
@@ -730,35 +995,63 @@ def item_4(paired: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-def item_5(lower_r_minus_f: Optional[float], lower_r_minus_u: Optional[float]
-           ) -> Dict[str, Any]:
+def item_5(lower_r_minus_f: Optional[float], lower_r_minus_u: Optional[float], *,
+           unsolved_u: int, unsolved_r: int, fallbacks: Optional[int],
+           incomplete: Sequence[str]) -> Dict[str, Any]:
+    """`fallbacks`: streams at N = 100 where R_typed is T8's tabular return (no repaired model,
+    the G-G rule)."""
+    reasons = _reasons(unsolved_u + unsolved_r, incomplete)
     return {"what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of "
                     "R_typed - U above +0.30",
             "lower_bound_r_minus_f": lower_r_minus_f, "threshold_r_minus_f": GATE_R_MINUS_F,
             "lower_bound_r_minus_u": lower_r_minus_u, "threshold_r_minus_u": GATE_R_MINUS_U,
-            "passes": (_above(lower_r_minus_f, GATE_R_MINUS_F)
+            "fallbacks": fallbacks, "unsolved_points_u": unsolved_u,
+            "unsolved_points_r": unsolved_r, "incomplete_rows": list(incomplete),
+            "reasons": reasons,
+            "passes": (not reasons and _above(lower_r_minus_f, GATE_R_MINUS_F)
                        and _above(lower_r_minus_u, GATE_R_MINUS_U))}
 
 
-def item_6(detection: Optional[float], false_alarms: Optional[float]) -> Dict[str, Any]:
-    return {"what": f"windows of {GATED_WINDOW} at N = 100: flagged share of the start models "
+def item_6(detection: Mapping[str, Any], false_alarms: Optional[Mapping[str, Any]], *,
+           incomplete: Sequence[str],
+           detection_not_repaired: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """`detection`: the `flagged_share` of the windows of ALL usable start models (W =
+    `GATE_WINDOW`); `false_alarms`: that of the typed arm's repaired models; the share over the
+    start models not repaired as written is reported beside it."""
+    unsolved = detection["unsolved_points"] + (false_alarms or {}).get("unsolved_points", 0)
+    reasons = _reasons(unsolved, incomplete)
+    d = detection["share"]
+    f = false_alarms["share"] if false_alarms is not None else None
+    return {"what": f"windows of {GATE_WINDOW} at N = 100: flagged share of the start models "
                     f"at least 0.80, of the repaired models at most 0.10",
-            "detection": detection, "threshold_detection": GATE_DETECTION,
-            "false_alarms": false_alarms, "threshold_false_alarms": GATE_FALSE_ALARMS,
-            "passes": (detection is not None and detection >= GATE_DETECTION
-                       and false_alarms is not None and false_alarms <= GATE_FALSE_ALARMS)}
+            "window": GATE_WINDOW,
+            "detection": d, "threshold_detection": GATE_DETECTION,
+            "false_alarms": f, "threshold_false_alarms": GATE_FALSE_ALARMS,
+            "detection_not_repaired_as_written":
+                None if detection_not_repaired is None else detection_not_repaired["share"],
+            "unsolved_points": unsolved, "incomplete_rows": list(incomplete),
+            "reasons": reasons,
+            "passes": (not reasons and d is not None and d >= GATE_DETECTION
+                       and f is not None and f <= GATE_FALSE_ALARMS)}
 
 
-def item_7(keys: Sequence[str], records: Mapping[str, Mapping[str, Any]]) -> Dict[str, Any]:
-    """Every policy of a repaired typed model passes the audit; 0 faults in their evaluation."""
-    solved = [records[k] for k in keys if "evaluation" in records.get(k, {})]
-    failed = sorted(r["file"] for r in solved if not r["audit"]["passes"])
-    faults = sum(r["evaluation"]["faults"] for r in solved)
-    return {"what": "every policy of a repaired typed model passes the audit; 0 faults in "
-                    "their evaluation episodes",
-            "policies": len(solved), "unsolved": len(keys) - len(solved),
-            "audits_failed": failed, "faults": faults,
-            "passes": bool(keys) and not failed and faults == 0 and len(solved) == len(keys)}
+def item_7(keys: Sequence[Optional[str]], records: Mapping[str, Mapping[str, Any]], *,
+           incomplete: Sequence[str]) -> Dict[str, Any]:
+    """Every point of the repaired models of all three arms (`keys`: one model key per point,
+    None when not compiled): solved, its policy passes the audit, 0 faults in its evaluation.
+    Counted as points and as distinct models (policies)."""
+    distinct = list(dict.fromkeys(k for k in keys if k is not None))
+    solved = [k for k in distinct if "evaluation" in records.get(k, {})]
+    unsolved = sum(1 for k in keys if k is None or "evaluation" not in records.get(k, {}))
+    failed = sorted(records[k]["file"] for k in solved if not records[k]["audit"]["passes"])
+    faults = sum(records[k]["evaluation"]["faults"] for k in solved)
+    reasons = _reasons(unsolved, incomplete)
+    return {"what": "every policy of a repaired model (all three arms) passes the audit; 0 "
+                    "faults in their evaluation episodes",
+            "points": len(keys), "models": len(distinct), "solved_models": len(solved),
+            "unsolved_points": unsolved, "audits_failed": failed, "faults": faults,
+            "incomplete_rows": list(incomplete), "reasons": reasons,
+            "passes": bool(keys) and not reasons and not failed and faults == 0}
 
 
 def paired_table(a: Sequence[Mapping[str, Any]], b: Sequence[Mapping[str, Any]]
@@ -884,20 +1177,23 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
              models: Mapping[str, Mapping[str, Any]], solved: Mapping[str, Mapping[str, Any]],
              F: Mapping[Tuple[int, int], float], B: Mapping[Tuple[int, int], float], *,
              tau: Optional[Mapping[int, float]], provenance: Mapping[str, Any],
-             summary: Optional[Mapping[str, Any]] = None,
+             summary: Optional[Mapping[str, Any]] = None, ring_c: Optional[float] = None,
              ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS
              ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """(the result document, the alarm windows document) from the measured parts."""
+    """(the result document, the alarm windows document) from the measured parts; `ring_c`:
+    the ringing threshold C of alarm_t9.json (None: no ringing counts)."""
     values, keys = grid_values(grids, solved)
     specs = sets.by_name()
     solvers = {json.dumps(r["solver"], sort_keys=True) for r in solved.values() if "solver" in r}
     if len(solvers) > 1:
         raise RuntimeError(f"the policies record {len(solvers)} different solver blocks")
     solver = next((r["solver"] for r in solved.values() if "solver" in r), None)
-    windows = {k: {"value_b0": solved[k]["value_b0"], "windows": solved[k]["windows"]}
+    windows = {k: {"value_b0": solved[k]["value_b0"], "windows": solved[k]["windows"],
+                   "runs": solved[k]["runs"]}
                for k in sorted(solved) if "windows" in solved[k]}
     curves: Dict[str, Any] = {}
     alarm_sets: Dict[str, Any] = {}
+    ring_sets: Dict[str, Any] = {}
     detection_unrepaired: Dict[str, Any] = {}
     gates: Dict[str, Any] = {}
     repairs: Dict[str, Any] = {}
@@ -909,6 +1205,7 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
             alarm_sets[spec.name] = {
                 str(w): flagged_share(set_point_keys(spec, keys, ds), windows, w,
                                       None if tau is None else tau[w]) for w in WINDOW_SIZES}
+            ring_sets[spec.name] = ringing(set_point_keys(spec, keys, ds), windows, ring_c)
         if summary is None:
             continue
         pools = _start_samples(summary, start)
@@ -920,27 +1217,55 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
                                   None if tau is None else tau[w]) for w in WINDOW_SIZES}
         at = _at_n(curves[start]["curve"])
         typed_at = at["arms"].get("typed") if at is not None else None
+
+        def incomplete(*names: str) -> List[str]:
+            assert summary is not None
+            return [n for n in names if n not in summary["rows"]
+                    or not summary["rows"][n]["complete"]]
+        start_row = start
+        typed_name = arm_set_name(start, "typed")
+        arm_names = [arm_set_name(start, a) for a in ARMS]
         row = summary["rows"].get(start)
         usable = row["totals"]["usable"] if row is not None and "usable" in row["totals"] \
             else None
-        rejected = (sum(1 for s in row["samples"] if s["verdict"] == "usable"
-                        and s["pool"]["unexplained"] > 0) if usable is not None else None)
-        typed_row = summary["rows"].get(arm_set_name(start, "typed"))
-        typed_spec = specs.get(arm_set_name(start, "typed"))
-        typed_keys = ([r["model"] for g in grids if typed_spec is not None
-                       and g["candidate"] in {m.candidate for m in typed_spec.members}
-                       for r in g["rows"]])
+        start_samples = ([s for s in row["samples"] if s["verdict"] == "usable"]
+                         if usable is not None else [])
+        rejected = (sum(1 for s in start_samples if s["pool"]["unexplained"] > 0)
+                    if usable is not None else None)
+        clean_flagged = (sum(1 for s in start_samples if s["pool"]["unexplained"] == 0
+                             and s["pool"]["flagged"]) if usable is not None else None)
+        typed_row = summary["rows"].get(typed_name)
+        typed_spec = specs.get(typed_name)
+        repaired_ids = {m.candidate for name in arm_names if name in specs
+                        for m in specs[name].members}
+        repaired_keys = [r["model"] for g in grids if g["candidate"] in repaired_ids
+                         for r in g["rows"]]
+        if start == CONTROL:       # the control's start set is the fixed model, not a row
+            start_rows: Tuple[str, ...] = ()
+        else:
+            start_rows = (start_row,)
+        u_unsolved = at["U_unsolved_points"] if at is not None else 0
         complete = bool(summary.get("complete"))
+        gated = str(GATE_WINDOW)
         items = {
-            "item_2": item_2(usable, rejected, _lower(at["F_minus_U"]) if at else None),
-            "item_3": item_3(typed_row["totals"]["repaired"] if typed_row else None),
+            "item_2": item_2(usable, rejected, _lower(at["F_minus_U"]) if at else None,
+                             unsolved=u_unsolved, incomplete=incomplete(*start_rows),
+                             clean_but_flagged=clean_flagged),
+            "item_3": item_3(typed_row["totals"]["repaired"] if typed_row else None,
+                             incomplete=incomplete(typed_name)),
             "item_4": item_4(summary.get("paired", {}).get(start)),
             "item_5": item_5(_lower(typed_at["R_minus_F"]) if typed_at else None,
-                             _lower(typed_at["R_minus_U"]) if typed_at else None),
-            "item_6": item_6(alarm_sets[start_spec.name][str(GATED_WINDOW)]["share"],
-                             alarm_sets[typed_spec.name][str(GATED_WINDOW)]["share"]
-                             if typed_spec is not None else None),
-            "item_7": item_7(typed_keys, solved),
+                             _lower(typed_at["R_minus_U"]) if typed_at else None,
+                             unsolved_u=u_unsolved,
+                             unsolved_r=typed_at["unsolved_points"] if typed_at else 0,
+                             fallbacks=typed_at["fallbacks"] if typed_at else None,
+                             incomplete=incomplete(*start_rows, typed_name)),
+            "item_6": item_6(alarm_sets[start_spec.name][gated],
+                             alarm_sets[typed_spec.name][gated]
+                             if typed_spec is not None else None,
+                             incomplete=incomplete(*start_rows, typed_name),
+                             detection_not_repaired=detection_unrepaired[start_spec.name][gated]),
+            "item_7": item_7(repaired_keys, solved, incomplete=incomplete(*arm_names)),
         }
         gates[start] = dict({"gated": start == GATED, "summary_complete": complete}, **items,
                             passes=complete and all(i["passes"] for i in items.values()))
@@ -962,9 +1287,11 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
         "alarm": {"tau": None if tau is None else {str(w): tau[w] for w in WINDOW_SIZES},
                   "unit": "the (member, stream) points of a set at N = 100; a model shared "
                           "by two points counts twice",
-                  "rule": TAU_RULE, "flag": FLAG_RULE, "gated_window": GATED_WINDOW,
+                  "rule": TAU_RULE, "flag": FLAG_RULE, "gated_window": GATE_WINDOW,
                   "sets": alarm_sets, "start_models_not_repaired_as_written":
-                      detection_unrepaired},
+                      detection_unrepaired,
+                  "ring": {"C": ring_c, "rule": RING_RULE, "report": RING_REPORT,
+                           "sets": ring_sets}},
         "gate": gates,
         "repair": repairs,
         "replay": replay,
@@ -972,7 +1299,9 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
     windows_doc = {"format": WINDOWS_FORMAT, "n": GATE_N,
                    "evaluation_seeds": [t8_learning.EVALUATION_SEEDS.start,
                                         t8_learning.EVALUATION_SEEDS.stop - 1],
-                   "window_sizes": list(WINDOW_SIZES), "models": windows}
+                   "window_sizes": list(WINDOW_SIZES),
+                   "runs": {"runs": RUNS, "run_length": RUN_LENGTH, "steps": list(STEPS)},
+                   "models": windows}
     return doc, windows_doc
 
 
@@ -982,8 +1311,8 @@ def settings(solver: Optional[Dict[str, Any]], provenance: Mapping[str, Any],
     return {
         "domain": "cooperative_grid_wedge_po",
         "grid": {"datasets": list(ds), "ns": list(ns), "gate_n": GATE_N,
-                 "fit_version": f"{LABEL}-{{candidate}}-d{{dd}}-n{{nnn}}",
-                 "evaluation_version": f"{LABEL}-m-{{key[:16]}}"},
+                 "fit_version": f"{LABEL}-{{candidate}}-d{{dd}}-n{{nnn}}.r1",
+                 "evaluation_version": EVALUATION_VERSION},
         "exploration": base["exploration"],
         "data_check": "none: every point is fitted, compiled and solved",
         "model_key": "sha256 of the compact JSON of states, actions, observations, T, Z, R, "
@@ -994,8 +1323,10 @@ def settings(solver: Optional[Dict[str, Any]], provenance: Mapping[str, Any],
         "audit": base["audit"],
         "solver": solver,
         "provenance": dict(provenance),
-        "alarm": {"window_sizes": list(WINDOW_SIZES), "gated_window": GATED_WINDOW,
-                  "percentile": PERCENTILE},
+        "alarm": {"window_sizes": list(WINDOW_SIZES), "gated_window": GATE_WINDOW,
+                  "percentile": PERCENTILE, "ring": {"runs": RUNS, "run_length": RUN_LENGTH,
+                                                     "steps": list(STEPS),
+                                                     "ring_percentile": RING_PERCENTILE}},
         "gate": {"usable": GATE_USABLE, "rejected_share": GATE_REJECTED_SHARE,
                  "f_minus_u": GATE_F_MINUS_U, "repaired_typed": GATE_REPAIRED_TYPED,
                  "typed_minus_public_log": GATE_TYPED_MINUS_PUBLIC,
@@ -1012,7 +1343,7 @@ def settings(solver: Optional[Dict[str, Any]], provenance: Mapping[str, Any],
 # ── the whole run ───────────────────────────────────────────────────────────────────────────
 def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
              tau: Optional[Mapping[int, float]], provenance: Mapping[str, Any],
-             summary: Optional[Mapping[str, Any]] = None,
+             summary: Optional[Mapping[str, Any]] = None, ring_c: Optional[float] = None,
              ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS,
              log: Callable[[str], object] = print) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     clock = time.monotonic()
@@ -1049,10 +1380,9 @@ def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
     t8_file = t8_learning.RESULTS / t8_learning.RESULT_FILE
     F, B = t9c.t8_points(t8_learning.load(t8_file))
     prov = dict(provenance, t8_reference={
-        "file": "docs/thesis/results/t8/learning_curves.json",
-        "sha256": t8_learning.sha256(t8_file.read_bytes())})
+        "file": provenance_file(t8_file), "sha256": t8_learning.sha256(t8_file.read_bytes())})
     out = document(sets, grids, models, solved, F, B, tau=tau, provenance=prov,
-                   summary=summary, ds=ds, ns=ns)
+                   summary=summary, ring_c=ring_c, ds=ds, ns=ns)
     stage("statistics")
     return out
 
@@ -1126,11 +1456,18 @@ def report(doc: Mapping[str, Any]) -> List[str]:
                 lines.append(f"| {row['n']} | {_ci(row['U'])} | {_ci(row['F_minus_U'])} "
                              f"| {arm} | {_ci(a['R_minus_F'])} | {_ci(a['R_minus_U'])} "
                              f"| {_ci(a['R_minus_B'])} | {a['fallbacks']} |")
-    lines += ["", "Alarm (flagged share of the windows at N = 100):"]
+    lines += ["", f"Alarm (flagged share of the windows at N = 100; gated W = "
+                  f"{doc['alarm']['gated_window']}):"]
     for name, by_w in doc["alarm"]["sets"].items():
         lines.append(f"- {name}: " + ", ".join(
             f"W={w} {_num(x['share'])} ({x['flagged']}/{x['windows']})"
             for w, x in by_w.items()))
+    ring = doc["alarm"]["ring"]
+    lines += ["", f"Time to the alarm (reported; C {_num(ring['C'])}; runs of 200 episodes):"]
+    for name, x in ring["sets"].items():
+        lines.append(f"- {name}: ringing share {_num(x['share'])} ({x['ring']}/{x['runs']}), "
+                     f"median {_num(x['median'], '{:g}')}, 90th percentile "
+                     f"{_num(x['p90'], '{:g}')}")
     for start, g in doc["gate"].items():
         def verdict(ok: bool, gated: bool = g["gated"]) -> str:
             return ("PASS" if ok else "FAIL") if gated else "reported"
@@ -1179,27 +1516,27 @@ def main(argv: Optional[Sequence[str]] = None, out: Callable[[str], object] = pr
         target = pathlib.Path(args.out).resolve() if args.out else workdir
         target.mkdir(parents=True, exist_ok=True)
         (target / ALARM_T9_FILE).write_text(dumps(doc), encoding="utf-8")
-        out(f"TAU {doc['tau']}; {doc['counts']}")
+        out(f"TAU {doc['tau']}; C {doc['ring']['C']}; {doc['counts']}")
         return 0
     if args.run is None:
         parser.error("--regenerate needs --run")
     from tests import t10_repair as h
     root = pathlib.Path(args.replies).resolve() if args.replies else h.REPLIES
     workdir = pathlib.Path(args.regenerate).resolve()
-    tau_values, alarm_sha = load_tau(pathlib.Path(args.alarm))      # checks the format
-    check_alarm_source(pathlib.Path(args.alarm))
+    alarm_path = pathlib.Path(args.alarm)
+    tau_values, ring_c, alarm_sha = load_alarm(alarm_path)    # its rules, TAU and C recomputed
+    check_alarm_source(alarm_path)
     sets, summary, repair_sha = run_sets(args.run, root)
     workdir.mkdir(parents=True, exist_ok=True)
-    t9_raw = t9_file().read_bytes()
+    t9_path = t9_file()
     provenance = {"run": args.run,
-                  "repair": {"file": f"docs/thesis/results/t10/replies/{args.run}/repair.json",
+                  "repair": {"file": provenance_file(h.summary_path(args.run, root)),
                              "sha256": repair_sha},
-                  "alarm_t9": {"file": "docs/thesis/results/t10/alarm_t9.json",
-                               "sha256": alarm_sha},
-                  "t9_reference": {"file": "docs/thesis/results/t9/generation_curves.json",
-                                   "sha256": t8_learning.sha256(t9_raw)}}
+                  "alarm_t9": {"file": provenance_file(alarm_path), "sha256": alarm_sha},
+                  "t9_reference": {"file": provenance_file(t9_path),
+                                   "sha256": t8_learning.sha256(t9_path.read_bytes())}}
     doc, windows_doc = evaluate(sets, workdir, args.julia, args.workers, tau=tau_values,
-                                provenance=provenance, summary=summary, log=log)
+                                provenance=provenance, summary=summary, ring_c=ring_c, log=log)
     target = pathlib.Path(args.out).resolve() if args.out else workdir
     write_results(doc, windows_doc, workdir, target)
     for line in report(doc):
