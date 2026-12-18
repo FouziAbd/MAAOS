@@ -44,6 +44,7 @@ from shared.versioning import ModelVersion
 from tests import t8_data
 from tests import t9_curves as curves
 from tests.fixture_ir_coopgrid_wedge_po import DOMAIN, PROBLEM
+from tests.t10_repair import control_document as no_wedge
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 STAMP = Stamp(ModelVersion(0, "t10-test"), "test")
@@ -60,21 +61,6 @@ def true_doc() -> Dict[str, Any]:
 
 def _mentions(case: Mapping[str, Any], name: str) -> bool:
     return any(a.get("literal", {}).get("name") == name for a in case["when"])
-
-
-def no_wedge() -> Dict[str, Any]:
-    d = true_doc()
-    co = curves.skill_of(d, "CooperateOpen")
-    co["outcomes"] = [o for o in co["outcomes"] if o["label"] != "wedge"]
-    co["outcome_cases"][0]["distribution"] = {"deterministic": "stuck"}
-    cj = curves.skill_of(d, "ClearJam")
-    for o in cj["outcomes"]:
-        if o["label"] == "freed":
-            o["effects"] = [e for e in o["effects"] if e["predicate"]["name"] == "jammed"]
-    cj["outcome_cases"] = [c for c in cj["outcome_cases"] if not _mentions(c, "wedged")]
-    d["domain"]["parameters"] = [q for q in d["domain"]["parameters"]
-                                 if q["name"] != "wedged_shake_success"]
-    return d
 
 
 def body(doc: Dict[str, Any], skill: str) -> Dict[str, Any]:

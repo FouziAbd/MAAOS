@@ -218,9 +218,10 @@ Measured in the harness on evaluation episodes, with no runtime change.
   The repair instructions, the evidence templates and the limits (5 × 5 examples, 4 rounds) may
   change only from development runs, at most twice; every run is kept and labelled. Stop rule:
   fewer than 5 of 10 repaired in the typed arm after the allowed changes means stop and ask the
-  owner. "Repaired" on the development domain is 0 unexplained transitions in 400 exploration
-  episodes (T9's pilot data: 2 streams × 200), evidence = the first 100 episodes of stream 0,
-  held-out = the other 300.
+  owner. On the development domain the pool is 400 exploration episodes (T9's pilot data: 2
+  streams × 200), the evidence the first 100 episodes of stream 0, and the held-out set the
+  other 300. "Repaired" is decision 6's verdict on that pool (0 unexplained and no flagged
+  pair).
 - **Test: one run `t10test1`.** Rows, in order: `gemma4:31b-cloud` start samples 1-20;
   `kimi-k3:cloud` start samples 1-20; then per start model the three arms; then the control
   row (the fixed wrong model, gated model, samples 1-20, three arms). Prepared and committed
@@ -248,8 +249,9 @@ memory watchdog, audit, evaluate on seeds 0-1999 through the real loop.
 
 ### 10. Where the results live
 
-`docs/thesis/results/t10/`: `stimuli/`; `replies/<run>/...` (every call); `repair.json` (per
-sample and arm: rounds, patches, verdicts, held-out numbers, the final document);
+`docs/thesis/results/t10/`: `stimuli/`; `replies/<run>/...` (the manifest and every call);
+`replies/<run>/repair.json` (one per run; per sample and arm: rounds, patches, verdicts,
+held-out numbers, the final document);
 `repair_curves.json` (models, index, curves, the alarm, the gate); `alarm_t9.json` (the
 per-window gaps behind `TAU`); `policies/` (the stream-0 policies of one repaired model, for
 the offline replay).
