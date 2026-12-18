@@ -376,6 +376,11 @@ the instructions, of the history text and of the round limit, selected by a name
 version (`v1`: `t10dev1`; `v2`: from `t10dev2` on), so that `t10dev1` still replays byte for
 byte from its committed replies.
 
+`t10dev2` starts from **the start models of `t10dev1`**: the ten stored start samples are
+copied into the run's directory (only the run name in each file is changed) before its first
+call, so the two development runs differ in the repair prompt alone. The start request of the
+two runs is the same file byte for byte. The v2 instructions have sha256 `00767ec60e62`.
+
 ## Evidence
 
 Added after the runs.
