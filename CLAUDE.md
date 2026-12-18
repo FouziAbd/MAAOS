@@ -340,6 +340,5 @@ Available but not the normal next workflow:
 - `/refactor-phase Rn` — only for an explicitly requested regression fix to a
   recorded phase
 - `/refactor-doc` — only after such a fix, to update the refactor record
-- `/refactor-preflight` — historical; it ran once before R0
 
 The old P0-P4 implementation workflows are retired.
