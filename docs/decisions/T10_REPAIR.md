@@ -483,6 +483,38 @@ table.
   and it is not changed. If a reported row ends incomplete, the items are reported as
   computed, the overall verdict is "not complete", and the owner decides.
 
+### Amendment 5 (2026-12-19, owner decision): `t10test1` was stopped by the provider's usage limit; the control rows are completed, the kimi-k3 public-log arm is not
+
+- **What happened.** The run stopped after 753 LM requests: 534 were answered and stored, 219
+  failed (73 (row, sample) pairs, three attempts each) with the provider's message that the
+  account's monthly usage limit was reached. Complete: the start rows of both models, the
+  three arms of the gated model, and the typed and prose arms of `kimi-k3:cloud`. Not
+  complete: `kimi-k3:cloud/public_log` (samples 1-7 final, sample 8 stored without its last
+  rounds, samples 9-20 not asked) and the three control rows (no answer). The raw replies were
+  committed before the replay (`74d1fd6`); the account name in the provider's message was
+  replaced by a placeholder, because the repository is public.
+- **What was known when this was decided.** The stored replies had been replayed and the grid
+  run once (`repair_curves.json` of that state, sha256 `ac6dc19c4afb`, not committed). On the gated
+  model: items 2, 3, 4 and 7 pass (18 usable and all rejected; 14 repaired with typed
+  evidence; 14 against 0 for the public log, p = 1/16384; 0 faults); item 5 is missed (lower
+  bound of `R_typed − F` −0.156, threshold −0.05); item 6 is missed on the false alarms
+  (detection 0.888, false alarms 0.121, threshold 0.10). The owner had these numbers.
+- **Why the decision cannot move a gated number.** The gated rows are complete and a stored
+  answer is never asked again. The rows, samples, prompt, options and data of the manifest
+  prepared before the first call are unchanged; the harness checks the manifest before it
+  calls.
+- **The decision (owner: "Yes").** Only the three control rows are resumed:
+  `MAAOS_LIVE_LM=1 python -B -m tests.t10_repair --live t10test1 --rows control/typed
+  control/prose control/public_log --max-calls 397`. The request budget goes from 1,000 to
+  1,150 for the whole run (753 used, at most 397 more). `kimi-k3:cloud/public_log` stays
+  incomplete and is reported as such, because of the cost of that model on that arm for a
+  reported row whose seven finished samples were all not repaired.
+- **What follows for the gate block.** The summary stays "not complete" (decision of Amendment
+  4, addition): the items are reported as computed and the overall verdict is not "passed",
+  whatever the items say.
+- One request outside the run ("toy call", as in the approved plan) checks that the provider
+  answers again before the run is resumed; it is not stored.
+
 ## Evidence
 
 Added after the runs.

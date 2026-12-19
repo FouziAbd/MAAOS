@@ -392,6 +392,16 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   estimate is 770 to 950. Not taken: only the typed arm for kimi-k3 (up to 700); no kimi-k3
   repair (600). ADR T10, Amendment 4.
 
+### Owner decision (2026-12-19, during T10, after the test run stopped)
+
+- **Only the control rows of `t10test1` are resumed; the request budget is 1,150** ("Yes", to
+  "run the control row only, with the request budget raised from 1,000 to 1,150"). The run had
+  stopped at the provider's monthly usage limit with the gated rows complete. The owner knew
+  the gate numbers of the gated model at that point (items 5 and 6 missed). The rest of the
+  kimi-k3 public-log arm is not asked: a reported row, the most expensive requests of the run,
+  and its seven finished samples all not repaired. Not taken: closing T10 with the control
+  rows empty; resuming everything with a budget of 1,250. ADR T10, Amendment 5.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
