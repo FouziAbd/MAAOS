@@ -11,6 +11,7 @@ public_log: never a valid answer).
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import hashlib
 import json
@@ -29,7 +30,7 @@ from tests import t8_data
 from tests import t9_live
 from tests import t10_repair as h
 from tests.t9_live import CallRecord
-from tests.test_t10_repair import A, B, accepted, patch_a, true_doc
+from tests.test_t10_repair import A, B, accepted, patch_a, removing, true_doc
 
 GATED = "gemma4:31b-cloud"
 
@@ -161,15 +162,54 @@ class TestPlans(unittest.TestCase):
                          [GATED, "kimi-k3:cloud"] + [GATED] * 3 + ["kimi-k3:cloud"] * 3
                          + [GATED] * 3)
         self.assertTrue(all(r.samples == tuple(range(1, 21)) for r in test.rows))
-        self.assertEqual(sorted(h.PLANS), ["t10dev1", "t10dev2", "t10test1"])
+        # S6 (ADR T10, Amendment 6): t10test2 added.
+        self.assertEqual(sorted(h.PLANS), ["t10dev1", "t10dev2", "t10test1", "t10test2"])
         with self.assertRaises(SystemExit):
             h.plan_of("t10dev3")
         # ADR T10, Amendment 1: t10dev1 is v1; t10dev2 is v2 with t10dev1's setup and rows.
         self.assertEqual({run: plan.prompt for run, plan in h.PLANS.items()},
-                         {"t10dev1": "v1", "t10dev2": "v2", "t10test1": "v2"})
+                         {"t10dev1": "v1", "t10dev2": "v2", "t10test1": "v2",
+                          "t10test2": "v3"})
         dev1, dev2 = h.plan_of("t10dev1"), h.plan_of("t10dev2")
         self.assertEqual((dev2.setup, dev2.rows), (dev1.setup, dev1.rows))
         self.assertEqual(h.RunPlan("x", ()).prompt, rp.LATEST_PROMPT)
+
+    def test_the_second_test_run_is_amendment_6(self):
+        """t10test2: the wedge setup, v3, the gated model only, a start row and the three arms
+        on samples 21-40, a run budget of 400 requests; the other plans have no run budget."""
+        plan = h.plan_of("t10test2")
+        self.assertEqual((plan.setup, plan.prompt, plan.max_calls), ("wedge_incomplete", "v3", 400))
+        self.assertEqual([r.name for r in plan.rows],
+                         [GATED, f"{GATED}/typed", f"{GATED}/prose", f"{GATED}/public_log"])
+        self.assertEqual({r.model for r in plan.rows}, {GATED})
+        repairs = [r for r in plan.rows if isinstance(r, h.RepairRow)]
+        self.assertEqual({r.start for r in repairs}, {GATED})
+        self.assertTrue(all(r.samples == tuple(range(21, 41)) for r in plan.rows))
+        self.assertEqual([r.arm for r in repairs], list(rp.ARMS))
+        test1 = h.plan_of("t10test1")
+        self.assertEqual([r.temperature for r in plan.rows],
+                         [r.temperature for r in test1.rows[:1] + test1.rows[2:5]])
+        self.assertEqual(plan.canonical()["rows"][0]["role"],
+                         "gated start models; second test run")
+        self.assertEqual({run: p.max_calls for run, p in h.PLANS.items()},
+                         {"t10dev1": None, "t10dev2": None, "t10test1": None, "t10test2": 400})
+        self.assertNotIn("max_calls", plan.canonical())
+
+    def test_the_budget_of_a_run(self):
+        """`--max-calls` without a plan budget: per invocation, MAX_CALLS by default. With one:
+        what is left of the run's budget after the stored requests, lowered by --max-calls,
+        never raised."""
+        test1, test2 = h.plan_of("t10test1"), h.plan_of("t10test2")
+        self.assertEqual([h.plan_budget(test1), h.plan_budget(test1, 900),
+                          h.plan_budget(test1, 50, stored=500)], [600, 900, 50])
+        self.assertEqual([h.plan_budget(test2), h.plan_budget(test2, 50),
+                          h.plan_budget(test2, 900), h.plan_budget(test2, stored=315),
+                          h.plan_budget(test2, 50, stored=380),
+                          h.plan_budget(test2, stored=420)], [400, 50, 400, 85, 20, 0])
+        # The gated rows of t10test1 recorded 23 + 72 + 68 + 152 = 315 requests (Amendment 6).
+        gated = dataclasses.replace(test1, rows=test1.rows[:1] + test1.rows[2:5])
+        self.assertEqual(h.stored_requests("t10test1", gated), 315)
+        self.assertEqual(h.stored_requests("t10test2", test2), 0)
 
     def test_the_setups(self):
         jam, wedge = h.SETUPS["jam_incomplete"], h.SETUPS["wedge_incomplete"]
@@ -477,6 +517,90 @@ class TestManifestPins(unittest.TestCase):
                             "Do not send this patch again."):
                 self.assertIn(wording, rp.history_text_v2(list(h.FIXTURE_HISTORY_V2)))
 
+    def test_the_v3_manifest(self):
+        """A v3 run pins the guard: its version, its two sentences and its lines on the fixed
+        micro input; a change of either sentence refuses it, and leaves v1 and v2 alone."""
+        plan = dataclasses.replace(PLAN, prompt="v3")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, plan, SETUP, root=root)
+            h.check_prepared(RUN, plan, SETUP, root=root)
+            m = json.loads((root / RUN / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual((m["prompt"], m["constants"]["ROUNDS"]), ("v3", 6))
+            self.assertEqual(m["guard"], {
+                "version": "v3", "positive": rp.GUARD_POSITIVE, "negative": rp.GUARD_NEGATIVE,
+                "fixture": [rp.GUARD_POSITIVE.format(S="Goto", L="handle(place)"),
+                            rp.GUARD_NEGATIVE.format(S="Goto", L="at(*, place)")]})
+            self.assertEqual(m["hashes"]["repair_instructions"],
+                             hashlib.sha256(rp.REPAIR_INSTRUCTIONS_V2.encode()).hexdigest())
+            for name, key in (("GUARD_POSITIVE", "guard.positive"),
+                              ("GUARD_NEGATIVE", "guard.negative")):
+                with mock.patch.object(rp, name, getattr(rp, name).replace("Keep", "Kept")):
+                    with self.assertRaises(SystemExit) as caught:
+                        h.check_prepared(RUN, plan, SETUP, root=root)
+                    for other in (PLAN, dataclasses.replace(PLAN, prompt="v2")):
+                        self.assertNotIn("guard", h.manifest_of(RUN, other, SETUP))
+                self.assertIn(key, str(caught.exception))
+                self.assertIn("guard.fixture", str(caught.exception))
+            v2 = dataclasses.replace(PLAN, prompt="v2")
+            v2_manifest = h.manifest_of(RUN, v2, SETUP)
+            self.assertEqual(h.manifest_differences(v2_manifest, m),
+                             ["guard", "prompt"])
+
+    def test_m4_a_replay_checks_the_prompt_and_the_rounds(self):
+        """`REPLAY_IGNORES` skips only the sources: a stored manifest with another prompt
+        version or round limit is refused by the replay's check."""
+        plan = dataclasses.replace(PLAN, prompt="v2")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, plan, SETUP, root=root)
+            path = root / RUN / "manifest.json"
+            good = json.loads(path.read_text(encoding="utf-8"))
+            sources = copy.deepcopy(good)
+            name = sorted(sources["hashes"]["sources"])[0]
+            sources["hashes"]["sources"][name] = "0" * 64
+            path.write_text(json.dumps(sources), encoding="utf-8")
+            self.assertEqual(h.check_prepared(RUN, plan, SETUP, root=root,
+                                              ignore=h.REPLAY_IGNORES),
+                             [f"hashes.sources.{name}"])
+            for key, value in (("prompt", "v1"), ("constants.ROUNDS", 4)):
+                changed = copy.deepcopy(good)
+                if key == "prompt":
+                    changed["prompt"] = value
+                else:
+                    changed["constants"]["ROUNDS"] = value
+                path.write_text(json.dumps(changed), encoding="utf-8")
+                with self.assertRaises(SystemExit) as caught:
+                    h.check_prepared(RUN, plan, SETUP, root=root, ignore=h.REPLAY_IGNORES)
+                self.assertIn(key, str(caught.exception))
+
+    def test_m5_a_live_run_checks_the_sources(self):
+        """`run_plan` and `--live` check the whole manifest: a changed source refuses them
+        before any call."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, PLAN, SETUP, root=root)
+            path = root / RUN / "manifest.json"
+            m = json.loads(path.read_text(encoding="utf-8"))
+            name = sorted(m["hashes"]["sources"])[0]
+            m["hashes"]["sources"][name] = "0" * 64
+            path.write_text(json.dumps(m), encoding="utf-8")
+            with self.assertRaises(SystemExit) as caught:
+                h.run_plan(RUN, PLAN, SETUP, start_writer=Refusing, repair_writer=Refusing,
+                           root=root, log=lambda s: None)
+            self.assertIn(f"hashes.sources.{name}", str(caught.exception))
+            with mock.patch.dict(os.environ, {"MAAOS_LIVE_LM": "1"}), \
+                    mock.patch.object(h, "REPLIES", root), \
+                    mock.patch.dict(h.PLANS, {RUN: PLAN}), \
+                    mock.patch.dict(h.SETUPS, {PLAN.setup: SETUP}), \
+                    mock.patch.object(h, "run_plan",
+                                      side_effect=AssertionError("asked")) as running:
+                with self.assertRaises(SystemExit) as caught:
+                    h.main(["--live", RUN])
+            self.assertIn(f"hashes.sources.{name}", str(caught.exception))
+            running.assert_not_called()
+            self.assertFalse((root / RUN / "versions.json").exists())
+
     def test_the_fit_report(self):
         with mock.patch.object(rp, "fit_report_text", _changed(rp.fit_report_text)):
             text = self.refusal()
@@ -747,6 +871,156 @@ PLAN_ALL = h.RunPlan("wedge_incomplete", (
 ), prompt="v1")
 
 
+# ── the miniature run under v2 and v3 on samples 21-22 (S6) ─────────────────────────────────
+#: Patch A with CooperateOpen's `at(partner, handle_right)` dropped (no witness in the data).
+REMOVING = json.dumps(removing())
+REMOVED_LINE = rp.GUARD_POSITIVE.format(S="CooperateOpen", L="at(partner, handle_right)")
+
+
+class LateStartWriter(StartWriter):
+    """Sample 21 writes the control model; any other sample answers no JSON."""
+
+    def complete(self, request: Any, sample: int, /) -> str:
+        return super().complete(request, 1 if sample == 21 else 0)
+
+
+class RemovingWriter(RepairWriter):
+    SCRIPTS = {rp.TYPED: [REMOVING, A, B], rp.PROSE: [A] * rp.ROUNDS_V2,
+               rp.PUBLIC_LOG: [INVALID] * (2 * rp.ROUNDS_V2)}
+
+
+def late_plan(prompt: str) -> h.RunPlan:
+    return h.RunPlan("wedge_incomplete", (
+        h.StartRow(GATED, GATED, (21, 22), "start"),
+        h.RepairRow(GATED, GATED, rp.TYPED, (21, 22), "repair"),
+        *(h.RepairRow(h.CONTROL, GATED, arm, (21,), "control") for arm in rp.ARMS),
+    ), prompt=prompt)
+
+
+class TestMiniRunVersions(unittest.TestCase):
+    """The mini run on samples 21-22 (as t10test2's samples are not 1-20) under v2 and v3: the
+    typed arm first sends a patch that removes a precondition without a witness."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.runs: Dict[str, Any] = {}
+        for prompt in ("v2", "v3"):
+            root = pathlib.Path(cls.tmp.name) / prompt
+            plan = late_plan(prompt)
+            calls: List[Tuple[str, int]] = []
+            h.prepare(RUN, plan, SETUP, root=root)
+            used = h.run_plan(RUN, plan, SETUP,
+                              start_writer=lambda row: LateStartWriter(row.model),
+                              repair_writer=lambda row: RemovingWriter(row, calls), root=root,
+                              log=lambda s: None)
+            document = h.summary(RUN, plan, SETUP, root=root)
+            cls.runs[prompt] = (root, plan, used, document)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def typed_rounds(self, prompt: str) -> List[Dict[str, Any]]:
+        return self.runs[prompt][3]["rows"]["control/typed"]["samples"][0]["rounds"]
+
+    def test_the_files_and_the_summary_follow_the_samples(self):
+        for prompt in ("v2", "v3"):
+            root, plan, used, document = self.runs[prompt]
+            r = root / RUN
+            self.assertTrue((r / "gemma4-31b-cloud" / "s21.json").exists())
+            self.assertTrue((r / "repair" / "gemma4-31b-cloud" / "typed" / "s21.json").exists())
+            self.assertTrue((r / "repair" / "control" / "prose" / "s21.json").exists())
+            self.assertEqual([x["sample"] for x in document["rows"][GATED]["samples"]], [21, 22])
+            self.assertEqual([x["sample"] for x in
+                              document["rows"][f"{GATED}/typed"]["samples"]], [21, 22])
+            self.assertTrue(document["complete"])
+            self.assertEqual(document["missing"], [])
+            self.assertEqual(sorted(document["paired"]), ["control"])
+            self.assertIn("control", h.table(document))
+            self.assertEqual(h.stored_requests(RUN, plan, root), used.requests)
+            self.assertEqual(h.dumps(h.summary(RUN, plan, SETUP, root=root)), h.dumps(document))
+
+    def test_v2_applies_the_removal_and_v3_revises_it(self):
+        v2, v3 = self.typed_rounds("v2"), self.typed_rounds("v3")
+        self.assertEqual(v2[0]["problems"], [[]])                   # one answer, applied
+        self.assertIn(v2[0]["verdict"], ("committed", "rolled_back"))
+        self.assertEqual(v3[0]["problems"], [[REMOVED_LINE], []])
+        root = self.runs["v3"][0]
+        stored = json.loads((root / RUN / "repair" / "control" / "typed" / "s21.json")
+                            .read_text(encoding="utf-8"))
+        self.assertEqual([c["answer"] for c in stored["calls"]][:3], [REMOVING, A, B])
+        self.assertEqual([c["kind"] for c in stored["calls"]][:2], ["repair", "repair_revise"])
+        self.assertEqual(v3[0]["verdict"], "committed")
+        self.assertTrue(self.runs["v3"][3]["rows"]["control/typed"]["samples"][0]["repaired"])
+
+    def test_the_guard_reading(self):
+        """The reading names the removal in every typed sample, under the run's own version,
+        and writes nothing unless asked."""
+        for prompt in ("v2", "v3"):
+            root, plan, _, document = self.runs[prompt]
+            before = sorted(p for p in root.rglob("*"))
+            reading = h.guard_reading(RUN, plan, SETUP, root=root)
+            self.assertEqual(sorted(p for p in root.rglob("*")), before)
+            self.assertEqual([(f["row"], f["sample"], f["round"], f["answer"], f["skill"],
+                               f["literal"], f["kind"]) for f in reading["findings"]],
+                             [(row, 21, 1, "first", "CooperateOpen", "at(partner, handle_right)",
+                               "positive") for row in (f"{GATED}/typed", "control/typed")])
+            verdict = self.typed_rounds(prompt)[0]["verdict"]
+            self.assertEqual(reading["totals"], {f"{GATED}/typed": {verdict: 1},
+                                                 "control/typed": {verdict: 1}})
+            self.assertEqual(reading["skipped"], {"no start model": 1})
+            stored = sum(len(x["problems"]) for r in plan.rows
+                         if isinstance(r, h.RepairRow)
+                         for smp in document["rows"][r.name]["samples"]
+                         for x in smp.get("rounds", []))
+            self.assertEqual(reading["answers"], stored)
+            lines = h.guard_reading_lines(reading)
+            self.assertIn("answers the guard gives a problem: 2; problem lines: 2", lines)
+        out: List[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            target = pathlib.Path(tmp) / "reading.txt"
+            root, plan, _, _ = self.runs["v2"]
+            with mock.patch.object(h, "REPLIES", root), \
+                    mock.patch.dict(h.PLANS, {RUN: plan}), \
+                    mock.patch.dict(h.SETUPS, {plan.setup: SETUP}), \
+                    mock.patch("builtins.print",
+                               lambda *a, **k: out.append(" ".join(map(str, a)))):
+                self.assertEqual(h.main(["--guard-reading", RUN, "--out", str(target)]), 0)
+            self.assertEqual(target.read_text(encoding="utf-8"), out[0])
+        self.assertIn("control/typed s21 round 1 first answer: skill CooperateOpen, positive "
+                      "precondition at(partner, handle_right)", out[0])
+
+
+class RevisedRemovingWriter(RepairWriter):
+    """Every typed sample: an invalid first answer, then the removal as the revised answer."""
+    SCRIPTS = {rp.TYPED: [INVALID, REMOVING, B], rp.PROSE: [A] * rp.ROUNDS_V2,
+               rp.PUBLIC_LOG: [INVALID] * (2 * rp.ROUNDS_V2)}
+
+
+class TestGuardReadingOfRevisedAnswers(unittest.TestCase):
+    """Review round 2: the reading checks revised answers, and its witnesses are the evidence
+    and the held-out episodes."""
+
+    def test_a_revised_answer_and_the_witnesses(self):
+        plan = late_plan("v2")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, plan, SETUP, root=root)
+            h.run_plan(RUN, plan, SETUP, start_writer=lambda row: LateStartWriter(row.model),
+                       repair_writer=lambda row: RevisedRemovingWriter(row, []), root=root,
+                       log=lambda s: None)
+            with mock.patch.object(rp, "recorded_calls", wraps=rp.recorded_calls) as read:
+                reading = h.guard_reading(RUN, plan, SETUP, root=root)
+        self.assertEqual([(f["row"], f["sample"], f["round"], f["answer"], f["literal"])
+                          for f in reading["findings"]],
+                         [(row, 21, 1, "revised", "at(partner, handle_right)")
+                          for row in (f"{GATED}/typed", "control/typed")])
+        data = SETUP.data()
+        [(args, _)] = read.call_args_list
+        self.assertEqual(args, (tuple(data.evidence) + tuple(data.held_out),))
+
+
 class TestPartialRuns(unittest.TestCase):
     def test_a_partial_run_then_the_complete_one(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -807,6 +1081,34 @@ class FailsOnce(RepairWriter):
             self.failed.append(True)
             record = CallRecord(hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
                                 "repair", sample, self.model, {},
+                                attempts=[{"attempt": i, "seconds": 0.5, "error": "down"}
+                                          for i in range(3)], error="down")
+            self.records.append(record)
+            raise t9_live.TransportError(record)
+        return super().complete(request, sample)
+
+
+class Down(RepairWriter):
+    """Every repair call fails at the transport level (three attempts)."""
+
+    def complete(self, request: Any, sample: int, /) -> str:
+        record = CallRecord(hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
+                            "repair", sample, self.model, {},
+                            attempts=[{"attempt": i, "seconds": 0.5, "error": "down"}
+                                      for i in range(3)], error="down")
+        self.records.append(record)
+        raise t9_live.TransportError(record)
+
+
+class StartFailsOnce(StartWriter):
+    """The first call of start sample 2 fails at the transport level (three attempts)."""
+    failed: List[bool] = []
+
+    def complete(self, request: Any, sample: int, /) -> str:
+        if sample == 2 and not self.failed:
+            self.failed.append(True)
+            record = CallRecord(hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
+                                "write", sample, self.model, {},
                                 attempts=[{"attempt": i, "seconds": 0.5, "error": "down"}
                                           for i in range(3)], error="down")
             self.records.append(record)
@@ -908,6 +1210,85 @@ class TestBudget(unittest.TestCase):
             counts = run_mini(root, calls)
             self.assertEqual(counts, h.RunCounts(9, 9, 0))   # the rest, nothing twice
             self.assertEqual(len(calls), 16)
+
+    def test_a_run_budget_counts_the_stored_requests(self):
+        """A plan with a run budget (t10test2's kind): `run_plan` by default and `--live` give
+        an invocation what is left after the stored requests; `--max-calls` only lowers it."""
+        plan = dataclasses.replace(PLAN, max_calls=12)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, plan, SETUP, root=root)
+            calls: List[Tuple[str, int]] = []
+
+            def go(**kwargs: Any) -> h.RunCounts:
+                return h.run_plan(RUN, plan, SETUP,
+                                  start_writer=lambda row: StartWriter(row.model),
+                                  repair_writer=lambda row: RepairWriter(row, calls), root=root,
+                                  log=lambda s: None, **kwargs)
+            self.assertEqual(go(), h.RunCounts(10, 10, 0))      # as max_calls=12 above
+            self.assertEqual(h.stored_requests(RUN, plan, root), 10)
+            self.assertEqual(go(), h.RunCounts(0, 0, 0))        # 2 left < 3: nothing asked
+            seen: List[Any] = []
+            with mock.patch.dict(os.environ, {"MAAOS_LIVE_LM": "1"}), \
+                    mock.patch.object(h, "REPLIES", root), \
+                    mock.patch.dict(h.PLANS, {RUN: plan}), \
+                    mock.patch.dict(h.SETUPS, {plan.setup: SETUP}), \
+                    mock.patch.object(t9_live, "versions", lambda: {"dspy": "x", "ollama": "y"}), \
+                    mock.patch("builtins.print", lambda *a, **k: None), \
+                    mock.patch.object(h, "run_plan", lambda *a, **k: seen.append(k["max_calls"])
+                                      or h.RunCounts(0, 0, 0)):
+                for argv in (["--live", RUN], ["--live", RUN, "--max-calls", "1"],
+                             ["--live", RUN, "--max-calls", "50"]):
+                    self.assertEqual(h.main(argv), 0)
+            self.assertEqual(seen, [2, 1, 2])
+            self.assertNotIn("dspy", sys.modules)
+
+    def test_failed_requests_count_on_a_resume(self):
+        """Review round 2: with the provider down for the repair rows, invocation 1 spends the
+        whole run budget (15) on 3 start requests and four failed calls of 3 attempts; the
+        resume finds nothing left. The run never exceeds its budget."""
+        plan = dataclasses.replace(PLAN, max_calls=15)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, plan, SETUP, root=root)
+            calls: List[Tuple[str, int]] = []
+            first = h.run_plan(RUN, plan, SETUP,
+                               start_writer=lambda row: StartWriter(row.model),
+                               repair_writer=lambda row: Down(row, calls), root=root,
+                               log=lambda s: None)
+            self.assertEqual(first, h.RunCounts(15, 3, 4))
+            self.assertEqual(h.stored_requests(RUN, plan, root), 15)
+            second = h.run_plan(RUN, plan, SETUP,
+                                start_writer=lambda row: StartWriter(row.model),
+                                repair_writer=lambda row: RepairWriter(row, calls), root=root,
+                                log=lambda s: None)
+            self.assertEqual(second, h.RunCounts(0, 0, 0))
+            self.assertLessEqual(first.requests + second.requests, plan.max_calls)
+
+    def test_a_failure_then_its_retry_count_once_each(self):
+        """A failed repair call (3 attempts) and its later answered retry are two records in two
+        files; a failed start sample's calls stay in the start failures file and its resume is
+        stored in the sample file. `stored_requests` equals the requests of all invocations."""
+        FailsOnce.failed = []
+        StartFailsOnce.failed = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(RUN, PLAN, SETUP, root=root)
+            calls: List[Tuple[str, int]] = []
+            used = []
+            for _ in range(2):
+                used.append(h.run_plan(
+                    RUN, PLAN, SETUP, start_writer=lambda row: StartFailsOnce(row.model),
+                    repair_writer=lambda row: FailsOnce(row, calls), root=root,
+                    log=lambda s: None).requests)
+                self.assertEqual(h.stored_requests(RUN, PLAN, root), sum(used))
+            start_failures = json.loads((root / RUN / "gemma4-31b-cloud"
+                                         / "transport_failures.json").read_text("utf-8"))
+            self.assertEqual([(e["sample"], len(e["calls"])) for e in start_failures], [(2, 1)])
+            self.assertTrue((root / RUN / "gemma4-31b-cloud" / "s02.json").exists())
+            # 1 + 3 (start: s01, s02's failed call) + 2 + 3 + 4 + 8, then 2 (s02 asked again
+            # from its first call) + 2 (control/typed again).
+            self.assertEqual(used, [21, 4])
 
     def test_a_start_sample_needs_six_requests_left(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -42,6 +42,14 @@ Command line:
     MAAOS_LIVE_LM=1 python -B -m tests.t10_repair --live t10dev1 [--rows ROW ...] [--max-calls N]
     python -B -m tests.t10_repair --replay t10dev1        recomputes and writes repair.json
     python -B -m tests.t10_repair --summary t10dev1       prints the stored repair.json
+    python -B -m tests.t10_repair --guard-reading RUN [--out FILE]
+                    offline, no call: every stored answer the run's checks accepted, checked by
+                    the precondition guard of prompt v3 against the model it was applied to
+                    (ADR T10, Amendment 6, points 3 and 6); writes only FILE when given
+
+`--max-calls` defaults to `MAX_CALLS` per invocation; a plan with a budget of the whole run
+(`RunPlan.max_calls`; `t10test2`: 400 requests, Amendment 6) gives each invocation what is left
+of it after the stored requests, and `--max-calls` may only lower that.
 """
 from __future__ import annotations
 
@@ -318,10 +326,13 @@ Row = Union[StartRow, RepairRow]
 class RunPlan:
     """A run: its setup, its rows and its prompt version (`pomdp.repair.PROMPTS`). The manifest
     records the version as `prompt`, except for v1: `t10dev1` was prepared before prompt
-    versions existed, and a manifest without `prompt` is v1."""
+    versions existed, and a manifest without `prompt` is v1. `max_calls`: the budget of LM
+    requests of the whole run, resumptions included, when the plan fixes one (None: `MAX_CALLS`
+    per invocation)."""
     setup: str
     rows: Tuple[Row, ...]
     prompt: str = rp.LATEST_PROMPT
+    max_calls: Optional[int] = None
 
     def canonical(self) -> Dict[str, Any]:
         return {"setup": self.setup, "rows": [r.canonical() for r in self.rows]}
@@ -337,6 +348,8 @@ def _arms(start: str, model: str, samples: Tuple[int, ...], role: str) -> Tuple[
 
 _DEV = tuple(range(1, 11))
 _TEST = tuple(range(1, 21))
+#: ADR T10, Amendment 6: the second test run asks samples no run has asked.
+_TEST2 = tuple(range(21, 41))
 PLANS: Dict[str, RunPlan] = {
     "t10dev1": RunPlan("jam_incomplete", (
         StartRow(GATED, GATED, _DEV, "development start models"),
@@ -354,7 +367,24 @@ PLANS: Dict[str, RunPlan] = {
         *_arms(STRONGER, STRONGER, _TEST, "stronger repair; reported"),
         *_arms(CONTROL, GATED, _TEST, "control: the fixed wrong model; reported"),
     ), prompt="v2"),
+    # ADR T10, Amendment 6: the precondition guard (prompt v3), the gated model only, samples
+    # 21-40, a budget of 400 requests.
+    "t10test2": RunPlan("wedge_incomplete", (
+        StartRow(GATED, GATED, _TEST2, "gated start models; second test run"),
+        *_arms(GATED, GATED, _TEST2, "gated repair; second test run"),
+    ), prompt="v3", max_calls=400),
 }
+
+
+def plan_budget(plan: RunPlan, asked: Optional[int] = None, stored: int = 0) -> int:
+    """The LM requests one invocation may make. A plan without a budget: `asked`
+    (`--max-calls`) or `MAX_CALLS`, per invocation as before. A plan with one
+    (`RunPlan.max_calls`, a budget of the whole run, Amendment 6 point 4): what is left of it
+    after the `stored` requests of earlier invocations, and `asked` may only lower that."""
+    if plan.max_calls is None:
+        return MAX_CALLS if asked is None else asked
+    left = max(0, plan.max_calls - stored)
+    return left if asked is None else min(asked, left)
 
 
 def plan_of(run: str) -> RunPlan:
@@ -561,7 +591,29 @@ def manifest_of(run: str, plan: RunPlan, setup: RepairSetup) -> Dict[str, Any]:
     }
     if plan.prompt != "v1":
         out["prompt"] = plan.prompt
+    if rp.prompt_guard(plan.prompt):
+        out["guard"] = guard_fixture(setup)
     return out
+
+
+def guard_fixture(setup: RepairSetup) -> Dict[str, Any]:
+    """The pin of the precondition guard in a v3 manifest (ADR T10, Amendment 6, point 2): its
+    two sentences, and the guard's lines on a fixed micro input: the setup's reference model
+    against itself with the last positive and the first negative precondition of its first
+    skill that has both removed, and no witness."""
+    if setup.reference is None:
+        raise ValueError(f"{setup.name} has no reference model")
+    old = setup.reference()
+    new = copy.deepcopy(old)
+    skill = next(s for s in new["domain"]["skills"]
+                 if s.get("preconditions") and s.get("negative_preconditions"))
+    skill["preconditions"] = skill["preconditions"][:-1]
+    skill["negative_preconditions"] = skill["negative_preconditions"][1:]
+    stamp = control_stamp(setup.label)
+    old_domain, old_problem = accept(old, stamp)
+    new_domain, _ = accept(new, stamp)
+    return {"version": "v3", "positive": rp.GUARD_POSITIVE, "negative": rp.GUARD_NEGATIVE,
+            "fixture": list(rp.precondition_guard(old_domain, old_problem, new_domain, ()))}
 
 
 def run_dir(run: str, root: pathlib.Path = REPLIES) -> pathlib.Path:
@@ -847,6 +899,41 @@ def replay_start(run: str, row: StartRow, setup: RepairSetup,
             for s in t9g.stored_samples(run, row.row, root)}
 
 
+def stored_requests(run: str, plan: RunPlan, root: pathlib.Path = REPLIES) -> int:
+    """The LM requests `run` has recorded for the plan's rows, answered or failed, counted as
+    `Budget.charge` counts (every attempt; at least one per call).
+
+    Each record lives in exactly one file, so nothing is counted twice:
+    - a start row (`tests.t9_generation.run_live`): a stored sample `<slug>/sNN.json`, or, when
+      a call of the sample failed at the transport level, every call of that attempt at the
+      sample in `<slug>/transport_failures.json` (the sample file is not written; a resume asks
+      the sample again from its first call, and those new requests go to the sample file);
+    - a repair row (`CachingWriter`): an answered call in `repair/<start>/<arm>/sNN.json`, an
+      unanswered one (or a record not matching the loop's call) in
+      `repair/transport_failures.json` under its row and sample; a call retried after a failure
+      is a new request with its own record in the sample file."""
+    total = 0
+
+    def count(calls: Sequence[Any]) -> int:
+        return sum(max(1, len(_value(call, "attempts") or [])) for call in calls)
+    repair_failures = run_dir(run, root) / "repair" / "transport_failures.json"
+    failed = _read(repair_failures) if repair_failures.exists() else []
+    for row in plan.rows:
+        if isinstance(row, StartRow):
+            total += sum(count(_read(f)["calls"]) for n in row.samples
+                         for f in [t9g.sample_path(run, row.row, n, root)] if f.exists())
+            starts = run_dir(run, root) / model_slug(row.row) / "transport_failures.json"
+            if starts.exists():
+                total += sum(count(e["calls"]) for e in _read(starts)
+                             if e["sample"] in row.samples)
+        else:
+            total += sum(count(_read(f)["calls"]) for n in row.samples
+                         for f in [repair_path(run, row, n, root)] if f.exists())
+            total += sum(count(e["calls"]) for e in failed
+                         if e["row"] == row.name and e["sample"] in row.samples)
+    return total
+
+
 def start_models(run: str, plan: RunPlan, setup: RepairSetup, start: str,
                  root: pathlib.Path = REPLIES) -> Dict[int, Optional[StartModel]]:
     """Per sample, the start model of `start` (None: unusable or not stored)."""
@@ -899,13 +986,17 @@ def _live_repair_writer(row: RepairRow) -> Any:
 def run_plan(run: str, plan: RunPlan, setup: RepairSetup, *,
              start_writer: Callable[[StartRow], Any] = _live_start_writer,
              repair_writer: Callable[[RepairRow], Any] = _live_repair_writer,
-             rows: Optional[Sequence[str]] = None, max_calls: int = MAX_CALLS,
+             rows: Optional[Sequence[str]] = None, max_calls: Optional[int] = None,
              root: pathlib.Path = REPLIES, log: Callable[[str], None] = print) -> RunCounts:
     """Every row of the plan (or the named ones), in plan order, on a prepared run. Stored calls
     are never asked again; a completed repair sample is skipped. Stops cleanly when the budget
-    (LM requests, `max_calls`) would be exceeded. Returns the counts of this invocation, which
-    are also logged when an error ends the run."""
+    (LM requests, `max_calls`; None: `plan_budget` of the plan and its stored requests) would be
+    exceeded. Returns the counts of this invocation, which are also logged when an error ends
+    the run."""
     check_prepared(run, plan, setup, root=root)
+    if max_calls is None:
+        max_calls = plan_budget(plan, None, stored_requests(run, plan, root)
+                                if plan.max_calls is not None else 0)
     budget = Budget(max_calls)
     data = _read(run_dir(run, root) / "manifest.json")
     chosen = [r for r in plan.rows if rows is None or r.name in rows]
@@ -1240,6 +1331,129 @@ def table(document: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+# ── the guard reading (ADR T10, Amendment 6, points 3 and 6) ────────────────────────────────
+class _Seen:
+    """A writer that passes every request to `inner` and keeps (request, answer) in order."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.seen: List[Tuple[rp.AnyRepairRequest, str]] = []
+
+    def complete(self, request: rp.AnyRepairRequest, sample: int, /) -> str:
+        answer = str(self.inner.complete(request, sample))
+        self.seen.append((request, answer))
+        return answer
+
+
+def guard_reading(run: str, plan: RunPlan, setup: RepairSetup,
+                  root: pathlib.Path = REPLIES) -> Dict[str, Any]:
+    """Every completed repair sample of `run` replayed under the run's OWN prompt version (no
+    call); every stored answer, first or revised, that `check_patch_answer` accepts with a
+    non-empty patch is then checked by `pomdp.repair.precondition_guard` against the model it
+    was applied to (the CURRENT MODEL of its request), the witnesses being the setup's evidence
+    and held-out episodes. Reported, never applied."""
+    data = setup.data()
+    calls = rp.recorded_calls(tuple(data.evidence) + tuple(data.held_out))
+    interface = setup.interface()
+    stored_summary = _read(summary_path(run, root)) if summary_path(run, root).exists() else None
+    findings: List[Dict[str, Any]] = []
+    answers = accepted = empty = unread = 0
+    skipped: Dict[str, int] = {}
+    for row in plan.rows:
+        if not isinstance(row, RepairRow):
+            continue
+        starts = start_models(run, plan, setup, row.start, root)
+        repaired_of: Dict[int, Any] = {}
+        if stored_summary is not None and row.name in stored_summary["rows"]:
+            repaired_of = {x["sample"]: x.get("repaired")
+                           for x in stored_summary["rows"][row.name]["samples"]}
+        for sample in row.samples:
+            path = repair_path(run, row, sample, root)
+            start = starts.get(sample)
+            reason = ("start not stored" if sample not in starts
+                      else "no start model" if start is None
+                      else "not stored" if not path.exists()
+                      else "incomplete" if not _read(path)["complete"] else None)
+            if reason is not None:
+                skipped[reason] = skipped.get(reason, 0) + 1
+                if path.exists():
+                    unread += len(_read(path)["calls"])
+                continue
+            assert start is not None
+            writer = _Seen(CachingWriter(run, row, sample, root=root))
+            result = repair_sample(run, row, sample, start, setup, writer, plan.prompt)
+            seen = iter(writer.seen)
+            for rnd in result.rounds:
+                for which, answer in zip(("first", "revised"), rnd.answers):
+                    request, got = next(seen)
+                    if got != answer:
+                        raise AssertionError(f"{row.name} s{sample:02d}: the replay is out of "
+                                             f"order")
+                    answers += 1
+                    base = (request.request if isinstance(request, rp.RepairReviseRequest)
+                            else request)
+                    document = json.loads(base.model)
+                    checked = rp.check_patch_answer(answer, document, rnd.stamp, interface)
+                    if checked.problems:
+                        continue
+                    if not checked.patch:
+                        empty += 1
+                        continue
+                    accepted += 1
+                    assert checked.domain is not None
+                    old_domain, old_problem = accept(document, rnd.stamp)
+                    lines = rp.precondition_guard(old_domain, old_problem, checked.domain,
+                                                  calls)
+                    named = 0
+                    for name, lit, positive in rp.removed_preconditions(old_domain,
+                                                                        checked.domain):
+                        template = rp.GUARD_POSITIVE if positive else rp.GUARD_NEGATIVE
+                        if template.format(S=name, L=str(lit)) not in lines:
+                            continue                          # removed, with a witness
+                        named += 1
+                        findings.append({
+                            "row": row.name, "sample": sample, "round": rnd.round,
+                            "answer": which, "skill": name, "literal": str(lit),
+                            "kind": "positive" if positive else "negative",
+                            "verdict": rnd.verdict,
+                            "sample_repaired": repaired_of.get(sample)})
+                    if named != len(lines):
+                        raise AssertionError("a guard line names no removed literal")
+            if next(seen, None) is not None:
+                raise AssertionError(f"{row.name} s{sample:02d}: a request outside the rounds")
+    totals: Dict[str, Dict[str, int]] = {}
+    for f in findings:
+        by = totals.setdefault(f["row"], {})
+        by[f["verdict"]] = by.get(f["verdict"], 0) + 1
+    return {"run": run, "prompt": plan.prompt, "answers": answers,
+            "accepted_with_a_patch": accepted, "accepted_empty": empty,
+            "answers_with_a_problem": len({(f["row"], f["sample"], f["round"], f["answer"])
+                                           for f in findings}),
+            "findings": findings, "totals": totals, "skipped": skipped,
+            "stored_answers_not_read": unread}
+
+
+def guard_reading_lines(reading: Dict[str, Any]) -> List[str]:
+    lines = [f"guard reading of {reading['run']} (stored under {reading['prompt']}); no call, "
+             f"reported only"]
+    for f in reading["findings"]:
+        lines.append(f"{f['row']} s{f['sample']:02d} round {f['round']} {f['answer']} answer: "
+                     f"skill {f['skill']}, {f['kind']} precondition {f['literal']}; stored "
+                     f"verdict {f['verdict']}; sample repaired {f['sample_repaired']}")
+    lines.append(f"stored answers: {reading['answers']}; accepted by the checks with a patch "
+                 f"(checked by the guard): {reading['accepted_with_a_patch']}; accepted with "
+                 f"an empty patch (not checked): {reading['accepted_empty']}")
+    lines.append(f"answers the guard gives a problem: {reading['answers_with_a_problem']}; "
+                 f"problem lines: {len(reading['findings'])}")
+    for row, by in reading["totals"].items():
+        lines.append(f"totals {row}: " + ", ".join(f"{v} {k}" for k, v in sorted(by.items())))
+    skipped = reading["skipped"]
+    lines.append("samples skipped: " + (", ".join(f"{v} {k}" for k, v in sorted(skipped.items()))
+                                        if skipped else "none")
+                 + f"; their stored answers, not read: {reading['stored_answers_not_read']}")
+    return lines
+
+
 # ── command line ────────────────────────────────────────────────────────────────────────────
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -1248,10 +1462,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     group.add_argument("--live", metavar="RUN")
     group.add_argument("--replay", metavar="RUN")
     group.add_argument("--summary", metavar="RUN")
+    group.add_argument("--guard-reading", metavar="RUN")
     parser.add_argument("--rows", nargs="+", default=None)
-    parser.add_argument("--max-calls", type=int, default=MAX_CALLS)
+    parser.add_argument("--max-calls", type=int, default=None)
+    parser.add_argument("--out", default=None, help="--guard-reading: write the reading here")
     args = parser.parse_args(argv)
-    run = args.prepare or args.live or args.replay or args.summary
+    run = args.prepare or args.live or args.replay or args.summary or args.guard_reading
     plan = plan_of(run)
     setup = SETUPS[plan.setup]
     root = REPLIES
@@ -1261,6 +1477,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     if args.summary:
         print(table(_read(summary_path(run, root))))
+        return 0
+    if args.guard_reading:
+        lines = guard_reading_lines(guard_reading(run, plan, setup, root=root))
+        text = "\n".join(lines) + "\n"
+        if args.out:
+            write_atomic(pathlib.Path(args.out), text)
+        print(text, end="")
         return 0
     if args.replay:
         skipped = check_prepared(run, plan, setup, root=root, ignore=REPLAY_IGNORES)
@@ -1284,7 +1507,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     old = _read(versions_file) if versions_file.exists() else []
     old.append(dict(t9_live.versions(), date=datetime.date.today().isoformat()))
     write_atomic(versions_file, _dump(old))
-    counts = run_plan(run, plan, setup, rows=args.rows, max_calls=args.max_calls, root=root)
+    stored = stored_requests(run, plan, root) if plan.max_calls is not None else 0
+    if plan.max_calls is not None:
+        print(f"the run's budget: {plan.max_calls} LM requests, {stored} stored")
+    counts = run_plan(run, plan, setup, rows=args.rows,
+                      max_calls=plan_budget(plan, args.max_calls, stored), root=root)
     print(counts_text(counts))
     return 0
 

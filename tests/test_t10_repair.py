@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import dataclasses
 import hashlib
 import json
 import math
@@ -27,6 +28,7 @@ import sys
 import unittest
 from fractions import Fraction
 from typing import Any, Dict, List, Mapping, Tuple
+from unittest import mock
 
 from pomdp import compile_tables
 from pomdp import repair as rp
@@ -267,15 +269,18 @@ class TestInstructions(unittest.TestCase):
         self.assertEqual(len(rp.R4_V2.splitlines()), 5)
 
     def test_the_prompt_versions(self):
-        self.assertEqual(rp.PROMPTS, ("v1", "v2"))
-        self.assertEqual(rp.LATEST_PROMPT, "v2")
+        # S6 (ADR T10, Amendment 6): v3 added and made the latest; v1 and v2 pinned as before.
+        self.assertEqual(rp.PROMPTS, ("v1", "v2", "v3"))
+        self.assertEqual(rp.LATEST_PROMPT, "v3")
         self.assertEqual((rp.ROUNDS, rp.ROUNDS_V2), (4, 6))
-        self.assertEqual([rp.prompt_rounds(p) for p in rp.PROMPTS], [4, 6])
+        self.assertEqual([rp.prompt_rounds(p) for p in rp.PROMPTS], [4, 6, 6])
         self.assertIs(rp.prompt_instructions("v1"), rp.REPAIR_INSTRUCTIONS)
         self.assertIs(rp.prompt_instructions("v2"), rp.REPAIR_INSTRUCTIONS_V2)
-        for f in (rp.prompt_rounds, rp.prompt_instructions):
+        self.assertIs(rp.prompt_instructions("v3"), rp.REPAIR_INSTRUCTIONS_V2)
+        self.assertEqual([rp.prompt_guard(p) for p in rp.PROMPTS], [False, False, True])
+        for f in (rp.prompt_rounds, rp.prompt_instructions, rp.prompt_guard):
             with self.assertRaises(ValueError):
-                f("v3")
+                f("v4")
         with self.assertRaises(ValueError):
             rp.prompt_history_text("v0", [])
 
@@ -1287,6 +1292,348 @@ class TestLoop(unittest.TestCase):
 
 
 # ── the pool (10,000 episodes; the T9 tests' cache) ─────────────────────────────────────────
+# ── the precondition guard, prompt v3 (ADR T10, Amendment 6; S6) ────────────────────────────
+GUARD_LIT = "at(partner, handle_right)"
+
+
+def removing(skill: str = "CooperateOpen", positive: bool = True, index: int = 1,
+             replace: Any = None) -> Dict[str, Any]:
+    """Patch A with one precondition literal of `skill` (index `index`) dropped from its body,
+    or replaced by `replace`."""
+    answer = patch_a()
+    op = next((o for o in answer["patch"] if o.get("skill") == skill), None)
+    if op is None:
+        op = {"op": "replace_skill", "skill": skill, "body": body(true_doc(), skill)}
+        answer["patch"].append(op)
+    key = "preconditions" if positive else "negative_preconditions"
+    if replace is None:
+        del op["body"][key][index]
+    else:
+        op["body"][key][index] = replace
+    return answer
+
+
+def _new_domain(answer: Mapping[str, Any]):
+    checked = rp.check_patch_answer(json.dumps(answer), no_wedge(), STAMP, INTERFACE)
+    assert not checked.problems and checked.domain is not None, checked.problems
+    return checked.domain
+
+
+def _at(*pairs: Tuple[str, str]):
+    return frozenset(("at", p) for p in pairs)
+
+
+def _episode(action: str, pre) -> Episode:
+    return Episode(pre, (Transition(pre, action, pre, "x"),))
+
+
+#: The call of CooperateOpen with A at the left handle and B at the right one (no witness of
+#: any removed literal) and with B elsewhere (a witness of `at(partner, handle_right)`).
+CO_BOTH = _episode("CooperateOpen(A,door,B)", _at(("A", "handle_left"), ("B", "handle_right")))
+CO_ONLY_A = _episode("CooperateOpen(A,door,B)", _at(("A", "handle_left"), ("B", "goal")))
+
+
+def guard_line(positive: bool, skill: str, literal: str) -> str:
+    return (rp.GUARD_POSITIVE if positive else rp.GUARD_NEGATIVE).format(S=skill, L=literal)
+
+
+class TestPreconditionGuard(unittest.TestCase):
+    """The pure guard on micro data (S6, item 9)."""
+
+    def guard(self, answer: Mapping[str, Any], witnesses: Any = ()):
+        domain, problem = accepted(no_wedge())
+        return rp.precondition_guard(domain, problem, _new_domain(answer), witnesses)
+
+    def test_the_sentences_are_the_amendments(self):
+        self.assertEqual(
+            guard_line(True, "S", "L"),
+            "skill S: the patch removes the precondition L, and the data hold no call of S made "
+            "while L was false. A precondition may be removed only when the data show the call "
+            "made without it. Keep L.")
+        self.assertEqual(
+            guard_line(False, "S", "L"),
+            "skill S: the patch removes the negative precondition L, and the data hold no call "
+            "of S made while L was true. A negative precondition may be removed only when the "
+            "data show the call made while it was true. Keep it.")
+
+    def test_a_positive_literal_without_and_with_a_witness(self):
+        self.assertEqual(self.guard(removing(), [CO_BOTH]),
+                         (guard_line(True, "CooperateOpen", GUARD_LIT),))
+        self.assertEqual(self.guard(removing(), []),
+                         (guard_line(True, "CooperateOpen", GUARD_LIT),))
+        self.assertEqual(self.guard(removing(), [CO_BOTH, CO_ONLY_A]), ())
+
+    def test_a_negative_literal_without_and_with_a_witness(self):
+        answer = removing("CooperateOpen", positive=False, index=0)
+        line = guard_line(False, "CooperateOpen", "open(door)")
+        self.assertEqual(self.guard(answer, [CO_BOTH]), (line,))
+        opened = _episode("CooperateOpen(A,door,B)",
+                          _at(("A", "handle_left"), ("B", "handle_right"))
+                          | {("open", ("door",))})
+        self.assertEqual(self.guard(answer, [CO_BOTH, opened]), ())
+
+    def test_a_wildcard_literal(self):
+        """Goto's `at(*, place)`: B at the target place is a witness; B elsewhere is not."""
+        answer = removing("Goto", positive=False, index=0)
+        line = guard_line(False, "Goto", "at(*, place)")
+        elsewhere = _episode("Goto(A,handle_right)", _at(("B", "handle_left")))
+        there = _episode("Goto(A,handle_right)", _at(("B", "handle_right")))
+        self.assertEqual(self.guard(answer, [elsewhere]), (line,))
+        self.assertEqual(self.guard(answer, [elsewhere, there]), ())
+
+    def test_a_changed_literal_is_removed(self):
+        changed = removing(replace={"name": "at", "args": ["partner", "goal"]})
+        self.assertEqual(self.guard(changed, [CO_BOTH]),
+                         (guard_line(True, "CooperateOpen", GUARD_LIT),))
+        self.assertEqual(self.guard(changed, [CO_ONLY_A]), ())
+
+    def test_an_omitted_field(self):
+        """Without `negative_preconditions` (the checks accept it) every negative literal is
+        removed. Without `preconditions` the checks already refuse the body (a missing key), so
+        the guard never sees it through a patch; on the IR it removes every positive literal."""
+        answer = patch_a()
+        del answer["patch"][0]["body"]["negative_preconditions"]
+        self.assertEqual(self.guard(answer), (guard_line(False, "CooperateOpen", "open(door)"),))
+        omitted = patch_a()
+        del omitted["patch"][0]["body"]["preconditions"]
+        checked = rp.check_patch_answer(json.dumps(omitted), no_wedge(), STAMP, INTERFACE)
+        self.assertEqual(checked.problems, ("skill: missing keys ['preconditions'], unknown "
+                                            "keys []",))
+        domain, problem = accepted(no_wedge())
+        skills = tuple(dataclasses.replace(k, preconditions=())
+                       if str(k.name) == "CooperateOpen" else k for k in domain.skills)
+        self.assertEqual(
+            rp.precondition_guard(domain, problem, dataclasses.replace(domain, skills=skills),
+                                  ()),
+            (guard_line(True, "CooperateOpen", "at(agent, handle_left)"),
+             guard_line(True, "CooperateOpen", GUARD_LIT)))
+
+    def test_a_literal_re_added_by_a_second_replace_skill(self):
+        answer = removing()
+        answer["patch"].append({"op": "replace_skill", "skill": "CooperateOpen",
+                                "body": body(true_doc(), "CooperateOpen")})
+        self.assertEqual(self.guard(answer), ())
+
+    def test_a_witness_only_in_the_held_out_part(self):
+        domain, problem = accepted(no_wedge())
+        new = _new_domain(removing())
+        evidence = (CO_BOTH,)
+        held = (CO_ONLY_A,)
+        self.assertEqual(rp.precondition_guard(domain, problem, new, evidence),
+                         (guard_line(True, "CooperateOpen", GUARD_LIT),))
+        self.assertEqual(rp.precondition_guard(domain, problem, new,
+                                               rp.recorded_calls(evidence + held)), ())
+
+    def test_two_removed_literals_in_order(self):
+        answer = removing()
+        del answer["patch"][0]["body"]["preconditions"][0]
+        answer["patch"][0]["body"]["negative_preconditions"] = []
+        goto = removing("Goto", positive=True, index=0)["patch"][-1]
+        answer["patch"].insert(0, goto)                  # Goto replaced first in the patch
+        self.assertEqual(self.guard(answer, [CO_BOTH]), (
+            guard_line(True, "Goto", "handle(place)"),
+            guard_line(True, "CooperateOpen", "at(agent, handle_left)"),
+            guard_line(True, "CooperateOpen", GUARD_LIT),
+            guard_line(False, "CooperateOpen", "open(door)")))
+        self.assertEqual([str(s.name) for s in accepted(no_wedge())[0].skills][:3],
+                         ["Goto", "Enter", "CooperateOpen"])
+
+    def test_a_duplicate_literal_is_listed_once(self):
+        domain, problem = accepted(no_wedge())
+        skills = tuple(dataclasses.replace(k, preconditions=k.preconditions
+                                           + k.preconditions[1:])
+                       if str(k.name) == "CooperateOpen" else k for k in domain.skills)
+        old = dataclasses.replace(domain, skills=skills)
+        new = _new_domain(removing())
+        self.assertEqual([str(lit) for _, lit, _ in rp.removed_preconditions(old, new)],
+                         [GUARD_LIT])
+        self.assertEqual(rp.precondition_guard(old, problem, new, ()),
+                         (guard_line(True, "CooperateOpen", GUARD_LIT),))
+
+    def test_untouched_skills_give_nothing(self):
+        self.assertEqual(self.guard(patch_a()), ())
+        self.assertEqual(rp.removed_preconditions(accepted(no_wedge())[0],
+                                                  _new_domain(patch_a())), ())
+        a_doc, a_domain, a_problem = patched(no_wedge(), patch_a())
+        b = rp.check_patch_answer(B, a_doc, STAMP, INTERFACE)
+        self.assertEqual(rp.precondition_guard(a_domain, a_problem, b.domain, ()), ())
+
+    def test_the_real_data_hold_no_witness(self):
+        """Every precondition literal of the control model, removed alone, gets its line on
+        the test's evidence and held-out data (the data are made by calls the true model
+        allows)."""
+        domain, problem = accepted(no_wedge())
+        calls = rp.recorded_calls(evidence_episodes() + held_out_episodes())
+        self.assertEqual(sorted(calls.by_skill),
+                         sorted(str(s.name) for s in domain.skills))
+        for skill in domain.skills:
+            for positive, lits in ((True, skill.preconditions),
+                                   (False, skill.negative_preconditions)):
+                for i, lit in enumerate(lits):
+                    key = "preconditions" if positive else "negative_preconditions"
+                    smaller = dataclasses.replace(skill, **{key: lits[:i] + lits[i + 1:]})
+                    new = dataclasses.replace(domain, skills=tuple(
+                        smaller if k is skill else k for k in domain.skills))
+                    self.assertEqual(rp.precondition_guard(domain, problem, new, calls),
+                                     (guard_line(positive, str(skill.name), str(lit)),))
+
+
+R = json.dumps(removing())
+
+
+class TestPromptV3(unittest.TestCase):
+    """The loop under v3 with recorded writers (S6, item 10)."""
+
+    def test_a_removal_without_a_witness_is_revised(self):
+        result, writer = run([R, A, B], prompt="v3")
+        first = result.rounds[0]
+        line = guard_line(True, "CooperateOpen", GUARD_LIT)
+        self.assertEqual(first.answers, (R, A))
+        self.assertEqual(first.problems, ((line,), ()))
+        revise = writer.calls[1][0]
+        self.assertIsInstance(revise, rp.RepairReviseRequest)
+        self.assertEqual(revise.problems, rp.repair_feedback_text([line]))
+        self.assertIn(rp.PROBLEMS_HEADING + "\n" + rp.repair_feedback_text([line]),
+                      rp.repair_messages_of(revise)[-1]["content"])
+        reference, _ = run([A, B], prompt="v2")             # the unchanged commit rule
+        self.assertEqual((first.verdict, first.numbers),
+                         (reference.rounds[0].verdict, reference.rounds[0].numbers))
+        self.assertEqual(result.document, reference.document)
+
+    def test_two_removals_are_invalid(self):
+        result, writer = run([R, R, EMPTY], prompt="v3", rounds=2)
+        first = result.rounds[0]
+        self.assertEqual(first.verdict, rp.INVALID)
+        self.assertIsNone(first.numbers)
+        self.assertEqual(result.document, no_wedge())          # the model unchanged
+        second = writer.calls[2][0]
+        self.assertEqual(second.history,
+                         "Round 1: INVALID, not applied. Diagnosis: "
+                         + " ".join(patch_a()["diagnosis"]))
+
+    def test_a_removal_with_a_witness_is_applied(self):
+        doc = no_wedge()
+        domain, problem = accepted(doc)
+        writer = ScriptedWriter([R])
+        result = rp.repair(writer, domain, problem, doc, arm=rp.TYPED, sample=3, model=MODEL,
+                           domain_label=LABEL, interface=INTERFACE,
+                           evidence_episodes=evidence_episodes(),
+                           held_out_episodes=held_out_episodes() + (CO_ONLY_A,),
+                           prompt="v3", rounds=1)
+        first = result.rounds[0]
+        self.assertEqual((first.answers, first.problems), ((R,), ((),)))
+        self.assertIn(first.verdict, (rp.COMMITTED, rp.ROLLED_BACK))
+
+    def test_a_witness_only_in_the_evidence_is_read(self):
+        doc = no_wedge()
+        domain, problem = accepted(doc)
+        writer = ScriptedWriter([R])
+        result = rp.repair(writer, domain, problem, doc, arm=rp.TYPED, sample=3, model=MODEL,
+                           domain_label=LABEL, interface=INTERFACE,
+                           evidence_episodes=evidence_episodes() + (CO_ONLY_A,),
+                           held_out_episodes=held_out_episodes(), prompt="v3", rounds=1)
+        first = result.rounds[0]
+        self.assertEqual((first.answers, first.problems), ((R,), ((),)))
+        self.assertIn(first.verdict, (rp.COMMITTED, rp.ROLLED_BACK))
+
+    def test_v2_applies_the_same_answers(self):
+        result, _ = run([R, A, B], prompt="v2", rounds=1)
+        first = result.rounds[0]
+        self.assertEqual((first.answers, first.problems), ((R,), ((),)))
+        self.assertIn(first.verdict, (rp.COMMITTED, rp.ROLLED_BACK))
+        self.assertIsNotNone(first.numbers)
+
+    def test_the_current_model_is_the_guards_old_model(self):
+        """Round 2 compares against the model round 1 committed: round 1 commits patch A with
+        the static `handle(handle_left)` added to CooperateOpen's preconditions (every call
+        satisfies it); round 2's patch B with CooperateOpen's true body drops it, which only the
+        current model has (the start model never had it: against it nothing is removed)."""
+        a = patch_a()
+        a["patch"][0]["body"]["preconditions"].append({"name": "handle",
+                                                       "args": ["handle_left"]})
+        b = patch_b()
+        b["patch"].append({"op": "replace_skill", "skill": "CooperateOpen",
+                           "body": body(true_doc(), "CooperateOpen")})
+        result, _ = run([json.dumps(a), json.dumps(b), B], prompt="v3", rounds=2)
+        self.assertEqual(result.rounds[0].verdict, rp.COMMITTED)
+        self.assertEqual(result.rounds[1].problems,
+                         ((guard_line(True, "CooperateOpen", "handle(handle_left)"),), ()))
+        self.assertEqual(result.rounds[1].verdict, rp.COMMITTED)
+        start, _ = accepted(no_wedge())
+        self.assertEqual(rp.removed_preconditions(start, _new_domain(b)), ())
+
+    def test_an_empty_patch_stays_empty_and_problems_are_not_guarded(self):
+        result, _ = run([EMPTY], prompt="v3", rounds=1)
+        self.assertEqual(result.rounds[0].verdict, rp.EMPTY)
+        with mock.patch.object(rp, "precondition_guard",
+                               side_effect=AssertionError("guarded")):
+            result, _ = run(["no JSON", "no JSON"], prompt="v3", rounds=1)
+        self.assertEqual(result.rounds[0].verdict, rp.INVALID)
+
+    def test_the_witnesses_are_read_once_per_repair(self):
+        real = rp.recorded_calls
+        with mock.patch.object(rp, "recorded_calls", side_effect=real) as counted:
+            run([R, A, B], prompt="v3", rounds=2)
+        self.assertEqual(counted.call_count, 1)
+        with mock.patch.object(rp, "recorded_calls", side_effect=real) as counted:
+            run([R], prompt="v2", rounds=1)
+        self.assertEqual(counted.call_count, 0)
+
+
+class TestHistoryV2Mutants(unittest.TestCase):
+    """The reviewer's surviving mutants m9, m10, m11 (DEBT-T10-V2-TESTS, Amendment 6 point 7)."""
+
+    def entry(self, verdict: str, patch: List[Mapping[str, Any]]) -> rp.HistoryEntry:
+        return rp.HistoryEntry(1, ("d",), verdict, None, *rp.patch_summary(patch))
+
+    def test_m9_a_set_hidden_prior_is_named(self):
+        patch = [{"op": "set_hidden_prior", "hidden_prior": []}]
+        self.assertEqual(rp.patch_summary(patch), ((rp.HIDDEN_PRIOR_PART,), (), ()))
+        text = rp.history_text_v2([self.entry(rp.COMMITTED, patch)])
+        self.assertIn(f"It replaced: {rp.HIDDEN_PRIOR_PART}; added: nothing; removed: nothing.",
+                      text)
+
+    def test_m10_an_empty_round_is_not_an_invalid_one(self):
+        text = rp.history_text_v2([self.entry(rp.EMPTY, [])])
+        self.assertEqual(text, "Round 1: no change proposed. Diagnosis: d")
+        self.assertNotIn("INVALID", text)
+
+    # The loop site (pomdp/repair.py, `HistoryEntry(...)` in `repair`): the HISTORY block of
+    # the next round's request, under v2, with a recorded writer.
+    def next_history(self, answer: Mapping[str, Any]) -> str:
+        _, writer = run([json.dumps(answer), EMPTY], prompt="v2", rounds=2)
+        return writer.calls[1][0].history
+
+    def test_m9_the_loop_names_a_set_hidden_prior(self):
+        prior = {"diagnosis": ["prior"], "patch": [
+            {"op": "set_hidden_prior",
+             "hidden_prior": copy.deepcopy(no_wedge()["problem"]["hidden_prior"])}]}
+        self.assertTrue(self.next_history(prior).startswith(
+            "Round 1: REJECTED by held-out data and undone. It replaced: the hidden prior; "
+            "added: nothing; removed: nothing. Diagnosis: prior"))
+
+    def test_m11_the_loop_names_a_removed_parameter(self):
+        clear = json.dumps(body(no_wedge(), "ClearJam")).replace('"shake_success"',
+                                                                 '"shake_rate"')
+        rename = {"diagnosis": ["rename"], "patch": [
+            {"op": "add_parameter", "name": "shake_rate", "prior": {"beta": ["1", "1"]}},
+            {"op": "replace_skill", "skill": "ClearJam", "body": json.loads(clear)},
+            {"op": "remove_parameter", "name": "shake_success"}]}
+        self.assertIn("It replaced: ClearJam; added: shake_rate; removed: shake_success.",
+                      self.next_history(rename))
+
+    def test_m10_the_loop_enters_an_empty_round_as_empty(self):
+        history = self.next_history(json.loads(EMPTY))
+        self.assertEqual(history, "Round 1: no change proposed. Diagnosis: Nothing to change.")
+        self.assertNotIn("INVALID", history)
+
+    def test_m11_a_removed_parameter_is_named(self):
+        patch = [{"op": "remove_parameter", "name": "shake_success"}]
+        self.assertEqual(rp.patch_summary(patch), ((), (), ("shake_success",)))
+        text = rp.history_text_v2([self.entry(rp.ROLLED_BACK, patch)])
+        self.assertIn("It replaced: nothing; added: nothing; removed: shake_success.", text)
+
+
 class TestPool(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

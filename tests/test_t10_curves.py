@@ -583,6 +583,39 @@ class TestMiniPipeline(unittest.TestCase):
         self.assertIn("Gate G2 on gemma4:31b-cloud (gated", "\n".join(lines))
         self.assertIn("- overall (items 2-7 and a complete summary): FAIL", lines)
 
+    def test_the_every_arm_share_of_item_6(self):
+        """ADR T10, Amendment 6, point 5: item 6 over the repaired models of every arm, in the
+        result file only for a run that declares it (v3), in the report for any run; the gated
+        numbers and every other byte unchanged."""
+        every, _ = tc.document(
+            self.sets, self.grids, self.models, self.solved, self.F, self.B, tau=TAU,
+            provenance={"run": self.mini.RUN}, summary=self.summary, ring_c=RING_C, ds=MINI_DS,
+            ns=MINI_NS, every_arm=True)
+        for start in self.doc["gate"]:
+            item, plain = every["gate"][start]["item_6"], self.doc["gate"][start]["item_6"]
+            self.assertNotIn("false_alarms_every_arm", plain)
+            added = item.pop("false_alarms_every_arm")
+            self.assertEqual(item, plain)
+            flagged, windows, share = tc.every_arm_share(self.doc, start)
+            self.assertEqual((added["flagged"], added["windows"], added["share"]),
+                             (flagged, windows, share))
+            self.assertEqual(sorted(added), ["flagged", "share", "unsolved_points", "windows"])
+        self.assertEqual(tc.dumps(every["gate"]), tc.dumps(self.doc["gate"]))
+        # control/typed: one member, two streams, 2000 / 50 = 40 windows each.
+        self.assertEqual(tc.every_arm_share(self.doc, "control")[:2], (0, 80))
+        self.assertEqual([tc.declares_every_arm(h.plan_of(r)) for r in sorted(h.PLANS)],
+                         [False, False, False, True])
+        self.assertEqual(tc.plan_samples_of(h.plan_of("t10test2")),
+                         {GATED: 20, f"{GATED}/typed": 20, f"{GATED}/prose": 20,
+                          f"{GATED}/public_log": 20})
+        lines: List[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / tc.RESULT_FILE
+            path.write_text(tc.dumps(self.doc), encoding="utf-8")
+            self.assertEqual(tc.main(["--report", str(path)], out=lines.append), 0)
+        self.assertIn("  item 6 over the repaired models of every arm (reported, not gated): "
+                      "0.0000 (0/80)", "\n".join(lines).splitlines())
+
     def test_run_sets_replays_the_summary(self):
         mini = self.mini
         with mock.patch.object(h, "plan_of", lambda run: mini.PLAN), \
@@ -618,6 +651,92 @@ class TestMiniPipeline(unittest.TestCase):
 
 
 # ── a run with an unusable start sample (offline, scripted answers) ─────────────────────────
+
+class TestOneStartPipeline(unittest.TestCase):
+    """A run shaped as t10test2 (ADR T10, Amendment 6): one start row and its three arms on
+    samples 21-22, prompt v3, no control rows; the evaluation document, its every-arm share and
+    the report (injected solves, no Julia). Both start samples write the control model; typed
+    repairs both (A then B), prose repairs sample 21 only, public_log none: two arms with
+    repaired members (2 and 1). The injected windows flag 3 windows of 50 per point of the
+    repaired model, at a gap of 0.3 (above TAU W=50 0.2, below TAU W=10 0.4)."""
+
+    def test_the_document_and_the_report(self):
+        from tests import test_t10_harness as mini
+        from tests.test_t10_repair import A, B
+
+        class Start(mini.StartWriter):
+            def complete(self, request: Any, sample: int, /) -> str:
+                return super().complete(request, 1)
+
+        class Writer(mini.RepairWriter):
+            def complete(self, request: Any, sample: int, /) -> str:
+                if self.row.arm == rp.PROSE and sample == 22:
+                    self.SCRIPTS = {rp.PROSE: [mini.INVALID] * (2 * rp.ROUNDS_V2)}
+                elif self.row.arm != rp.PUBLIC_LOG:
+                    self.SCRIPTS = {self.row.arm: [A, B]}
+                else:
+                    self.SCRIPTS = {rp.PUBLIC_LOG: [mini.INVALID] * (2 * rp.ROUNDS_V2)}
+                return super().complete(request, sample)
+        plan = h.RunPlan("wedge_incomplete", (
+            h.StartRow(GATED, GATED, (21, 22), "start"),
+            *(h.RepairRow(GATED, GATED, arm, (21, 22), "repair") for arm in rp.ARMS),
+        ), prompt="v3")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            h.prepare(mini.RUN, plan, mini.SETUP, root=root)
+            h.run_plan(mini.RUN, plan, mini.SETUP,
+                       start_writer=lambda row: Start(row.model),
+                       repair_writer=lambda row: Writer(row, []), root=root,
+                       log=lambda s: None)
+            summary = h.summary(mini.RUN, plan, mini.SETUP, root=root)
+            starts = {r.row: h.start_models(mini.RUN, plan, mini.SETUP, r.row, root)
+                      for r in plan.start_rows}
+        sets = tc.build_sets(summary, starts, plan, None, mini.SETUP.data().evidence)
+        self.assertEqual([s.name for s in sets.sets],
+                         [f"start:{GATED}", *(f"{GATED}/{arm}" for arm in rp.ARMS)])
+        self.assertEqual([[m.sample for m in s.members] for s in sets.sets],
+                         [["gemma4-31b-cloud-s21", "gemma4-31b-cloud-s22"],
+                          ["gemma4-31b-cloud-s21-typed", "gemma4-31b-cloud-s22-typed"],
+                          ["gemma4-31b-cloud-s21-prose"], []])
+        grids = tc.grid(list(sets.candidates), t9c.streams(), MINI_DS, MINI_NS)
+        models = tc.distinct_models(grids)
+        solved = fake_solved(models, grids, ("gemma4-31b-cloud-s21",))
+        repaired = {m.candidate for s in sets.sets[1:] for m in s.members}
+        owner = {r["model"]: g["candidate"] for g in grids for r in g["rows"]}
+        for key, entry in solved.items():
+            if owner[key] in repaired and "windows" in entry:
+                fifty = entry["windows"][str(tc.GATE_WINDOW)]
+                entry["windows"][str(tc.GATE_WINDOW)] = [1.1] * 3 + fifty[3:]
+        F, B_ = t9c.t8_points(t8_learning.load())
+        doc, _ = tc.document(sets, grids, models, solved, F, B_, tau=TAU,
+                             provenance={"run": "t10test2-shaped"}, summary=summary,
+                             ring_c=RING_C, plan_samples=tc.plan_samples_of(plan), ds=MINI_DS,
+                             ns=MINI_NS, every_arm=tc.declares_every_arm(plan))
+        self.assertEqual(sorted(doc["gate"]), [GATED])
+        item = doc["gate"][GATED]["item_6"]
+        fifty = str(tc.GATE_WINDOW)
+        # 40 windows of 50 per point, two points (streams) per member, 3 flagged per point:
+        # typed 12 of 160, prose 6 of 80, public_log none.
+        self.assertEqual([(doc["alarm"]["sets"][f"{GATED}/{arm}"][fifty]["flagged"],
+                           doc["alarm"]["sets"][f"{GATED}/{arm}"][fifty]["windows"])
+                          for arm in rp.ARMS], [(12, 160), (6, 80), (0, 0)])
+        self.assertEqual(item["false_alarms"], 12 / 160)
+        self.assertEqual(item["false_alarms_every_arm"],
+                         {"flagged": 18, "windows": 240, "share": 0.075, "unsolved_points": 0})
+        self.assertEqual(tc.every_arm_share(doc, GATED), (18, 240, 0.075))
+        lines = tc.report(doc)
+        self.assertIn(f"Gate G2 on {GATED} (gated; summary complete: True):", lines)
+        self.assertEqual([x for x in lines if "every arm (reported, not gated)" in x],
+                         ["  item 6 over the repaired models of every arm (reported, not gated): "
+                          "0.0750 (18/240)"])
+
+    def test_the_stored_t10test1_file(self):
+        """The committed t10test1 result file (read only): the gated start's every-arm share."""
+        doc = json.loads((tc.RESULTS / tc.RESULT_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(tc.every_arm_share(doc, GATED)[:2], (2040, 23200))
+        self.assertNotIn("false_alarms_every_arm", doc["gate"][GATED]["item_6"])
+
+
 class TestUnusableStartSamples(unittest.TestCase):
     """Four gated samples on the S2 miniature setup: sample 2 writes no JSON twice (unusable:
     no start model after the feedback round); samples 1, 3 and 4 write the control model. The

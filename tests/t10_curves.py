@@ -1069,25 +1069,32 @@ def item_5(lower_r_minus_f: Optional[float], lower_r_minus_u: Optional[float], *
 
 def item_6(detection: Mapping[str, Any], false_alarms: Optional[Mapping[str, Any]], *,
            incomplete: Sequence[str],
-           detection_not_repaired: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+           detection_not_repaired: Optional[Mapping[str, Any]] = None,
+           every_arm: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """`detection`: the `flagged_share` of the windows of ALL usable start models (W =
     `GATE_WINDOW`); `false_alarms`: that of the typed arm's repaired models; the share over the
-    start models not repaired as written is reported beside it."""
+    start models not repaired as written is reported beside it; `every_arm` (given for the runs
+    that declare it, ADR T10 Amendment 6 point 5): the `flagged_share` of the repaired models
+    of every arm, reported as `false_alarms_every_arm`, not read by `passes`."""
     unsolved = detection["unsolved_points"] + (false_alarms or {}).get("unsolved_points", 0)
     reasons = _reasons(unsolved, incomplete)
     d = detection["share"]
     f = false_alarms["share"] if false_alarms is not None else None
-    return {"what": f"windows of {GATE_WINDOW} at N = 100: flagged share of the start models "
-                    f"at least 0.80, of the repaired models at most 0.10",
-            "window": GATE_WINDOW,
-            "detection": d, "threshold_detection": GATE_DETECTION,
-            "false_alarms": f, "threshold_false_alarms": GATE_FALSE_ALARMS,
-            "detection_not_repaired_as_written":
-                None if detection_not_repaired is None else detection_not_repaired["share"],
-            "unsolved_points": unsolved, "incomplete_rows": list(incomplete),
-            "reasons": reasons,
-            "passes": (not reasons and d is not None and d >= GATE_DETECTION
-                       and f is not None and f <= GATE_FALSE_ALARMS)}
+    out = {"what": f"windows of {GATE_WINDOW} at N = 100: flagged share of the start models "
+                   f"at least 0.80, of the repaired models at most 0.10",
+           "window": GATE_WINDOW,
+           "detection": d, "threshold_detection": GATE_DETECTION,
+           "false_alarms": f, "threshold_false_alarms": GATE_FALSE_ALARMS,
+           "detection_not_repaired_as_written":
+               None if detection_not_repaired is None else detection_not_repaired["share"],
+           "unsolved_points": unsolved, "incomplete_rows": list(incomplete),
+           "reasons": reasons,
+           "passes": (not reasons and d is not None and d >= GATE_DETECTION
+                      and f is not None and f <= GATE_FALSE_ALARMS)}
+    if every_arm is not None:
+        out["false_alarms_every_arm"] = {k: every_arm[k] for k in
+                                         ("share", "flagged", "windows", "unsolved_points")}
+    return out
 
 
 def item_7(keys: Sequence[Optional[str]], records: Mapping[str, Mapping[str, Any]], *,
@@ -1281,9 +1288,11 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
              tau: Optional[Mapping[int, float]], provenance: Mapping[str, Any],
              summary: Optional[Mapping[str, Any]] = None, ring_c: Optional[float] = None,
              plan_samples: Optional[Mapping[str, int]] = None,
-             ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS
+             ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS, every_arm: bool = False
              ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    """(the result document, the alarm windows document) from the measured parts; `ring_c`:
+    """(the result document, the alarm windows document) from the measured parts; `every_arm`:
+    item 6 also reports the flagged share over the repaired models of every arm (the runs that
+    declare it: `declares_every_arm`; t10test1 does not, so its document is unchanged); `ring_c`:
     the ringing threshold C of alarm_t9.json (None: no ringing counts); `plan_samples`: the
     plan's sample count per row (`plan_samples_of`), checked with the sets against the summary
     before any gate item (`check_sets_against_summary`)."""
@@ -1372,7 +1381,12 @@ def document(sets: Sets, grids: Sequence[Dict[str, Any]],
                              alarm_sets[typed_spec.name][gated]
                              if typed_spec is not None else None,
                              incomplete=incomplete(*start_rows, typed_name),
-                             detection_not_repaired=detection_unrepaired[start_spec.name][gated]),
+                             detection_not_repaired=detection_unrepaired[start_spec.name][gated],
+                             every_arm=(flagged_share(
+                                 [k for spec in arm_specs
+                                  for k in set_point_keys(spec, keys, ds)], windows, GATE_WINDOW,
+                                 None if tau is None else tau[GATE_WINDOW])
+                                 if every_arm else None)),
             "item_7": item_7(repaired_keys, solved, incomplete=incomplete(*arm_names)),
         }
         gates[start] = dict({"gated": start == GATED, "summary_complete": complete}, **items,
@@ -1453,7 +1467,7 @@ def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
              tau: Optional[Mapping[int, float]], provenance: Mapping[str, Any],
              summary: Optional[Mapping[str, Any]] = None, ring_c: Optional[float] = None,
              plan_samples: Optional[Mapping[str, int]] = None,
-             ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS,
+             ds: Sequence[int] = DATASETS, ns: Sequence[int] = NS, every_arm: bool = False,
              log: Callable[[str], object] = print) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     clock = time.monotonic()
 
@@ -1493,7 +1507,8 @@ def evaluate(sets: Sets, workdir: pathlib.Path, julia: str, workers: int, *,
     prov = dict(provenance, t8_reference={
         "file": provenance_file(t8_file), "sha256": t8_learning.sha256(t8_file.read_bytes())})
     out = document(sets, grids, models, solved, F, B, tau=tau, provenance=prov,
-                   summary=summary, ring_c=ring_c, plan_samples=plan_samples, ds=ds, ns=ns)
+                   summary=summary, ring_c=ring_c, plan_samples=plan_samples, ds=ds, ns=ns,
+                   every_arm=every_arm)
     stage("statistics")
     return out
 
@@ -1587,6 +1602,10 @@ def report(doc: Mapping[str, Any]) -> List[str]:
         for k in ("item_2", "item_3", "item_4", "item_5", "item_6", "item_7"):
             item = {f: v for f, v in g[k].items() if f not in ("what", "passes")}
             lines.append(f"- {k}: {json.dumps(item, sort_keys=True)}: {verdict(g[k]['passes'])}")
+            if k == "item_6":
+                flagged, windows, share = every_arm_share(doc, start)
+                lines.append(f"  item 6 over the repaired models of every arm (reported, not "
+                             f"gated): {_num(share)} ({flagged}/{windows})")
         lines.append(f"- overall (items 2-7 and a complete summary): {verdict(g['passes'])}")
     rp = doc["replay"]
     lines += ["", f"Replay: {rp['sample']} ({rp['candidate']}): "
@@ -1642,6 +1661,25 @@ def main(argv: Optional[Sequence[str]] = None, out: Callable[[str], object] = pr
     return 0
 
 
+def declares_every_arm(plan: Any) -> bool:
+    """Whether a run's result file carries item 6's every-arm share (ADR T10, Amendment 6,
+    point 5): the runs of prompt version v3 and later; t10test1 (v2) keeps its bytes."""
+    return plan.prompt not in ("v1", "v2")
+
+
+def every_arm_share(doc: Mapping[str, Any], start: str) -> Tuple[int, int, Optional[float]]:
+    """(flagged, windows, share) of the gated window over the repaired models of every arm of
+    `start`, from the document's alarm sets (any document; the report prints it)."""
+    w = str(doc["alarm"]["gated_window"])
+    flagged = windows = 0
+    for name, spec in doc["sets"].items():
+        if spec["start"] == start and spec["arm"] is not None:
+            x = doc["alarm"]["sets"][name][w]
+            flagged += x["flagged"] or 0
+            windows += x["windows"]
+    return flagged, windows, (flagged / windows if windows else None)
+
+
 def regenerate(run: str, root: pathlib.Path, workdir: pathlib.Path, target: pathlib.Path,
                alarm_path: pathlib.Path, julia: str, workers: int,
                log: Callable[[str], object]) -> Dict[str, Any]:
@@ -1663,9 +1701,11 @@ def regenerate(run: str, root: pathlib.Path, workdir: pathlib.Path, target: path
                   "alarm_t9": {"file": provenance_file(alarm_path), "sha256": alarm_sha},
                   "t9_reference": {"file": provenance_file(t9_path),
                                    "sha256": t8_learning.sha256(t9_path.read_bytes())}}
+    plan = h.plan_of(run)
     doc, windows_doc = evaluate(sets, workdir, julia, workers, tau=tau_values,
                                 provenance=provenance, summary=summary, ring_c=ring_c,
-                                plan_samples=plan_samples_of(h.plan_of(run)), log=log)
+                                plan_samples=plan_samples_of(plan),
+                                every_arm=declares_every_arm(plan), log=log)
     write_results(doc, windows_doc, workdir, target)
     return doc
 

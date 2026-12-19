@@ -16,7 +16,9 @@ only reads `request.key()`).
                                       and arm
     PROMPTS, LATEST_PROMPT            the named prompt versions (Amendment 1): `v1` (t10dev1)
                                       and `v2` (from t10dev2 on): instructions, history text,
-                                      rounds
+                                      rounds; `v3` (Amendment 6): v2 plus the precondition guard
+    precondition_guard(...)           the guard of Amendment 6: a removed precondition needs a
+                                      recorded call that shows the skill called without it
     repaired(...)                     the verdict on a final model over the pool
 
 Floats. The split scores and the held-out log-likelihood are floats (`math.log`, summed with
@@ -26,6 +28,7 @@ decimals, so the request keys do not depend on the last bit of a libm.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import math
 from dataclasses import dataclass
@@ -43,7 +46,7 @@ from typing import (
     Union,
 )
 
-from shared.skill_ir import Bernoulli, DomainIR, ProblemIR
+from shared.skill_ir import Bernoulli, DomainIR, Predicate, ProblemIR
 from shared.versioning import ModelVersion
 
 from pomdp.fit import (
@@ -72,7 +75,8 @@ from pomdp.generation import (
     model_slug,
     render,
 )
-from pomdp.ground import GroundLiteral, State, literal_text
+from pomdp.ground import GroundLiteral, Grounding, State, literal_text
+from pomdp.reference import ReferenceModel
 
 # ── constants (ADR T10; fixed, not tuned on the test domain) ────────────────────────────────
 #: A pair is flagged when its split score is above this (decision 4, kind 2).
@@ -948,11 +952,100 @@ def history_text_v2(history: Sequence[HistoryEntry]) -> str:
     return "\n".join(out)
 
 
-# ── the prompt versions (ADR T10, Amendment 1) ─────────────────────────────────────────────
+# ── the precondition guard (ADR T10, Amendment 6; prompt version v3 only) ──────────────────
+#: The problem line of a removed positive precondition without a witness (`S` the skill's name,
+#: `L` the literal as the model document prints it, e.g. `at(partner, handle_right)`).
+GUARD_POSITIVE = ("skill {S}: the patch removes the precondition {L}, and the data hold no call "
+                  "of {S} made while {L} was false. A precondition may be removed only when the "
+                  "data show the call made without it. Keep {L}.")
+#: The problem line of a removed negative precondition without a witness.
+GUARD_NEGATIVE = ("skill {S}: the patch removes the negative precondition {L}, and the data hold "
+                  "no call of {S} made while {L} was true. A negative precondition may be "
+                  "removed only when the data show the call made while it was true. Keep it.")
+
+
+@dataclass(frozen=True)
+class RecordedCalls:
+    """The witnesses of the guard: per skill name, the distinct (arguments, pre-state) of every
+    recorded call, in first-seen order (`recorded_calls`)."""
+    by_skill: Mapping[str, Tuple[Tuple[Tuple[str, ...], State], ...]]
+
+
+def _call_parts(action: str) -> Tuple[str, Tuple[str, ...]]:
+    """`Skill(a,b)` -> ("Skill", ("a", "b")) (`pomdp.ground.GroundAction.name` printed)."""
+    name, _, rest = action.partition("(")
+    inner = rest[:-1] if rest.endswith(")") else rest
+    return name, tuple(inner.split(",")) if inner else ()
+
+
+def recorded_calls(episodes: Sequence[Episode]) -> RecordedCalls:
+    """Every recorded call of `episodes`, by skill: its arguments and its pre-state."""
+    seen: Dict[str, Dict[Tuple[Tuple[str, ...], State], None]] = {}
+    for episode in episodes:
+        for t in episode.transitions:
+            name, args = _call_parts(t.action)
+            seen.setdefault(name, {})[(args, t.pre)] = None
+    return RecordedCalls({name: tuple(calls) for name, calls in seen.items()})
+
+
+def removed_preconditions(old_domain: DomainIR, new_domain: DomainIR
+                          ) -> Tuple[Tuple[str, Predicate, bool], ...]:
+    """(skill, literal, positive) of every precondition literal of `old_domain` that the same
+    skill of `new_domain` does not have, compared as IR with the skill's own parameter names (a
+    changed literal is removed): the skills in `old_domain`'s order, then its positive
+    preconditions, then its negative ones, each in the old skill's order."""
+    new = {str(s.name): s for s in new_domain.skills}
+    out: List[Tuple[str, Predicate, bool]] = []
+    for skill in old_domain.skills:
+        name = str(skill.name)
+        other = new.get(name)
+        for positive, old_lits, new_lits in (
+                (True, skill.preconditions, other.preconditions if other else ()),
+                (False, skill.negative_preconditions,
+                 other.negative_preconditions if other else ())):
+            kept = set(new_lits)
+            listed: set = set()
+            for lit in old_lits:
+                if lit not in kept and lit not in listed:
+                    listed.add(lit)
+                    out.append((name, lit, positive))
+    return tuple(out)
+
+
+def precondition_guard(old_domain: DomainIR, old_problem: ProblemIR, new_domain: DomainIR,
+                       witnesses: Union[RecordedCalls, Sequence[Episode]]) -> Tuple[str, ...]:
+    """ADR T10, Amendment 6, point 1: one problem line (`GUARD_POSITIVE`, `GUARD_NEGATIVE`) per
+    precondition literal the patch removes (`removed_preconditions`) that no witness shows. A
+    witness is a recorded call of the skill whose pre-state violates the literal (a positive
+    literal false, the literal of a negative one true), the skill's parameters bound to the
+    call's arguments, read by the reference evaluator of the model before the patch
+    (`ReferenceModel._literal`, the evaluation behind `applicable` and so behind
+    `SampleChecker`: wildcards, statics and constants as the IR reads them)."""
+    removed = removed_preconditions(old_domain, new_domain)
+    if not removed:
+        return ()
+    calls = witnesses if isinstance(witnesses, RecordedCalls) else recorded_calls(witnesses)
+    ref = ReferenceModel(Grounding(old_domain, old_problem))
+    skills = {str(s.name): s for s in old_domain.skills}
+    lines: List[str] = []
+    for name, lit, positive in removed:
+        skill = skills[name]
+        witnessed = any(
+            ref._literal(pre, lit, skill.bind_values(args)) != positive
+            for args, pre in calls.by_skill.get(name, ())
+            if len(args) == len(skill.parameters))
+        if not witnessed:
+            template = GUARD_POSITIVE if positive else GUARD_NEGATIVE
+            lines.append(template.format(S=name, L=str(lit)))
+    return tuple(lines)
+
+
+# ── the prompt versions (ADR T10, Amendments 1 and 6) ──────────────────────────────────────
 #: v1: the instructions `REPAIR_INSTRUCTIONS`, `history_text`, `ROUNDS` (t10dev1); v2: the
-#: instructions `REPAIR_INSTRUCTIONS_V2`, `history_text_v2`, `ROUNDS_V2` (from t10dev2 on).
-PROMPTS: Tuple[str, ...] = ("v1", "v2")
-LATEST_PROMPT = "v2"
+#: instructions `REPAIR_INSTRUCTIONS_V2`, `history_text_v2`, `ROUNDS_V2` (from t10dev2 on); v3:
+#: v2's instructions (the same object), history text and rounds, plus `precondition_guard`.
+PROMPTS: Tuple[str, ...] = ("v1", "v2", "v3")
+LATEST_PROMPT = "v3"
 
 
 def _prompt(prompt: str) -> str:
@@ -974,6 +1067,11 @@ def prompt_rounds(prompt: str) -> int:
 def prompt_history_text(prompt: str, history: Sequence[HistoryEntry]) -> str:
     """The history paragraph of a prompt version (the function looked up at call time)."""
     return history_text(history) if _prompt(prompt) == "v1" else history_text_v2(history)
+
+
+def prompt_guard(prompt: str) -> bool:
+    """Whether a prompt version runs the precondition guard (v3)."""
+    return _prompt(prompt) == "v3"
 
 
 # ── decision 6: held-out likelihood and the commit rule ─────────────────────────────────────
@@ -1100,6 +1198,22 @@ def repair_stamp(domain_label: str, model: str, sample: int, arm: str, round_: i
                         f"prompt {prompt_sha256[:12]}")
 
 
+def _checked(answer: str, document: Mapping[str, Any], domain: DomainIR, problem: ProblemIR,
+             stamp: Stamp, interface: Mapping[str, Any], calls: Optional[RecordedCalls]
+             ) -> PatchCheck:
+    """`check_patch_answer`; under v3 (`calls` given) an answer the checks accept with a
+    non-empty patch then goes through `precondition_guard`, whose lines become its problems."""
+    checked = check_patch_answer(answer, document, stamp, interface)
+    if calls is None or checked.problems or not checked.patch:
+        return checked
+    assert checked.domain is not None
+    lines = precondition_guard(domain, problem, checked.domain, calls)
+    if not lines:
+        return checked
+    return dataclasses.replace(checked, problems=lines, document=None, domain=None,
+                               problem=None)
+
+
 def _fit(domain: DomainIR, problem: ProblemIR, episodes: Sequence[Episode],
          label: str) -> FitResult:
     return fit_parameters(domain, problem, episodes, version=ModelVersion(1, f"{label}-fit"))
@@ -1119,6 +1233,9 @@ def repair(writer: RepairWriter, start_domain: DomainIR, start_problem: ProblemI
     if rounds is None:
         rounds = prompt_rounds(prompt)
     instructions = prompt_instructions(prompt)
+    # v3: the witnesses of the guard, once per repair (evidence and held-out episodes).
+    calls = (recorded_calls(tuple(evidence_episodes) + tuple(held_out_episodes))
+             if prompt_guard(prompt) else None)
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}; the arms are {', '.join(ARMS)}")
     domain, problem = start_domain, start_problem
@@ -1141,14 +1258,14 @@ def repair(writer: RepairWriter, start_domain: DomainIR, start_problem: ProblemI
         digest = repair_prompt_hash(request)
         stamp = repair_stamp(domain_label, model, sample, arm, r, digest)
         answer = writer.complete(request, sample)
-        checked = check_patch_answer(answer, document, stamp, interface)
+        checked = _checked(answer, document, domain, problem, stamp, interface, calls)
         answers, problems = [answer], [checked.problems]
         disagreement = checked.disagreement
         if checked.problems:
             revise = RepairReviseRequest(request, answer,
                                          repair_feedback_text(list(checked.problems)))
             answer = writer.complete(revise, sample)
-            checked = check_patch_answer(answer, document, stamp, interface)
+            checked = _checked(answer, document, domain, problem, stamp, interface, calls)
             answers.append(answer)
             problems.append(checked.problems)
             disagreement = disagreement or checked.disagreement
@@ -1201,7 +1318,9 @@ def repaired(domain: DomainIR, problem: ProblemIR, pool_episodes: Sequence[Episo
 
 
 __all__ = [
-    "ARMS", "AnyRepairRequest", "HIDDEN_PRIOR_PART", "LATEST_PROMPT", "PROMPTS",
+    "ARMS", "AnyRepairRequest", "GUARD_NEGATIVE", "GUARD_POSITIVE", "HIDDEN_PRIOR_PART",
+    "LATEST_PROMPT", "PROMPTS", "RecordedCalls", "precondition_guard", "prompt_guard",
+    "recorded_calls", "removed_preconditions",
     "REPAIR_INSTRUCTIONS_V2", "ROUNDS_V2", "R4_V2", "history_text_v2", "patch_summary",
     "prompt_history_text", "prompt_instructions", "prompt_rounds", "COMMITTED", "CONDITIONS", "Condition", "EMPTY", "EPSILON",
     "EXAMPLES_PER_CONDITION", "Evidence", "Example", "HeldOut", "HistoryEntry",
