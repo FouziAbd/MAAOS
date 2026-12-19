@@ -570,6 +570,10 @@ no run has asked (point 4).
        no call of S made while L was true. A negative precondition may be removed only when
        the data show the call made while it was true. Keep it.`
      `S` is the skill's name and `L` the literal as the model document prints it.
+     (Clarified 2026-12-19 after the independent review of the code and before the run was
+     prepared: `L` is the literal in the short form `name(arg, ...)` with the skill's
+     parameter names, for example `at(partner, handle_right)`, not the JSON object of the
+     model document.)
    - The guard reads true states, like the acceptance, and its text is the same in every
      arm. The public-log arm therefore receives one more statement that comes from true
      states (see "Limits": the public log is not free of privileged information). This can
@@ -634,6 +638,38 @@ no run has asked (point 4).
    whole manifest; the history and a changed prior, an empty round, a removed parameter).
 8. **The review order.** The independent reviewer reads the commit of the guard and of the
    run plan before `t10test2` is prepared.
+
+**Before the run (2026-12-19), results of points 3, 6 and 8.**
+
+- **Point 8, the review.** The independent reviewer read the guard, the loop, the plan and
+  the harness changes before the run was prepared: no blocking finding. An independent
+  implementation of the guard agrees with the code on all 589 checked answers of `t10test1`
+  and all 64 of `t10dev2`. Four points were fixed before the run: the budget of the whole run
+  now counts failed requests too; the tests of DEBT-T10-V2-TESTS go through the loop; the
+  every-arm share has a test that can fail; the form of `L` is clarified above. Those fixes
+  were read by the main session, not again by the independent reviewer; they do not touch the
+  guard, the loop or the plan. Not pinned by the manifest's fixture: the witness branch of the
+  guard (the fixture has no witness); the source hash of `pomdp/repair.py` pins it for the
+  live path.
+- **Point 3, the development check: no harm, no change.** The guard gives no problem to any
+  of the 64 checked answers of `t10dev2` (74 stored answers; reviewer's run, equal to the
+  implementer's). Replayed under `v3`, `t10dev2` equals its stored summary byte for byte. No
+  development call was made.
+- **Point 6, the reading of `t10test1` under the guard** (offline; reported, not a result;
+  the guard was not changed after it). 811 stored answers were read, 589 of them accepted by
+  the checks with a patch. The guard gives a problem to 36 answers (64 lines):
+  - `gemma4:31b-cloud/typed`, sample 4, round 1: `CooperateOpen` loses
+    `at(partner, handle_right)`; stored verdict committed. This is the patch of the first
+    run's missed items.
+  - `control/prose`, sample 2, round 1: `ClearJam` loses `handle(place)`; stored verdict
+    committed, the sample ended repaired and returns like its siblings. The guard would have
+    asked for a revise here too. `control/prose`, sample 3, round 1: one more, rolled back.
+  - The other 33 answers are in the two public-log arms (21 and 40 lines), all rolled back,
+    most of them `CooperateOpen` losing one or both handle preconditions.
+  - Not refused, because the data hold witnesses: the rewrites of the movement rule (the
+    negative precondition `at(agent, *)` of `Goto`, 20 answers, and of `Enter`, 6).
+  - The reading follows each sample's stored path under `v2`; it does not say what the LLM
+    would have answered after a refusal.
 
 ## Evidence
 
