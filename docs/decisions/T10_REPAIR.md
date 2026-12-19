@@ -532,6 +532,109 @@ table.
 - One request outside the run ("toy call", as in the approved plan) checks that the provider
   answers again before the run is resumed; it is not stored.
 
+### Amendment 6 (2026-12-19, owner decision, after the summary of the first test run): the precondition guard, and a second test run `t10test2` on new samples
+
+Written and committed before the code it governs and before any call. The verdict of the
+first test run stands as reported: gate G2 is not passed on `t10test1`. Nothing of that run
+is changed, re-asked or recomputed.
+
+**Where the rule comes from.** From the test domain: the accepted patch of `t10test1`, typed
+arm, sample 4 (section "Evidence"). The rule is therefore not a development result. It is
+checked on the development domain only for harm (point 3), and it is tested on samples that
+no run has asked (point 4).
+
+1. **The precondition guard** (an addition to decision 6, under protocol version `v3` only).
+   - A patch **removes** a precondition of a skill when the skill of the model before the
+     patch has a precondition literal, positive or negative, that the skill of the patched
+     model does not have. The two models are compared as accepted IR, skill by skill, with
+     the skill's own parameter names. A literal that the patch changes counts as removed. A
+     `replace_skill` body without the field `preconditions` (or `negative_preconditions`)
+     removes every literal of that field, because the operation replaces the whole body.
+   - A **witness** for a removed literal is a recorded call of that skill, in the evidence
+     episodes or the held-out episodes of the run, whose state before the call violates the
+     literal: a positive precondition is false, or the literal of a negative precondition is
+     true, with the skill's parameters bound to the call's arguments and wildcards read as
+     the IR reads them. The exploration draws only calls that are possible in the real
+     domain, so a witness shows that the call is possible without the literal.
+   - A patch that removes a literal without a witness **has a problem**, like any problem of
+     the existing checks: the answer is not applied, the round's one revise is asked with the
+     problem text, and if the revised answer still has a problem the round is `invalid`. The
+     guard runs after the existing checks have accepted the patched document. Nothing else
+     of the loop changes: the commit rule, the evidence, the history text, "repaired".
+   - The problem text is fixed, one line per removed literal, in the order of the model's
+     skills and then of the literals:
+     - positive: `skill S: the patch removes the precondition L, and the data hold no call
+       of S made while L was false. A precondition may be removed only when the data show
+       the call made without it. Keep L.`
+     - negative: `skill S: the patch removes the negative precondition L, and the data hold
+       no call of S made while L was true. A negative precondition may be removed only when
+       the data show the call made while it was true. Keep it.`
+     `S` is the skill's name and `L` the literal as the model document prints it.
+   - The guard reads true states, like the acceptance, and its text is the same in every
+     arm. The public-log arm therefore receives one more statement that comes from true
+     states (see "Limits": the public log is not free of privileged information). This can
+     only help that arm, which works against gate item 4.
+   - What the guard does not cover: a precondition that the **start** model already lacks,
+     and a precondition that a patch makes weaker in a way the data happen to witness.
+2. **Protocol version `v3`** = the instructions, the history text and the round limit of
+   prompt v2, byte for byte (instruction hash `00767ec60e62`), plus the guard. No sentence of
+   the instructions changes, so the second allowed wording change stays unused and the run
+   tests one change. `v1` and `v2` behave as before: `t10dev1`, `t10dev2` and `t10test1`
+   replay to their committed summaries byte for byte. The manifest of a `v3` run pins the
+   version and the two problem sentences.
+3. **The development check, offline.** `t10dev2` is replayed under the guard from its stored
+   answers. Reported: every stored answer the guard gives a problem, with its stored verdict.
+   If the guard refuses a patch that `t10dev2` committed in a sample that ended repaired, the
+   check has found harm: stop and ask the owner before the test run. No development call is
+   planned. (The independent review found no committed development patch that loses a
+   precondition of the hand-written structure, so the expected result is "no change".)
+4. **The second test run `t10test2`.**
+   - Gated model `gemma4:31b-cloud` only; **samples 21 to 40**; a start row and the three
+     arms. `kimi-k3:cloud` and the control model are not run again.
+   - The sample numbers are the one setting that differs from `t10test1`, and they must:
+     with samples 1 to 20 the first request of every repair would equal a stored request of
+     `t10test1`, and a stored answer is never asked again. The option rule "seed = sample" is
+     unchanged, so every request of the run is new, and the run is an independent sample
+     under a rule fixed before it.
+   - Everything else is as in `t10test1`: the incomplete description (sha256
+     `61de18daa0a7`), the T9 pipeline and options for the start models, the v2 instructions,
+     six rounds, the evidence episodes (stream 0, the first 100), the held-out streams, the
+     pool, the alarm constants of `alarm_t9.json` and the window of 50, the evaluation grid
+     and seeds, the unusable-start rule of Amendment 4.
+   - Budget: **400 requests** (the gated rows of `t10test1` used 23 + 72 + 68 + 152 = 315).
+     The run is made once by the main session, prepared and committed with its manifest
+     before the first call; the raw replies are committed before the evaluation reads them.
+     If the provider stops the run, it is resumed from the stored state when the service
+     answers again, inside the budget; nothing is asked twice.
+   - Results: `docs/thesis/results/t10/replies/t10test2/` (replies, `repair.json`) and
+     `docs/thesis/results/t10/t10test2/` (`repair_curves.json`, `alarm_windows.json`,
+     `policies/`). The files of `t10test1` are not regenerated and do not change.
+5. **The gate on the second run.** Gate G2 as fixed on 2026-12-18, items 1 to 9, the same
+   thresholds, read on `t10test2` alone. The two runs are not pooled for any gate number.
+   - Item 6 is read on the typed arm's repaired models, as decision 7 stands; the share over
+     the repaired models of every arm is reported beside it.
+   - The phase reports both verdicts: the first run (not passed) and the second.
+   - A further run after this one needs the owner again.
+
+   | # | Item | Threshold | Forecast for `t10test2` |
+   |---|---|---|---|
+   | 2 | Usable start models; rejected by the pool; lower bound of `F − U` at N = 100 | at least 16; at least 80%; above +0.30 | 18; all; about +0.57 |
+   | 3 | Repaired in the typed arm | at least 10 of 20 | 12 to 16 |
+   | 4 | Typed minus public log; sign test | at least 5; p < 0.05 | 12 to 16 against 0 to 2 |
+   | 5 | Lower bound of `R_typed − F`; of `R_typed − U` | above −0.05; above +0.30 | about −0.01; about +0.43. Uncertain: one repaired model that is bad for a reason the guard does not cover moves the mean by about −0.15 |
+   | 6 | Flagged windows of 50: start models; typed arm's repaired models | at least 80%; at most 10% | 89% to 94% (each start model on which the planner fails takes about 5 points off; three such models miss the item); 5% to 6% |
+   | 1, 7, 8, 9 | Exact; sound; reproducible; nothing else moved | as before | pass |
+6. **A reading of the first run under the guard, offline, reported and not a result.** After
+   the guard's code is committed and before the first call of `t10test2`, every stored answer
+   of `t10test1` is checked by the guard against the model it was applied to. The answers
+   with a problem are listed by row, sample, round, skill, literal and stored verdict. No
+   call is made, no gate number is computed from it, and the guard is not changed from it.
+7. **DEBT-T10-V2-TESTS is closed before the run**: a test for each of the five surviving
+   mutants (the replay check and the prompt version and round limit; the live path and the
+   whole manifest; the history and a changed prior, an empty round, a removed parameter).
+8. **The review order.** The independent reviewer reads the commit of the guard and of the
+   run plan before `t10test2` is prepared.
+
 ## Evidence
 
 Added 2026-12-19, after the runs. The tables, the commands and every number are in the running

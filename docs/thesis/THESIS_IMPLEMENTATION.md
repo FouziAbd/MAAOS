@@ -402,6 +402,29 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   and its seven finished samples all not repaired. Not taken: closing T10 with the control
   rows empty; resuming everything with a budget of 1,250. ADR T10, Amendment 5.
 
+### Owner decision (2026-12-19, after the summary of the first test run)
+
+- **A second test run is made, after the acceptance rule for preconditions is fixed** ("Yes",
+  to "Do you want me to go ahead with this second run: the precondition rule, the check on
+  the development domain, the amendment, and one new run of the gated model's three arms?").
+  The owner had the summary of `t10test1` (gate G2 not passed, items 5 and 6, one accepted
+  patch that removed a precondition) and had asked "Can we do a better results". What the
+  owner was told before the answer: the rule (a patch may remove a precondition only when the
+  data show the call made without it), about 300 requests on gemma4:31b, the stronger model
+  left out, a pass likely and not certain, both runs reported, no sample dropped, no
+  threshold moved, no stored answer asked again.
+- Fixed by the reviewer inside that decision and written in ADR T10, Amendment 6 before any
+  code or call; each differs from, or sharpens, what the owner was told, so each is named in
+  the summary of the second run for the owner to confirm:
+  - the run uses **samples 21 to 40** and new start models, because with samples 1 to 20 its
+    first requests would repeat stored requests of `t10test1`;
+  - the development check is an **offline replay** of `t10dev2` under the rule, with no new
+    development call;
+  - gate item 6 is read on the **typed arm's** repaired models, as ADR T10, decision 7
+    stands (deviation 13 of the first run is still open), with the other reading beside it;
+  - the request budget is **400**;
+  - the tests of DEBT-T10-V2-TESTS are written before the run.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
