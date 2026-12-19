@@ -298,23 +298,25 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   pilot `pilot1`, where DSPy's default layout was clearly worse than the spike). ADR T9,
   Amendment 3.
 - **One more development run for the gated model, in which it reasons before it answers, and
-  the gated-model rule** (asked after the pilot `pilot2`; "I will go with what you recommend but
-  also maybe to check what of DSPy capabilities can help us with"): gemma4:31b stays the gated
-  model if at least 5 of its 10 models in that run agree with the data, otherwise kimi-k3 is the
-  gated model. The run had 8 of 10 with the model's own thinking switched on, so gemma4:31b
-  stayed gated and thinking is on for every model. ADR T9, Amendment 5.
+  the gated-model rule** (decided after the pilot `pilot2`; the owner accepted the
+  recommendation and asked in addition for a check of which DSPy capabilities could help):
+  gemma4:31b stays the gated model if at least 5 of its 10 models in that run agree with the
+  data, otherwise kimi-k3 is the gated model. The run had 8 of 10 with the model's own thinking
+  switched on, so gemma4:31b stayed gated and thinking is on for every model. ADR T9, Amendment
+  5.
 - **Two more sizes of the gemma family as reported rows** (gemma4:12b and gemma4:26b, 10
-  samples each on the test domain, after the evaluation grid; "yes"). The downloads needed a
-  newer Ollama; the owner upgraded it from 0.21.0 to 0.40.22 after the gate was measured
-  ("done, ollama is upgraded, continue"), and the rows were run as their own run `test1b`.
+  samples each on the test domain, after the evaluation grid; approved by the owner). The
+  downloads needed a newer Ollama; the owner upgraded it from 0.21.0 to 0.40.22 after the
+  gate was measured and confirmed the upgrade, and the rows were run as their own run
+  `test1b`.
   ADR T9, Amendment 7.
 
 ## Owner decisions (2026-12-17, after T9)
 
 - **The guard line is approved**: `tests/t9_live.py` is a second excepted file of the dspy
-  import scan in `tests/test_p3_nl.py` (deviation 1 of phase T9; "1 is approved").
+  import scan in `tests/test_p3_nl.py` (deviation 1 of phase T9, approved by the owner).
 - **Learning during execution: the alarm rings during the task, the repair happens in a
-  controlled phase** ("ok we will go with option 2"). Three options were put to the owner:
+  controlled phase** (the second of three options). Three options were put to the owner:
   (1) the model is improved only offline, from exploration data; (2) while it does the task the
   system notices that its model is wrong, a controlled exploration phase then gives the typed
   evidence, the LLM proposes a fix and the data decides; (3) all learning happens during the
@@ -352,50 +354,53 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 
 ## Owner decisions (2026-12-18, T10 planning session)
 
-- **The test description omits the whole wedge** ("Whole wedge"). The predicate `wedged` stays
-  in the interface, because the fitter counts from true states by name.
-- **Three evidence arms, and the gate is on typed against the public log** ("Three arms, gate
-  on public log"): typed records; the same records as prose; the public episode log.
-- **Start models: both** ("Both"): the LLM writes them from the incomplete description
-  (gated), and one fixed wrong model is a reported control row.
-- **The plan is approved, with the working mode** ("the plan approved. use fable as adviser and
-  code-review and opus to implement"): gate G2; `pomdp/repair.py` joins the `pomdp/` list of
-  the "Thesis exception" (b); the live calls of the plan; an additive change to
-  `tests/t9_live.py`; the decision on DEBT-T9-TWO-CHECKERS (without the plan's extra
+- **The test description omits the whole wedge** (the recommended option, selected by the
+  owner). The predicate `wedged` stays in the interface, because the fitter counts from true
+  states by name.
+- **Three evidence arms, and the gate is on typed against the public log** (the recommended
+  option, selected by the owner): typed records; the same records as prose; the public
+  episode log.
+- **Start models: both** (selected by the owner): the LLM writes them from the incomplete
+  description (gated), and one fixed wrong model is a reported control row.
+- **The plan is approved, with the working mode of T8** (the main session advises and reviews
+  the code, an Opus agent implements). Approved with the plan: gate G2; `pomdp/repair.py` joins
+  the `pomdp/` list of the "Thesis exception" (b); the live calls of the plan; an additive
+  change to `tests/t9_live.py`; the decision on DEBT-T9-TWO-CHECKERS (without the plan's extra
   list-checker rule, which would change what the committed T9 replays ask for; ADR T10,
-  "Debt"); no change to `runtime/`, `shared/`,
-  the domain packages, `julia/` or the T5-T9 tests, artifacts and result files.
-- **A likelihood stage is added to the repair** ("Add a likelihood stage"; asked the same day,
-  before any code, after a pre-check). The pre-check: the smallest patch that explains every
-  transition keeps one shake probability, is numerically T9's stand-in `one_shake` (0
-  unexplained transitions, return 0.80 against 1.34), and under the approved rule would count
-  as repaired while the patch that splits the probability would be rolled back. Changed
-  against the approved plan (ADR T10, decisions 4 and 6): a second kind of evidence (a
-  probability whose success rate differs with a fact of the state); one commit rule for both
-  kinds (unexplained does not increase, and held-out log-likelihood improves by more than a
-  BIC penalty); "repaired" also needs no flagged pair on the pool; 4 rounds instead of 3. The
-  forecasts of items 3 and 4 were lowered with it; no threshold was changed.
+  "Debt"); no change to `runtime/`, `shared/`, the domain packages, `julia/` or the T5-T9
+  tests, artifacts and result files.
+- **A likelihood stage is added to the repair** (the recommended option, selected by the owner
+  the same day, before any code, after a pre-check). The pre-check: the smallest patch that
+  explains every transition keeps one shake probability, is numerically T9's stand-in
+  `one_shake` (0 unexplained transitions, return 0.80 against 1.34), and under the approved
+  rule would count as repaired while the patch that splits the probability would be rolled
+  back. Changed against the approved plan (ADR T10, decisions 4 and 6): a second kind of
+  evidence (a probability whose success rate differs with a fact of the state); one commit rule
+  for both kinds (unexplained does not increase, and held-out log-likelihood improves by more
+  than a BIC penalty); "repaired" also needs no flagged pair on the pool; 4 rounds instead of
+  3. The forecasts of items 3 and 4 were lowered with it; no threshold was changed.
 - Open, for the supervisor (unchanged from 2026-12-17): the wording of thesis claim 2.
 
 ### Owner decision (2026-12-18, during T10, before any T10 model was evaluated)
 
 - **Gate item 6 is measured on windows of 50 task episodes, and the time to the alarm is a
-  reported row** ("can we improve this", then "yes" to the recommendation). On development data
-  (T9's consistent candidates for the threshold, the hand-written model without the wedge for
-  detection) the alarm flags 74% of the windows of 20 episodes and 94% of the windows of 50;
-  the gate needs 80%. The thresholds of item 6 are unchanged; the windows of 10 and 20 stay in
-  the report. Options put to the owner and not taken: a 90th-percentile threshold (false
-  alarms on the gate's limit by construction); the time to the alarm as the gated statistic;
-  leaving item 6 as it was. ADR T10, Amendment 2.
-- **The test run may use up to 1,000 LLM calls, with all rows** ("Up to 1,000, all rows"; asked
-  after the second development run). The plan said about 600; with 6 rounds per sample the
-  estimate is 770 to 950. Not taken: only the typed arm for kimi-k3 (up to 700); no kimi-k3
-  repair (600). ADR T10, Amendment 4.
+  reported row.** The owner asked whether the forecast miss of item 6 could be improved and
+  approved the recommendation that followed. On development data (T9's consistent candidates
+  for the threshold, the hand-written model without the wedge for detection) the alarm flags
+  74% of the windows of 20 episodes and 94% of the windows of 50; the gate needs 80%. The
+  thresholds of item 6 are unchanged; the windows of 10 and 20 stay in the report. Options put
+  to the owner and not taken: a 90th-percentile threshold (false alarms on the gate's limit by
+  construction); the time to the alarm as the gated statistic; leaving item 6 as it was. ADR
+  T10, Amendment 2.
+- **The test run may use up to 1,000 LLM calls, with all rows** (the recommended option,
+  selected by the owner after the second development run). The plan said about 600; with 6
+  rounds per sample the estimate is 770 to 950. Not taken: only the typed arm for kimi-k3 (up
+  to 700); no kimi-k3 repair (600). ADR T10, Amendment 4.
 
 ### Owner decision (2026-12-19, during T10, after the test run stopped)
 
-- **Only the control rows of `t10test1` are resumed; the request budget is 1,150** ("Yes", to
-  "run the control row only, with the request budget raised from 1,000 to 1,150"). The run had
+- **Only the control rows of `t10test1` are resumed; the request budget is 1,150** (approved
+  by the owner as proposed: the control rows only, the budget raised from 1,000). The run had
   stopped at the provider's monthly usage limit with the gated rows complete. The owner knew
   the gate numbers of the gated model at that point (items 5 and 6 missed). The rest of the
   kimi-k3 public-log arm is not asked: a reported row, the most expensive requests of the run,
@@ -404,12 +409,12 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 
 ### Owner decision (2026-12-19, after the summary of the first test run)
 
-- **A second test run is made, after the acceptance rule for preconditions is fixed** ("Yes",
-  to "Do you want me to go ahead with this second run: the precondition rule, the check on
-  the development domain, the amendment, and one new run of the gated model's three arms?").
-  The owner had the summary of `t10test1` (gate G2 not passed, items 5 and 6, one accepted
-  patch that removed a precondition) and had asked "Can we do a better results". What the
-  owner was told before the answer: the rule (a patch may remove a precondition only when the
+- **A second test run is made, after the acceptance rule for preconditions is fixed.** The
+  owner approved the proposal as put: the precondition rule, the check on the development
+  domain, the ADR amendment, and one new run of the gated model's three arms. The owner had
+  the summary of `t10test1` (gate G2 not passed, items 5 and 6, one accepted patch that
+  removed a precondition) and had asked whether the result could be improved. Presented to
+  the owner before the decision: the rule (a patch may remove a precondition only when the
   data show the call made without it), about 300 requests on gemma4:31b, the stronger model
   left out, a pass likely and not certain, both runs reported, no sample dropped, no
   threshold moved, no stored answer asked again.
@@ -427,10 +432,11 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
 
 ### Owner decision (2026-12-19, after the summary of the second test run)
 
-The owner had the summary of the second run (gate G2 passed on `t10test2`; the first run's
-verdict stands; the guard refused no typed answer) and five points, each with the reviewer's
-recommendation. The owner's answer: "1. do as recommend 2. do as recommend 3. do as recommend
-4. do the best choice 5. do the best". What that fixes:
+The owner reviewed the summary of the second run (gate G2 passed on `t10test2`; the first
+run's verdict stands; the guard refused no typed answer) and five open points, each with the
+reviewer's recommendation. Points 1 to 3 were decided as recommended. Points 4 and 5 were
+delegated to the reviewer's judgment; the choices made under that delegation are marked and
+remain subject to the owner's review.
 
 1. **T10 is closed with both runs reported.** The first run is the planned test and missed
    items 5 and 6 through one failure mode. The second run is a replication on new samples and
@@ -451,8 +457,8 @@ recommendation. The owner's answer: "1. do as recommend 2. do as recommend 3. do
    not built: a model counts as repaired only if the alarm on task returns stays quiet on it.
    The alarm flagged the first run's bad model in 800 of 800 windows. Adding refused calls to
    the exploration data is not planned.
-4. **Claim 2: left to the reviewer** ("do the best choice"). The reviewer's choice, for the
-   owner to overrule: the approved text in `docs/thesis/pomdp-plan-time-estimate.md` is not
+4. **Claim 2: delegated to the reviewer.** The reviewer's choice, subject to the owner's
+   review: the approved text in `docs/thesis/pomdp-plan-time-estimate.md` is not
    changed here; the wording below is proposed to the supervisor.
    - Proposed: "Evidence-driven repair. When the description leaves out a mechanism, repair
      driven by evidence of which recorded transitions the current model cannot explain
@@ -464,8 +470,8 @@ recommendation. The owner's answer: "1. do as recommend 2. do as recommend 3. do
      from the runtime monitor; the monitor's part is an alarm on task returns, measured
      separately; one failure mode is known, a patch that weakens a precondition (one of 32
      typed repairs), which the alarm catches.
-5. **Left from the first run: left to the reviewer** ("do the best"). The reviewer's choices,
-   for the owner to overrule:
+5. **Left from the first run: delegated to the reviewer.** The reviewer's choices, subject
+   to the owner's review:
    - Deviation 6 stands as the owner decided on 2026-12-18: the alarm is gated on windows of
      50 episodes. The thesis says that the plan named 20 and gives the numbers at 20: 69.9%
      (first run) and 70.3% (second run) of the start models' windows are flagged, below the
@@ -2523,7 +2529,7 @@ the typed arm and does not depend on this. See deviation 13.
 ### Deviations from the approved plan, for the owner to confirm
 
 1. **A likelihood stage in the acceptance, a second kind of evidence, and a stricter
-   "repaired"** (owner, 2026-12-18, "Add a likelihood stage"), because the smallest patch
+   "repaired"** (owner decision, 2026-12-18), because the smallest patch
    that explains every transition is T9's stand-in with one shake probability, which earns
    0.80 against 1.34 (ADR T10, decision 4).
 2. **Repair rounds: 3 in the plan, 4 with the likelihood stage, 6 with prompt v2** (ADR T10,
@@ -2534,7 +2540,7 @@ the typed arm and does not depend on this. See deviation 13.
    replays ask for.
 5. **`repair.json` is stored per run** under `replies/<run>/`, not as one file.
 6. **Gate item 6 reads windows of 50, not 20**, and the time to the alarm is a reported row.
-   The owner answered "yes" to a question that offered both; an explicit confirmation is asked
+   The owner approved a recommendation that combined both; an explicit confirmation is asked
    here.
 7. **Request budget: 600 in the plan, then 1,000, then 1,150** (owner, twice). 1,083 were
    used.

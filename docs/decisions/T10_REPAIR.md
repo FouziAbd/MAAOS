@@ -425,11 +425,11 @@ two runs is the same file byte for byte. The v2 instructions have sha256 `00767e
 - **The cause.** The model without the wedge loses return only when the door starts jammed,
   about half of the episodes. Twenty episodes do not separate that loss from noise at a 5%
   false-alarm threshold.
-- **The change (owner: "yes" to the recommendation, 2026-12-18).** Gate item 6 reads the
-  windows of **50** episodes. Its thresholds are unchanged: at least 80% flagged for the start
-  models and at most 10% for the typed arm's repaired models. The windows of 10 and 20 are
-  reported. No LLM-written T10 model had been solved or evaluated when this was decided; the
-  test run `t10test1` had not been prepared.
+- **The change (approved by the owner on the reviewer's recommendation, 2026-12-18).** Gate
+  item 6 reads the windows of **50** episodes. Its thresholds are unchanged: at least 80%
+  flagged for the start models and at most 10% for the typed arm's repaired models. The windows
+  of 10 and 20 are reported. No LLM-written T10 model had been solved or evaluated when this
+  was decided; the test run `t10test1` had not been prepared.
 - **A second, reported statistic: the time to the alarm.** The 2,000 evaluation seeds of a
   (model, stream) point at N = 100 are cut into 10 runs of 200 consecutive episodes. In a run,
   after every 10 episodes (t = 10, 20, ..., 200), `s_t = sqrt(t) · (value_b0 − mean return of
@@ -490,8 +490,8 @@ table.
   (median after 40 episodes, 90th percentile 80); the true structure is flagged in 0.05 and
   rings in 0.05, by construction. These are the implementer's scratch numbers; the committed
   result file of the test run repeats the control row.
-- **The call budget (owner, 2026-12-18: "Up to 1,000, all rows").** The plan said about 600.
-  With 6 rounds and three rows the estimate is 770 to 950. The run is started with
+- **The call budget (owner decision, 2026-12-18: up to 1,000 calls, all rows).** The plan said
+  about 600. With 6 rounds and three rows the estimate is 770 to 950. The run is started with
   `--max-calls 1000`; the harness stops there and the owner is asked again.
 - **Prepared and committed before any call with the test domain's texts**:
   `docs/thesis/results/t10/replies/t10test1/manifest.json` (sha256 `047746879f24`) and
@@ -536,7 +536,8 @@ table.
   answer is never asked again. The rows, samples, prompt, options and data of the manifest
   prepared before the first call are unchanged; the harness checks the manifest before it
   calls.
-- **The decision (owner: "Yes").** Only the three control rows are resumed:
+- **The decision (approved by the owner as proposed).** Only the three control rows are
+  resumed:
   `MAAOS_LIVE_LM=1 python -B -m tests.t10_repair --live t10test1 --rows control/typed
   control/prose control/public_log --max-calls 397`. The request budget goes from 1,000 to
   1,150 for the whole run (753 used, at most 397 more). `kimi-k3:cloud/public_log` stays
@@ -847,6 +848,6 @@ two answers of the prose arm and answers in 27 rounds of the public-log arm.
 **Owner decisions after the second run (2026-12-19).** T10 is closed with both runs reported;
 the deviations of the second run are confirmed; DEBT-T10-WEAK-PRECONDITION stays a documented
 limit with its cleanup chosen; a rewording of thesis claim 2 is proposed to the supervisor;
-deviation 6 and the stricter reading of deviation 13 stand. The owner's words and the detail
+deviation 6 and the stricter reading of deviation 13 stand. The decisions and their detail
 are in the running record, section "Owner decision (2026-12-19, after the summary of the
 second test run)".
