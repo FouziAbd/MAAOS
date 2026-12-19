@@ -52,9 +52,26 @@ Per call the writer keeps: the sha256 of the request key, the kind, the sample, 
 sent, the raw completion, the answer handed to the core, the length of the thinking text (Ollama's
 `thinking`, which LiteLLM returns as `reasoning_content`; it is never part of the answer), the
 model, the options, the seconds, the token counts and any error.
+
+Phase T10 (ADR `docs/decisions/T10_REPAIR.md`, decision 5) adds, without changing anything
+above, the repair binding:
+
+    ModelHypothesisGenerator     a dspy.Module with two typed signatures, `ProposeModelPatch` and
+                                 `ReviseModelPatch`, one `dspy.Predict` each; the instructions are
+                                 the request's `instructions`; the one output field `patch` is
+                                 the answer as free text
+    RepairOneMessageAdapter      `format` rebuilds the repair request from the signature's
+                                 instructions and the input fields and returns
+                                 `pomdp.repair.repair_messages_of(request)` (ONE user message);
+                                 `parse` returns the whole completion as `patch`; it never raises
+    LiveRepairWriter             a `pomdp.repair.RepairWriter`: one LLM call per round,
+                                 transport retries, layout check and `CallRecord` (kind "repair"
+                                 or "repair_revise"); the options are `repair_options()`, T9's
+                                 with the adapter `REPAIR_LAYOUT` (`LAYOUTS` is unchanged)
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -63,6 +80,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pomdp.generation import Request, ReviseRequest, WriteRequest, messages_of
+from pomdp.repair import AnyRepairRequest, RepairRequest, RepairReviseRequest, repair_messages_of
 
 OLLAMA = "http://localhost:11434"
 LIVE_ENV = "MAAOS_LIVE_LM"
@@ -438,6 +456,185 @@ class TransportError(RuntimeError):
         self.record = record
 
 
+# ── T10: the repair binding (ADR T10, decision 5) ──────────────────────────────────────────
+REPAIR_FIELD_DESCRIPTIONS = {
+    "interface": "the INTERFACE of the domain: fixed, no operation can change it",
+    "current_model": "the CURRENT MODEL, written from an incomplete description",
+    "fit_report": "the FIT REPORT: each parameter and its flags",
+    "evidence": "the EVIDENCE: where data recorded in the real environment disagree",
+    "history": "the HISTORY of this model's earlier patches and their verdicts (may be empty)",
+    "previous_answer": "your previous answer for this request",
+    "problems": "the problems a deterministic checker found in your previous answer",
+    "patch": 'the JSON object {"diagnosis": [...], "patch": [...]} and nothing else',
+}
+
+
+def _repair_request_of(instructions: str, inputs: Dict[str, Any]) -> AnyRepairRequest:
+    """The repair request a signature's instructions and input fields stand for. The arm is not
+    part of the messages, so it is not an input; the rebuilt request carries ""."""
+    request = RepairRequest(instructions=instructions, interface=inputs["interface"],
+                            model=inputs["current_model"], arm="",
+                            evidence=inputs["evidence"], fit_report=inputs["fit_report"],
+                            history=inputs["history"])
+    if "previous_answer" in inputs:
+        return RepairReviseRequest(request, inputs["previous_answer"], inputs["problems"])
+    return request
+
+
+def _repair_classes(dspy: Any) -> Tuple[Any, Any, Any, Any]:
+    """The two repair signatures, the module and the one-message adapter, on the given dspy."""
+    d = REPAIR_FIELD_DESCRIPTIONS
+
+    class ProposeModelPatch(dspy.Signature):
+        """(The instructions are set per request: `pomdp.repair.REPAIR_INSTRUCTIONS`.)"""
+        interface: str = dspy.InputField(desc=d["interface"])
+        current_model: str = dspy.InputField(desc=d["current_model"])
+        fit_report: str = dspy.InputField(desc=d["fit_report"])
+        evidence: str = dspy.InputField(desc=d["evidence"])
+        history: str = dspy.InputField(desc=d["history"])
+        patch: str = dspy.OutputField(desc=d["patch"])
+
+    class ReviseModelPatch(dspy.Signature):
+        """(The instructions are set per request: `pomdp.repair.REPAIR_INSTRUCTIONS`.)"""
+        interface: str = dspy.InputField(desc=d["interface"])
+        current_model: str = dspy.InputField(desc=d["current_model"])
+        fit_report: str = dspy.InputField(desc=d["fit_report"])
+        evidence: str = dspy.InputField(desc=d["evidence"])
+        history: str = dspy.InputField(desc=d["history"])
+        previous_answer: str = dspy.InputField(desc=d["previous_answer"])
+        problems: str = dspy.InputField(desc=d["problems"])
+        patch: str = dspy.OutputField(desc=d["patch"])
+
+    class ModelHypothesisGenerator(dspy.Module):
+        """Propose a typed patch (`propose`) or revise one (`revise`); one `dspy.Predict`
+        each."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.propose = dspy.Predict(ProposeModelPatch)
+            self.revise = dspy.Predict(ReviseModelPatch)
+
+        def forward(self, request: AnyRepairRequest) -> Any:
+            base = request.request if isinstance(request, RepairReviseRequest) else request
+            inputs = {"interface": base.interface, "current_model": base.model,
+                      "fit_report": base.fit_report, "evidence": base.evidence,
+                      "history": base.history}
+            predict = self.revise if isinstance(request, RepairReviseRequest) else self.propose
+            predict.signature = predict.signature.with_instructions(base.instructions)
+            if isinstance(request, RepairReviseRequest):
+                return predict(previous_answer=request.previous_answer,
+                               problems=request.problems, **inputs)
+            return predict(**inputs)
+
+    class RepairOneMessageAdapter(dspy.Adapter):
+        """`format`: `repair_messages_of` of the request the signature and inputs stand for;
+        `parse`: the whole completion is the field `patch`; it never raises."""
+
+        def format(self, signature: Any, demos: List[Any],
+                   inputs: Dict[str, Any]) -> List[Dict[str, Any]]:
+            if demos:
+                raise ValueError("the repair layout has no demos")
+            return repair_messages_of(_repair_request_of(signature.instructions, inputs))
+
+        def parse(self, signature: Any, completion: str) -> Dict[str, Any]:
+            return {"patch": completion}
+
+    return ProposeModelPatch, ReviseModelPatch, ModelHypothesisGenerator, RepairOneMessageAdapter
+
+
+#: The repair layout (only `LiveRepairWriter` uses it; T9's `LAYOUTS` is unchanged).
+REPAIR_LAYOUT = ("RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, "
+                 "the whole completion is the answer")
+
+
+def repair_options(temperature: float = TEMPERATURE, num_ctx: int = NUM_CTX) -> Dict[str, Any]:
+    """T9's options (thinking on) with the repair layout."""
+    return dict(options(temperature=temperature, num_ctx=num_ctx), adapter=REPAIR_LAYOUT)
+
+
+class LiveRepairWriter:
+    """The DSPy repair writer over a local Ollama daemon (`ollama_chat/<model>`); dspy is
+    imported after the opt-in check. Any exception of the call is a transport error (the
+    adapter's `parse` never raises)."""
+
+    def __init__(self, model: str, *, api_base: str = OLLAMA, temperature: float = TEMPERATURE,
+                 num_ctx: int = NUM_CTX) -> None:
+        dspy = _dspy()
+        self._dspy = dspy
+        self.model = model
+        self.temperature = temperature
+        self.num_ctx = num_ctx
+        self.lm = dspy.LM(f"ollama_chat/{model}", api_base=api_base, api_key="ollama",
+                          temperature=temperature, max_tokens=MAX_TOKENS, cache=False,
+                          num_retries=NUM_RETRIES, num_ctx=num_ctx,
+                          reasoning_effort=REASONING_EFFORT)
+        classes = _repair_classes(dspy)
+        self.adapter = classes[3]()
+        self.program = classes[2]()
+        self.records: List[CallRecord] = []
+
+    def complete(self, request: AnyRepairRequest, sample: int, /) -> str:
+        revise = isinstance(request, RepairReviseRequest)
+        record = CallRecord(
+            request_sha256=hashlib.sha256(request.key().encode("utf-8")).hexdigest(),
+            kind="repair_revise" if revise else "repair", sample=sample, model=self.model,
+            options=repair_options(self.temperature, self.num_ctx),
+            problems=request.problems if isinstance(request, RepairReviseRequest) else None)
+        self.records.append(record)
+        for attempt in range(1 + TRANSPORT_RETRIES):
+            lm = self.lm.copy(seed=sample)
+            start = time.time()
+            try:
+                with self._dspy.context(lm=lm, adapter=self.adapter):
+                    prediction = self.program(request=request)
+            except Exception as e:  # transport: the adapter's parse never raises
+                record.attempts.append({"attempt": attempt,
+                                        "seconds": round(time.time() - start, 2),
+                                        "error": f"{type(e).__name__}: {e}"[:1000]})
+                record.error = record.attempts[-1]["error"]
+                if lm.history:
+                    # The LM answered before the exception: not a transport error. The reply
+                    # is kept in the record (the whole completion is the answer), then raised.
+                    with contextlib.suppress(Exception):     # an unreadable entry: no answer
+                        _read_entry(record, lm.history[-1])
+                    record.answer = record.raw_completion
+                    raise LayoutMismatch(f"the program raised after the LM answered: "
+                                         f"{record.error}") from e
+                continue
+            record.seconds = round(time.time() - start, 2)
+            record.attempts.append({"attempt": attempt, "seconds": record.seconds,
+                                    "error": None})
+            record.error = None
+            # The record (raw completion and answer) is filled before any check that can raise,
+            # so that a reply is never lost: the harness stores it, then the error is raised.
+            entry_error: Optional[str] = None
+            if lm.history:
+                try:
+                    _read_entry(record, lm.history[-1])
+                except Exception as e:  # a malformed history entry
+                    entry_error = f"{type(e).__name__}: {e}"[:1000]
+            field_value = getattr(prediction, "patch", None)
+            record.answer = field_value if field_value else record.raw_completion
+            if len(lm.history) != 1:
+                raise LayoutMismatch(f"{len(lm.history)} LM calls in one round")
+            if entry_error is not None:
+                raise LayoutMismatch(f"the LM history entry cannot be read: {entry_error}")
+            if record.messages != repair_messages_of(request):
+                raise LayoutMismatch("the messages the LM received are not "
+                                     "repair_messages_of(request)")
+            return record.answer
+        raise TransportError(record)
+
+
+def build_repair_writer(model: str, *, api_base: str = OLLAMA,
+                        temperature: float = TEMPERATURE,
+                        num_ctx: int = NUM_CTX) -> LiveRepairWriter:
+    """The live repair writer. Raises `LiveDisabled` before importing dspy unless
+    MAAOS_LIVE_LM=1."""
+    _require_opt_in()
+    return LiveRepairWriter(model, api_base=api_base, temperature=temperature, num_ctx=num_ctx)
+
+
 def build_writer(model: str, *, api_base: str = OLLAMA,
                  layout: str = "one_message", arm: Optional[Arm] = None,
                  temperature: float = TEMPERATURE, num_ctx: int = NUM_CTX) -> LiveWriter:
@@ -458,4 +655,6 @@ def versions() -> Dict[str, str]:
 
 __all__ = ["Arm", "CallRecord", "LAYOUTS", "MODULES", "LayoutMismatch", "LiveDisabled", "LiveWriter", "OLLAMA",
            "TransportError",
-           "WriteRequest", "build_writer", "options", "versions"]
+           "WriteRequest", "build_writer", "options", "versions",
+           "LiveRepairWriter", "REPAIR_FIELD_DESCRIPTIONS", "REPAIR_LAYOUT", "build_repair_writer",
+           "repair_options"]

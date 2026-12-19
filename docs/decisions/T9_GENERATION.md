@@ -615,8 +615,8 @@ Both are settled in Amendment 5.
 
 ### Amendment 5 (2026-12-16): the reasoning-first run `diag2` and the gated-model rule
 
-**Owner, 2026-12-16** (asked after `pilot2`; the owner's answer: "I will go with what you
-recommend but also maybe to check what of DSPy capabilities can help us with"):
+**Owner decision, 2026-12-16** (after `pilot2`). The owner accepted the recommendation and
+asked in addition for a check of which DSPy capabilities could help. What that fixes:
 
 1. One more development run for the gated model, in which it reasons before it answers. It
    is a fourth development run (three were approved), and it may change the setting "thinking
@@ -804,9 +804,10 @@ grid; `docs/thesis/results/t9/replies/test1/summary.json`):
 ### Amendment 7 (2026-12-16, after the gate was measured): two more gemma sizes, run `test1b`
 
 **Owner, 2026-12-16.** During `test1` the owner asked whether `gemma4:e4b`, the 12b and the 26b
-model had been tested. To the question "download gemma4:12b (about 8 GB) and gemma4:26b (about
-18 GB) with Ollama and run 10 test-domain samples of each as two extra reported rows, after
-the evaluation grid has finished?" the answer was "yes". The downloads need a newer Ollama;
+model had been tested, and approved the proposal that followed: download gemma4:12b (about
+8 GB) and gemma4:26b (about 18 GB) with Ollama and run 10 test-domain samples of each as two
+extra reported rows, after the evaluation grid has finished. The downloads need a newer
+Ollama;
 the owner upgraded it from 0.21.0 to 0.40.22 after the gate was measured and the pull request
 was opened.
 

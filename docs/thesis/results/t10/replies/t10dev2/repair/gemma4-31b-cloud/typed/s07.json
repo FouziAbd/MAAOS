@@ -1,0 +1,82 @@
+{
+ "run": "t10dev2",
+ "start": "gemma4:31b-cloud",
+ "model": "gemma4:31b-cloud",
+ "arm": "typed",
+ "sample": 7,
+ "calls": [
+  {
+   "request_sha256": "084b7dfca6710e0697dd8bb70aab299d5e2a61bad7ad4964c443363654f26fd5",
+   "kind": "repair",
+   "sample": 7,
+   "model": "gemma4:31b-cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 15.63,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\n \"diagnosis\": [\"The ClearJam skill is modeled as having no effects, but the evidence shows it clears the jammed status of the door.\"],\n \"patch\": [\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"ClearJam\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"place\"\n      ]\n     },\n     {\n      \"name\": \"handle\",\n      \"args\": [\n       \"place\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"effects\": [\n     {\n      \"predicate\": {\n       \"name\": \"jammed\",\n       \"args\": [\n        \"door\"\n       ]\n      },\n      \"positive\": false\n     }\n    ],\n    \"outcome_label\": \"success\",\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ],\n     \"rattle\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"jammed\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_jam\",\n         \"else\": \"rattle_free\"\n        }\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_free\",\n         \"else\": \"rattle_jam\"\n        }\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "answer": "```json\n{\n \"diagnosis\": [\"The ClearJam skill is modeled as having no effects, but the evidence shows it clears the jammed status of the door.\"],\n \"patch\": [\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"ClearJam\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"place\"\n      ]\n     },\n     {\n      \"name\": \"handle\",\n      \"args\": [\n       \"place\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"effects\": [\n     {\n      \"predicate\": {\n       \"name\": \"jammed\",\n       \"args\": [\n        \"door\"\n       ]\n      },\n      \"positive\": false\n     }\n    ],\n    \"outcome_label\": \"success\",\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ],\n     \"rattle\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"jammed\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_jam\",\n         \"else\": \"rattle_free\"\n        }\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_free\",\n         \"else\": \"rattle_jam\"\n        }\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "thinking_chars": 20607,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 15.63,
+   "prompt_tokens": 5647,
+   "completion_tokens": 6406,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "1dd15d5708b498b5859853bb5ce03755ce82ae37a8da95ce588dbb3e2aff8b40"
+  },
+  {
+   "request_sha256": "52525bc7fed82dcb342ec30c50ee815ac5cb327f0776b81ffca0b3796bb823c0",
+   "kind": "repair",
+   "sample": 7,
+   "model": "gemma4:31b-cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 7.15,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\n \"diagnosis\": [\"The ClearJam skill is modeled as always succeeding in clearing the jam, but the evidence shows that it can fail to do so.\"],\n \"patch\": [\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"clear_jam_success\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"ClearJam\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"place\"\n      ]\n     },\n     {\n      \"name\": \"handle\",\n      \"args\": [\n       \"place\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"outcomes\": [\n     {\n      \"label\": \"success\",\n      \"effects\": [\n       {\n        \"predicate\": {\n         \"name\": \"jammed\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": false\n       }\n      ]\n     },\n     {\n      \"label\": \"fail\",\n      \"effects\": []\n     }\n    ],\n    \"outcome_label\": \"success\",\n    \"outcome_cases\": [\n     {\n      \"when\": [],\n      \"distribution\": {\n       \"bernoulli\": {\n        \"p\": {\n         \"parameter\": \"clear_jam_success\"\n        },\n        \"then\": \"success\",\n        \"else\": \"fail\"\n       }\n      }\n     }\n    ],\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ],\n     \"rattle\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"jammed\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_jam\",\n         \"else\": \"rattle_free\"\n        }\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_free\",\n         \"else\": \"rattle_jam\"\n        }\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "answer": "```json\n{\n \"diagnosis\": [\"The ClearJam skill is modeled as always succeeding in clearing the jam, but the evidence shows that it can fail to do so.\"],\n \"patch\": [\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"clear_jam_success\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"ClearJam\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"place\"\n      ]\n     },\n     {\n      \"name\": \"handle\",\n      \"args\": [\n       \"place\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"outcomes\": [\n     {\n      \"label\": \"success\",\n      \"effects\": [\n       {\n        \"predicate\": {\n         \"name\": \"jammed\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": false\n       }\n      ]\n     },\n     {\n      \"label\": \"fail\",\n      \"effects\": []\n     }\n    ],\n    \"outcome_label\": \"success\",\n    \"outcome_cases\": [\n     {\n      \"when\": [],\n      \"distribution\": {\n       \"bernoulli\": {\n        \"p\": {\n         \"parameter\": \"clear_jam_success\"\n        },\n        \"then\": \"success\",\n        \"else\": \"fail\"\n       }\n      }\n     }\n    ],\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ],\n     \"rattle\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"jammed\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_jam\",\n         \"else\": \"rattle_free\"\n        }\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"rattle_accuracy\"\n         },\n         \"then\": \"rattle_free\",\n         \"else\": \"rattle_jam\"\n        }\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "thinking_chars": 9447,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 7.15,
+   "prompt_tokens": 5880,
+   "completion_tokens": 3513,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "7ad1fe8e2f4e49fbe36d07447edc89ca3ad8f0d8d1712a65b4d746e94a0d8ba9"
+  }
+ ],
+ "complete": true
+}

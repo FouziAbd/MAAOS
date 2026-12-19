@@ -1,0 +1,46 @@
+{
+ "run": "t10dev1",
+ "start": "gemma4:31b-cloud",
+ "model": "gemma4:31b-cloud",
+ "arm": "public_log",
+ "sample": 9,
+ "calls": [
+  {
+   "request_sha256": "8fb38e3f8889dba8bf581295783948b488a905ce2eedca0daacf3451839d1e7f",
+   "kind": "repair",
+   "sample": 9,
+   "model": "gemma4:31b-cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 18.02,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\"diagnosis\": [\"The ClearJam skill is currently only an observation skill and cannot change the jammed state, but the evidence shows that repeated ClearJam actions can eventually clear a jam, allowing CooperateOpen to succeed.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"clear_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"place\"]}, {\"name\": \"handle\", \"args\": [\"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"cleared\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"still_jammed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}]}], \"outcome_label\": \"cleared\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_success\"}, \"then\": \"cleared\", \"else\": \"still_jammed\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"cleared\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}], \"rattle\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"rattle_accuracy\"}, \"then\": \"rattle_jam\", \"else\": \"rattle_free\"}}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"rattle_accuracy\"}, \"then\": \"rattle_free\", \"else\": \"rattle_jam\"}}}]}}}]}\n```",
+   "answer": "```json\n{\"diagnosis\": [\"The ClearJam skill is currently only an observation skill and cannot change the jammed state, but the evidence shows that repeated ClearJam actions can eventually clear a jam, allowing CooperateOpen to succeed.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"clear_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"place\"]}, {\"name\": \"handle\", \"args\": [\"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"cleared\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"still_jammed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}]}], \"outcome_label\": \"cleared\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_success\"}, \"then\": \"cleared\", \"else\": \"still_jammed\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"cleared\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}], \"rattle\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"rattle_accuracy\"}, \"then\": \"rattle_jam\", \"else\": \"rattle_free\"}}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"rattle_accuracy\"}, \"then\": \"rattle_free\", \"else\": \"rattle_jam\"}}}]}}}]}\n```",
+   "thinking_chars": 26869,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 18.02,
+   "prompt_tokens": 7745,
+   "completion_tokens": 8335,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "f44402a4715f83b4434834789ea25ea4559400861bbef3bef696810c49b85288"
+  }
+ ],
+ "complete": true
+}

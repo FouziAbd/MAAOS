@@ -88,7 +88,9 @@ stale. Never work on `main`.
 - `docs/decisions/Tn_<TITLE>.md`: status "Proposed (accepted when the pull request is
   merged)", decisions, limits, debt, amendments, evidence.
 - `docs/thesis/THESIS_IMPLEMENTATION.md`: the gate with its thresholds (at planning time);
-  the phase row; an "Owner decisions" section with the owner's words; the debt list; and a
+  the phase row; an "Owner decisions" section that states each decision formally (what was
+  decided, the options considered, the basis, the ADR reference; a decision delegated to the
+  reviewer is marked as such; chat messages are never quoted); the debt list; and a
   dated `## Phase Tn — done YYYY-MM-DD (branch ...)` section with what was built, the runs,
   the gate table item by item, what is reported and not gated, the limits, the deviations
   from the plan for the owner to confirm, the commands with their results, and what is

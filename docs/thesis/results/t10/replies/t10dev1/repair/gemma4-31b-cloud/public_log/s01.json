@@ -1,0 +1,46 @@
+{
+ "run": "t10dev1",
+ "start": "gemma4:31b-cloud",
+ "model": "gemma4:31b-cloud",
+ "arm": "public_log",
+ "sample": 1,
+ "calls": [
+  {
+   "request_sha256": "0a648ac6f75c3b1489a2535ca84525f3f5913f5b3d3f2104fbb9f5ce40a4c587",
+   "kind": "repair",
+   "sample": 1,
+   "model": "gemma4:31b-cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 22.16,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\"diagnosis\": [\"The ClearJam skill is named as such but has no effect on the jammed predicate, and its empty effects list may be causing it to be treated as having no valid outcomes, leading to zero probability for its observations.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"p_clear_jam\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"place\"]}, {\"name\": \"handle\", \"args\": [\"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"cleared\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"not_cleared\", \"effects\": []}], \"outcome_label\": \"cleared\", \"outcome_cases\": [{\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"p_clear_jam\"}, \"then\": \"cleared\", \"else\": \"not_cleared\"}}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}], \"rattle\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"p_rattle_truth\"}, \"then\": \"rattle_jam\", \"else\": \"rattle_free\"}}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"p_rattle_truth\"}, \"then\": \"rattle_free\", \"else\": \"rattle_jam\"}}}]}}}] }\n```",
+   "answer": "```json\n{\"diagnosis\": [\"The ClearJam skill is named as such but has no effect on the jammed predicate, and its empty effects list may be causing it to be treated as having no valid outcomes, leading to zero probability for its observations.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"p_clear_jam\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"place\"]}, {\"name\": \"handle\", \"args\": [\"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"cleared\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"not_cleared\", \"effects\": []}], \"outcome_label\": \"cleared\", \"outcome_cases\": [{\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"p_clear_jam\"}, \"then\": \"cleared\", \"else\": \"not_cleared\"}}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}], \"rattle\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"p_rattle_truth\"}, \"then\": \"rattle_jam\", \"else\": \"rattle_free\"}}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"p_rattle_truth\"}, \"then\": \"rattle_free\", \"else\": \"rattle_jam\"}}}]}}}] }\n```",
+   "thinking_chars": 29299,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 22.16,
+   "prompt_tokens": 8312,
+   "completion_tokens": 9668,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "0d0a15d9b6e0b45e883cbdba890228f90b1b185154a6d70bbc1b253d3e3ae68d"
+  }
+ ],
+ "complete": true
+}

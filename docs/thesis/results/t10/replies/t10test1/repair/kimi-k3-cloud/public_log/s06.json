@@ -1,0 +1,298 @@
+{
+ "run": "t10test1",
+ "start": "kimi-k3:cloud",
+ "model": "kimi-k3:cloud",
+ "arm": "public_log",
+ "sample": 6,
+ "calls": [
+  {
+   "request_sha256": "7ce19d32d6b7412d7404f39c9c807bac743ffb71ab542ae2dfe030a2077335a2",
+   "kind": "repair",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 159.66,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\n \"diagnosis\": [\n  \"The model never uses the wedged fluent, so the only way CooperateOpen can fail is jammed (deterministic slip) or an unlucky pull, which cannot explain the door staying shut across many attempts after the jam has been cleared or when Inspect reports free; the evidence shows a second hidden blocker (wedged) that lets a non-jammed door still fail to open.\"\n ],\n \"patch\": [\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"wedged_prior\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"wedge_success\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"set_hidden_prior\",\n   \"hidden_prior\": [\n    {\n     \"literal\": {\n      \"name\": \"jammed\",\n      \"args\": [\n       \"door\"\n      ]\n     },\n     \"p\": {\n      \"parameter\": \"jammed_prior\"\n     }\n    },\n    {\n     \"literal\": {\n      \"name\": \"wedged\",\n      \"args\": [\n       \"door\"\n      ]\n     },\n     \"p\": {\n      \"parameter\": \"wedged_prior\"\n     }\n    }\n   ]\n  },\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"CooperateOpen\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"handle_left\"\n      ]\n     },\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"partner\",\n       \"handle_right\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"effects\": [],\n    \"outcome_label\": \"open\",\n    \"outcomes\": [\n     {\n      \"label\": \"open\",\n      \"effects\": [\n       {\n        \"predicate\": {\n         \"name\": \"open\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": true\n       }\n      ]\n     },\n     {\n      \"label\": \"slip\",\n      \"effects\": []\n     }\n    ],\n    \"outcome_cases\": [\n     {\n      \"when\": [\n       {\n        \"literal\": {\n         \"name\": \"jammed\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": true\n       }\n      ],\n      \"distribution\": {\n       \"deterministic\": \"slip\"\n      }\n     },\n     {\n      \"when\": [\n       {\n        \"literal\": {\n         \"name\": \"wedged\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": true\n       }\n      ],\n      \"distribution\": {\n       \"bernoulli\": {\n        \"p\": {\n         \"parameter\": \"wedge_success\"\n        },\n        \"then\": \"open\",\n        \"else\": \"slip\"\n       }\n      }\n     },\n     {\n      \"when\": [],\n      \"distribution\": {\n       \"bernoulli\": {\n        \"p\": {\n         \"parameter\": \"pull_success\"\n        },\n        \"then\": \"open\",\n        \"else\": \"slip\"\n       }\n      }\n     }\n    ],\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"open\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"fail\"\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "answer": "```json\n{\n \"diagnosis\": [\n  \"The model never uses the wedged fluent, so the only way CooperateOpen can fail is jammed (deterministic slip) or an unlucky pull, which cannot explain the door staying shut across many attempts after the jam has been cleared or when Inspect reports free; the evidence shows a second hidden blocker (wedged) that lets a non-jammed door still fail to open.\"\n ],\n \"patch\": [\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"wedged_prior\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"wedge_success\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"set_hidden_prior\",\n   \"hidden_prior\": [\n    {\n     \"literal\": {\n      \"name\": \"jammed\",\n      \"args\": [\n       \"door\"\n      ]\n     },\n     \"p\": {\n      \"parameter\": \"jammed_prior\"\n     }\n    },\n    {\n     \"literal\": {\n      \"name\": \"wedged\",\n      \"args\": [\n       \"door\"\n      ]\n     },\n     \"p\": {\n      \"parameter\": \"wedged_prior\"\n     }\n    }\n   ]\n  },\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"CooperateOpen\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"handle_left\"\n      ]\n     },\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"partner\",\n       \"handle_right\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"effects\": [],\n    \"outcome_label\": \"open\",\n    \"outcomes\": [\n     {\n      \"label\": \"open\",\n      \"effects\": [\n       {\n        \"predicate\": {\n         \"name\": \"open\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": true\n       }\n      ]\n     },\n     {\n      \"label\": \"slip\",\n      \"effects\": []\n     }\n    ],\n    \"outcome_cases\": [\n     {\n      \"when\": [\n       {\n        \"literal\": {\n         \"name\": \"jammed\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": true\n       }\n      ],\n      \"distribution\": {\n       \"deterministic\": \"slip\"\n      }\n     },\n     {\n      \"when\": [\n       {\n        \"literal\": {\n         \"name\": \"wedged\",\n         \"args\": [\n          \"door\"\n         ]\n        },\n        \"positive\": true\n       }\n      ],\n      \"distribution\": {\n       \"bernoulli\": {\n        \"p\": {\n         \"parameter\": \"wedge_success\"\n        },\n        \"then\": \"open\",\n        \"else\": \"slip\"\n       }\n      }\n     },\n     {\n      \"when\": [],\n      \"distribution\": {\n       \"bernoulli\": {\n        \"p\": {\n         \"parameter\": \"pull_success\"\n        },\n        \"then\": \"open\",\n        \"else\": \"slip\"\n       }\n      }\n     }\n    ],\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"open\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"fail\"\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "thinking_chars": 95709,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 159.66,
+   "prompt_tokens": 8386,
+   "completion_tokens": 23953,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "accf5dcdc405633e58f49c9c9a8262f52aa286200f8853f5325eed0757852150"
+  },
+  {
+   "request_sha256": "de32c93f17fd1407e13507391af9e5453399e9dc367cf8e7396e1b61782c3e36",
+   "kind": "repair",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 111.19,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"The interface's wedged fluent is never used, so a non-jammed door can only fail via an unlucky pull, which cannot explain CooperateOpen slipping repeatedly after Inspect reports free and after many successful clears; the evidence shows a second hidden blocker (wedged) that makes CooperateOpen slip deterministically until it is removed.\", \"Every episode's door becomes openable only after a particular ClearJam step (the flagged ones), i.e., ClearJam sometimes removes that wedge, but the current model contains no transition that can change wedged, so those steps get probability 0.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unwedged\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"shake_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"unwedged\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"The interface's wedged fluent is never used, so a non-jammed door can only fail via an unlucky pull, which cannot explain CooperateOpen slipping repeatedly after Inspect reports free and after many successful clears; the evidence shows a second hidden blocker (wedged) that makes CooperateOpen slip deterministically until it is removed.\", \"Every episode's door becomes openable only after a particular ClearJam step (the flagged ones), i.e., ClearJam sometimes removes that wedge, but the current model contains no transition that can change wedged, so those steps get probability 0.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unwedged\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"shake_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"unwedged\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "thinking_chars": 58871,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 111.19,
+   "prompt_tokens": 8551,
+   "completion_tokens": 15537,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "25468825cc0455e431a303854c8f52dd2c4bb36ce5ff9716413df9ee6a278f72"
+  },
+  {
+   "request_sha256": "09513fd3909c4de57587da73e2405be4177d2e3235b874c1ab8e453dbd8663bd",
+   "kind": "repair",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 226.13,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"The interface's wedged fluent is never used, so CooperateOpen can only fail via jammed or an unlucky pull, which cannot explain the door staying shut through many ClearJams (even after Inspect reports free) and then opening only after one more particular ClearJam; the evidence shows a second hidden blocker, wedged, that makes CooperateOpen slip until ClearJam removes it, a hidden transition the current model cannot represent, so the flagged steps get probability 0.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unwedged\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"shake_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"unwedged\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"The interface's wedged fluent is never used, so CooperateOpen can only fail via jammed or an unlucky pull, which cannot explain the door staying shut through many ClearJams (even after Inspect reports free) and then opening only after one more particular ClearJam; the evidence shows a second hidden blocker, wedged, that makes CooperateOpen slip until ClearJam removes it, a hidden transition the current model cannot represent, so the flagged steps get probability 0.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unwedged\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"shake_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"unwedged\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "thinking_chars": 128245,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 226.13,
+   "prompt_tokens": 8755,
+   "completion_tokens": 32624,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "a87ba0c8c07ea55b8cc7540aa3616f10cf017cc2b80a40e0f6722a72295551e6"
+  },
+  {
+   "request_sha256": "dc6bbc7c40bf2ab0fbf6ff44a8efc6ce7eddc071d1375b2f91afa73a976f7c5a",
+   "kind": "repair",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 251.48,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 125465,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 251.48,
+   "prompt_tokens": 8939,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "c5b55db6f4cf35fdfc4d543570021c7095c9b509721a5480fddd55caa8d4b9dc"
+  },
+  {
+   "request_sha256": "016d245db1369062b53877664c87d49b1f89e8813639b8fccbaee2d49bbb4a61",
+   "kind": "repair_revise",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 213.22,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"The model never uses the wedged fluent, so a door can only resist opening via jammed (which ClearJam removes) or an unlucky pull, yet the episodes show doors slipping through many pulls and opening only after enough pulls \u2014 episode 9 opens right after its 8th CooperateOpen despite 23 ClearJams, and episode 30 opens right after the jam is cleared with no wedge \u2014 so the second hidden blocker wedged must be knocked loose by the pulling itself (not by ClearJam, as previously tried): wedged is a hidden initial state that makes CooperateOpen slip while each pull has a chance to dislodge it.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": []}, {\"label\": \"dislodge\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"dislodge\", \"else\": \"slip\"}}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"The model never uses the wedged fluent, so a door can only resist opening via jammed (which ClearJam removes) or an unlucky pull, yet the episodes show doors slipping through many pulls and opening only after enough pulls \u2014 episode 9 opens right after its 8th CooperateOpen despite 23 ClearJams, and episode 30 opens right after the jam is cleared with no wedge \u2014 so the second hidden blocker wedged must be knocked loose by the pulling itself (not by ClearJam, as previously tried): wedged is a hidden initial state that makes CooperateOpen slip while each pull has a chance to dislodge it.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": []}, {\"label\": \"dislodge\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"dislodge\", \"else\": \"slip\"}}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}]}",
+   "thinking_chars": 109092,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 213.22,
+   "prompt_tokens": 9007,
+   "completion_tokens": 28772,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "2757cb43f70bd19a53682bf63d591d132e6edea31e9ed19f8926e07fa1af47f5"
+  },
+  {
+   "request_sha256": "525484cb4feae0e4660d11519988e8a83d7ff9b60c10677f3b1069972a2ebacc",
+   "kind": "repair",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 152.78,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"The interface's wedged fluent has no dynamics, but the flagged steps show it is real: every episode's first slipped CooperateOpen is probability 0 under the model because a slip CREATES the wedge (wedged false->true), a transition the model cannot represent.\", \"Once wedged, the door makes every CooperateOpen slip deterministically until one particular ClearJam removes the wedge (wedged true->false, the flagged ClearJam in each episode), and the widely varying number of clears before removal (1 to 21) shows that removal is probabilistic, not certain.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}]}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unwedged\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"shake_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"unwedged\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"The interface's wedged fluent has no dynamics, but the flagged steps show it is real: every episode's first slipped CooperateOpen is probability 0 under the model because a slip CREATES the wedge (wedged false->true), a transition the model cannot represent.\", \"Once wedged, the door makes every CooperateOpen slip deterministically until one particular ClearJam removes the wedge (wedged true->false, the flagged ClearJam in each episode), and the widely varying number of clears before removal (1 to 21) shows that removal is probabilistic, not certain.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedge_success\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"open\", \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"slip\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}]}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"slip\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_success\"}, \"then\": \"open\", \"else\": \"slip\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unwedged\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"shake_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"wedge_success\"}, \"then\": \"unwedged\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "thinking_chars": 88892,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 152.78,
+   "prompt_tokens": 9155,
+   "completion_tokens": 23306,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "632f6b34aee6a1552848229d3e3718f0cb866b9c35df990a8f637ecdcff7edae"
+  },
+  {
+   "request_sha256": "ca13a0cffa138680a12a70e78d705c9b1b0071b58feb11dfcaea8f2af8ca585e",
+   "kind": "repair",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 237.21,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 129417,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 237.21,
+   "prompt_tokens": 9352,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "144ad0242b1aba5471cdd1c88628b11ec8231198dcc898569e0b2760ca69a6e7"
+  },
+  {
+   "request_sha256": "1ae7e2edc7c9af9e6b119b5e7cc0faaf5585096da47377ac7035860bd4723a57",
+   "kind": "repair_revise",
+   "sample": 6,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 238.71,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 124459,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 238.71,
+   "prompt_tokens": 9420,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "b1a071ec89923cf8e34fb98b193cf0ed92693e0458edba3de2a08ac74fb8ef58"
+  }
+ ],
+ "complete": true
+}
