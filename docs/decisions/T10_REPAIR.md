@@ -315,6 +315,8 @@ the offline replay).
   Amendment 6). It is shown on the first run's stored answers and by unit tests; no refusal
   of a typed patch was observed live. Still open: a start model that already lacks a
   precondition, which the guard does not cover. Closing the debt is the owner's call.
+  **Owner decision 2026-12-19**: it stays a documented limit of T10. Chosen cleanup, not
+  built: a model counts as repaired only if the alarm on task returns stays quiet on it.
 - **DEBT-T10-V2-TESTS** (added 2026-12-19, from the independent review of prompt v2 after the
   run): the v2 path of the loop is tested through the stored answers only; five of eleven
   mutants pass the T10 test modules (running record, debt list). Cleanup: tests for these
@@ -328,7 +330,10 @@ the offline replay).
   run's result tests): the default tests of `t10test2` replay three samples; a changed round
   verdict in another sample of `repair.json` is seen only by the opt-in full replay. Cleanup:
   a digest of every (row, sample, round, verdict) in the state block at the next change of
-  the result tests.
+  the result tests. Made exact 2026-12-19 after the independent read of the last fixes: the
+  default suite ties `repair.json` to the result file by its sha256, so the gap needs both
+  files changed together; it covers the whole content of the stored rounds outside the
+  replayed samples, not the verdicts alone (running record, debt list).
 
 ## Code impact
 
@@ -838,3 +843,10 @@ two answers of the prose arm and answers in 27 rounds of the public-log arm.
   an error.
 - The second request outside the run: the toy call named above did not return through the
   command-line client and was stopped; a direct request answered. Neither is stored.
+
+**Owner decisions after the second run (2026-12-19).** T10 is closed with both runs reported;
+the deviations of the second run are confirmed; DEBT-T10-WEAK-PRECONDITION stays a documented
+limit with its cleanup chosen; a rewording of thesis claim 2 is proposed to the supervisor;
+deviation 6 and the stricter reading of deviation 13 stand. The owner's words and the detail
+are in the running record, section "Owner decision (2026-12-19, after the summary of the
+second test run)".

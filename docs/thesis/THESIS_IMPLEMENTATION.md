@@ -221,7 +221,7 @@ CoopGrid-Jam-PO.
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
 | T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | **done 2026-12-16; G-F passed** (stage A, 2026-12-15). Stage B (reported, not gated): the greedy on-policy fit never inspects and levels off 0.098 below the true model |
 | T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
-| T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand** |
+| T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -425,6 +425,58 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   - the request budget is **400**;
   - the tests of DEBT-T10-V2-TESTS are written before the run.
 
+### Owner decision (2026-12-19, after the summary of the second test run)
+
+The owner had the summary of the second run (gate G2 passed on `t10test2`; the first run's
+verdict stands; the guard refused no typed answer) and five points, each with the reviewer's
+recommendation. The owner's answer: "1. do as recommend 2. do as recommend 3. do as recommend
+4. do the best choice 5. do the best". What that fixes:
+
+1. **T10 is closed with both runs reported.** The first run is the planned test and missed
+   items 5 and 6 through one failure mode. The second run is a replication on new samples and
+   passed. The guard is a mitigation shown offline and by unit tests, not on a live typed
+   patch. No further run is made unless the supervisor asks for a live demonstration; such a
+   run needs an ADR amendment before its first call.
+2. **The deviations of the second run are confirmed**, as put to the owner: samples 21 to 40
+   with new start models; the development check as an offline replay; item 6 read on the
+   typed arm; the budget of 400 requests; the fixes after the independent reviews read by the
+   main session only.
+   - The reviewer had offered an independent read of those last fixes before the merge. It
+     was made after the decision: no blocking finding, each earlier finding fixed, three
+     notes (recorded under DEBT-T10-ROUND-VERDICTS).
+   - Not in the list put to the owner, and told to the owner with this record: the two
+     connectivity requests outside the run (inside deviation 4), and deviation 6, which is a
+     note of the owner's own action.
+3. **DEBT-T10-WEAK-PRECONDITION stays a documented limit of T10.** The cleanup is chosen and
+   not built: a model counts as repaired only if the alarm on task returns stays quiet on it.
+   The alarm flagged the first run's bad model in 800 of 800 windows. Adding refused calls to
+   the exploration data is not planned.
+4. **Claim 2: left to the reviewer** ("do the best choice"). The reviewer's choice, for the
+   owner to overrule: the approved text in `docs/thesis/pomdp-plan-time-estimate.md` is not
+   changed here; the wording below is proposed to the supervisor.
+   - Proposed: "Evidence-driven repair. When the description leaves out a mechanism, repair
+     driven by evidence of which recorded transitions the current model cannot explain
+     restores performance, where the public episode log does not and the unrepaired model
+     stays below."
+   - Said beside it: the same evidence as prose repaired as often as the typed records (14
+     and 15 of 20; 18 and 19 of 20), so the content matters and the typed form does not
+     measurably; the evidence came from true states of a controlled exploration phase, not
+     from the runtime monitor; the monitor's part is an alarm on task returns, measured
+     separately; one failure mode is known, a patch that weakens a precondition (one of 32
+     typed repairs), which the alarm catches.
+5. **Left from the first run: left to the reviewer** ("do the best"). The reviewer's choices,
+   for the owner to overrule:
+   - Deviation 6 stands as the owner decided on 2026-12-18: the alarm is gated on windows of
+     50 episodes. The thesis says that the plan named 20 and gives the numbers at 20: 69.9%
+     (first run) and 70.3% (second run) of the start models' windows are flagged, below the
+     threshold of 80%.
+   - Deviation 13: the stricter reading stands. Item 6 of the first run is read on the typed
+     arm's repaired models (12.1%, missed); the share over every arm (8.8%) is reported
+     beside it and changes no verdict.
+   - The provider's reference ids in the first run's `transport_failures.json` (219) are
+     left as they are. They are opaque ids in the provider's error text and the account name
+     is already removed; replacing them now would not take them out of the pushed history.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
@@ -473,6 +525,8 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   guard, ADR T10 Amendment 6); it is shown on the first run's stored answers and by unit
   tests, and no refusal of a typed patch was observed live. Still open: a start model that
   already lacks a precondition. Closing the debt is the owner's call.
+  Owner decision 2026-12-19: it stays a documented limit of T10. Chosen cleanup, not built:
+  a model counts as repaired only if the alarm on task returns stays quiet on it.
 - DEBT-T10-V2-TESTS (2026-12-19, from the independent review of prompt v2 after the run): the
   v2 path of the repair loop is tested through the stored answers only. Five of the
   reviewer's eleven mutants pass the four T10 test modules: the replay check also ignoring the
@@ -491,6 +545,13 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   (`MAAOS_T10_FULL=1`). Cleanup: a digest of every (row, sample, round, verdict) in the state
   block of `tests/test_t10_results2.py`, as for the guard lines, at the next change of the
   result tests; check `tests/test_t10_results.py` for the same gap then.
+  Made exact after the independent read of the last fixes (2026-12-19): the default suite
+  ties `repair.json` to the result file by its sha256, so the gap needs both files changed
+  together; and it covers the whole content of the stored rounds outside the replayed samples
+  (verdicts, numbers, patches, problem lines other than the guard's), not the verdicts alone.
+  Two more notes for the same cleanup: the default typed replay (sample 22) has no rollback
+  and no revise, sample 21 had both; one assertion compares `public_log_only` with the
+  public log's repaired count, which are equal only because both are 0.
 
 ## Phase T0 — done 2026-11-07 (branch `thesis/plan-docs`)
 
@@ -2849,5 +2910,9 @@ The typed arm at every N (95% interval over the 20 streams):
   18; 0 of 20); the evidence comes from true states of a controlled exploration phase.
 - The provider's reference ids in the first run's `transport_failures.json` (left for the
   owner).
+
+Decided 2026-12-19: section "Owner decision (2026-12-19, after the summary of the second test
+run)". Left open: the supervisor's answer on the wording of claim 2, and the merge of the
+pull request.
 
 **Next after T10:** unchanged: not started; it gets its own plan and needs the owner's go.
