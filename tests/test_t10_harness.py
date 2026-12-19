@@ -209,7 +209,11 @@ class TestPlans(unittest.TestCase):
         # The gated rows of t10test1 recorded 23 + 72 + 68 + 152 = 315 requests (Amendment 6).
         gated = dataclasses.replace(test1, rows=test1.rows[:1] + test1.rows[2:5])
         self.assertEqual(h.stored_requests("t10test1", gated), 315)
-        self.assertEqual(h.stored_requests("t10test2", test2), 0)
+        # t10test2 is committed (its exact count is pinned by tests/test_t10_results2.py):
+        # inside its budget, so a resume would be given what is left.
+        used = h.stored_requests("t10test2", test2)
+        self.assertLessEqual(used, 400)
+        self.assertEqual(h.plan_budget(test2, stored=used), 400 - used)
 
     def test_the_setups(self):
         jam, wedge = h.SETUPS["jam_incomplete"], h.SETUPS["wedge_incomplete"]
