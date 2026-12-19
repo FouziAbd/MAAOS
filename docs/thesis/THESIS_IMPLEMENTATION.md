@@ -485,6 +485,12 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   replay's key order, so a rebuild from the committed parts is equal as data and not byte for
   byte in that block; `--regenerate` is byte-identical. Cleanup: sort the block at the next
   change of `tests/t10_curves.py`, with a regeneration of the file.
+- DEBT-T10-ROUND-VERDICTS (2026-12-19, from the mutation checks of the second run's result
+  tests): the default tests of `t10test2` replay three samples; a changed round verdict in
+  another sample of `repair.json` passes them and is seen only by the opt-in full replay
+  (`MAAOS_T10_FULL=1`). Cleanup: a digest of every (row, sample, round, verdict) in the state
+  block of `tests/test_t10_results2.py`, as for the guard lines, at the next change of the
+  result tests; check `tests/test_t10_results.py` for the same gap then.
 
 ## Phase T0 — done 2026-11-07 (branch `thesis/plan-docs`)
 
@@ -2756,9 +2762,10 @@ The typed arm at every N (95% interval over the 20 streams):
 4. **Budget 400 requests**; 363 used. Two requests outside the run checked that the provider
    answers (not stored): the first, through the command-line client, did not return and was
    stopped; the second, a direct request, answered.
-5. **The fixes after the independent review of the guard** (the budget count, two test
-   gaps, the wording of the literal) were read by the main session only; they do not touch
-   the guard, the loop or the plan.
+5. **The fixes after the two independent reviews** were read by the main session only:
+   after the review of the guard, the budget count, two test gaps and the wording of the
+   literal; after the review of the result tests, the pin of the guard lines and six smaller
+   points. None touches the guard, the loop or the plan.
 6. **Process**: the implementer's subtask was stopped and resumed once from the owner's side
    while it ran; its work was reviewed as usual.
 
@@ -2800,10 +2807,14 @@ The typed arm at every N (95% interval over the 20 streams):
   by the main session and again by the number audit: the count of answers that reached the
   guard and of those that removed a precondition; the replay of the typed arm under `v2`;
   the comparison of the start models' preconditions with the hand-written structure.
-- Mutation checks of the second run's result tests on scratch copies: eight changes to the
-  stored files (an unexplained count, the every-arm count, a round verdict, a tables hash,
-  two alarm windows, a true-structure flag, a lower bound, a guard line), each failing a
-  default test after the fix above.
+- Mutation checks of the second run's result tests, on scratch copies, against the committed
+  tests: nine changes to the stored files. Seven fail a default test (an unexplained count,
+  the every-arm count, a tables hash, two alarm windows, a true-structure flag, a lower
+  bound, a guard line). Two pass the default tests: a flipped round verdict in a typed sample
+  that the default suite does not replay (tried on samples 21 and 23). The default suite
+  replays three samples of the run; the other round verdicts are checked only by the opt-in
+  full replay, which compares every byte of `repair.json` (it passes on the committed file;
+  it was not run on the mutant). Named DEBT-T10-ROUND-VERDICTS below.
 - The number audit of this section and of the ADR's new text: three mismatches in a draft
   (four last digits of the table of the typed arm, a test count, a count of fixed points),
   corrected; eight sentences that said more than the numbers support, reworded.
@@ -2817,6 +2828,11 @@ The typed arm at every N (95% interval over the 20 streams):
   calls in the exploration data; or refuse a model that allows a call the domain's twin
   refuses; or make the alarm part of "repaired"); whether the debt is closed is the owner's
   call.
+- DEBT-T10-ROUND-VERDICTS (new): the default tests of `t10test2` pin the round verdicts of
+  three replayed samples only; a changed verdict elsewhere in `repair.json` is seen only by
+  the opt-in full replay. Cleanup: a digest of every (row, sample, round, verdict) in the
+  state block, as for the guard lines, at the next change of the result tests; the first
+  run's module is to be checked for the same gap then.
 - The other T10 debts are unchanged.
 
 **Open with the owner after the second run:**

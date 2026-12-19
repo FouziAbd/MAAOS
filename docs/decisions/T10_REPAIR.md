@@ -324,6 +324,11 @@ the offline replay).
 - **DEBT-T10-RESULT-KEY-ORDER** (added 2026-12-19): one block of `repair_curves.json` is
   written in the replay's key order, not sorted. Cleanup: sort it at the next change of
   `tests/t10_curves.py`, with a regeneration of the file.
+- **DEBT-T10-ROUND-VERDICTS** (added 2026-12-19, from the mutation checks of the second
+  run's result tests): the default tests of `t10test2` replay three samples; a changed round
+  verdict in another sample of `repair.json` is seen only by the opt-in full replay. Cleanup:
+  a digest of every (row, sample, round, verdict) in the state block at the next change of
+  the result tests.
 
 ## Code impact
 
