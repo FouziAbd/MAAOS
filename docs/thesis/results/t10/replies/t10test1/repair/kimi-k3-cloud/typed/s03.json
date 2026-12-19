@@ -1,0 +1,118 @@
+{
+ "run": "t10test1",
+ "start": "kimi-k3:cloud",
+ "model": "kimi-k3:cloud",
+ "arm": "typed",
+ "sample": 3,
+ "calls": [
+  {
+   "request_sha256": "48c98f490c806aac27d6655bcd975268e078f4cbc2613b4e92370fbcf92a4922",
+   "kind": "repair",
+   "sample": 3,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 44.96,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"ClearJam's freed outcome removes only jammed(door), but the recorded transitions show that clearing a door that is both jammed and wedged also removes wedged(door), leaving neither fact in the post-state.\", \"CooperateOpen's jammed case is a deterministic no-op (shut), but the recorded transitions show that a failed cooperative pull on a jammed door additionally makes wedged(door) true.\"], \"patch\": [{\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}, {\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"same\", \"effects\": []}], \"outcome_label\": \"freed\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam\"}, \"then\": \"freed\", \"else\": \"same\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"same\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"ClearJam's freed outcome removes only jammed(door), but the recorded transitions show that clearing a door that is both jammed and wedged also removes wedged(door), leaving neither fact in the post-state.\", \"CooperateOpen's jammed case is a deterministic no-op (shut), but the recorded transitions show that a failed cooperative pull on a jammed door additionally makes wedged(door) true.\"], \"patch\": [{\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}, {\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"same\", \"effects\": []}], \"outcome_label\": \"freed\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam\"}, \"then\": \"freed\", \"else\": \"same\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"same\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "thinking_chars": 27725,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 44.96,
+   "prompt_tokens": 6465,
+   "completion_tokens": 6765,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "a2bae84e2442972e4603929b27aa44585b4c61b0e2124eeed01814a02fa24770"
+  },
+  {
+   "request_sha256": "3ce7b60e932d6381bf0e88e1029e03bc8189100b8b96830d99470dc111d05816",
+   "kind": "repair",
+   "sample": 3,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 14.37,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"CooperateOpen's jammed case is a deterministic no-op (shut), but the recorded transitions show that a failed cooperative pull on a jammed door leaves the door jammed and additionally makes wedged(door) true, so the jammed case needs an outcome that adds wedged(door).\"], \"patch\": [{\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"shut\", \"effects\": []}, {\"label\": \"wedge\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}]}], \"outcome_label\": \"open\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"wedge\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_open\"}, \"then\": \"open\", \"else\": \"shut\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"CooperateOpen's jammed case is a deterministic no-op (shut), but the recorded transitions show that a failed cooperative pull on a jammed door leaves the door jammed and additionally makes wedged(door) true, so the jammed case needs an outcome that adds wedged(door).\"], \"patch\": [{\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcomes\": [{\"label\": \"open\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"shut\", \"effects\": []}, {\"label\": \"wedge\", \"effects\": [{\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}]}], \"outcome_label\": \"open\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"wedge\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_open\"}, \"then\": \"open\", \"else\": \"shut\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}]}",
+   "thinking_chars": 8165,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 14.37,
+   "prompt_tokens": 5623,
+   "completion_tokens": 2364,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "3138f29f7cf73ebe71d51f785c32027cc786064ddd4f00a0f54f678a43fbe2be"
+  },
+  {
+   "request_sha256": "5da4d8921c52fbc13b739a6732e59fcdc93b5e86d834187fd6805447bdffe882",
+   "kind": "repair",
+   "sample": 3,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 24.56,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"ClearJam handles every jammed door with the single success probability clear_jam, but the recorded outcomes split sharply on wedged(door) (9/58 successes when the door is wedged versus 46/69 when it is merely jammed, with the at(A,handle_left) and at(B,handle_right) splits just reflecting that wedging happens while both agents stand at the handles), so the jammed case must be split into a jammed-and-wedged case with its own parameter and a jammed-only case that keeps clear_jam.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"clear_wedge\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}, {\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"same\", \"effects\": []}], \"outcome_label\": \"freed\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_wedge\"}, \"then\": \"freed\", \"else\": \"same\"}}}, {\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam\"}, \"then\": \"freed\", \"else\": \"same\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"same\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"ClearJam handles every jammed door with the single success probability clear_jam, but the recorded outcomes split sharply on wedged(door) (9/58 successes when the door is wedged versus 46/69 when it is merely jammed, with the at(A,handle_left) and at(B,handle_right) splits just reflecting that wedging happens while both agents stand at the handles), so the jammed case must be split into a jammed-and-wedged case with its own parameter and a jammed-only case that keeps clear_jam.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"clear_wedge\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"effects\": [], \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}, {\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"same\", \"effects\": []}], \"outcome_label\": \"freed\", \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_wedge\"}, \"then\": \"freed\", \"else\": \"same\"}}}, {\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam\"}, \"then\": \"freed\", \"else\": \"same\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"same\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "thinking_chars": 12029,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 24.56,
+   "prompt_tokens": 5223,
+   "completion_tokens": 3787,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "966cfe056ec00d6a01280ad629d3a9fe05c4e80e11878d9ecef94f202230f316"
+  }
+ ],
+ "complete": true
+}

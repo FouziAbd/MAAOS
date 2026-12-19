@@ -1,0 +1,3798 @@
+[
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 8,
+  "calls": [
+   {
+    "request_sha256": "eaf77ebc1c33edd5dc1a718c8a84c92ce389453f1dc8c9ffa5df3ff785622d8b",
+    "kind": "repair_revise",
+    "sample": 8,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.27,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 900a0202-752f-46a2-8035-6e267df9dd80)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.27,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 68546d96-8657-482a-83c3-9886443b72f2)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c6c74cb1-7236-471c-98be-d1310a54d611)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c6c74cb1-7236-471c-98be-d1310a54d611)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 9,
+  "calls": [
+   {
+    "request_sha256": "c6c92d21439f5afdb2222b2fb6dd1cce1d7d3d81897f0f93e1e7501a2b1c18eb",
+    "kind": "repair",
+    "sample": 9,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 34f143b4-0f27-4264-9dda-e78e6c1d7c97)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c532b6f8-39d7-4b08-9bda-bf3da24dacee)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.56,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e834953d-f7a3-401e-9456-793bcc6223fb)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e834953d-f7a3-401e-9456-793bcc6223fb)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 10,
+  "calls": [
+   {
+    "request_sha256": "f61080589086c84d1abe27eb40c488a05884bf33fafbf1982471ab0e07f7c869",
+    "kind": "repair",
+    "sample": 10,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6c3daf07-918d-431d-bed1-3e57aa4b06a5)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 18f9095f-c057-4d8c-b747-55f21750eaac)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.57,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8a0867cf-bced-49fb-9d0c-29b67dfbb6e2)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8a0867cf-bced-49fb-9d0c-29b67dfbb6e2)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 11,
+  "calls": [
+   {
+    "request_sha256": "50eb26aa49d05517e362cd14c7f488fb8d61aec784b7448a3ca486b316625b0f",
+    "kind": "repair",
+    "sample": 11,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2e1c34b6-7abf-47f4-a3c2-af876d85182b)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ed7d514d-c2ab-4490-bdd3-aebb85c1b26e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8e977646-3caa-4b87-a2b8-76bdedfad585)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8e977646-3caa-4b87-a2b8-76bdedfad585)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 12,
+  "calls": [
+   {
+    "request_sha256": "48924d5a91226646a4c4238569704ae79d947f52c1bf669413d8e9f3d5b8d170",
+    "kind": "repair",
+    "sample": 12,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.57,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a3061c09-7361-4981-b541-36776b0e0fad)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ba7c72db-fb21-40c2-8642-417e97abb11c)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d6b96af5-5bb7-47b0-8b1f-0d9f103b0356)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d6b96af5-5bb7-47b0-8b1f-0d9f103b0356)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 13,
+  "calls": [
+   {
+    "request_sha256": "710306217f8b5e5b784af743e219172c85f70771a00ec3fc6e5e462f50a707cd",
+    "kind": "repair",
+    "sample": 13,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 78ddfd8d-740e-45cd-8fe0-bd2d2928e142)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.57,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 7f5fd0f0-0b82-42cf-bc05-494e45755dec)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e7adaeec-8ee8-4d33-9c82-279977e0c48c)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e7adaeec-8ee8-4d33-9c82-279977e0c48c)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 14,
+  "calls": [
+   {
+    "request_sha256": "9cd3b49129b18d7a90e2a83d5b53840f3055c3f3418e877d8c54b4e3933a21d6",
+    "kind": "repair",
+    "sample": 14,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: cdb2fc02-affd-4e49-8c52-82ab780dcaf4)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e2bfd6b4-418f-4292-b82a-f84774e14d53)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0a671102-3c2e-475d-8d16-41ea9ff82913)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0a671102-3c2e-475d-8d16-41ea9ff82913)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 15,
+  "calls": [
+   {
+    "request_sha256": "c231b0db8375975558ad0282083385d8381443c0e0c084b3a0b08ef826bea3c0",
+    "kind": "repair",
+    "sample": 15,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 13b88676-28c8-4922-b9ec-d058b1070a6a)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f9ef4bc9-b1a5-410e-b6bb-c576fe336a12)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c7852c70-0ab0-4240-87db-2ad5586326fb)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c7852c70-0ab0-4240-87db-2ad5586326fb)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 16,
+  "calls": [
+   {
+    "request_sha256": "81fb9c51b08928cccdc7c1ddf5edc1de1372bd9473e2ee380ddfcd104e55d3ec",
+    "kind": "repair",
+    "sample": 16,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.22,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f1ae1061-0f9d-4bcf-9d54-e9c60c10335e)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1e809143-7fc1-4e0a-9388-857b981b225b)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 43ef109f-7e56-455e-a89c-b8b7e9fa4da0)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 43ef109f-7e56-455e-a89c-b8b7e9fa4da0)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 17,
+  "calls": [
+   {
+    "request_sha256": "ef9d1c6026ce2fdec2f2ed0dd6c605c68b61af9342060bf833790a33799353e1",
+    "kind": "repair",
+    "sample": 17,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 235de1d2-9f2c-435d-af9c-117c2e69d1e0)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.57,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 38d4c6dd-7d4d-447c-a4cf-b8012d973199)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: da5a99d4-f529-4dee-b271-d87156bd0e95)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: da5a99d4-f529-4dee-b271-d87156bd0e95)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 18,
+  "calls": [
+   {
+    "request_sha256": "cf03b51d36045755915adb1d4afa9909711118b5e65aff2d2e19acc75871eceb",
+    "kind": "repair",
+    "sample": 18,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.3,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 639f5032-9831-475b-8b71-5bafa3837893)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 01db8421-5273-499e-aed9-e13406e01eae)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3efcdc07-b749-4200-99e7-ed51d0ca1ba7)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3efcdc07-b749-4200-99e7-ed51d0ca1ba7)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 19,
+  "calls": [
+   {
+    "request_sha256": "1d353af907a6ea3f0d6c9cfeee95e27ac549d4eb3ca5d8c9958fb72d5403d1ca",
+    "kind": "repair",
+    "sample": 19,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0f7dcbcc-7237-459a-b72f-bef65aa44dd4)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: bc3c85d1-8ca5-4bb1-a540-92376bf03e0b)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0869e82a-2dc0-40ed-b012-fe8b9122bd2d)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0869e82a-2dc0-40ed-b012-fe8b9122bd2d)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "kimi-k3:cloud/public_log",
+  "sample": 20,
+  "calls": [
+   {
+    "request_sha256": "c189e78e91057ac9343cba74a64e0c3a748833b529e24f46f08210cc38037c4b",
+    "kind": "repair",
+    "sample": 20,
+    "model": "kimi-k3:cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 81962b43-e4db-4992-9236-a432cedc18eb)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 4b58191e-6b56-4099-8dba-5449bbef82c3)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a43578e1-99d9-4ebb-80af-2a2d7ed59951)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a43578e1-99d9-4ebb-80af-2a2d7ed59951)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 1,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 1,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.26,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 865afbfa-a321-40ea-9c16-8f8c76d5585c)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: fa5ea0f9-173c-44e8-a927-efc79aae223e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 556660b6-a84c-4253-a042-b8b7afe58747)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 556660b6-a84c-4253-a042-b8b7afe58747)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 2,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 2,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e2b2b58f-6462-439b-abf2-dd27714ea302)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d8df8e5a-2d73-4055-8728-4d7deda3c53a)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3484239d-6c2d-4bc6-9db6-0ea21f51eaa7)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3484239d-6c2d-4bc6-9db6-0ea21f51eaa7)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 3,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 3,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9d432480-76e7-439b-bb70-397651a4f24c)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: cae6c47c-7cb3-458f-89a9-96ebb4921cf2)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 820e23c7-5147-4fa6-ab89-8836b1ce78cc)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 820e23c7-5147-4fa6-ab89-8836b1ce78cc)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 4,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 4,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 611226eb-2f4a-4600-988f-43300a831ca1)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ee9d33cb-42f6-4662-b9cf-724cd0c67d21)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 23c13759-c1a7-4a9e-bc88-4f17d3c3d98a)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 23c13759-c1a7-4a9e-bc88-4f17d3c3d98a)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 5,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 5,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d3e50c2b-9b73-49ad-b46a-d48a174a9096)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0aa97dec-1284-4fe1-90fa-d51554465a55)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2eafe972-8135-4171-8dde-6327421fcf45)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2eafe972-8135-4171-8dde-6327421fcf45)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 6,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 6,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 322125ca-a66b-4969-80a1-5ca73c864fd2)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1535dffb-ee22-49e9-bec5-d7a36517cb9a)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b4c87069-8f30-4739-8300-a712d8ca81a5)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b4c87069-8f30-4739-8300-a712d8ca81a5)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 7,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 7,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b27f4cbe-751c-4cd7-a1e2-77fd78fe3879)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.58,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 28461ea6-f71c-4d50-80d5-219079df1cc0)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 4de4f6fd-2f65-4782-9b78-fda634e3b30e)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 4de4f6fd-2f65-4782-9b78-fda634e3b30e)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 8,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 8,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9b432c10-5f72-42d7-8552-6a23f432f923)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 41ac8771-28d6-4ed2-b90c-ce98ace451b7)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 928a2a7e-710d-4a8c-be37-b59a4722b97e)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 928a2a7e-710d-4a8c-be37-b59a4722b97e)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 9,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 9,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d45c56d8-510b-4040-bb00-ed469b191695)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 00db95da-5e2b-419c-a487-65d04dbe3516)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 10ebe5f6-a990-4729-8c95-39e667406b20)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 10ebe5f6-a990-4729-8c95-39e667406b20)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 10,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 10,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 87349e65-2cb1-4f41-bb20-e4005948004b)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e72b2e11-bf09-435c-9fb5-1f1ef7690a34)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6d2703d3-9fc6-403a-b15f-e307c5da78ec)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6d2703d3-9fc6-403a-b15f-e307c5da78ec)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 11,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 11,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 679f9504-4ed1-4334-8c3a-63390559d429)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9371dd25-f3f0-44e3-bbc1-532f90fd5b0e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9fe18f88-9fc5-4d06-9c3f-1bc57553f16f)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9fe18f88-9fc5-4d06-9c3f-1bc57553f16f)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 12,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 12,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9734fb83-1358-4a89-9df6-a4c25888cbad)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 683f8362-0145-4d24-88af-841824cb0426)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: fb662e4e-080c-42fd-8f45-22c5a0197bba)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: fb662e4e-080c-42fd-8f45-22c5a0197bba)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 13,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 13,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 2.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5ab8bbca-6422-4c88-a124-f1bde467fe4a)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.22,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c42ac649-7ad0-47c7-b2f0-3b4ec0f9badf)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.22,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a934d416-b270-4ec9-a913-32511d8c6c59)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a934d416-b270-4ec9-a913-32511d8c6c59)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 14,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 14,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: bcf997c5-6742-495e-8843-4d1c434567b9)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8d9a5a8e-1835-4cb9-9136-66989f2585f6)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 81d9397d-0e59-4500-b1ad-f6b043d60661)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 81d9397d-0e59-4500-b1ad-f6b043d60661)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 15,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 15,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0deb6d22-fde1-44c8-ad47-b888fd4f4dad)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0afadf1c-f826-4265-a16c-7d6694d35bfe)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a6896e3d-9176-4bbc-b6a4-df3966f0d8bf)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a6896e3d-9176-4bbc-b6a4-df3966f0d8bf)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 16,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 16,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b484c36b-ef4d-4097-8ee9-28482b33291e)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 7d79365b-8758-45c1-ae91-3986972e1189)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d7b51e71-fea3-4ec1-84e6-50bee4c79846)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d7b51e71-fea3-4ec1-84e6-50bee4c79846)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 17,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 17,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 77fc3e17-c831-4ca4-9220-ff572ab1c328)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 027660bf-4491-4fec-a644-e47a0cffa4b0)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 53d93340-12c8-4ebf-a3c9-2f7c93adb3ec)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 53d93340-12c8-4ebf-a3c9-2f7c93adb3ec)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 18,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 18,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ce7c80e4-9209-498d-988a-cd2796a28aba)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 99aef9aa-cc29-4a46-ae95-5b38ea0bb662)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ed39a042-77b6-46b1-a4e8-2ed93a8dbb39)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ed39a042-77b6-46b1-a4e8-2ed93a8dbb39)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 19,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 19,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3912edc6-6107-419b-b6aa-36ae7a093318)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5b3d86a2-d6c9-403d-a41c-ab6d9f962555)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1d53e49e-65ab-4775-a76e-ca46365da655)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1d53e49e-65ab-4775-a76e-ca46365da655)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/typed",
+  "sample": 20,
+  "calls": [
+   {
+    "request_sha256": "e5a43917b6a27416bfd8c5eac833b4579373c62e2c2606dec76f43982bbee293",
+    "kind": "repair",
+    "sample": 20,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3cdc6e17-4eca-45c7-adfd-3a6cc4815966)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 59876d00-1a56-4435-a175-9b37535fc6e5)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5b93f865-c048-42f6-ae24-78a786571cdf)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5b93f865-c048-42f6-ae24-78a786571cdf)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 1,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 1,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2dd856df-33f5-46df-8919-b7a63a0f7279)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 03fe5793-2c20-4077-b75f-01191db0b2c8)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d19ae059-38fc-4f8b-be29-5603087d4ce3)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d19ae059-38fc-4f8b-be29-5603087d4ce3)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 2,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 2,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2b5cc966-e4eb-4004-b05a-4c7b75b175f2)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2f62e5c6-2dbd-4d11-8cf4-ac22da86f42b)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 98660107-00ea-4e0c-841f-63a745209d87)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 98660107-00ea-4e0c-841f-63a745209d87)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 3,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 3,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 14dfff28-0b97-4d5c-8084-3f50920925bc)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f5077674-5034-4d58-aa68-e3a6f2e0d9d4)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f50e0b2d-9ac7-4c5b-a890-378b92fa61af)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f50e0b2d-9ac7-4c5b-a890-378b92fa61af)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 4,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 4,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b966246b-b3f9-4cda-b47a-c21477bf3c45)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 90c5d180-1edb-46b5-84bf-d7d28e29bd5d)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: da45c39f-c683-40c9-a2f9-52d58f75d236)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: da45c39f-c683-40c9-a2f9-52d58f75d236)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 5,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 5,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1b014b1d-3708-4e0c-b0d4-7946de695135)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 4beafca4-f2c3-4847-aee5-10e545034e12)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0abe69cf-0454-461c-9732-8c76ead4f6a8)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0abe69cf-0454-461c-9732-8c76ead4f6a8)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 6,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 6,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 264877d0-ff37-4b02-a160-547275d1320d)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 34ae63cd-e011-4eff-a863-3fc8a45f89cc)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 58adb69b-e8ca-4f16-9f12-8e9d68c50fe1)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 58adb69b-e8ca-4f16-9f12-8e9d68c50fe1)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 7,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 7,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5d0210a1-a107-4f5e-8f07-c238cea59c52)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: bfddc1d1-7a4d-44ab-b54d-bfe0ecb84fd5)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 7b41307a-5a1d-417e-8ab7-971bde78cf79)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 7b41307a-5a1d-417e-8ab7-971bde78cf79)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 8,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 8,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 48e3116e-3c8b-4598-ae12-e7c513d454d1)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8391a1be-4adf-4b3d-ac5d-0ac408118ee4)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6abc3ab6-7de7-49db-b582-4d85da126bae)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6abc3ab6-7de7-49db-b582-4d85da126bae)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 9,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 9,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ce1ff483-8f18-44d1-be48-886afd887aca)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 470455ce-14ff-480b-b0aa-b06b30d643b9)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 19e74089-5ac5-4572-bddb-2f9a6ea7e294)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 19e74089-5ac5-4572-bddb-2f9a6ea7e294)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 10,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 10,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 752c9ae9-8bf5-4d07-bcf3-a84db33b016d)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 05281a7d-2d0e-419b-adf1-30ed70037c36)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 392774d5-1c59-4e3c-b667-69de21a9d4bd)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 392774d5-1c59-4e3c-b667-69de21a9d4bd)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 11,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 11,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 348425ce-e8e3-4415-888b-7d8bf4117bcd)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b666e5b3-c073-4f67-b845-d415eec62f0e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6ef96f9d-8ab1-49a2-8725-f3a37897a9be)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6ef96f9d-8ab1-49a2-8725-f3a37897a9be)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 12,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 12,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a7766ece-934d-4d2b-a259-f9ba52a32b6d)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c354ff12-8c54-4ef4-b6be-42a4ac0c2b0b)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 35a2939a-074f-4509-b45a-fa7df7475305)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 35a2939a-074f-4509-b45a-fa7df7475305)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 13,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 13,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3b90f12e-1f97-4540-9a09-b61a6d5d813e)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a4eb802f-b448-403e-920f-ab3ed69e2069)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1fd2e074-8c82-4cf5-ae3c-06da4b7cab63)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1fd2e074-8c82-4cf5-ae3c-06da4b7cab63)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 14,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 14,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 708b8b33-1bb2-4ae9-afa5-4563ec3c1d45)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9aff647d-78e0-4cee-8264-5858b35eb3f8)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a9df3cfd-3b7e-493b-ad12-23341a91fd81)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a9df3cfd-3b7e-493b-ad12-23341a91fd81)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 15,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 15,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c66f0a43-fe30-4e11-98b1-f7173020932c)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 429f5bb2-d64d-4491-9524-3d405a9d408e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: fc2c609a-d233-4081-ae58-187d5c078e78)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: fc2c609a-d233-4081-ae58-187d5c078e78)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 16,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 16,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 96255050-8002-411f-b2dd-c94c2e625bcb)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 7ca53cd7-6188-4b06-9a27-0ccb1d42b63e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ffe325cb-02f7-4892-ae34-945c2f4af6aa)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ffe325cb-02f7-4892-ae34-945c2f4af6aa)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 17,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 17,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b8f43a9b-cb34-4aaa-954b-40dfe51a7348)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.17,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6806501d-1d10-4dcf-b4e2-d7368344be9c)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 49da14d9-98b6-411f-a841-35546ff2941b)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 49da14d9-98b6-411f-a841-35546ff2941b)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 18,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 18,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: cb3a40ba-606f-4036-9901-c5ee9c7fad1e)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 60b4559f-7ef8-4c5a-9108-942dce3c6d37)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8575e3f6-2a42-4c90-a4fb-10595dabee71)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8575e3f6-2a42-4c90-a4fb-10595dabee71)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 19,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 19,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: bd4d7886-f938-4f18-80a7-e8380773bdd7)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 834d5696-988b-4bc2-9796-9f69ef2d91f0)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 72e50ad4-08f4-46a6-aadd-aa9575647d5c)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 72e50ad4-08f4-46a6-aadd-aa9575647d5c)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/prose",
+  "sample": 20,
+  "calls": [
+   {
+    "request_sha256": "d2ea0f73f0bbd990cddefc4ae6d4d8370507ebddacc4991bffe5c4d0a9853eb6",
+    "kind": "repair",
+    "sample": 20,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 49a6faad-4467-4c83-9ef0-a03676adfc7c)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.18,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e10acd9c-4602-4db2-9fd1-66898083bc57)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: aa588b3c-e38e-4bbb-acb7-f62fce73e2da)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: aa588b3c-e38e-4bbb-acb7-f62fce73e2da)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 1,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 1,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9941fcc6-044c-446a-8a11-6179c7901c2a)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ae58a3b2-c627-4ec0-9957-5342af42d739)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8446a2b7-49b3-471c-9716-60b95d9d7364)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8446a2b7-49b3-471c-9716-60b95d9d7364)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 2,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 2,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 45f8332a-5001-43e4-a083-45f099846832)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1b9ce543-fe5d-4dc6-a83c-2e8c6d3c41b9)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c329f847-adaa-4301-89a7-994420397227)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c329f847-adaa-4301-89a7-994420397227)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 3,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 3,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ad4a5e8d-4510-4a4f-ba91-edd732f725ed)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 8a301b95-abb0-4a40-8c71-bd5cee328a53)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 00e5cc61-fe05-4f00-9f2d-0e2e773ca8f5)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 00e5cc61-fe05-4f00-9f2d-0e2e773ca8f5)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 4,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 4,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ab570aba-479e-47da-8a11-0706c1ef86c4)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0ee956fd-48a7-4099-a12b-ffd16e18c861)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 4f10787a-76fd-431d-9669-1a02cfdd8da5)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 4f10787a-76fd-431d-9669-1a02cfdd8da5)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 5,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 5,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 974c0488-064f-48fb-8d53-1fcc95ad2135)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: bcd8883a-914e-4119-9728-565fdb8e7dfb)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 856c9b41-6599-46a2-bb46-569838b3ffce)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 856c9b41-6599-46a2-bb46-569838b3ffce)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 6,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 6,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0398bf4f-86b1-4dd4-a3d8-eebd65b26577)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5b414ae4-259b-4ce7-b9bb-73dcdd475b8c)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 12c7d712-1d3f-4d92-bbea-76667b969735)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 12c7d712-1d3f-4d92-bbea-76667b969735)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 7,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 7,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c4a66cd4-ffd0-4903-a31c-8d5369797df4)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 554f6958-60aa-4f3c-9a9e-fad2c4e7f9cd)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1ab7eb59-879c-4ba1-86fc-66767f90fbfd)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1ab7eb59-879c-4ba1-86fc-66767f90fbfd)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 8,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 8,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 230bf6f6-f811-4a51-ac49-fe8579db2aff)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9adcda63-1308-4afe-b100-3f45abfb6ef6)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5466879c-ccbe-45ad-895c-a8ae10556167)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 5466879c-ccbe-45ad-895c-a8ae10556167)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 9,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 9,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: dae79424-d1d8-4d46-b5fc-c6df2abb0211)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 88ada4ee-f38a-48dd-9faa-d9b9a3ff195b)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: db03c624-fe4c-4daf-ba20-505507253a8e)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: db03c624-fe4c-4daf-ba20-505507253a8e)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 10,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 10,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 24f43fae-8aef-4dcc-91d4-9881027f6bef)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b94f4a41-f34c-48d0-a95c-1d2b82c3815f)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f2ed76c9-da93-4e7b-8f19-56fdf9ea298f)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: f2ed76c9-da93-4e7b-8f19-56fdf9ea298f)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 11,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 11,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 38738f00-4521-4436-82ad-66535dd685b5)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.21,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d25003d9-492f-4a42-8971-30dd08946809)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c52ead80-cfde-42b7-929a-5bfa7d1ce356)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c52ead80-cfde-42b7-929a-5bfa7d1ce356)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 12,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 12,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: dc30af8b-f67f-4942-bdc7-f219c607f371)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 19a7ff73-a152-4e36-b438-9aa9adc57448)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a5b22d69-1a9c-4f42-b5d3-9d71725e06f4)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a5b22d69-1a9c-4f42-b5d3-9d71725e06f4)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 13,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 13,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 34441d04-5898-4a76-8f4a-521541625ab0)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 44ae792a-9293-44e3-8e14-ac5e2065e20e)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a96e58a4-7f4e-461b-878d-ae25efcd787e)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: a96e58a4-7f4e-461b-878d-ae25efcd787e)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 14,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 14,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: b590e74b-7665-4779-84ac-a9e3f288e32f)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: d97517b0-fce3-4871-9849-ae6dda83d223)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 173c1f28-842e-4348-9630-bb4eeefbc2c8)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 173c1f28-842e-4348-9630-bb4eeefbc2c8)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 15,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 15,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 383e41d5-b6d2-43cd-9588-00fbab7e1003)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 20feefab-3d30-46a7-a737-812e5161d7f5)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c7767424-834c-48d7-bc67-32bf5f467ca2)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c7767424-834c-48d7-bc67-32bf5f467ca2)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 16,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 16,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 3bb43078-b6dd-4e9e-bb26-2cdc9812f63a)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1fa85286-eeff-43b9-adf8-96d5878eefb7)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1e0ded20-4813-49b1-ab11-aa5b132eb2f3)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 1e0ded20-4813-49b1-ab11-aa5b132eb2f3)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 17,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 17,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 77682259-bce1-4ace-b649-462c2d50db32)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 38b40de1-12bb-48f0-966e-84366ce1e701)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ece26aa7-c22b-4601-80e4-d5fc111d577a)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: ece26aa7-c22b-4601-80e4-d5fc111d577a)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 18,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 18,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 0ff17471-d5a9-4a03-8f31-730643ae98ab)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: c566d05a-22f7-4ce9-97c1-c215d90c2936)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 22ca881d-1735-4e7a-b200-e027da17fe73)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 22ca881d-1735-4e7a-b200-e027da17fe73)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 19,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 19,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.23,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: e43bb6d1-d799-4756-8263-9f8ddc62dc31)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9bf84b7d-ecc6-4dd7-ad90-a9aae7c5ecde)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9442ac91-9f2a-42b6-a610-1ed68c79e8ec)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 9442ac91-9f2a-42b6-a610-1ed68c79e8ec)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ },
+ {
+  "row": "control/public_log",
+  "sample": 20,
+  "calls": [
+   {
+    "request_sha256": "3b9b6eb8fec8065e8773772ce3584d7114663fbebbdc2401e516ca519867adfc",
+    "kind": "repair",
+    "sample": 20,
+    "model": "gemma4:31b-cloud",
+    "options": {
+     "temperature": 0.7,
+     "max_tokens": 32768,
+     "num_ctx": 65536,
+     "cache": false,
+     "num_retries": 0,
+     "transport_retries": 2,
+     "seed": "the sample number",
+     "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+     "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+    },
+    "problems": null,
+    "attempts": [
+     {
+      "attempt": 0,
+      "seconds": 0.2,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 6c355a9d-1f79-4525-b01b-1f713721977b)\"}\n"
+     },
+     {
+      "attempt": 1,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 2689a688-2b27-4e7c-bf0c-0a5e9a6c2bb8)\"}\n"
+     },
+     {
+      "attempt": 2,
+      "seconds": 0.19,
+      "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 867de1f2-afa1-4601-9633-972c9721bf7b)\"}\n"
+     }
+    ],
+    "raw_completion": null,
+    "answer": null,
+    "thinking_chars": null,
+    "finish_reason": null,
+    "cut": null,
+    "seconds": null,
+    "prompt_tokens": null,
+    "completion_tokens": null,
+    "parse_error": null,
+    "error": "APIConnectionError: litellm.APIConnectionError: Ollama_chatException - {\"error\":\"you (<account name removed>) have reached your monthly usage limit, upgrade for higher limits: https://ollama.com/upgrade or add usage credits: https://ollama.com/settings (ref: 867de1f2-afa1-4601-9633-972c9721bf7b)\"}\n",
+    "messages_sha256": null
+   }
+  ]
+ }
+]
