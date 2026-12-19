@@ -305,12 +305,27 @@ the offline replay).
   the one problem of the round, as in T9. What remains is
   renamed **DEBT-T10-TWO-CHECKERS**: the IR rules exist twice. Cleanup: unify at the next
   change of the IR rules in `shared/skill_ir.py`.
+- **DEBT-T10-WEAK-PRECONDITION** (added 2026-12-19, from the test run): the acceptance step
+  cannot see a patch that removes or weakens a precondition, because exploration data hold
+  only applicable calls. Cleanup, for the owner to choose before any further repair run:
+  refuse a patch that drops a precondition without a counterexample for it; or add refused
+  calls to the exploration data; or refuse a model that allows a call the domain's twin
+  refuses; or make the task-level alarm part of "repaired".
+- **DEBT-T10-V2-TESTS** (added 2026-12-19, from the independent review of prompt v2 after the
+  run): the v2 path of the loop is tested through the stored answers only; five of eleven
+  mutants pass the T10 test modules (running record, debt list). Cleanup: tests for these
+  before any further run of the repair harness.
+- **DEBT-T10-RESULT-KEY-ORDER** (added 2026-12-19): one block of `repair_curves.json` is
+  written in the replay's key order, not sorted. Cleanup: sort it at the next change of
+  `tests/t10_curves.py`, with a regeneration of the file.
 
 ## Code impact
 
 - New: `pomdp/repair.py`; `tests/t10_repair.py`, `tests/t10_curves.py`; `tests/test_t10_*.py`;
   `docs/thesis/results/t10/`.
-- Changed: `pomdp/__init__.py` (exports); `tests/t9_live.py` (additive); `.claude/rules/v1-scope.md`, `CLAUDE.md` (the repair core);
+- Changed: `pomdp/__init__.py` (exports); `pomdp/fit.py` (the fitter's check of one
+  transition is public as `SampleChecker`, so that the repair core counts with the same code;
+  the output of `fit_parameters` is unchanged; line added 2026-12-19); `tests/t9_live.py` (additive); `.claude/rules/v1-scope.md`, `CLAUDE.md` (the repair core);
   `docs/thesis/THESIS_IMPLEMENTATION.md`; `docs/refactor/REFACTOR_STATUS.md` (pin).
 - Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the domain
   packages, `julia/`, `pomdp/generation.py`, the T5-T9 tests, artifacts and result files.
@@ -432,14 +447,15 @@ table.
   corridor rule, which the start model has wrong and which
   the gated model does not repair in the remaining rounds. This is the limit T9 measured for
   this model (ADR T9, Amendment 2), not a matter of the repair wording.
-- The public-log arm repairs sample 3 with v2 (9 of 10). One sample in 10 is within what two
-  runs of a sampled LLM differ by.
+- The public-log arm repairs sample 3 with v2 (9 of 10). One sample in 10 is read as no
+  difference (a judgement; the spread between two runs was not measured).
 - **The arms still do not differ on the development domain.** The warning of Amendment 1 for
   gate item 4 stands.
 - **Decision: v2 is the prompt of the test run.** The second allowed change is not used:
   nothing in `t10dev2` points to a wording that would repair the corridor rule, and that rule
   is fully described in the test description too.
-- Calls: 2.1 to 2.6 per sample and arm on the development domain. The test domain needs at
+- Calls: 2.3 to 2.6 per sample and arm with v2 on the development domain (corrected
+  2026-12-19 by the number audit; the text said 2.1 to 2.6). The test domain needs at
   least three committed rounds per sample, so the test run will need more than the plan's 600
   calls; the owner decides the budget before the run is prepared.
 
@@ -490,7 +506,8 @@ table.
   account's monthly usage limit was reached. Complete: the start rows of both models, the
   three arms of the gated model, and the typed and prose arms of `kimi-k3:cloud`. Not
   complete: `kimi-k3:cloud/public_log` (samples 1-7 final, sample 8 stored without its last
-  rounds, samples 9-20 not asked) and the three control rows (no answer). The raw replies were
+  rounds, samples 9-20 asked and not answered: corrected 2026-12-19 by the number audit, the
+  text said "not asked") and the three control rows (no answer). The raw replies were
   committed before the replay (`74d1fd6`); the account name in the provider's message was
   replaced by a placeholder, because the repository is public.
 - **What was known when this was decided.** The stored replies had been replayed and the grid
@@ -517,4 +534,96 @@ table.
 
 ## Evidence
 
-Added after the runs.
+Added 2026-12-19, after the runs. The tables, the commands and every number are in the running
+record, section "Phase T10 — done 2026-12-19". `python -B -m tests.t10_repair --summary
+t10test1` and `python -B -m tests.t10_curves --report` print them from the committed files.
+
+**Gate G2 is not passed on the gated model `gemma4:31b-cloud`.** Items 1 to 4 and 7 to 9
+pass; items 5 and 6 are missed; the run is incomplete in one reported row (Amendment 5).
+
+| Item | Result on the gated model |
+|---|---|
+| 2 | 18 of 20 start models usable; the pool rejects all 18; lower bound of `F − U` at N = 100: +0.573. Pass |
+| 3 | 14 of 20 repaired with typed evidence. Pass |
+| 4 | typed 14, public log 0, paired; exact one-sided sign test p = 1/16384. Pass |
+| 5 | lower bound of `R_typed − F` at N = 100: −0.156 (threshold −0.05). **Missed.** Lower bound of `R_typed − U`: +0.421 (threshold +0.30) |
+| 6 | windows of 50: flagged 88.8% of the start models' windows (threshold 80%); 12.1% of the typed arm's repaired models' windows (threshold 10%). **Missed on the false alarms** |
+| 7 | 1,820 distinct policies of repaired models, all audited, 0 faults. Pass |
+
+### What the run showed that the decisions did not foresee
+
+- **Held-out data cannot reject a patch that weakens a precondition.** In the typed arm of
+  sample 4 the first patch replaced `CooperateOpen` and left out the precondition that the
+  partner stands at the other handle. The commit rule of decision 6 accepted it: unexplained
+  transitions on the held-out streams fell from 1,475 to 720 and the log-likelihood rose. The
+  exploration data hold 15,518 joint pulls in the pool, and in every one both agents are in
+  place, because the exploration draws from the calls the twin validates (`tests/t8_data.py`,
+  `RandomPlanner`). A model that
+  allows the call in more states explains the same data. The final model of that sample
+  explains all 10,000 pool episodes, has no flagged pair, counts as repaired, and its policy
+  never reaches the goal in the real task (mean return −0.78 at N = 100 over the 20 streams;
+  no goal in the 40,000 evaluation episodes, every one ends at the step budget).
+- **How that model fails in the task** (traced by the reviewer on 60 episodes: streams 0, 7
+  and 13, seeds 0-19, the policy wrapped to record its choice). The policy sends one agent to
+  the left handle and then asks for the joint pull with the partner still in the hall.
+  `PomdpServices.plan` offers the planner only the calls that the domain's twin validates;
+  that pull is not offered, the planner takes the best offered action (`Inspect`), the state
+  does not change, and the next step is the same (2,766 of the 3,000 traced steps). No pull is
+  executed, so there is no discrepancy and no fault. The return alarm is the only channel that
+  shows it. The trace is a scratch run on the regeneration's work directory; this model's
+  policies are not committed.
+- **That one model accounts for both missed items.** Without it the 13 other repaired models
+  of the typed arm give `R_typed − F` = −0.001 [−0.004, −0.000] and are flagged in 5.3% of
+  their windows. This is a sensitivity reading by the reviewer's own code, not a gate number:
+  the thresholds and the definitions stand, and the items are missed.
+- **The alarm did what it is for on that model**: all 800 of its windows of 50 are flagged.
+  Decision 7 counts every flag on a repaired model as a false alarm, so a model that the data
+  check passes and the task exposes makes item 6 worse. "Repaired" in decision 6 means
+  "explains the exploration data", not "good for the task".
+- **Typed records and the same records as prose repair about equally often** (14 and 15 of
+  20 on the gated model; 20 and 20 on the stronger model; 20 and 20 from the fixed wrong
+  model; no test of a difference was planned).
+  The public log repairs none (0 of 18, 0 of the 7 finished samples of the stronger model, 0
+  of 20 from the fixed wrong model). What helps is the content of the evidence, taken from
+  true states, not its typed form. Gate item 4 measures the contrast with the public log only.
+
+### Found by the independent review of prompt v2, after the run (2026-12-19)
+
+The commit of prompt v2 (`d8baf6d`) was read by the independent reviewer only after the test
+run. No blocking finding: v1 is byte-identical and `t10dev1` replays; rule R4 in the code
+equals Amendment 1 word for word; the commit rule, the evidence and "repaired" are untouched;
+every stored request of `t10test1` carries the v2 instructions. Three things belong in the
+record:
+
+- **Decision 7 was narrowed in place by that commit, without an amendment**: "the flagged
+  share of the windows of repaired models" became "of the typed arm's repaired models". The
+  change predates every T10 evaluation and the preparation of the test run, Amendment 2
+  repeats it, and the harness computed the typed arm before and after. The gate table of the
+  running record still says "the repaired models". The stored file gives 12.1% for the typed
+  arm (1,356 of 11,200; missed) and 8.8% for the typed and prose arms together (2,040 of
+  23,200; the public log has no repaired model). The verdict above follows the text as it
+  stood when the run was prepared; the owner confirms the reading. Item 5 names the typed arm
+  in the plan and is not affected.
+- **The v2 history text differs from v1 in more places than Amendment 1 names**
+  (`pomdp/repair.py`, `history_text_v2`): an invalid round reads "INVALID, not applied", an
+  empty round "no change proposed", a changed prior is listed as "the hidden prior". "Nothing
+  else changes" in Amendment 1 does not hold for these words. They are the same in every arm,
+  were fixed before `t10dev2` and are pinned by the manifest's fixture; the last two first met
+  the LLM in the test run.
+- **The patch of sample 4**: its evidence was of the kind "no outcome" for `ClearJam` and
+  `CooperateOpen`; the answer wrote the skill's preconditions again with one of the two
+  literals. The operation text says that `replace_skill` replaces the whole body; no sentence
+  of either prompt version says to keep preconditions, and v2's rule R4 no longer has v1's
+  "Change only what the evidence calls for." Why the literal was left out is not known (the
+  thinking text is not stored). Of the 109 repaired models of the run, 5 lack a precondition
+  their start model had; four of them return 1.343 at N = 100 like their siblings (three
+  rewrote the movement rule, one lost `handle(place)` in `ClearJam`), the fifth is this one.
+
+### Limits added by the run
+
+- The test run was stopped once by the provider's usage limit and resumed for the control rows
+  after the gated numbers were known (Amendment 5). `kimi-k3:cloud/public_log` has 7 final
+  samples of 20.
+- `repair_curves.json` regenerates byte for byte through `--regenerate` (two independent
+  regenerations). A rebuild of the document from the committed parts is equal as data, and
+  equal byte for byte except the key order of the block `repair/<start>/typed_minus_public_log`.
