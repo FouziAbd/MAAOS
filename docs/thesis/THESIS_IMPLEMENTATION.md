@@ -221,7 +221,7 @@ CoopGrid-Jam-PO.
 | T7 | 6-8 (first slice) | ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`: a second, harder door domain beside the first. Seeded wrapper `functional_layer/custom_env/cooperative_grid/grid_env_wedge.py`; `domains/cooperative_grid_wedge_po/` (pull on a jammed door wedges it; shake gives no reading; `Inspect` reads only from the hall); numbers chosen from a fixed grid by a rule fixed in advance (`tests/t7_design.py`); committed true and untrained tables and policies; paired baselines `tests/t7_evaluation.py` | G-D | **done 2026-12-14; G-D passed** |
 | T8 | 6-8 (second slice) | ADR `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter `pomdp/fit.py` (counts from true states, posterior mean), the sparse-count tabular baseline `pomdp/tabular.py`, the policy audit `pomdp/simulate.py`, the tables guard, the batch solve `julia/solve_many.jl` with alpha pruning off; learning curves on CoopGrid-Wedge-PO for uniform exploration (stage A) and on-policy collection (stage B); the blind scripted baseline | G-F | **done 2026-12-16; G-F passed** (stage A, 2026-12-15). Stage B (reported, not gated): the greedy on-policy fit never inspects and levels off 0.098 below the true model |
 | T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
-| T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness | G2 | **done 2026-12-19; G2 not passed on gemma4:31b: items 5 and 6 missed through one accepted patch that removed a precondition; typed evidence repairs 14 of 20, the public log 0** |
+| T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -469,13 +469,18 @@ one phase more than the weeks 6-8 row of the plan; it comes out of the buffer we
   counterexample; or add refused calls to the exploration data; or refuse a model that allows
   a call the domain's twin refuses (the runtime never offers such a call, so the policy that
   wants it stalls); or make the alarm on task returns part of "repaired".
+  Status 2026-12-19, after the second test run: the first option is built (the precondition
+  guard, ADR T10 Amendment 6); it is shown on the first run's stored answers and by unit
+  tests, and no refusal of a typed patch was observed live. Still open: a start model that
+  already lacks a precondition. Closing the debt is the owner's call.
 - DEBT-T10-V2-TESTS (2026-12-19, from the independent review of prompt v2 after the run): the
   v2 path of the repair loop is tested through the stored answers only. Five of the
   reviewer's eleven mutants pass the four T10 test modules: the replay check also ignoring the
   prompt version and the round limit; the live path checking the manifest with the replay's
   exceptions; the history not naming a changed prior; an empty round worded as an invalid one;
   the history not naming a removed parameter. Cleanup: tests for these before any further run
-  of the repair harness.
+  of the repair harness. **Closed 2026-12-19, before the second test run**: a test at the
+  loop for each of the five.
 - DEBT-T10-RESULT-KEY-ORDER (2026-12-19): one block of `repair_curves.json` is written in the
   replay's key order, so a rebuild from the committed parts is equal as data and not byte for
   byte in that block; `--regenerate` is byte-identical. Cleanup: sort the block at the next
@@ -2559,3 +2564,274 @@ list); T8's debts unchanged.
   same content works as well as the typed form.
 
 **Next after T10:** not started. It gets its own plan and needs the owner's go.
+
+## Phase T10, second test run — done 2026-12-19 (branch `thesis/t10-repair`)
+
+After the summary of the first test run the owner asked for a better result and approved a
+second run with a rule for preconditions (section "Owner decision (2026-12-19, after the
+summary of the first test run)"; ADR T10, Amendment 6, committed before the code and before
+any call). This section reports that run. The first run's section above is not changed and its
+verdict stands.
+
+**Gate G2 on the second run `t10test2`: passed, items 1 to 9.** Gate G2 on the first run
+`t10test1`: not passed (items 5 and 6). Both verdicts are reported; the runs are not pooled.
+The new rule refused no answer of the typed arm in the second run, so that arm's result is
+what the first run's protocol gives on these samples (details below).
+
+### What was added
+
+- **The precondition guard** (`pomdp/repair.py`, `precondition_guard`; protocol version `v3`).
+  A patch that removes a precondition literal is refused unless the data hold a recorded call
+  of that skill made while the literal did not hold. A refusal is a problem like any other:
+  one revise in the round, then `invalid`. The instructions, the history text and the round
+  limit are those of prompt v2, byte for byte. `v1` and `v2` are untouched: `t10dev1`,
+  `t10dev2` and `t10test1` replay to their committed summaries.
+- **The plan `t10test2`** (`tests/t10_repair.py`): the gated model only, samples 21 to 40, a
+  start row and the three arms, a budget of 400 requests for the whole run, failed requests
+  included. `--guard-reading RUN` reads a stored run under the guard without a call.
+- **The evaluation harness** (`tests/t10_curves.py`) handles a run with one start, and writes
+  for `v3` runs the share of item 6 over the repaired models of every arm as a reported
+  number. The first run's result file is unchanged (same sha256).
+- **Tests**: the suite pin moved 1689 → 1730 (the guard on small data both ways, the loop
+  under `v3` and unchanged under `v2`, the five mutants of DEBT-T10-V2-TESTS at the loop, the
+  budget across a resume, the every-arm share) and 1730 → 1763 (the stored results of
+  `t10test2`, `tests/test_t10_results2.py`, 33 tests of which 3 are opt-in; the first run's
+  31 result tests keep their names and their state block).
+- The independent reviewer read the guard, the loop and the plan before the run was prepared
+  (no blocking finding; four points fixed before the run; ADR T10, Amendment 6, "Before the
+  run"), and the result tests of the second run after it: no blocking finding. One gap was
+  fixed (a stored guard line could be removed without a default test failing: the lines are
+  now pinned by the default suite and recomputed by an opt-in test), and six smaller points.
+
+### Before the run
+
+- **Development check, offline: no change.** The guard gives no problem to any of the 64
+  checked answers of `t10dev2`, and `t10dev2` replayed under `v3` equals its stored summary
+  byte for byte. No development call was made.
+- **The first run read under the guard, offline** (reported, not a result). The guard gives a
+  problem to 36 of the 589 checked answers of `t10test1`. One is the patch behind the first
+  run's missed items (typed arm, sample 4, round 1). One more was committed in a sample that
+  ended repaired and performs normally (`control/prose`, sample 2: `ClearJam` loses
+  `handle(place)`). The other 34 were rolled back already, 33 of them in the two public-log
+  arms. The rewrites of the movement rule are not refused: the data hold calls made while the
+  removed literal did not hold. The reading does not say what the LLM would have answered
+  after a refusal.
+
+### The run
+
+`t10test2`, CoopGrid-Wedge-PO, `gemma4:31b-cloud`, samples 21 to 40, prepared and committed
+before its first call (manifest sha256 `0425b1a094e8`). 363 requests, 363 answers, no failure;
+budget 400. The raw replies were committed before the replay, the replay summary before the
+evaluation.
+
+| Row | Samples | Usable start models | Repaired | Equal to the hand-written structure | Rounds | Calls |
+|---|---|---|---|---|---|---|
+| gemma4:31b, start (gated) | 20 | 20 usable | 0 as written | - | - | 20 |
+| gemma4:31b, typed | 20 | 20 | **18** | 7 | 68 | 75 |
+| gemma4:31b, prose | 20 | 20 | **19** | 5 | 66 | 70 |
+| gemma4:31b, public log | 20 | 20 | **0** | 0 | 120 | 198 |
+
+`python -B -m tests.t10_repair --summary t10test2` prints this table from the committed file.
+
+### Gate G2 on `t10test2`
+
+`python -B -m tests.t10_curves --report docs/thesis/results/t10/t10test2/repair_curves.json`
+prints the tables. The grid has 56 distinct documents × 20 streams × 7 N = 7,840 points and
+2,940 distinct fitted models, each solved once, audited, and evaluated on seeds 0-1999. Two
+independent regenerations ran side by side (solve 2,685 s and 2,695 s; peak resident memory
+of the Julia process 1.81 and 2.05 GiB) and gave the same bytes: `repair_curves.json` sha256
+`846feff429bc`, `alarm_windows.json` `0cfc2c3588f7`, 7 policies.
+
+| # | Item | Threshold | Forecast (Amendment 6) | Measured | Result |
+|---|---|---|---|---|---|
+| 1 | Pipeline exact and offline | equality | pass | three repairs of `t10test2` replay exactly in the default suite (one typed sample, and one prose and one public-log sample with a guard refusal) and the whole run byte for byte in the opt-in check; the compiled tables of three repaired models of the run (`s22-typed`, `s26-prose`, `s34-typed`) equal the reference evaluator row for row | pass |
+| 2 | The omission is real | at least 16 usable; at least 80% rejected; lower bound of `F − U` above +0.30 | 18; all; about +0.57 | 20 usable; 20 of 20 rejected; `F − U` = +0.588 [+0.569, +0.605] | pass |
+| 3 | Typed repair works | at least 10 of 20 | 12 to 16 | 18 | pass |
+| 4 | Typed beats the public log | difference at least 5; p < 0.05 | 12 to 16 against 0 to 2 | 18 against 0; p = 1/262144 | pass |
+| 5 | Performance restored at N = 100 | lower bound of `R_typed − F` above −0.05; of `R_typed − U` above +0.30 | about −0.01; about +0.43 | `R_typed − F` = −0.002 [−0.006, −0.000]; `R_typed − U` = +0.586 [+0.567, +0.602] | pass |
+| 6 | The alarm, windows of 50 at N = 100 | at least 80% for the start models; at most 10% for the typed arm's repaired models | 89% to 94%; 5% to 6% | 89.3% (14,288 of 16,000); 5.5% (792 of 14,400) | pass |
+| 7 | Sound | every policy of a repaired model passes the audit, 0 faults | pass | 1,820 distinct policies of repaired models (36 documents, 5,040 points), all audited, 0 faults | pass |
+| 8 | Reproducible offline | equality | pass | two regenerations, same bytes; the default suite refits a sample of points, rebuilds the document and replays the 7 committed policies | pass |
+| 9 | Nothing else moved | `/thesis-gates` | pass | every gate passes: the suite of 1,763 tests and its pin, ruff, mypy, both V1 demos byte-identical, `validate-domain` for the four domains, the frozen paths unchanged | pass |
+
+- Item 6 over the repaired models of every arm (reported): 5.6% (1,660 of 29,600). Both
+  readings of deviation 13 pass in this run.
+- Outside their forecast: the usable start models (20; forecast 18), the typed repairs (18;
+  forecast 12 to 16) and the lower bound of `R_typed − U` (+0.567; forecast about +0.43).
+- Item 7's 1,820 is recounted from this run's index. It equals the first run's count (there
+  29 documents, 4,060 points); both runs have 13 distinct fitted structures among their
+  repaired models, each fitted at 140 points.
+
+The typed arm at every N (95% interval over the 20 streams):
+
+| N | `U` | `F − U` | `R_typed − F` | `R_typed − U` | `R_typed − B` |
+|---|---|---|---|---|---|
+| 5 | +0.750 [+0.718, +0.799] | +0.214 [+0.120, +0.314] | −0.010 [−0.026, −0.001] | +0.204 [+0.116, +0.301] | +0.170 [+0.010, +0.370] |
+| 10 | +0.738 [+0.727, +0.749] | +0.404 [+0.300, +0.501] | −0.029 [−0.057, −0.008] | +0.375 [+0.275, +0.469] | +0.357 [+0.256, +0.465] |
+| 20 | +0.744 [+0.733, +0.753] | +0.428 [+0.332, +0.514] | −0.009 [−0.026, −0.000] | +0.418 [+0.326, +0.505] | +0.337 [+0.224, +0.457] |
+| 50 | +0.749 [+0.740, +0.756] | +0.551 [+0.493, +0.589] | −0.016 [−0.037, −0.000] | +0.536 [+0.470, +0.583] | +0.237 [+0.129, +0.340] |
+| 100 | +0.755 [+0.750, +0.759] | +0.588 [+0.569, +0.605] | −0.002 [−0.006, −0.000] | +0.586 [+0.567, +0.602] | +0.113 [+0.090, +0.132] |
+| 200 | +0.758 [+0.755, +0.760] | +0.608 [+0.606, +0.612] | −0.000 [−0.000, −0.000] | +0.608 [+0.606, +0.612] | +0.080 [+0.057, +0.102] |
+| 500 | +0.757 [+0.752, +0.760] | +0.610 [+0.607, +0.614] | −0.000 [−0.000, +0.000] | +0.610 [+0.607, +0.614] | +0.016 [+0.006, +0.027] |
+
+### What the second run shows, and what it does not
+
+- **The guard refused no typed answer.** 68 answers of the typed arm reached the guard. One
+  removed a precondition (sample 34: the negative precondition `at(agent, *)` of `Enter`) and
+  was allowed, because the data hold a call of `Enter` made while that literal was true. None
+  was refused (the default suite pins this count at 0). Replayed without the guard, under
+  `v2`, the 20 typed samples give the same rounds and verdicts from the stored answers (the
+  main session's check, repeated by the number audit). For the typed arm the second run is
+  therefore an independent sample of 20 under what is in effect the first run's protocol, in
+  which the first run's failure did not occur. It does not show the guard stopping a bad
+  typed patch.
+- **Over the two runs** the typed arm has 32 repaired models; one of them (first run,
+  sample 4) lost a precondition of the joint pull and fails in the task. In the second run
+  all 20 start models and all 37 repaired models keep both preconditions of the joint pull.
+  Inference, not a measurement: at one such model in 32 repairs, a run of 18 repairs holds
+  none in about 56% of cases, so the second run does not show that the failure is rare.
+- **Where the guard acted.** In the prose arm 3 answers removed a precondition: one was
+  allowed (sample 34, as above), two were refused; after one refusal the revised answer
+  passed the guard and was committed, after the other the revised answer failed another
+  check and the round was invalid. In the public-log arm 27 rounds hold a refusal. The public
+  log repairs none in this run, with the guard, and none in the first run, without it (0 of
+  18).
+- **Typed against prose**: 18 and 19 of 20 (first run 14 and 15). No test was planned for
+  this pair; the two arms differ in one sample (sample 21: the prose arm repairs it, the
+  typed arm leaves it with three flagged pairs); sample 35 is repaired in neither.
+  `R_prose − F` = −0.003 [−0.008, −0.000] at N = 100.
+- **Rounds.** Typed repairs took 3 rounds (16 samples) or 4 (2). Of the typed arm's 68
+  rounds, 60 committed a patch and 8 were rolled back; none was invalid.
+- **Returns of the repaired models at N = 100**: of the 18 typed models, 11 return 1.3431
+  (the value of the true-structure fit), one 1.3428 and six 1.3371. `R_typed − F` is inside
+  the gate's tolerance; its interval lies just below zero.
+- **The public-log arm** has no repaired model, so its curve is the tabular fallback at every
+  stream: `R_public_log − F` = −0.115 [−0.135, −0.092] at N = 100.
+- **The alarm**: flagged share of the start models' windows 58.0%, 70.3% and 89.3% at
+  windows of 10, 20 and 50; of the typed arm's repaired models 5.2%, 5.2% and 5.5%. Time to
+  the alarm (reported): 95.0% of the start models' runs ring, median 40 episodes, 90th
+  percentile 80; 5.3% of the typed arm's runs ring.
+- **One start model makes the planner fail** (sample 34): 140 failed audits, 228,741 faulted
+  evaluation episodes, 0 of 800 windows flagged; the other 19 start models are each flagged
+  in 752 of 800. The three totals equal those of sample 17 in the first run; the two start
+  models are different and their counts differ at four values of N (not traced further).
+  The typed and the prose repair of sample 34 are sound.
+
+### Limits of the second run
+
+- **It was made after the first run's result was known, and its rule comes from the test
+  domain.** It is reported as a second run beside the first, not in its place.
+- **The guard is not tested by the gated arm of this run** (no typed answer was refused).
+  What is shown for the guard: on the stored answers of the first run it refuses the bad
+  patch; it changes nothing on the development run; it refused answers in 29 rounds of the
+  other two arms. What the LLM answers after a refusal of a typed patch was not observed.
+- **The guard does not cover a start model that already lacks a precondition.** The case did
+  not occur in this run: none of the 20 start models lacks a precondition of the joint pull.
+  That such a start model would be accepted follows from the first run's finding (the
+  acceptance step cannot see the gap); it was not observed. Compared literal by literal with
+  the hand-written structure, 18 literals are absent from the start models of this run: the
+  negative precondition `at(*, place)` of `Goto` in 12, `at(agent, *)` of `Inspect` in 4,
+  `at(agent, goal)` of `Enter` in one, `handle(place)` of `ClearJam` in one. Read from the
+  literals and not evaluated: 6 of the 18 are written in another form that is not weaker
+  (the 4 of `Inspect`, one of `Goto`, the one of `Enter`); the other 12 leave the skill
+  weaker.
+- **The guard's text is given to every arm and is computed from true states**, so the
+  public-log arm receives one more privileged statement. It still repairs none.
+- One domain, one omitted mechanism, one gated model, 20 new samples, evidence from true
+  states of a controlled exploration phase (as in the first run). The stronger model and the
+  control model were not run again.
+- Two cases that the request count does not see (an answered record that does not match its
+  request; a start-model error that is not a transport failure) are stored in neither file.
+  Neither is visible in this run: it finished in one invocation without an error in its log
+  (the log is not committed), every stored answer is consumed by the replay, and no stored
+  record holds an error.
+
+### Deviations from what the owner approved for the second run, to confirm
+
+1. **Samples 21 to 40 with new start models**, not the first run's 18 start models: with
+   samples 1 to 20 the first request of every repair would repeat a stored request.
+2. **The development check was an offline replay**; no new development call was made.
+3. **Gate item 6 was read on the typed arm** (decision 7 as it stands), the every-arm share
+   beside it. Both pass here.
+4. **Budget 400 requests**; 363 used. Two requests outside the run checked that the provider
+   answers (not stored): the first, through the command-line client, did not return and was
+   stopped; the second, a direct request, answered.
+5. **The fixes after the independent review of the guard** (the budget count, two test
+   gaps, the wording of the literal) were read by the main session only; they do not touch
+   the guard, the loop or the plan.
+6. **Process**: the implementer's subtask was stopped and resumed once from the owner's side
+   while it ran; its work was reviewed as usual.
+
+### Tests, commands, results
+
+- `python -B -m unittest discover -s tests -t .`: `Ran 1763 tests`, `OK (skipped=22)`. The pin
+  moved from 1689 to 1730 and then to 1763 (74 tests added, none removed or weakened). One
+  assertion changed with the run: `TestPlans.test_the_budget_of_a_run` asserted 0 stored
+  requests for `t10test2` before the run; it now asserts that the count is inside the budget,
+  and the exact 363 is pinned in `tests/test_t10_results2.py`.
+- `ruff check shared runtime app kit domains maaos pomdp`: `All checks passed!`; the same on
+  the T10 harness and test files and on `tests/t9_live.py`. `mypy`: `Success: no issues found
+  in 87 source files`.
+- `/thesis-gates` on the tree with this record, before its commit: every gate passes (the
+  suite and its pin, ruff, mypy, both V1 demos byte-identical to `docs/refactor/baseline/`,
+  `validate-domain` for the four registered domains with `28 PASS, 0 WARN, 0 FAIL, 2 SKIPPED`
+  each, the frozen paths unchanged against the merge base `cf2b623`). It is run again on the
+  committed tree before the push; that result is in the pull request.
+- Opt-in, run on the final files:
+  - `MAAOS_T10_FULL=1 python -B -m unittest tests.test_t10_results2.TestTheFullReplay`:
+    `OK` (575 s). Every stored answer of `t10test2` replays to the committed `repair.json` byte
+    for byte.
+  - `MAAOS_T10_FULL=1 python -B -m unittest tests.test_t10_results.TestTheFullReplay`:
+    `OK` (1,104 s). `t10test1` still replays byte for byte on the changed code.
+  - `MAAOS_T10_FULL=1 python -B -m unittest tests.test_t10_results2.TestTheFits.test_every_point`:
+    `OK` (476 s). All 7,840 points of the second run's index are fitted again by the test's
+    own code and give the stored model keys and unexplained counts. The same for the first
+    run's 17,780 points on the reorganized test module: `OK` (955 s).
+  - `MAAOS_T10_FULL=1 python -B -m unittest
+    tests.test_t10_results2.TestTheGuardInTheStoredRounds.test_the_guard_reading_gives_exactly_the_stored_lines`:
+    `OK` (97 s). The guard, run again on every accepted stored answer of `t10test2`, gives
+    exactly the 57 stored guard lines (2 in the prose arm, 55 in the public-log arm).
+  - `MAAOS_JULIA=1 MAAOS_JULIA_BIN=... python -B -m unittest
+    tests.test_t10_curves.TestStandInsWithJulia`: 2 tests, `OK` (40 s).
+  - `python -B -m tests.t10_curves --regenerate WORKDIR --out OUT --run t10test2 --alarm
+    docs/thesis/results/t10/alarm_t9.json --julia ...`: twice in separate work directories,
+    the same bytes (hashes above).
+- Offline readings behind the numbers of this section that are in no result file, each made
+  by the main session and again by the number audit: the count of answers that reached the
+  guard and of those that removed a precondition; the replay of the typed arm under `v2`;
+  the comparison of the start models' preconditions with the hand-written structure.
+- Mutation checks of the second run's result tests on scratch copies: eight changes to the
+  stored files (an unexplained count, the every-arm count, a round verdict, a tables hash,
+  two alarm windows, a true-structure flag, a lower bound, a guard line), each failing a
+  default test after the fix above.
+- The number audit of this section and of the ADR's new text: three mismatches in a draft
+  (four last digits of the table of the typed arm, a test count, a count of fixed points),
+  corrected; eight sentences that said more than the numbers support, reworded.
+
+**Debt after the second run.**
+
+- DEBT-T10-V2-TESTS: closed before the run (tests at the loop for the five mutants).
+- DEBT-T10-WEAK-PRECONDITION: addressed for patches by the guard, shown offline on the first
+  run's stored answers and by unit tests; no refusal of a typed patch was observed live.
+  Still open: a start model that already lacks a precondition. Cleanup unchanged (refused
+  calls in the exploration data; or refuse a model that allows a call the domain's twin
+  refuses; or make the alarm part of "repaired"); whether the debt is closed is the owner's
+  call.
+- The other T10 debts are unchanged.
+
+**Open with the owner after the second run:**
+
+- Confirmation of the six deviations above, and of deviations 6 and 13 of the first run (the
+  window of 50; the reading of item 6, which changes no verdict in the second run).
+- How the thesis states the result. Measured: the first run missed two items, and without
+  the one model whose patch dropped a precondition both would be inside their thresholds (a
+  sensitivity reading, not a gate number); the second run on 20 new samples passes every
+  item; over both runs one failing model among 32 typed repairs; the guard refused no typed
+  answer in the second run.
+- For the supervisor, unchanged: the wording of claim 2. Typed and prose evidence repair
+  about equally often in both runs (14 and 15; 18 and 19), the public log repairs none (0 of
+  18; 0 of 20); the evidence comes from true states of a controlled exploration phase.
+- The provider's reference ids in the first run's `transport_failures.json` (left for the
+  owner).
+
+**Next after T10:** unchanged: not started; it gets its own plan and needs the owner's go.

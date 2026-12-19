@@ -311,10 +311,16 @@ the offline replay).
   refuse a patch that drops a precondition without a counterexample for it; or add refused
   calls to the exploration data; or refuse a model that allows a call the domain's twin
   refuses; or make the task-level alarm part of "repaired".
+  **Status 2026-12-19, after the second run**: the first option is built (the guard of
+  Amendment 6). It is shown on the first run's stored answers and by unit tests; no refusal
+  of a typed patch was observed live. Still open: a start model that already lacks a
+  precondition, which the guard does not cover. Closing the debt is the owner's call.
 - **DEBT-T10-V2-TESTS** (added 2026-12-19, from the independent review of prompt v2 after the
   run): the v2 path of the loop is tested through the stored answers only; five of eleven
   mutants pass the T10 test modules (running record, debt list). Cleanup: tests for these
   before any further run of the repair harness.
+  **Closed 2026-12-19, before the second run** (Amendment 6, point 7): tests at the loop for
+  the five mutants.
 - **DEBT-T10-RESULT-KEY-ORDER** (added 2026-12-19): one block of `repair_curves.json` is
   written in the replay's key order, not sorted. Cleanup: sort it at the next change of
   `tests/t10_curves.py`, with a regeneration of the file.
@@ -686,6 +692,10 @@ t10test1` and `python -B -m tests.t10_curves --report` print them from the commi
 **Gate G2 is not passed on the gated model `gemma4:31b-cloud`.** Items 1 to 4 and 7 to 9
 pass; items 5 and 6 are missed; the run is incomplete in one reported row (Amendment 5).
 
+(Added 2026-12-19, after the second run: the verdict above is that of the first test run
+`t10test1` and it stands. The second test run `t10test2` of Amendment 6 passes the gate; it is
+reported in the last subsection, "The second test run `t10test2`". The runs are not pooled.)
+
 | Item | Result on the gated model |
 |---|---|
 | 2 | 18 of 20 start models usable; the pool rejects all 18; lower bound of `F − U` at N = 100: +0.573. Pass |
@@ -772,3 +782,54 @@ record:
 - `repair_curves.json` regenerates byte for byte through `--regenerate` (two independent
   regenerations). A rebuild of the document from the committed parts is equal as data, and
   equal byte for byte except the key order of the block `repair/<start>/typed_minus_public_log`.
+
+
+### The second test run `t10test2` (2026-12-19, Amendment 6)
+
+The tables, the commands and every number are in the running record, section "Phase T10,
+second test run — done 2026-12-19". `python -B -m tests.t10_repair --summary t10test2` and
+`python -B -m tests.t10_curves --report docs/thesis/results/t10/t10test2/repair_curves.json`
+print them from the committed files.
+
+**Gate G2 is passed on `t10test2`, items 1 to 9.** The run made 363 requests of its budget of
+400, with 363 answers and no failure. The raw replies were committed before the replay and
+the replay summary before the evaluation; two independent regenerations gave the same bytes.
+
+| Item | Result on `t10test2` (gemma4:31b-cloud, samples 21 to 40) |
+|---|---|
+| 2 | 20 of 20 start models usable; the pool rejects all 20; lower bound of `F − U` at N = 100: +0.569. Pass |
+| 3 | 18 of 20 repaired with typed evidence. Pass |
+| 4 | typed 18, public log 0, paired; exact one-sided sign test p = 1/262144. Pass |
+| 5 | lower bound of `R_typed − F` at N = 100: −0.006 (threshold −0.05); of `R_typed − U`: +0.567 (threshold +0.30). Pass |
+| 6 | windows of 50: flagged 89.3% of the start models' windows (threshold 80%); 5.5% of the typed arm's repaired models' windows (threshold 10%). Pass. Over the repaired models of every arm (reported): 5.6% |
+| 7 | 1,820 distinct policies of repaired models, all audited, 0 faults. Pass |
+
+Reported: prose 19 of 20 repaired; public log 0 of 20.
+
+**What the run does not show.** The guard refused no answer of the typed arm. 68 typed
+answers reached it; one removed a precondition (sample 34, the negative precondition
+`at(agent, *)` of `Enter`) and was allowed on a witness. Replayed under `v2`, the 20 typed
+samples give the same rounds and verdicts from the stored answers. The typed arm's result is
+therefore what the first run's protocol gives on 20 new samples, in which the first run's
+failure did not occur. The run does not show the guard stopping a bad typed patch, and what
+the LLM answers after a refusal of a typed patch was not observed. Where the guard refused:
+two answers of the prose arm and answers in 27 rounds of the public-log arm.
+
+**Limits added by the second run.**
+
+- It was made after the first run's result was known, and the guard comes from the test
+  domain. It stands beside the first run, not in its place. Over the two runs: 32 typed
+  repairs, one model that fails in the task.
+- The guard does not cover a start model that already lacks a precondition. The case did
+  not occur in this run: no start model lacks a precondition of the joint pull. Compared
+  literal by literal with the hand-written structure, 18 literals are absent from the start
+  models (12 of `Goto`, 4 of `Inspect`, one of `Enter`, one of `ClearJam`); read from the
+  literals and not evaluated, 6 of them are written in another form that is not weaker.
+- The guard's text is given to every arm and is computed from true states.
+- Two cases that the request count does not see (an answered record that does not match its
+  request; a start-model error that is not a transport failure) are stored in neither file.
+  Neither is visible in this run: it finished in one invocation without an error in its log
+  (not committed), every stored answer is consumed by the replay, and no stored record holds
+  an error.
+- The second request outside the run: the toy call named above did not return through the
+  command-line client and was stopped; a direct request answered. Neither is stored.
