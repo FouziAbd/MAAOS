@@ -670,6 +670,12 @@ no run has asked (point 4).
     negative precondition `at(agent, *)` of `Goto`, 20 answers, and of `Enter`, 6).
   - The reading follows each sample's stored path under `v2`; it does not say what the LLM
     would have answered after a refusal.
+- **`t10test2` prepared before its first call**: manifest sha256 `0425b1a094e8` (`prompt`
+  v3, six rounds, the instruction hash `00767ec60e62` and the description hash of `t10test1`,
+  the same data and constants, the gated model's four rows on samples 21 to 40, the two
+  sentences of the guard and their fixture). Expected from `t10test1`'s gated rows: about 315
+  requests and about 85 minutes of model time; budget 400. One request outside the run ("toy
+  call", not stored) checks that the provider answers.
 
 ## Evidence
 
