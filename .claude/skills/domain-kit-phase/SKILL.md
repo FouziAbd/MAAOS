@@ -13,11 +13,10 @@ Accept only one of `DK1`, `DK2`, `DK3`, `DK4`, `DK5`, `fix`. Never two phases in
 invocation. Never begin the next phase after finishing this one: **report and stop**; the
 owner approves each phase before the next starts.
 
-The program's spec is the owner-approved plan (kept outside the repository at
-`~/.claude/plans/giggly-dazzling-twilight.md`; once DK1 lands, the ADR
-`docs/decisions/DK1_DOMAIN_PACKAGE.md` and, from DK5, `docs/domains/DOMAIN_KIT_IMPLEMENTATION.md`
-are the in-repo record). The condensed phase specs below are authoritative for scope; the plan
-file has the rationale.
+The program's spec is the owner-approved plan. The plan file was kept outside the repository;
+the in-repo record is the ADR `docs/decisions/DK1_DOMAIN_PACKAGE.md` and
+`docs/domains/DOMAIN_KIT_IMPLEMENTATION.md`. The condensed phase specs below are authoritative
+for scope; the ADR and the record have the rationale.
 
 ## The success criterion every phase serves
 
@@ -36,9 +35,11 @@ hypothetical domain. Semantics stay classical, deterministic, fully observable, 
 
 1. Read `CLAUDE.md`, `.claude/rules/v1-scope.md`, `.claude/rules/refactor-architecture.md`,
    `.claude/rules/testing.md`, `.claude/rules/supervisor-contract.md`.
-2. Read the plan file sections §0, §3, §4 (your phase), §5, §7.
-3. `git status` must be clean; work on a fresh branch cut from `main`
-   (`git checkout -b dk<N>-<slug> main`). Never stack on the previous phase branch.
+2. Read the ADR `docs/decisions/DK1_DOMAIN_PACKAGE.md` and, in
+   `docs/domains/DOMAIN_KIT_IMPLEMENTATION.md`, the sections for the phase you are fixing.
+3. `git status` must be clean; `git fetch origin`, then work on a fresh branch cut from
+   `origin/main` (`git checkout -b dk<N>-<slug> origin/main`; local `main` can be stale).
+   Never stack on the previous phase branch.
 4. Run the full suite first and note the count:
    `python -B -m unittest discover -s tests -t .`
 5. Read every file the phase names before changing it.
@@ -130,7 +131,7 @@ Same gates and reviews as a phase; scope is one recorded regression against the 
 
 ```bash
 python -B -m unittest discover -s tests -t .
-ruff check shared runtime app            # plus kit domains maaos once they exist
+ruff check shared runtime app kit domains maaos pomdp
 python -m mypy
 cd functional_layer/custom_env/box_push/env && \
   SDL_VIDEODRIVER=dummy python box_push_v1_run.py --headless --policy advisory_two_track | diff - ../../../../docs/refactor/baseline/demo_advisory_two_track.txt && \

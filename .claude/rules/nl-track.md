@@ -33,11 +33,9 @@ Default tests must work offline without a live LM.
 Raw confidence and its source may be preserved as evidence. Do not claim
 calibration unless calibration is actually implemented/tested.
 
-## Refactor lifecycle
+## Comparator lifecycle (delivered by R3)
 
-Do not implement R3 early.
-
-When R3 is the assigned phase:
+R3 delivered these; preserve them:
 
 - the generic proposal-comparator contract must remain domain-neutral;
 - the current implementation may be explicitly scoped as a BoxPush action

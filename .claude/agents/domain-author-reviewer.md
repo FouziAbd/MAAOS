@@ -47,8 +47,9 @@ add a domain using only what the project gives them — and to measure it.
 2. Run `python -m maaos validate-domain <name>` after every edit. Treat each FAIL/WARN as a
    test of the message: could you act on it without opening internals? Quote messages you could
    not act on.
-3. Add the registry line the scaffold printed to `domains/registry.py`. That one-line edit is
-   expected and is **not** a gate failure. Nothing else outside your generated files.
+3. Add the two registry lines the scaffold printed (the import and the registry entry) to
+   `domains/registry.py`. That edit is expected and is **not** a gate failure. Nothing else
+   outside your generated files.
 4. Run the generated test file and the full offline suite
    (`python -B -m unittest discover -s tests -t .`), and run the domain under both policies
    the way the guide says.
@@ -59,7 +60,7 @@ Return a report with these sections, numbers first:
 
 - **Outcome**: did you reach a working domain under both policies? (yes / partial / no)
 - **Files touched** (list, with counts): generated files edited; files created; the expected
-  `domains/registry.py` line; any *other* file edited outside the generated domain (each one is
+  `domains/registry.py` lines; any *other* file edited outside the generated domain (each one is
   a gate failure — say so).
 - **Functions written or changed** (count, by file).
 - **Contents opened outside the guide**: every file whose contents you opened that the guide did

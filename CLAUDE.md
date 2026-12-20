@@ -307,7 +307,7 @@ partially observable domains as the real next domain in `docs/refactor/NEXT_DOMA
 - Plan: `docs/thesis/pomdp-plan-time-estimate.md`
 - Design: `docs/thesis/pomdp-julia-dspy-plan.md`
 - Fixed decisions: `docs/thesis/HANDOFF.md` (do not reopen without the owner)
-- Running record, phases T0-T5 and gates: `docs/thesis/THESIS_IMPLEMENTATION.md`
+- Running record, every phase and its gate: `docs/thesis/THESIS_IMPLEMENTATION.md`
 - ADRs: `docs/decisions/T*_*.md`
 - Scope of what the thesis may change: `.claude/rules/v1-scope.md` "Thesis exception"
 

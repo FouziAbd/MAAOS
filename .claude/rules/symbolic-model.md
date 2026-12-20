@@ -11,8 +11,8 @@ paths:
 
 # Symbolic Model Rules
 
-The current BoxPush V1 symbolic semantics are frozen regression behavior during
-R0-R6 unless the supervisor explicitly changes them.
+The current BoxPush V1 symbolic semantics are frozen regression behavior unless
+the project owner explicitly changes them.
 
 The symbolic model is a deliberately optimistic high-level classical
 abstraction, not a duplicate backend simulator.
@@ -62,4 +62,4 @@ that prediction with normalized authoritative execution.
 Do not mutate symbolic applicability merely to hide a prediction/execution
 mismatch.
 
-R0-R6 architecture extraction must preserve these semantics.
+Maintenance and any reopened R-phase must preserve these semantics.

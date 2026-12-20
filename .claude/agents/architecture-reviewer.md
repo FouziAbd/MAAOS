@@ -1,6 +1,6 @@
 ---
 name: architecture-reviewer
-description: Read-only adversarial reviewer for the completed MAAOS P0-P4 V1 behavior and the current phase-scoped R0-R6 refactor architecture.
+description: Read-only adversarial reviewer for the completed MAAOS P0-P4 V1 behavior and the completed R0-R6 refactor architecture (phase-scoped when the brief names a reopened R-phase).
 tools: Read, Grep, Glob
 model: inherit
 ---
@@ -12,7 +12,8 @@ Read:
 - `CLAUDE.md`;
 - `docs/refactor/REFACTOR_STATUS.md`;
 - the assigned R-phase in
-  `docs/supervisor/MAAOS_code_review_and_refactoring_report.md`;
+  `docs/supervisor/MAAOS_code_review_and_refactoring_report.md`, when the brief
+  names one;
 - `docs/decisions/P0_V1_DECISIONS.md`;
 - `docs/supervisor/SUPERVISOR_P0_P4_CONTRACT.md`;
 - relevant rules and changed/current code.
@@ -22,8 +23,11 @@ boundaries.
 
 ## Phase-aware review
 
-Judge the change against the **assigned phase**, not against the final R6
-architecture as though every later phase were already due.
+R0-R6 is complete. When the brief names a reopened R-phase, judge the change
+against that **assigned phase**, not against the final R6 architecture as though
+every later phase were already due. When the brief names no R-phase (a new
+domain, a domain-kit fix, maintenance), judge the change against the delivered
+R0-R6 architecture and the brief.
 
 Classify a known issue scheduled for a later phase as `DEFERRED` unless the
 current change worsens it or claims it is already solved.
@@ -47,7 +51,8 @@ Report `FAIL` if a change:
 - places orchestration policy inside the executor;
 - makes the NL track the physical authority;
 - makes default tests depend on a live LM/network;
-- adds speculative future semantics not required by the assigned phase;
+- adds speculative future semantics not required by the assigned phase or,
+  with none assigned, by the brief;
 - weakens tests/trace evidence merely to make the refactor pass;
 - silently breaks an established public CLI/import/trace contract.
 

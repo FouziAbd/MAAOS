@@ -13,7 +13,7 @@ paths:
 The existing BoxPush backend/environment is the source of truth for realized
 physical execution behavior.
 
-R0-R6 is primarily an architectural refactor around that behavior.
+R0-R6 was primarily an architectural refactor around that behavior.
 
 Do not duplicate or reimplement backend behavior when the existing code already
 defines it.
@@ -38,19 +38,13 @@ partially execute before failure.
 Backend feasibility/pathfinding remains behind execution and must not become a
 symbolic applicability oracle.
 
-## R6-specific correctness work
+## Boundary correctness (delivered by R6)
 
-Observation immutability/defensive-copy changes and malformed-backend-return
-normalization belong to R6 unless an earlier assigned phase requires a minimal
-adapter for compatibility.
-
-Do not change these semantics early just to satisfy the final R6 target.
-
-When R6 is assigned:
+R6 delivered these; they are standing requirements:
 
 - returned observations must not alias authoritative mutable backend state;
 - unexpected backend return values must enter the established typed fault
   channel instead of leaking raw attribute/type exceptions.
 
-Preserve the established step-consumption semantics while making those
-boundaries safer.
+Preserve the established step-consumption semantics while keeping those
+boundaries safe.

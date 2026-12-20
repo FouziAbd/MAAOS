@@ -36,31 +36,30 @@ Continue to protect:
 - deterministic offline NL seams;
 - accepted end-to-end task outcomes and designed discrepancies.
 
-## Phase-specific architecture tests
+## Architecture tests by phase (delivered; regression targets)
 
-Add these when their owning phase is assigned:
+R0-R6 delivered these (`tests/test_r0_*.py` to `tests/test_r6_*.py`,
+`tests/probe_counter.py`). Extend them when a phase is reopened; do not weaken
+them.
 
 ### R0
-Characterize both current policies, accepted outcome, executive
-decision/action order, and designed physical discrepancies.
+Characterization of both policies, the accepted outcome, executive
+decision/action order, and the designed physical discrepancies.
 
 ### R1-R4
-Add contract tests for injected protocols/contexts/typed decisions, policy
+Contract tests for injected protocols/contexts/typed decisions, policy
 purity, requested-input acquisition, comparator lifecycle, and import
-boundaries as the corresponding mechanisms are introduced.
+boundaries.
 
 ### R5
-Add a test-only non-BoxPush immutable counter/probe domain and prove the same
-runtime loop can execute it without BoxPush imports/conditionals. Preserve
+A test-only non-BoxPush immutable counter/probe domain, proving the same
+runtime loop executes it without BoxPush imports/conditionals and preserves
 unknown domain evidence unchanged.
 
 ### R6
-Add observation alias/mutation tests, malformed-backend-return typed-fault
+Observation alias/mutation tests, malformed-backend-return typed-fault
 tests, static type checks for the refactored core, offline CI/import checks, and
 dependency reproducibility checks required by the report.
-
-Do not demand an R5/R6 test while implementing R0 unless it already exists as a
-regression.
 
 ## Review quality
 
