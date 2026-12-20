@@ -268,6 +268,15 @@ the "new" rule, because stored T10 rounds added some of their target edges; W8 h
 edge. No rule, candidate or threshold was changed. The section "Phase T11, stopped at the first
 stop rule" below gives the state and the open decision.
 
+Addition 2026-12-20, after the supervisor's plan was read (ADR T11, Amendment 3). Gate G-S,
+its thresholds and the rule for the gated list are this phase's own; the project owner
+approved them with the plan of the phase. The source of claim 4 (the supervisor's plan,
+sections 4.4 and 15.3) asks for three measures of DBN learning: held-out likelihood,
+structural precision and recall on injected dependencies and interactions, and sample
+efficiency. It sets no threshold and does not ask that an injected dependency be new. The gate
+stays as registered and is not met at item 3; the measures are reported for every injection
+that is run.
+
 Addition 2026-12-20 to item 8 (ADR T10, Amendment 7, "Made exact"): the two T10 result test
 modules carry two literals and two tests each, the round digest and the sha256 of
 `repair.json`; nothing else in them changed. `tests/t10_repair.py` changed additively for the
@@ -303,7 +312,7 @@ view; LLM calls, tokens and seconds; the development run.
 | T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
 | T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
-| T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the owner's decision is open** |
+| T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the supervisor's plan read after the stop (ADR T11, Amendment 3); the measurement on eight injections is registered and waits for the owner's go** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -3184,4 +3193,47 @@ known, and the reported rows carry the transition dependencies, labelled as not 
 run-dependent readings of decision 6; the pull request. `DEBT-T10-RESULT-KEY-ORDER` keeps its
 trigger.
 
-**Next:** the owner's decision on the stop. Nothing after T11 is started.
+**Addition 2026-12-20, after the supervisor's plan was read** (ADR T11, Amendment 3, which
+quotes the sections).
+
+- The planning error. The phase was planned from the thesis plan's one-sentence summary of
+  claim 4. The supervisor's plan it cites
+  (`docs/supervisor/Symbolic_Twin_BoxPush_Implementation_Plan_Self_Contained_v5.docx`,
+  sections 4.4 and 15.3) was read only after the stop.
+- What the source asks: the three measures above, the LLM proposing and statistical code
+  deciding, and typed, provisional, validated changes. It asks for no gate and for no "new"
+  dependency. The stop is a failure of this phase's own design check.
+- Not done against the source, stated as not done: patches at the grain of one parent or one
+  outcome (ours replace a whole skill); a statistical structure learner of its own;
+  interactions and new state variables; sample efficiency of recovery.
+- The edge view of T11 is not the written parent sets of the project's DBN view
+  (`pomdp.dbn.dbn_view`), which is what the source's "parent sets" are in this code base. The
+  two were not compared; every T11 number so far is in the edge view.
+- Option (b) above is not to be relied on as written: it named candidates without a check,
+  and an uncommitted, unreviewed reading by the main session indicates they would fail the
+  "new" rule.
+- Citations of the supervisor's plan in the approved thesis texts, checked against the
+  source by the main session; the approved texts are not changed. Sections 4.4, 4.5 and 8.4
+  are cited for what they say. Two remarks: the plan cites section 8.1 for standard solvers
+  on small models, which is the fully observable case, and the partially observable case is
+  section 8.2; and the sentence of claim 4 keeps only the second of the three measures of
+  section 15.3 and leaves out "interactions".
+
+**Owner decisions (2026-12-20, after the stop of T11).**
+
+1. The reading above is accepted. Claim 4 is reported as the measurement the source asks
+   for, on every injection that is run, with what was not done stated as such. Gate G-S
+   stays recorded as not met at item 3. Options considered at the stop: (a) run on the three
+   gated injections with the others as reported rows; (b) add candidates; (c) re-read the
+   rule; (d) no run. Basis: the source asks for measures, not for a gate; and the plan's
+   risk 5 (structure learning without a clear result is reported descriptively).
+2. From now on the sections of the supervisor's plan that a phase's claim cites are read
+   before the phase is planned and before any code, and quoted in the ADR's Context. The
+   thesis-phase procedure and `CLAUDE.md` name the source.
+3. The records are corrected by dated additions.
+
+**Open with the owner:** the go for the run and its budget (ADR T11, Amendment 3, last
+part); whether the written parent sets are reported beside the edge view; closing
+DEBT-T10-WEAK-PRECONDITION.
+
+**Next:** the owner's go for the measurement. Nothing after T11 is started.

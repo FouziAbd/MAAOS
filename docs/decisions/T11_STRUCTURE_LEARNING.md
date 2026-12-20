@@ -13,6 +13,9 @@ recover an injected missing dependency, measured by structural precision and rec
 (supervisor plan, sections 4.4 and 15.3). The schedule's row for it: inject a missing
 dependency, the LLM proposes candidates, held-out likelihood or BIC selects.
 
+Addition 2026-12-20: the sentence above is the thesis plan's summary. The text of the cited
+sections, and what in this phase comes from them, is in Amendment 3.
+
 What T10 already gives:
 
 - The repair loop (`pomdp/repair.py`): the LLM proposes one typed patch per round; a patch is
@@ -438,3 +441,136 @@ W7 and none for W1, W2 or W5.
   incomplete and goes to the owner; and the seconds and tokens per request measured on the
   development run are the cost report that decision 7 asks for before the test run, in place
   of separate probe requests.
+
+### Amendment 3 (2026-12-20): the source of claim 4 read; what is the source's and what is this phase's
+
+Written after the stop of Amendment 2 and before any call. No call has been made.
+
+**What went wrong in the planning.** This phase was planned from the one sentence of the
+thesis plan (`docs/thesis/pomdp-plan-time-estimate.md`, claim 4). The supervisor's plan that
+the sentence cites, `docs/supervisor/Symbolic_Twin_BoxPush_Implementation_Plan_Self_Contained_v5.docx`,
+was not read before the plan of the phase, before this ADR or before the code. It was read by
+the main session on 2026-12-20, after the stop.
+
+**The source.** Section 4.4, "Model modification and DBN learning":
+
+> Because dependencies are explicit, model maintenance should use local typed patches rather
+> than regenerate a complete model. Examples include:
+>
+>     add_parent(Push.Success, floor_friction(box))
+>     add_parent(Push.Success, active_skill(other_agent))
+>     add_outcome(Navigate, LocalizationFailure)
+>     replace_duration(Navigate.Success, Normal(mu, sigma))
+>     add_interaction(JointPush(...))
+>     add_state_variable(slippery(cell)::Bool)
+>
+> An LLM/DSPy module may propose such hypotheses from traces or semantic observations;
+> statistical/model-selection code decides whether the evidence supports parameter or
+> structure changes. Provisional changes should be versioned and validated before becoming
+> committed model elements.
+
+Section 15.3, "Metrics", the row "DBN learning":
+
+> Held-out likelihood, structural precision/recall on injected dependencies/interactions,
+> sample efficiency.
+
+Other places of the same document that bear on the claim:
+
+- Section 4.3: "DBN learning operates on the canonical graph; edits are projected back to
+  typed skill/interaction fragments so that the human-facing model remains local and
+  readable."
+- Section 6, the module table: `ModelHypothesisGenerator`, input "Trace/deviation + model
+  slice", output "Typed parameter/structure/interaction hypothesis for validation."
+- Section 7, the component table: "DBN structure learner: Propose/revise parent sets and
+  interaction structure subject to schema/skill constraints."
+- Section 14, phase P8: "Learn parameters/selected structure; support validated typed
+  patches and closure."
+- Section 16, an open decision: "How aggressively structure-learning proposals may introduce
+  latent interaction/outcome variables versus only observed/grounded variables."
+
+**What is the source's.**
+
+- Three measures for DBN learning: held-out likelihood; structural precision and recall on
+  injected dependencies and interactions; sample efficiency. The source gives no threshold
+  and does not ask that an injected dependency be one the system has not met before.
+- The division of work: the LLM may propose a hypothesis, statistical or model-selection code
+  decides.
+- Changes are typed, local, provisional, versioned and validated before they are committed.
+
+**What is this phase's own.** Gate G-S and its thresholds; the candidate table of decision 3
+and the rule for the gated list, the "new" point included; "recovered" (the edge set equals
+the true one); the selection among an injection's final models; the edge view over the true
+model's reachable states. The project owner approved them with the plan of the phase on
+2026-12-20; none of them is asked for by the source.
+
+**What follows.** Item 3 of gate G-S failed a check that this phase set for itself. Gate G-S
+stays as registered and is not met at item 3. The source's measures can be reported for any
+injected dependency, with the label of the rule (new, or met in a stored T10 round) beside
+each.
+
+**Not done, against the source.**
+
+- Patches at the source's grain. The operations of `pomdp/repair.py` are `replace_skill`,
+  `add_parameter`, `remove_parameter` and `set_hidden_prior`. A structural change replaces a
+  whole skill body; there is no operation that adds one parent, one outcome or one
+  interaction.
+- A structure learner of its own. No statistical code proposes or searches parent sets. Every
+  structural hypothesis comes from the LLM; the statistics accept or reject it.
+- Interactions. The IR has no interaction fragment and no active-skill dependency (supervisor
+  phase P7 is future work, `docs/thesis/HANDOFF.md`, decision 1). An injected interaction in
+  the source's sense is not measured. The nearest cases are W3 and W4, where a move depends
+  on the other agent's place as a state dependence.
+- New state variables. No hypothesis introduces a variable; the source leaves this open.
+- Sample efficiency of recovery. Every run uses one data size (T10's split). The data-size
+  reading of decision 6 gives the size at which an injection has evidence, not the size at
+  which it is recovered.
+
+**The structure view against the DBN view.** The canonical DBN view of this code base is
+`pomdp.dbn.dbn_view` (ADR T1, decision 5): per skill, the parents of the outcome are the
+literals and equalities written in its preconditions and outcome cases, the children are the
+predicates its effects touch, and each observation channel has the literals written in its
+cases. It is lifted and reads the model as written; the T9 edge measure was computed from it.
+`pomdp/structure.py` does not read it. It reads ground edges from the model's meaning over
+the true model's reachable states. The two differ both ways: the written view tells apart
+two conditions that agree on every reachable state and counts a written condition that
+changes nothing; the edge view sees neither, and sees nothing outside the reachable states
+(Amendment 1). The source's "parent sets" are the written view. Every T11 number so far
+(`development.json`, `injections.json`) is in the edge view only; the two were not compared.
+Whether the written parent sets are reported beside the edge view is open with the owner.
+
+**Correction to the options recorded at the stop** (running record, section "Phase T11,
+stopped at the first stop rule", option (b)). That option named the effect that puts the
+agent at its new place and the effect that opens the door as possible new candidates, with
+no check. A reading by the main session after the stop indicates that stored T10 rounds
+added their edges, so they would fail rule 4. That reading is a scratch computation with no
+committed source and no review; the option is not to be relied on as written.
+
+**Project owner, 2026-12-20.**
+
+- The reading above is accepted: claim 4 is reported as the measurement the source asks for,
+  with what was not done stated as such.
+- From now on the sections of the supervisor's plan that a phase's claim cites are read
+  before the phase is planned and before any code, and quoted in the ADR's Context with what
+  comes from them and what the phase adds. The thesis-phase procedure and `CLAUDE.md` name
+  the source accordingly.
+- The records are corrected by dated additions; nothing registered is rewritten.
+
+**The measurement, registered before any call and waiting for the owner's go.**
+
+- Runs: `t11dev1` as prepared (J1 and J2, samples 1 to 5), then `t11test1` on the eight
+  injections that are run: W1, W2, W5, and W3, W4, W6, W7, W9. Typed arm, prompt `v3`,
+  `gemma4:31b-cloud`, samples 1 to 10, as in decisions 4 and 7.
+- Per injection: the held-out log-likelihood of each final model and of the selected one
+  beside the true model's; precision and recall of the final edge set and of the added
+  edges; recall of the target edges; the companion counts of Amendment 1; the label of the
+  rule (new, or a stored T10 round added a target edge).
+- For W3, its own target edge (`Goto(A,handle_right)`, `change:at(A,handle_right)`,
+  `at(B,handle_left)`) is reported by itself in every final model. No stored T10 round added
+  it (Amendment 2).
+- Items 4 to 7 of gate G-S are computed on W1, W2 and W5 as registered and reported beside
+  the table. The gate's verdict is "not met" whatever the run gives.
+- Open with the owner before the run: the go itself; and the budget. Eight rows of ten
+  samples come to about 296 requests at the mean of the stored T10 requests, against the cap
+  of 300, so the last rows would probably be cut. The choices are the order of the rows with
+  the cap kept, fewer samples per row, or a higher cap.
+- `tests/t11_runs.py` keeps refusing `--live` until the decision is recorded in it.
