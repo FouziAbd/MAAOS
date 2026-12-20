@@ -30,7 +30,8 @@ Command line:
                                                     calls; refuses to overwrite a different one
 
 `--live` (any run) and `--prepare t11test1` refuse while `stop_reason()` is not None (fewer
-than `MIN_GATED` gated rows and no `OWNER_DECISION`; ADR T11, decision 7 and Amendment 2).
+than `MIN_GATED` gated rows and no `OWNER_DECISION`; ADR T11, decision 7 and Amendment 2). The
+decision is recorded: `OWNER_DECISION` names ADR T11, Amendment 4.
 
 Rule 4 ("new") reads the stored T10 rounds twice: `replayed_rounds` replays every completed
 repair sample through the real loop from the stored calls (as `tests.t10_repair.guard_reading`
@@ -718,7 +719,8 @@ REPORTED_ROWS: Tuple[str, ...] = ("W3", "W4", "W6", "W7", "W9")
 MIN_GATED = 4
 #: The name of the ADR amendment that records the owner's decision; set only by a recorded
 #: change.
-OWNER_DECISION: Optional[str] = None
+#: The owner's go for both runs with three gated rows (2026-12-20; gate G-S stays "not met").
+OWNER_DECISION: Optional[str] = "ADR T11, Amendment 4"
 
 
 def stop_reason() -> Optional[str]:

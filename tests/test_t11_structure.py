@@ -15,6 +15,7 @@ import unittest
 from fractions import Fraction
 
 from pomdp import structure as st
+from pomdp.dbn import dbn_view
 from pomdp.generation import accept
 from shared.skill_ir import (
     ActionSignature,
@@ -39,6 +40,7 @@ from shared.skill_ir import (
 )
 from shared.versioning import ModelVersion, Provenance
 from tests import t5_artifacts, t9_curves
+from tests import t11_runs as r11
 from tests import t11_structure as h
 from tests.fixture_ir_coopgrid_jam_po import PROBLEM as JAM_PROBLEM
 
@@ -442,6 +444,179 @@ class TestTheMinimalSetRule(unittest.TestCase):
         goal = ("at", ("A", "goal"))
         for a, b in itertools.combinations(states, 2):
             self.assertNotEqual(a ^ b, frozenset({goal}))
+
+
+# ── ADR T11, Amendment 4: the written view ──────────────────────────────────────────────────
+def written(document) -> st.EdgeSet:
+    return st.written_edges(h.accepted(document)[0])
+
+
+def from_dbn_view(domain: DomainIR) -> st.EdgeSet:
+    """The written edges read from `pomdp.dbn.dbn_view`'s atoms: the sign prefix stripped, the
+    equalities (`p = c`, no parenthesis) removed. The cross-check of `st.written_edges`."""
+    out = set()
+    for s in dbn_view(domain):
+        out |= {(s.skill, "outcome", a.removeprefix("not ")) for a in s.outcome_parents
+                if "(" in a}
+        out |= {(s.skill, f"obs:{c}", a.removeprefix("not ")) for c, atoms in
+                s.observation_parents for a in atoms if "(" in a}
+        out |= {(s.skill, "child", p) for p in s.children}
+    return frozenset(out)
+
+
+#: The true CoopGrid-Wedge-PO written edges, read by hand: CooperateOpen, ClearJam and Inspect
+#: from `tests/fixture_ir_coopgrid_wedge_po.py`; Goto and Enter (`tests.t5_artifacts`'s r2) from
+#: `tests.t9_curves.written` of the true model.
+WEDGE_WRITTEN = frozenset({
+    # Goto: handle(place), not at(*,place); the refusal cases at(B,handle_left),
+    # at(A,handle_right), not at(agent,goal); status reads at(agent,place); moves `at`.
+    ("Goto", "outcome", "handle(place)"),
+    ("Goto", "outcome", "at(*,place)"),
+    ("Goto", "outcome", "at(B,handle_left)"),
+    ("Goto", "outcome", "at(A,handle_right)"),
+    ("Goto", "outcome", "at(agent,goal)"),
+    ("Goto", "obs:status", "at(agent,place)"),
+    ("Goto", "child", "at"),
+    # Enter: open(door), not at(agent,goal); moves `at`.
+    ("Enter", "outcome", "open(door)"),
+    ("Enter", "outcome", "at(agent,goal)"),
+    ("Enter", "child", "at"),
+    # CooperateOpen: both handles, not open(door), the jammed case; status reads open(door).
+    ("CooperateOpen", "outcome", "at(agent,handle_left)"),
+    ("CooperateOpen", "outcome", "at(partner,handle_right)"),
+    ("CooperateOpen", "outcome", "open(door)"),
+    ("CooperateOpen", "outcome", "jammed(door)"),
+    ("CooperateOpen", "obs:status", "open(door)"),
+    ("CooperateOpen", "child", "open"),
+    ("CooperateOpen", "child", "wedged"),
+    # ClearJam: at(agent,place), handle(place), not open(door), the wedged and jammed cases.
+    ("ClearJam", "outcome", "at(agent,place)"),
+    ("ClearJam", "outcome", "handle(place)"),
+    ("ClearJam", "outcome", "open(door)"),
+    ("ClearJam", "outcome", "wedged(door)"),
+    ("ClearJam", "outcome", "jammed(door)"),
+    ("ClearJam", "child", "jammed"),
+    ("ClearJam", "child", "wedged"),
+    # Inspect: not at(agent,*), not open(door); indicator reads jammed(door); no effect.
+    ("Inspect", "outcome", "at(agent,*)"),
+    ("Inspect", "outcome", "open(door)"),
+    ("Inspect", "obs:indicator", "jammed(door)"),
+})
+
+#: Amendment 4's table: the one written edge each injection lacks; W6, W7, W8 lack none.
+WRITTEN_TARGETS = {
+    "J1": {("ClearJam", "obs:rattle", "jammed(door)")},
+    "J2": {("CooperateOpen", "outcome", "jammed(door)")},
+    "W1": {("Inspect", "obs:indicator", "jammed(door)")},
+    "W2": {("CooperateOpen", "obs:status", "open(door)")},
+    "W3": {("Goto", "outcome", "at(B,handle_left)")},
+    "W4": {("Goto", "outcome", "at(agent,goal)")},
+    "W5": {("Goto", "obs:status", "at(agent,place)")},
+    "W6": set(),
+    "W7": set(),
+    "W8": set(),
+    "W9": {("ClearJam", "outcome", "jammed(door)")},
+    "P1": {("CooperateOpen", "outcome", "at(partner,handle_right)")},
+    "P2": {("Goto", "outcome", "at(*,place)")},
+}
+
+
+def kinds(edges) -> tuple:
+    return (sum(e[1] == "outcome" for e in edges), sum(e[1].startswith("obs:") for e in edges),
+            sum(e[1] == "child" for e in edges))
+
+
+class TestTheWrittenView(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.true = {key: st.written_edges(h.true_model(key)[0]) for key in (h.WEDGE, h.JAM)}
+
+    def test_the_true_models(self):
+        self.assertEqual((len(self.true[h.WEDGE]), kinds(self.true[h.WEDGE])), (27, (18, 3, 6)))
+        self.assertEqual((len(self.true[h.JAM]), kinds(self.true[h.JAM])), (22, (15, 3, 4)))
+        self.assertEqual(self.true[h.WEDGE], WEDGE_WRITTEN)
+
+    def test_equal_to_the_dbn_view(self):
+        for key in (h.WEDGE, h.JAM):
+            with self.subTest(domain=key):
+                domain = h.true_model(key)[0]
+                self.assertEqual(st.written_edges(domain), from_dbn_view(domain))
+        for inj in r11.INJECTIONS:
+            with self.subTest(injection=inj.id):
+                domain = h.accepted(r11.injection_document(inj.id))[0]
+                self.assertEqual(st.written_edges(domain), from_dbn_view(domain))
+
+    def test_each_injection_lacks_its_written_target(self):
+        self.assertEqual(sorted(WRITTEN_TARGETS), sorted(i.id for i in r11.INJECTIONS))
+        for inj in r11.INJECTIONS:
+            with self.subTest(injection=inj.id):
+                s = st.scores(written(r11.injection_document(inj.id)), self.true[inj.domain])
+                self.assertEqual(set(s.missing), WRITTEN_TARGETS[inj.id])
+                self.assertEqual(s.extra, ())
+                self.assertEqual(s.recovered, not WRITTEN_TARGETS[inj.id])
+
+    def test_w3_and_w4_have_different_written_targets(self):
+        w3, w4 = (self.true[h.WEDGE] - written(r11.injection_document(i)) for i in ("W3", "W4"))
+        self.assertNotEqual(w3, w4)
+        self.assertEqual(w3 & w4, frozenset())
+
+    def test_the_rewrites(self):
+        for key, n in ((h.WEDGE, 27), (h.JAM, 22)):
+            docs = h.rewrites(key)
+            for name in ("swapped_cases", "renamed_parameter"):
+                with self.subTest(domain=key, rewrite=name):
+                    s = st.scores(written(docs[name]), self.true[key])
+                    self.assertEqual((s.precision, s.recall, s.recovered), (1, 1, True))
+            with self.subTest(domain=key, rewrite="unused_outcome"):
+                s = st.scores(written(docs["unused_outcome"]), self.true[key])
+                self.assertEqual((s.precision, s.recall), (Fraction(n, n + 1), 1))
+                self.assertEqual(s.extra, (("CooperateOpen", "child", "at"),))
+
+    def test_the_known_cases(self):
+        true = self.true[h.WEDGE]
+        s = {name: st.scores(written(doc), true) for name, doc in h.known_cases().items()}
+        # The view's stated limit (Amendment 4): the literal is still written, what is wrong is
+        # what its case does, so the written view does not see these two.
+        for name in ("never_wedges", "one_shake"):
+            self.assertTrue(s[name].recovered, name)
+        self.assertEqual((s["inspect_anywhere"].recall, s["inspect_anywhere"].precision),
+                         (Fraction(26, 27), 1))
+        self.assertEqual(s["inspect_anywhere"].missing, (("Inspect", "outcome", "at(agent,*)"),))
+        self.assertEqual((s["inspect_at_handle"].precision, s["inspect_at_handle"].recall),
+                         (Fraction(26, 27), Fraction(26, 27)))
+        self.assertEqual((s["control"].recall, s["control"].precision), (Fraction(24, 27), 1))
+        self.assertEqual(set(s["control"].missing), {
+            ("ClearJam", "child", "wedged"), ("ClearJam", "outcome", "wedged(door)"),
+            ("CooperateOpen", "child", "wedged")})
+        self.assertEqual(s["t10test1_typed_s04"].recall, Fraction(26, 27))
+        self.assertEqual(s["t10test1_typed_s04"].missing,
+                         (("CooperateOpen", "outcome", "at(partner,handle_right)"),))
+
+    def test_the_sign_is_dropped(self):
+        # The status channel written with the complementary case first: not open(door) gives
+        # fail, the default ok. Same meaning, same written edges.
+        doc = copy.deepcopy(t9_curves.written(*h.true_model(h.WEDGE)))
+        t9_curves.skill_of(doc, "CooperateOpen")["observation_cases"]["status"] = [
+            {"when": [{"literal": {"name": "open", "args": ["door"]}, "positive": False}],
+             "distribution": {"deterministic": "fail"}},
+            {"when": [], "distribution": {"deterministic": "ok"}}]
+        self.assertNotEqual(doc, t9_curves.written(*h.true_model(h.WEDGE)))
+        self.assertTrue(st.scores(written(doc), self.true[h.WEDGE]).recovered)
+
+    def test_equalities_are_not_counted(self):
+        doc = copy.deepcopy(t9_curves.written(*h.true_model(h.WEDGE)))
+        first = t9_curves.skill_of(doc, "Goto")["outcome_cases"][0]
+        self.assertIn({"equals": ["place", "handle_right"]}, first["when"])
+        first["when"].remove({"equals": ["place", "handle_right"]})
+        self.assertEqual(written(doc), self.true[h.WEDGE])
+
+    def test_the_target_recall_of_a_final_model(self):
+        # trajectory_scores is generic over the edge type: W1 as the injection, the true
+        # written edges standing in for a final model that restores it.
+        injection = written(r11.injection_document("W1"))
+        t = st.trajectory_scores(injection, self.true[h.WEDGE], self.true[h.WEDGE])
+        self.assertEqual(t.target, (("Inspect", "obs:indicator", "jammed(door)"),))
+        self.assertEqual((t.target_recall, t.recovered), (1, True))
 
 
 class TestImportBoundary(unittest.TestCase):

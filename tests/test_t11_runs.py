@@ -575,6 +575,16 @@ class TestPlans(unittest.TestCase):
                              (GATED, rp.TYPED, tuple(range(1, 11)), 0.7))
             self.assertEqual(r.role, "gated" if r.start in h.GATED_ROWS else "reported")
 
+    def test_the_order_and_budget_of_the_test_run(self):
+        # ADR T11, Amendment 4: ten samples per row, the cap of 300, the cap cuts the last rows.
+        plan = h.plan_of("t11test1")
+        self.assertEqual([r.name for r in plan.rows],
+                         ["W1/typed", "W2/typed", "W5/typed", "W3/typed", "W4/typed",
+                          "W6/typed", "W7/typed", "W9/typed"])
+        self.assertEqual({r.samples for r in plan.rows if isinstance(r, t10.RepairRow)},
+                         {(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)})
+        self.assertEqual(plan.max_calls, 300)
+
     def test_the_rows_are_the_committed_outcome(self):
         c = committed()
         self.assertEqual(list(h.GATED_ROWS), c["gated"])
@@ -838,23 +848,25 @@ def replies_state() -> Tuple[List[str], Dict[str, bytes]]:
 
 class TestTheStopRule(unittest.TestCase):
     """ADR T11 decision 7, first stop rule, and Amendment 2: fewer than four gated rows and no
-    owner decision: no call."""
+    owner decision: no call. The decision is recorded (Amendment 4); the stop is tested with
+    `OWNER_DECISION` patched back to None."""
 
-    def test_the_reason_today(self):
+    def test_the_reason_without_the_decision(self):
         self.assertEqual(h.MIN_GATED, 4)
-        self.assertIsNone(h.OWNER_DECISION)
-        reason = h.stop_reason()
+        with mock.patch.object(h, "OWNER_DECISION", None):
+            reason = h.stop_reason()
         self.assertIsNotNone(reason)
         assert reason is not None
         self.assertIn("Amendment 2", reason)
 
-    def test_live_and_the_test_run_are_refused(self):
+    def test_without_the_decision_live_and_the_test_run_are_refused(self):
         before = replies_state()
         for env in ({"MAAOS_LIVE_LM": "1"}, {}):
             for argv in (["--live", "t11dev1"], ["--live", "t11test1"],
                          ["--prepare", "t11test1"]):
                 out: List[str] = []
                 with self.subTest(env=env, argv=argv), \
+                        mock.patch.object(h, "OWNER_DECISION", None), \
                         mock.patch.dict(os.environ, env), \
                         mock.patch.object(t10, "prepare", _never), \
                         mock.patch.object(t10, "check_prepared", _never), \
@@ -866,6 +878,26 @@ class TestTheStopRule(unittest.TestCase):
                         os.environ.pop("MAAOS_LIVE_LM", None)
                     self.assertEqual(h.main(argv), 2)
                     self.assertEqual(out, [f"refused: {h.stop_reason()}"])
+                    self.assertIn("Amendment 2", out[0])
+        self.assertEqual(replies_state(), before)
+
+    def test_the_decision_today(self):
+        # ADR T11, Amendment 4: the stop is lifted, so --live goes on to the opt-in check, which
+        # refuses without MAAOS_LIVE_LM=1 and writes nothing.
+        self.assertEqual(h.OWNER_DECISION, "ADR T11, Amendment 4")
+        self.assertIsNone(h.stop_reason())
+        before = replies_state()
+        out: List[str] = []
+        with mock.patch.dict(os.environ, {}), \
+                mock.patch.object(t10, "prepare", _never), \
+                mock.patch.object(t10, "check_prepared", _never), \
+                mock.patch.object(t10, "run_plan", _never), \
+                mock.patch.object(t10, "write_atomic", _never), \
+                mock.patch("builtins.print", lambda *a, **k: out.append(" ".join(map(str, a)))):
+            os.environ.pop("MAAOS_LIVE_LM", None)
+            self.assertEqual(h.main(["--live", "t11dev1"]), 2)
+        self.assertEqual(len(out), 1)
+        self.assertIn("MAAOS_LIVE_LM=1", out[0])
         self.assertEqual(replies_state(), before)
 
     def test_the_development_prepare_is_not_stopped(self):
@@ -874,7 +906,8 @@ class TestTheStopRule(unittest.TestCase):
         def prepare(run: str, *_: Any, **__: Any) -> pathlib.Path:
             called.append(run)
             return h.REPLIES / run
-        with mock.patch.object(t10, "prepare", prepare), \
+        with mock.patch.object(h, "OWNER_DECISION", None), \
+                mock.patch.object(t10, "prepare", prepare), \
                 mock.patch("builtins.print", lambda *a, **k: None):
             self.assertEqual(h.main(["--prepare", "t11dev1"]), 0)
         self.assertEqual(called, ["t11dev1"])
@@ -882,9 +915,11 @@ class TestTheStopRule(unittest.TestCase):
     def test_an_owner_decision_lifts_the_stop(self):
         with mock.patch.object(h, "OWNER_DECISION", "ADR T11, Amendment N"):
             self.assertIsNone(h.stop_reason())
-        with mock.patch.object(h, "GATED_ROWS", ("W1", "W2", "W5", "W9")):
-            self.assertIsNone(h.stop_reason())
-        self.assertIsNotNone(h.stop_reason())
+        with mock.patch.object(h, "OWNER_DECISION", None):
+            with mock.patch.object(h, "GATED_ROWS", ("W1", "W2", "W5", "W9")):
+                self.assertIsNone(h.stop_reason())
+            self.assertIsNotNone(h.stop_reason())
+        self.assertIsNone(h.stop_reason())
 
 
 class TestBudget(unittest.TestCase):

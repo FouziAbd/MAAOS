@@ -13,6 +13,11 @@ Standard library, `shared` and `pomdp` only; no LLM library.
     selection_score, top_set, changed_edges, select
                     the selection among the final models of one injection (decision 5), pure
                     functions over numbers and edge sets the caller supplies
+    written_edges(domain)
+                    the written view (Amendment 4): the parent sets of the DBN view
+                    (`pomdp.dbn.dbn_view`, ADR T1 decision 5) as triples (skill, `outcome`,
+                    literal), (skill, `obs:<channel>`, literal), (skill, `child`, predicate);
+                    scored with `scores` and `trajectory_scores` like the edge view
 
 Targets, for one ground action and one state (`ReferenceModel.applicable`, `.outcomes`,
 `.apply`, `.symbols`; a goal state is evaluated like any other, no absorption):
@@ -44,7 +49,7 @@ from typing import (
     Tuple,
 )
 
-from shared.skill_ir import WILDCARD, DomainIR, ProblemIR
+from shared.skill_ir import WILDCARD, DomainIR, LiftedLiteral, Predicate, ProblemIR
 from shared.versioning import ModelVersion
 
 from pomdp.fit import fitted_domain
@@ -289,10 +294,46 @@ def select(scores_by_sample: Mapping[int, float], changed: Mapping[int, int]) ->
     return min(top, key=lambda s: (changed[s], s))
 
 
+# ── Amendment 4: the written view ───────────────────────────────────────────────────────────
+#: The targets of a written edge besides `obs:<channel>`.
+OUTCOME = "outcome"
+CHILD = "child"
+
+
+def _written(predicate: Predicate) -> str:
+    """A literal as written, sign dropped: `pomdp.dbn`'s text of a positive literal."""
+    return f"{predicate.name}({','.join(predicate.args)})"
+
+
+def written_edges(domain: DomainIR) -> EdgeSet:
+    """The written edges of a model (ADR T11, Amendment 4), from the IR fields that
+    `pomdp.dbn.dbn_view` reads: (skill, `outcome`, literal) for every literal of the
+    preconditions, the negative preconditions and the outcome cases' conditions; (skill,
+    `obs:<channel>`, literal) for every literal of the channel's case conditions; (skill,
+    `child`, predicate) for every predicate an effect touches. The sign of a literal is dropped
+    and parameter equalities are not counted. A default test checks the set against
+    `dbn_view`'s atoms."""
+    out: Set[Edge] = set()
+    for skill in domain.skills:
+        name = str(skill.name)
+        written = list(skill.preconditions) + list(skill.negative_preconditions)
+        written += [a.predicate for case in skill.outcome_cases for a in case.when
+                    if isinstance(a, LiftedLiteral)]
+        out.update((name, OUTCOME, _written(p)) for p in written)
+        for co in skill.observation_cases:
+            out.update((name, OBSERVATION + co.channel, _written(a.predicate))
+                       for case in co.cases for a in case.when if isinstance(a, LiftedLiteral))
+        out.update((name, CHILD, str(e.predicate.name))
+                   for _, effects in skill._effect_groups() for e in effects)
+    return frozenset(out)
+
+
 __all__ = [
-    "APPLICABLE", "CHANGE", "Edge", "EdgeSet", "OBSERVATION", "SCORE_DECIMALS", "Scores",
+    "APPLICABLE", "CHANGE", "CHILD", "Edge", "EdgeSet", "OBSERVATION", "OUTCOME",
+    "SCORE_DECIMALS", "Scores",
     "TrajectoryScores", "applicability_edges", "changed_edges", "edge_set", "is_applicability",
     "minimal_sets", "odd_primes", "parents", "probability_constants", "scores", "select",
     "selection_score",
     "sorted_edges", "stand_in_domain", "stand_in_values", "top_set", "trajectory_scores",
+    "written_edges",
 ]
