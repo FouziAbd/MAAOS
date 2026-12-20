@@ -261,6 +261,12 @@ Stop rules, each to the owner: fewer than 4 injections on the gated list (before
 the development reading above; fewer than half of the development trajectories recovered
 (before the test run).
 
+Addition 2026-12-20 to item 8 (ADR T10, Amendment 7, "Made exact"): the two T10 result test
+modules carry two literals and two tests each, the round digest and the sha256 of
+`repair.json`; nothing else in them changed. `tests/t10_repair.py` changed additively for the
+fixed start models of the injections (a new optional field and its handling; every T10
+manifest, summary and replay is unchanged).
+
 Reported and not gated: precision and recall of the added edges, per injection and pooled;
 the final models with the true structure's tables; the size of each top set and how many of
 it are recovered; every valid proposal applied without the commit rule, and what the
@@ -651,6 +657,18 @@ owner selected the option stated here.
   Scheduled 2026-12-20 (owner decision, T11 planning session, point 4): the chosen cleanup is
   built in T11 as an offline reading over the committed T10 files (ADR T10, Amendment 7). The
   stored G2 verdicts do not change. Closing the debt is the owner's call at the T11 summary.
+  **Built 2026-12-20 (T11)**: `tests/t10_quiet.py`, `tests/test_t10_quiet.py`,
+  `docs/thesis/results/t10/repaired_quiet.json`. The reading: `t10test1` has 88 repaired
+  candidates, 87 quiet; the one that is not quiet is the typed sample 4 of the gated model,
+  with 800 of its 800 windows flagged, the model that opened this debt. `t10test2` has 36,
+  all quiet. Read again with "repaired and quiet", item 5 of the gated start of `t10test1`
+  passes (lower bound of R - F -0.004; stored -0.156, which fails); items 3 and 4 still pass
+  (13 repaired; difference 13, p = 1/8192). The reading is post hoc and the stored verdicts
+  stand. Its limit: a quiet model can still have a weaker precondition than the true model,
+  when the solved policy never uses it; of the 18 repaired typed samples of `t10test2`, all
+  quiet, 9 have the true edges under the structure view of T11. The numbers were recomputed
+  by the main session and, with its own code, by the independent reviewer. The debt stays
+  open until the owner decides at the T11 summary.
 - DEBT-T10-V2-TESTS (2026-12-19, from the independent review of prompt v2 after the run): the
   v2 path of the repair loop is tested through the stored answers only. Five of the
   reviewer's eleven mutants pass the four T10 test modules: the replay check also ignoring the
@@ -678,6 +696,15 @@ owner selected the option stated here.
   public log's repaired count, which are equal only because both are 0.
   Scheduled 2026-12-20 (owner decision, T11 planning session, point 4): the digest is added
   in T11.
+  **Digest built 2026-12-20 (T11; ADR T10, Amendment 7)**: the state blocks of
+  `tests/test_t10_results.py` and `tests/test_t10_results2.py` hold a sha256 over every stored
+  round and, after the independent read, the sha256 of `repair.json` itself. The two recorded
+  mutants and a third in `t10test1` (the same gap was there) now fail a default test; so do
+  mutants of fields outside the rounds. Two notes of this entry are not handled and keep the
+  cleanup "at the next change of the result tests": the default typed replay exercises no
+  rollback and no revise, and the assertion on `public_log_only` in
+  `tests/test_t10_results2.py` (the paired counts themselves are checked exactly by
+  `check_sign_test`).
 
 ## Phase T0 — done 2026-11-07 (branch `thesis/plan-docs`)
 

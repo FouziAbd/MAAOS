@@ -732,6 +732,49 @@ verdict of T10.
 - **DEBT-T10-RESULT-KEY-ORDER keeps its trigger**: phase T11 does not change
   `tests/t10_curves.py` and regenerates no T10 result file.
 
+**Made exact after the build and the independent read (2026-12-20).**
+
+- The reading also reads the committed `replies/<run>/repair.json` of each run: which samples
+  of an arm are repaired, whether a row is complete, and the stored paired comparison come
+  from it. Nothing that is not committed is read.
+- The unit is a distinct final document, the candidate of `tests/t10_curves.py`. Several
+  documents fit to the same models: at N = 100 the 88 repaired candidates of `t10test1` are 14
+  distinct sets of 20 fitted models, the 36 of `t10test2` are 13. Counted by fitted model the
+  reading is the same; the one candidate that is not quiet shares its models with no other.
+- A candidate without a reading would not count as "repaired and quiet". Neither run has one.
+- The result file also gives the smallest, median and largest flagged share and the
+  candidates between 0.25 and 0.75 (none), so that the reading's dependence on the majority
+  line can be seen.
+- The digest. The independent read showed that fields of `repair.json` outside the rounds (a
+  sample's call count, version and start, the document of a sample that is not repaired, the
+  mean seconds) were still pinned only through the result file's own sha256. The sha256 of
+  `repair.json` itself therefore joins both state blocks beside the round digest.
+
+**Result (2026-12-20; `docs/thesis/results/t10/repaired_quiet.json`; recomputed by the main
+session and, with its own code, by the independent reviewer).**
+
+| Run | Repaired candidates | Quiet | Not quiet | Flagged windows of 800 |
+|---|---|---|---|---|
+| `t10test1` | 88 | 87 | 1 | 40 (55 candidates), 52 (32), 800 (1) |
+| `t10test2` | 36 | 36 | 0 | 40 (21 candidates), 52 (15) |
+
+- The one candidate that is not quiet is the typed sample 4 of the gated model in `t10test1`,
+  with all 800 windows flagged: the model that lost the precondition `at(partner,
+  handle_right)` and opened this debt. No candidate lies near the majority line, so the
+  reading does not depend on where that line is.
+- Gated start of `t10test1`, read again with "repaired and quiet": item 3, 14 becomes 13 and
+  still passes; item 4, the difference 14 (p = 1/16384) becomes 13 (p = 1/8192) and still
+  passes; item 5, the lower bound of R − F moves from -0.156 to -0.004 and that of R − U from
+  0.421 to 0.572, so the item, which the stored verdict fails, passes in this reading. The
+  other starts of `t10test1` and every arm and item of `t10test2` are unchanged.
+- This is a post-hoc reading. The stored G2 verdicts stand: the first test run failed item 5
+  and the second passed.
+- What the reading does not show. A quiet model can still have a weaker precondition than the
+  true model: the alarm reads task returns, and a weaker precondition that the solved policy
+  never uses costs no return. The structure view of phase T11 counts them: of the 18 repaired
+  typed samples of `t10test2`, all quiet, 9 have the true edges
+  (`docs/thesis/results/t11/development.json`).
+
 ## Evidence
 
 Added 2026-12-19, after the runs. The tables, the commands and every number are in the running
