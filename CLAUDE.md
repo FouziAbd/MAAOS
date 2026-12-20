@@ -304,6 +304,10 @@ Supervisor approval was recorded by the project owner on 2026-11-07 (scope, the 
 timeline, unfreezing `shared/skill_ir.py` and the runtime seams for the new domains, the
 partially observable domains as the real next domain in `docs/refactor/NEXT_DOMAIN.md`).
 
+- Original source of the claims and metrics:
+  `docs/supervisor/Symbolic_Twin_BoxPush_Implementation_Plan_Self_Contained_v5.docx` (the
+  sections a phase's claim cites are read before the phase is planned and before any code;
+  the plan's sentences summarize it)
 - Plan: `docs/thesis/pomdp-plan-time-estimate.md`
 - Design: `docs/thesis/pomdp-julia-dspy-plan.md`
 - Fixed decisions: `docs/thesis/HANDOFF.md` (do not reopen without the owner)

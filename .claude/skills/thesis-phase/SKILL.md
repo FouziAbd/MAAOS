@@ -18,6 +18,13 @@ phase after finishing this one: **report and stop**; the owner approves each pha
 - `CLAUDE.md`, section "Thesis work", and `.claude/rules/v1-scope.md`, "Thesis exception".
 - `docs/thesis/pomdp-plan-time-estimate.md` (claims, schedule) and
   `docs/thesis/pomdp-julia-dspy-plan.md` (design).
+- The original source of the phase's claim and metrics: the sections of
+  `docs/supervisor/Symbolic_Twin_BoxPush_Implementation_Plan_Self_Contained_v5.docx` that the
+  plan cites for it, and the rows of its tables that name the same component or metric (a
+  `.docx`: read `word/document.xml` from the archive). The plan's sentence is a summary, not
+  the source. Read the source before the phase is planned and before any code; quote it in
+  the ADR's Context and say there what comes from it and what the phase adds (owner rule,
+  2026-12-20, after T11 was planned from the summary alone).
 - `docs/thesis/HANDOFF.md`: fixed decisions. Do not reopen one without the owner.
 - `docs/thesis/THESIS_IMPLEMENTATION.md`: the gates, every "Owner decisions" section, the
   debt list, the last "Phase Tn — done" summary and its "Open with the owner" lines.
@@ -32,6 +39,9 @@ A phase gets its own plan and the owner's go before any code.
 
 - State the measurable criterion first: the gate items, each with its threshold and a
   forecast, fixed before any run that could inform them.
+- Say which gate items measure what the source asks and which are the phase's own checks.
+  A check that needs no LLM call and no new data is run before its threshold is fixed, not
+  forecast.
 - Name the development data and the test data. Wording, options and thresholds may change
   only from development results.
 - List what the owner approves by approving the plan (scope changes, live calls, new files
