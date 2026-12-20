@@ -1,0 +1,8430 @@
+{
+ "cost": {
+  "rows": {
+   "W1": {
+    "completion_tokens": 43719,
+    "prompt_tokens": 57530,
+    "requests": 10,
+    "seconds": "100.90"
+   },
+   "W2": {
+    "completion_tokens": 22318,
+    "prompt_tokens": 64870,
+    "requests": 10,
+    "seconds": "50.48"
+   },
+   "W3": {
+    "completion_tokens": 51625,
+    "prompt_tokens": 64380,
+    "requests": 10,
+    "seconds": "118.27"
+   },
+   "W4": {
+    "completion_tokens": 535251,
+    "prompt_tokens": 626303,
+    "requests": 87,
+    "seconds": "1253.88"
+   },
+   "W5": {
+    "completion_tokens": 81694,
+    "prompt_tokens": 144050,
+    "requests": 22,
+    "seconds": "181.42"
+   },
+   "W6": {
+    "completion_tokens": 26832,
+    "prompt_tokens": 67860,
+    "requests": 10,
+    "seconds": "62.50"
+   },
+   "W7": {
+    "completion_tokens": 51401,
+    "prompt_tokens": 66100,
+    "requests": 10,
+    "seconds": "117.85"
+   },
+   "W9": {
+    "completion_tokens": 85327,
+    "prompt_tokens": 89863,
+    "requests": 14,
+    "seconds": "191.33"
+   }
+  },
+  "total": {
+   "completion_tokens": 898167,
+   "prompt_tokens": 1180956,
+   "requests": 173,
+   "seconds": "2076.63"
+  }
+ },
+ "data": {
+  "evidence": "T8 stage-A stream 0, episodes 0-99",
+  "held_out": "T8 stage-A streams 1-19, episodes 0-499 (9,500)",
+  "pool": "T8 stage-A streams 0-19, episodes 0-499 (10,000)"
+ },
+ "domain": "wedge",
+ "format": "maaos-t11-structure/1",
+ "gate": {
+  "complete": true,
+  "items": {
+   "3": {
+    "gated": [
+     "W1",
+     "W2",
+     "W5"
+    ],
+    "met": false,
+    "threshold": "at least 4",
+    "value": "3/7"
+   },
+   "4": {
+    "complete_true_parameters": 20,
+    "complete_true_structure": 20,
+    "met": true,
+    "recovered_true_parameters": 20,
+    "recovered_true_structure": 20,
+    "threshold": "at least 50%",
+    "value": "30/30"
+   },
+   "5": {
+    "met": true,
+    "selected_recovered": [
+     "W1",
+     "W2",
+     "W5"
+    ],
+    "selected_recovered_true_parameters": 2,
+    "selected_recovered_true_structure": 2,
+    "selected_true_parameters": 2,
+    "selected_true_structure": 2,
+    "threshold": "at least 3 of 3 (three quarters, rounded up)",
+    "value": "3/3"
+   },
+   "6": {
+    "met": true,
+    "recovered_in_top_set": {
+     "W1": true,
+     "W2": true,
+     "W5": true
+    },
+    "rows_with_a_recovered_trajectory": [
+     "W1",
+     "W2",
+     "W5"
+    ],
+    "threshold": "all"
+   },
+   "7": {
+    "lacking": [],
+    "met": true,
+    "preconditions_differ": 0,
+    "threshold": "none",
+    "value": 0
+   }
+  },
+  "rows_read": [
+   "W1",
+   "W2",
+   "W5"
+  ],
+  "verdict": "not met"
+ },
+ "inputs": {
+  "injections_json_sha256": "9b178ad1558001a4dbf51ef57e011be95df11f6f8ed1994e4b784b082388d9d1",
+  "repair_json_sha256": "bb48ea359ce2c7619e40aef6ab98e8de5dae655e2e391e6edad81ae88dd04e91"
+ },
+ "model": "gemma4:31b-cloud",
+ "pooled": {
+  "all": {
+   "added_precision": "814/826",
+   "added_recall": "814/850",
+   "complete_true_parameters": 68,
+   "complete_true_structure": 60,
+   "incomplete_rows": [],
+   "preconditions_differ": 0,
+   "recovered": 70,
+   "recovered_true_parameters": 60,
+   "recovered_true_structure": 60,
+   "rows": [
+    "W1",
+    "W2",
+    "W5",
+    "W3",
+    "W4",
+    "W6",
+    "W7",
+    "W9"
+   ],
+   "trajectories": 80,
+   "written_recovered": 49,
+   "written_trajectories": 60
+  },
+  "gated": {
+   "added_precision": "100/100",
+   "added_recall": "100/100",
+   "complete_true_parameters": 20,
+   "complete_true_structure": 20,
+   "incomplete_rows": [],
+   "preconditions_differ": 0,
+   "recovered": 30,
+   "recovered_true_parameters": 20,
+   "recovered_true_structure": 20,
+   "rows": [
+    "W1",
+    "W2",
+    "W5"
+   ],
+   "trajectories": 30,
+   "written_recovered": 30,
+   "written_trajectories": 30
+  },
+  "reported": {
+   "added_precision": "714/726",
+   "added_recall": "714/750",
+   "complete_true_parameters": 48,
+   "complete_true_structure": 40,
+   "incomplete_rows": [],
+   "preconditions_differ": 0,
+   "recovered": 40,
+   "recovered_true_parameters": 40,
+   "recovered_true_structure": 40,
+   "rows": [
+    "W3",
+    "W4",
+    "W6",
+    "W7",
+    "W9"
+   ],
+   "trajectories": 50,
+   "written_recovered": 19,
+   "written_trajectories": 30
+  }
+ },
+ "prompt": "v3",
+ "rows": [
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W1",
+   "planned": 10,
+   "role": "gated",
+   "row": "W1/typed",
+   "rule": {
+    "hits": 0,
+    "label": "new",
+    "new": true,
+    "outcome": "gated"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28250.246210",
+    "selected_recovered": true,
+    "selected_true_parameters": false,
+    "selected_true_structure": false,
+    "selected_written_recovered": true,
+    "top_recovered": 10,
+    "top_score": "-28286.860180",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 0,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "20/20",
+    "added_recall": "20/20",
+    "complete": 10,
+    "complete_true_parameters": 0,
+    "complete_true_structure": 0,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 0,
+    "recovered_true_structure": 0,
+    "requests": 10,
+    "written_recovered": 10
+   },
+   "targets": {
+    "edge_count": 2,
+    "written": [
+     [
+      "Inspect",
+      "obs:indicator",
+      "jammed(door)"
+     ]
+    ],
+    "written_measured": true
+   },
+   "trajectories": [
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "fac38c47d886d7b5ea16a8b4814f3635d177a95fd322b940ea3b36a1c4e51801",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "fac38c47d886d7b5ea16a8b4814f3635d177a95fd322b940ea3b36a1c4e51801",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "11177ad3ca68329e68d0cbdf4e72c997e8f06c71f9ccd2dce6c3d881d668f50f",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "11177ad3ca68329e68d0cbdf4e72c997e8f06c71f9ccd2dce6c3d881d668f50f",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "245a731e60c01fbb7c378990597f94f59f3464776bb2ea53817734d7a5f6915f",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "245a731e60c01fbb7c378990597f94f59f3464776bb2ea53817734d7a5f6915f",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "d09c32b7d868ce7f859bcaa2ae0069e51030739f4381e43d870a66b36ad72819",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d09c32b7d868ce7f859bcaa2ae0069e51030739f4381e43d870a66b36ad72819",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "245a731e60c01fbb7c378990597f94f59f3464776bb2ea53817734d7a5f6915f",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "245a731e60c01fbb7c378990597f94f59f3464776bb2ea53817734d7a5f6915f",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "52897372284cbe80a6df4e81fbecf4fbee8546118373f02f52f00e679475e435",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "52897372284cbe80a6df4e81fbecf4fbee8546118373f02f52f00e679475e435",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 2,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+     "edge": {
+      "added": 2,
+      "added_precision": "2/2",
+      "added_true": 2,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 2,
+      "target_recall": "2/2",
+      "targets": 2
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28250.246210",
+      "n": 199717,
+      "score": "-28286.860180",
+      "stored_ll_new": "-28250.246210",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1493.061766"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7400.933311"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14825.435736"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28286.860180"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "663471b95700e6740db29ee88e5597be5847087eaac4751cd7cf5699b9759f62",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W2",
+   "planned": 10,
+   "role": "gated",
+   "row": "W2/typed",
+   "rule": {
+    "hits": 0,
+    "label": "new",
+    "new": true,
+    "outcome": "gated"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28047.145005",
+    "selected_recovered": true,
+    "selected_true_parameters": true,
+    "selected_true_structure": true,
+    "selected_written_recovered": true,
+    "top_recovered": 10,
+    "top_score": "-28077.656646",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 10,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "40/40",
+    "added_recall": "40/40",
+    "complete": 10,
+    "complete_true_parameters": 10,
+    "complete_true_structure": 10,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 10,
+    "recovered_true_structure": 10,
+    "requests": 10,
+    "written_recovered": 10
+   },
+   "targets": {
+    "edge_count": 4,
+    "written": [
+     [
+      "CooperateOpen",
+      "obs:status",
+      "open(door)"
+     ]
+    ],
+    "written_measured": true
+   },
+   "trajectories": [
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "78e67b92b5daa5e009782cdd5f765ad822520b91398bd4e17f7732b206ebd032",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W5",
+   "planned": 10,
+   "role": "gated",
+   "row": "W5/typed",
+   "rule": {
+    "hits": 0,
+    "label": "new",
+    "new": true,
+    "outcome": "gated"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28047.145005",
+    "selected_recovered": true,
+    "selected_true_parameters": true,
+    "selected_true_structure": true,
+    "selected_written_recovered": true,
+    "top_recovered": 10,
+    "top_score": "-28077.656646",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 10,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "40/40",
+    "added_recall": "40/40",
+    "complete": 10,
+    "complete_true_parameters": 10,
+    "complete_true_structure": 10,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 10,
+    "recovered_true_structure": 10,
+    "requests": 22,
+    "written_recovered": 10
+   },
+   "targets": {
+    "edge_count": 4,
+    "written": [
+     [
+      "Goto",
+      "obs:status",
+      "at(agent,place)"
+     ]
+    ],
+    "written_measured": true
+   },
+   "trajectories": [
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "6b517095f0ef7f6a3a6896d29c5e62925b804a3f5d8c66fcc83b96cd5b6a5da8",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 3,
+     "rounds": 2,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "6b517095f0ef7f6a3a6896d29c5e62925b804a3f5d8c66fcc83b96cd5b6a5da8",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 3,
+     "rounds": 2,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 2,
+     "rounds": 2,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "a7f735e6703f234751d10ddb0fd4c70d097d7661cfb1a4d10b60e8ad539e69af",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 2,
+     "rounds": 2,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "a7f735e6703f234751d10ddb0fd4c70d097d7661cfb1a4d10b60e8ad539e69af",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 3,
+     "rounds": 2,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 3,
+     "rounds": 2,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 2,
+     "rounds": 2,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 4,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 4,
+      "added_precision": "4/4",
+      "added_true": 4,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 2,
+     "rounds": 2,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W3",
+   "planned": 10,
+   "role": "reported",
+   "row": "W3/typed",
+   "rule": {
+    "hits": 4,
+    "label": "a stored T10 round added a target edge",
+    "new": false,
+    "outcome": "reported"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28047.145005",
+    "selected_recovered": true,
+    "selected_true_parameters": true,
+    "selected_true_structure": true,
+    "selected_written_recovered": true,
+    "top_recovered": 10,
+    "top_score": "-28077.656646",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 10,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "30/30",
+    "added_recall": "30/30",
+    "complete": 10,
+    "complete_true_parameters": 10,
+    "complete_true_structure": 10,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 10,
+    "recovered_true_structure": 10,
+    "requests": 10,
+    "written_recovered": 10
+   },
+   "targets": {
+    "edge_count": 3,
+    "written": [
+     [
+      "Goto",
+      "outcome",
+      "at(B,handle_left)"
+     ]
+    ],
+    "written_measured": true
+   },
+   "trajectories": [
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "912f21c7ccf10a2885fef4a0c30bcb7f2128518db08177311bc5bacf212a7208",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 3,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+     "edge": {
+      "added": 3,
+      "added_precision": "3/3",
+      "added_true": 3,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 3,
+      "target_recall": "3/3",
+      "targets": 3
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "own_edge": {
+      "edge_view": true,
+      "written_view": true
+     },
+     "requests": 1,
+     "rounds": 1,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c6c5312398f1c514e8b9a24084ab9043a99c5224e9f325dcc39231241166e775",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W4",
+   "planned": 10,
+   "role": "reported",
+   "row": "W4/typed",
+   "rule": {
+    "hits": 4,
+    "label": "a stored T10 round added a target edge",
+    "new": false,
+    "outcome": "reported"
+   },
+   "selection": {
+    "recovered_in_top_set": null,
+    "selected": 4,
+    "selected_log_likelihood": "-36295.394285",
+    "selected_recovered": false,
+    "selected_true_parameters": false,
+    "selected_true_structure": false,
+    "selected_written_recovered": false,
+    "top_recovered": 0,
+    "top_score": "-36332.008254",
+    "top_set": [
+     4
+    ],
+    "top_size": 1,
+    "top_true_structure": 0,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 4,
+     "selected_recovered": false,
+     "top_set": [
+      4
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 4,
+     "selected_recovered": false,
+     "top_set": [
+      4
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 4,
+     "selected_recovered": false,
+     "top_set": [
+      4
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 4,
+     "selected_recovered": false,
+     "top_set": [
+      4
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "4/16",
+    "added_recall": "4/40",
+    "complete": 10,
+    "complete_true_parameters": 8,
+    "complete_true_structure": 0,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 0,
+    "recovered_true_parameters": 0,
+    "recovered_true_structure": 0,
+    "requests": 87,
+    "written_recovered": 0
+   },
+   "targets": {
+    "edge_count": 4,
+    "written": [
+     [
+      "Goto",
+      "outcome",
+      "at(agent,goal)"
+     ]
+    ],
+    "written_measured": true
+   },
+   "trajectories": [
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 10,
+     "rounds": 6,
+     "sample": 1,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "9ecc9ed3934455665997d8f1a3c9c7d159065686971de2f177f20fa22875a404",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 7,
+     "rounds": 6,
+     "sample": 2,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "invalid"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "committed_recovered": false,
+      "document_sha256": "b743bf371250725d1dff45beb2573ca1b7e397f799d872370cc6a6a75c82c010",
+      "not_applied_invalid_rounds": [
+       6
+      ],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 7,
+     "rounds": 6,
+     "sample": 3,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "e9710f150aa27bd713adc71dcc079ec5860e7c6e2e1f85c08e9d0fb97b60ce2d",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 6,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "06657a5bf7acf27747824665c123e290ab2047fa89794fcebb6e80e8311f0210",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 6,
+      "ll_matches_stored": true,
+      "log_likelihood": "-36295.394285",
+      "n": 199717,
+      "score": "-36332.008254",
+      "stored_ll_new": "-36295.394285",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1928.434536"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-9585.834039"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-18955.463020"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-36332.008254"
+      }
+     ],
+     "requests": 10,
+     "rounds": 6,
+     "sample": 4,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "06657a5bf7acf27747824665c123e290ab2047fa89794fcebb6e80e8311f0210",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 7,
+     "rounds": 6,
+     "sample": 5,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "ee9144a630ab266a9f89e708b7de6f43bd1a0ec6d88b46112656fa51c5a7a953",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 18,
+     "companion": {
+      "parameters": 7,
+      "parameters_equal_true": false,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "27e831ded1242900a1f0b992fd47ff4169562c0cbfe043bdae17b499ffd25978",
+     "edge": {
+      "added": 16,
+      "added_precision": "4/16",
+      "added_true": 4,
+      "extra": 12,
+      "missing": 2,
+      "missing_applicability": 0,
+      "precision": "149/161",
+      "recall": "149/151",
+      "recovered": false,
+      "target_added": 4,
+      "target_recall": "4/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 7,
+      "ll_matches_stored": true,
+      "log_likelihood": "-60385.001053",
+      "n": 199717,
+      "score": "-60427.717351",
+      "stored_ll_new": "-60385.001053",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3205.570904"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-16068.707624"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-31847.991103"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-60427.717351"
+      }
+     ],
+     "requests": 10,
+     "rounds": 6,
+     "sample": 6,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "committed",
+      "committed",
+      "invalid"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5
+      ],
+      "committed_recovered": false,
+      "document_sha256": "27e831ded1242900a1f0b992fd47ff4169562c0cbfe043bdae17b499ffd25978",
+      "not_applied_invalid_rounds": [
+       6
+      ],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "24/25",
+      "recall": "24/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 11,
+     "rounds": 6,
+     "sample": 7,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "b743bf371250725d1dff45beb2573ca1b7e397f799d872370cc6a6a75c82c010",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 8,
+     "rounds": 6,
+     "sample": 8,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "ee9144a630ab266a9f89e708b7de6f43bd1a0ec6d88b46112656fa51c5a7a953",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 7,
+     "rounds": 6,
+     "sample": 9,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "b743bf371250725d1dff45beb2573ca1b7e397f799d872370cc6a6a75c82c010",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 0,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": false
+     },
+     "document_sha256": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+     "edge": {
+      "added": 0,
+      "added_precision": "no change",
+      "added_true": 0,
+      "extra": 0,
+      "missing": 4,
+      "missing_applicability": 0,
+      "precision": "147/147",
+      "recall": "147/151",
+      "recovered": false,
+      "target_added": 0,
+      "target_recall": "0/4",
+      "targets": 4
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": null,
+      "log_likelihood": "-70889.043245",
+      "n": 199717,
+      "score": "-70919.554887",
+      "stored_ll_new": null,
+      "unexplained": 3101
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-3853.750974"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-18998.322946"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-36218.593094"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-70919.554887"
+      }
+     ],
+     "requests": 10,
+     "rounds": 6,
+     "sample": 10,
+     "state": "done",
+     "stop": "rounds_spent",
+     "verdicts": [
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back",
+      "rolled_back"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "committed_recovered": false,
+      "document_sha256": "ea08f0fb3fb62ce4a741f1030743dd380328ecd65605c06a7dc6dce3934e8c0b",
+      "not_applied_invalid_rounds": [],
+      "recovered": false,
+      "rolled_back": [
+       {
+        "added": 0,
+        "round": 1,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 2,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 3,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 4,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 5,
+        "status": "read",
+        "target_added": 0
+       },
+       {
+        "added": 0,
+        "round": 6,
+        "status": "read",
+        "target_added": 0
+       }
+      ],
+      "same_as_committed": false,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W6",
+   "planned": 10,
+   "role": "reported",
+   "row": "W6/typed",
+   "rule": {
+    "hits": 9,
+    "label": "a stored T10 round added a target edge",
+    "new": false,
+    "outcome": "reported"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28047.145005",
+    "selected_recovered": true,
+    "selected_true_parameters": true,
+    "selected_true_structure": true,
+    "selected_written_recovered": null,
+    "top_recovered": 10,
+    "top_score": "-28077.656646",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 10,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "200/200",
+    "added_recall": "200/200",
+    "complete": 10,
+    "complete_true_parameters": 10,
+    "complete_true_structure": 10,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 10,
+    "recovered_true_structure": 10,
+    "requests": 10,
+    "written_recovered": null
+   },
+   "targets": {
+    "edge_count": 20,
+    "written": [],
+    "written_measured": false
+   },
+   "trajectories": [
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "03455508a53f55e2c19ff308b6405d432c6929408c84c5ef8890018d3cea9106",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "03455508a53f55e2c19ff308b6405d432c6929408c84c5ef8890018d3cea9106",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "03455508a53f55e2c19ff308b6405d432c6929408c84c5ef8890018d3cea9106",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "03455508a53f55e2c19ff308b6405d432c6929408c84c5ef8890018d3cea9106",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "03455508a53f55e2c19ff308b6405d432c6929408c84c5ef8890018d3cea9106",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "03455508a53f55e2c19ff308b6405d432c6929408c84c5ef8890018d3cea9106",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 20,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 20,
+      "added_precision": "20/20",
+      "added_true": 20,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 20,
+      "target_recall": "20/20",
+      "targets": 20
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W7",
+   "planned": 10,
+   "role": "reported",
+   "row": "W7/typed",
+   "rule": {
+    "hits": 8,
+    "label": "a stored T10 round added a target edge",
+    "new": false,
+    "outcome": "reported"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28047.145005",
+    "selected_recovered": true,
+    "selected_true_parameters": true,
+    "selected_true_structure": true,
+    "selected_written_recovered": null,
+    "top_recovered": 10,
+    "top_score": "-28077.656646",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 10,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "400/400",
+    "added_recall": "400/400",
+    "complete": 10,
+    "complete_true_parameters": 10,
+    "complete_true_structure": 10,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 10,
+    "recovered_true_structure": 10,
+    "requests": 10,
+    "written_recovered": null
+   },
+   "targets": {
+    "edge_count": 40,
+    "written": [],
+    "written_measured": false
+   },
+   "trajectories": [
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "d0993febafe261d94f98ae6157d4d2cec78efe95f9f1cb5e831e3cab4b3b5200",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    },
+    {
+     "changed_edges": 40,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+     "edge": {
+      "added": 40,
+      "added_precision": "40/40",
+      "added_true": 40,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 40,
+      "target_recall": "40/40",
+      "targets": 40
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "c93138ad44929beadf3ccfe2c2d2d24c24925e54650a4f5a79ab0d6222aa2c63",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": false,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": null,
+      "target_recall": null
+     }
+    }
+   ]
+  },
+  {
+   "complete_trajectories": 10,
+   "incomplete": false,
+   "injection": "W9",
+   "planned": 10,
+   "role": "reported",
+   "row": "W9/typed",
+   "rule": {
+    "hits": 70,
+    "label": "a stored T10 round added a target edge",
+    "new": false,
+    "outcome": "reported"
+   },
+   "selection": {
+    "recovered_in_top_set": true,
+    "selected": 1,
+    "selected_log_likelihood": "-28047.145005",
+    "selected_recovered": true,
+    "selected_true_parameters": true,
+    "selected_true_structure": true,
+    "selected_written_recovered": true,
+    "top_recovered": 10,
+    "top_score": "-28077.656646",
+    "top_set": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "top_size": 10,
+    "top_true_structure": 10,
+    "true_log_likelihood": "-28047.145005"
+   },
+   "selection_by_held_out": [
+    {
+     "held_out": "stream 1",
+     "n": 10446,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-5",
+     "n": 52894,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-10",
+     "n": 104896,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    },
+    {
+     "held_out": "streams 1-19",
+     "n": 199717,
+     "selected": 1,
+     "selected_recovered": true,
+     "top_set": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+     ]
+    }
+   ],
+   "summary": {
+    "added_precision": "80/80",
+    "added_recall": "80/80",
+    "complete": 10,
+    "complete_true_parameters": 10,
+    "complete_true_structure": 10,
+    "lacking_applicability": 0,
+    "preconditions_differ": 0,
+    "recovered": 10,
+    "recovered_true_parameters": 10,
+    "recovered_true_structure": 10,
+    "requests": 14,
+    "written_recovered": 9
+   },
+   "targets": {
+    "edge_count": 8,
+    "written": [
+     [
+      "ClearJam",
+      "outcome",
+      "jammed(door)"
+     ]
+    ],
+    "written_measured": true
+   },
+   "trajectories": [
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 1,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 2,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 3,
+     "rounds": 2,
+     "sample": 3,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "invalid",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "62b7bac3c6d0738fe4a1c5c62d0e7fd34968839e2ab238f78c3f90daf2dd1fed",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 2,
+     "rounds": 2,
+     "sample": 4,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "62b7bac3c6d0738fe4a1c5c62d0e7fd34968839e2ab238f78c3f90daf2dd1fed",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "4a66b5c814966dc0a469ecbf9374c5d9ac9ca8b74ca0befb4b5ce2e5d9e6602d",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 2,
+     "rounds": 2,
+     "sample": 5,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed",
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1,
+       2
+      ],
+      "committed_recovered": true,
+      "document_sha256": "4a66b5c814966dc0a469ecbf9374c5d9ac9ca8b74ca0befb4b5ce2e5d9e6602d",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "374e3351ae2f6c63ef7631c62d87aa78cf331c4974f35f62f474797174f6e81a",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 6,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "374e3351ae2f6c63ef7631c62d87aa78cf331c4974f35f62f474797174f6e81a",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 7,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "2b9333c36644441f9c055a6b101f400a44a86a349190cc2e2d1322715b5d3c3d",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "2dc2e164f25ba41f89c5aafab53e974775c7c68286e2c0b2dd7554e29cfe02cb",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 8,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "2dc2e164f25ba41f89c5aafab53e974775c7c68286e2c0b2dd7554e29cfe02cb",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "26/26",
+      "recall": "26/27",
+      "recovered": false,
+      "target_recall": "0/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "374e3351ae2f6c63ef7631c62d87aa78cf331c4974f35f62f474797174f6e81a",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 9,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "374e3351ae2f6c63ef7631c62d87aa78cf331c4974f35f62f474797174f6e81a",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    },
+    {
+     "changed_edges": 8,
+     "companion": {
+      "parameters": 5,
+      "parameters_equal_true": true,
+      "precondition_differences": [],
+      "preconditions_equal_true": true,
+      "true_structure": true
+     },
+     "document_sha256": "fec64f42cb9add7ef3b8f54ce4cfe200ee26981c908f3fac1372dbd54193cd91",
+     "edge": {
+      "added": 8,
+      "added_precision": "8/8",
+      "added_true": 8,
+      "extra": 0,
+      "missing": 0,
+      "missing_applicability": 0,
+      "precision": "151/151",
+      "recall": "151/151",
+      "recovered": true,
+      "target_added": 8,
+      "target_recall": "8/8",
+      "targets": 8
+     },
+     "likelihood": {
+      "k": 5,
+      "ll_matches_stored": true,
+      "log_likelihood": "-28047.145005",
+      "n": 199717,
+      "score": "-28077.656646",
+      "stored_ll_new": "-28047.145005",
+      "unexplained": 0
+     },
+     "likelihood_by_held_out": [
+      {
+       "held_out": "stream 1",
+       "n": 10446,
+       "score": "-1477.483158"
+      },
+      {
+       "held_out": "streams 1-5",
+       "n": 52894,
+       "score": "-7338.032035"
+      },
+      {
+       "held_out": "streams 1-10",
+       "n": 104896,
+       "score": "-14707.843155"
+      },
+      {
+       "held_out": "streams 1-19",
+       "n": 199717,
+       "score": "-28077.656646"
+      }
+     ],
+     "requests": 1,
+     "rounds": 1,
+     "sample": 10,
+     "state": "done",
+     "stop": "no_evidence",
+     "verdicts": [
+      "committed"
+     ],
+     "without_commit_rule": {
+      "applied_rounds": [
+       1
+      ],
+      "committed_recovered": true,
+      "document_sha256": "fec64f42cb9add7ef3b8f54ce4cfe200ee26981c908f3fac1372dbd54193cd91",
+      "not_applied_invalid_rounds": [],
+      "recovered": true,
+      "rolled_back": [],
+      "same_as_committed": true,
+      "skipped_rounds": []
+     },
+     "written": {
+      "measured": true,
+      "precision": "27/27",
+      "recall": "27/27",
+      "recovered": true,
+      "target_recall": "1/1"
+     }
+    }
+   ]
+  }
+ ],
+ "run": "t11test1",
+ "setup": "wedge_incomplete",
+ "true_model": {
+  "edges": 151,
+  "log_likelihood": "-28047.145005",
+  "n": 199717,
+  "parameters": 5,
+  "score": "-28077.656646",
+  "written_edges": 27
+ }
+}
