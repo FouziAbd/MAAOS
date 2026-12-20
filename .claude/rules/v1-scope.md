@@ -62,7 +62,9 @@ partial-observation belief reconciliation and calibrated uncertainty is lifted *
   `docs/decisions/T8_FITTER_AND_TABULAR_BASELINE.md`: the parameter fitter, the tabular baseline
   model and the policy audit; and, project owner, 2026-12-16, ADR
   `docs/decisions/T9_GENERATION.md`: the generation core, that is the prompt, the list checker,
-  the interface check and the acceptance step, with no LLM library; stdlib + `shared` only),
+  the interface check and the acceptance step, with no LLM library; and, project owner,
+  2026-12-18, ADR `docs/decisions/T10_REPAIR.md`: the repair core, that is typed patches, the
+  evidence renderings and the held-out acceptance, with no LLM library; stdlib + `shared` only),
   `julia/` (the pinned Julia project and the opt-in juliacall bridge, outside the guarded
   packages like the dspy live seam), `tests/t9_live.py` (the generator's opt-in DSPy binding,
   `MAAOS_LIVE_LM=1`, lazy import, outside the guarded packages; project owner, 2026-12-16),

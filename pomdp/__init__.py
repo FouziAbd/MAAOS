@@ -17,7 +17,10 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.tabular`    the tabular baseline: a sparse count model in the tables format (T8);
 - `pomdp.simulate`   the policy audit: a belief planner simulated on its own tables (T8);
 - `pomdp.generation` model generation: the interface, the prompt instructions, the writer seam
-                     and the recorded writer, the checks, acceptance, `generate` (T9).
+                     and the recorded writer, the checks, acceptance, `generate` (T9);
+- `pomdp.repair`     model repair: the typed patch, the evidence, the repair requests, the
+                     held-out commit rule, the loop `pomdp.repair.repair` (T10; the loop is
+                     not re-exported here, its name is the module's).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
@@ -63,6 +66,27 @@ from pomdp.generation import (
     write_request,
 )
 from pomdp.ground import GroundAction, Grounding
+from pomdp.repair import (
+    REPAIR_INSTRUCTIONS,
+    Evidence,
+    HeldOut,
+    PatchCheck,
+    Repair,
+    RepairRequest,
+    RepairReviseRequest,
+    RepairRound,
+    RepairWriter,
+    apply_patch,
+    check_patch_answer,
+    commit,
+    evidence_for,
+    held_out,
+    render_evidence,
+    repair_messages_of,
+    repair_prompt_hash,
+    repaired,
+    split_scores,
+)
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
 from pomdp.qmdp import QmdpPolicy, q_values
 from pomdp.reference import ReferenceModel
@@ -85,6 +109,10 @@ __all__ = [
     "generation_problems", "interface_of", "interface_problems", "messages_of", "model_slug",
     "rule_problems", "stamp_for", "write_request",
     "GroundAction", "Grounding",
+    "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
+    "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",
+    "commit", "evidence_for", "held_out", "render_evidence", "repair_messages_of",
+    "repair_prompt_hash", "repaired", "split_scores",
     "AlphaVectorPolicy", "PolicyMismatch",
     "QmdpPolicy", "q_values",
     "ReferenceModel",

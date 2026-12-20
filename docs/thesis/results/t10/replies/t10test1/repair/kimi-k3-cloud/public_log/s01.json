@@ -1,0 +1,406 @@
+{
+ "run": "t10test1",
+ "start": "kimi-k3:cloud",
+ "model": "kimi-k3:cloud",
+ "arm": "public_log",
+ "sample": 1,
+ "calls": [
+  {
+   "request_sha256": "5b108f720fe7b7c5375bf433daaf1d872d8e109783a44111bd56b3ebaf596cc4",
+   "kind": "repair",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 259.3,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 123113,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 259.3,
+   "prompt_tokens": 8392,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "5841ac4162ac24442ee8c846aee550077a7f5d466f7f1adb97662298ad60d5e9"
+  },
+  {
+   "request_sha256": "20f521383ff9f7caf163c3a9582e04d510eb7138fa723c6b58870345cc8d8a2b",
+   "kind": "repair_revise",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 266.4,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 130634,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 266.4,
+   "prompt_tokens": 8461,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "e109698410a60e526e124722c2acb2f53b8262b67b39862d01b381f61adcc27d"
+  },
+  {
+   "request_sha256": "5af758f094c5d4a27b33354567fef37fcef998dedfa564943b5ac0b4d1c0b804",
+   "kind": "repair",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 212.56,
+     "error": null
+    }
+   ],
+   "raw_completion": "{\"diagnosis\": [\"The model omits the door's wedged state: the door can start wedged (hidden), a wedged door always holds CooperateOpen shut, and only ClearJam removes the wedge, so the model assigns probability 0 to each episode's first (always failing) CooperateOpen and to the ClearJam that actually frees the door.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"effects\": [], \"outcome_label\": \"opened\", \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"opened\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"held\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"held\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"held\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_open_success\"}, \"then\": \"opened\", \"else\": \"held\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}, {\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "answer": "{\"diagnosis\": [\"The model omits the door's wedged state: the door can start wedged (hidden), a wedged door always holds CooperateOpen shut, and only ClearJam removes the wedge, so the model assigns probability 0 to each episode's first (always failing) CooperateOpen and to the ClearJam that actually frees the door.\"], \"patch\": [{\"op\": \"add_parameter\", \"name\": \"wedged_prior\", \"prior\": {\"beta\": [\"1\", \"1\"]}}, {\"op\": \"set_hidden_prior\", \"hidden_prior\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"jammed_prior\"}}, {\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"p\": {\"parameter\": \"wedged_prior\"}}]}, {\"op\": \"replace_skill\", \"skill\": \"CooperateOpen\", \"body\": {\"preconditions\": [{\"name\": \"at\", \"args\": [\"agent\", \"handle_left\"]}, {\"name\": \"at\", \"args\": [\"partner\", \"handle_right\"]}], \"effects\": [], \"outcome_label\": \"opened\", \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"opened\", \"effects\": [{\"predicate\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}]}, {\"label\": \"held\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"held\"}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"held\"}}, {\"when\": [], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"pull_open_success\"}, \"then\": \"opened\", \"else\": \"held\"}}}], \"observation_cases\": {\"status\": [{\"when\": [{\"literal\": {\"name\": \"open\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"deterministic\": \"ok\"}}, {\"when\": [], \"distribution\": {\"deterministic\": \"fail\"}}]}}}, {\"op\": \"replace_skill\", \"skill\": \"ClearJam\", \"body\": {\"preconditions\": [{\"name\": \"handle\", \"args\": [\"place\"]}, {\"name\": \"at\", \"args\": [\"agent\", \"place\"]}], \"effects\": [], \"outcome_label\": \"freed\", \"negative_preconditions\": [{\"name\": \"open\", \"args\": [\"door\"]}], \"outcomes\": [{\"label\": \"freed\", \"effects\": [{\"predicate\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": false}, {\"predicate\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": false}]}, {\"label\": \"unchanged\", \"effects\": []}], \"outcome_cases\": [{\"when\": [{\"literal\": {\"name\": \"jammed\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [{\"literal\": {\"name\": \"wedged\", \"args\": [\"door\"]}, \"positive\": true}], \"distribution\": {\"bernoulli\": {\"p\": {\"parameter\": \"clear_jam_success\"}, \"then\": \"freed\", \"else\": \"unchanged\"}}}, {\"when\": [], \"distribution\": {\"deterministic\": \"unchanged\"}}], \"observation_cases\": {\"status\": [{\"when\": [], \"distribution\": {\"deterministic\": \"ok\"}}]}}}]}",
+   "thinking_chars": 101737,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 212.56,
+   "prompt_tokens": 8411,
+   "completion_tokens": 26910,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "7b27399992cdcf365029c7afa2fc9d5c68da066dc405d0264e1bbe848b2eacef"
+  },
+  {
+   "request_sha256": "6f47a7c28375299de08db1a3d68c0fc805ba63c04f359cfde417dce070ca6f87",
+   "kind": "repair",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 242.53,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 124637,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 242.53,
+   "prompt_tokens": 8786,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "6abaaa3d5c4d3aff418ca6f0bc8eb1085dacd8f27ed564b51caddf68345538e2"
+  },
+  {
+   "request_sha256": "dc52340de8773a97de1428033e4a43e83c7e1b9776a92fcb30e322f742b16e3e",
+   "kind": "repair_revise",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 230.71,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 128919,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 230.71,
+   "prompt_tokens": 8855,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "8978acf7418ae773a6f73c99119e4779dee452f4dec6da5f0844abe4cd516f1c"
+  },
+  {
+   "request_sha256": "4bc14484e4a12b588c21014b9d30d0d8892cdf46bb81040f22c6e775e6c82128",
+   "kind": "repair",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 208.96,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 98786,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 208.96,
+   "prompt_tokens": 8802,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "e8ed16126bc667d65dbff4233207fa624c6fa5795ab512230cb86f97b3bc0d5a"
+  },
+  {
+   "request_sha256": "2e56122c5f0fc18a9f2697e16e52e6309778dad7327334db4e028e72878080a8",
+   "kind": "repair_revise",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 235.88,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 124895,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 235.88,
+   "prompt_tokens": 8870,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "ec5f5ab483d48b26c9df94f45fc20be89f5e029cc4b0c57cbed97091cd5f688c"
+  },
+  {
+   "request_sha256": "1ea039ef0ebab82b1440aa0459d9cd222c7fb0bac9a32ba2ae522b2f47ca3e6a",
+   "kind": "repair",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 237.83,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 121212,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 237.83,
+   "prompt_tokens": 8817,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "985687453e7f7f0ba495914883a4294f8c4a96bcfd7713de44f8bb52cd84b38d"
+  },
+  {
+   "request_sha256": "4cbba807ac7fc12c29a66b110589d75ce28c074b9b0c3918cf27122f7968adea",
+   "kind": "repair_revise",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 234.55,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 128316,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 234.55,
+   "prompt_tokens": 8885,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "d0749b74d3c8ed5c8b6afd382342b0b07a6f1669b151d820e7755baec9aa5974"
+  },
+  {
+   "request_sha256": "98c6656419ed07687f07a6b1c06d43c5bd0af95ff4b21fa967bd4f20971a4796",
+   "kind": "repair",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 218.97,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 124207,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 218.97,
+   "prompt_tokens": 8832,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "85397a6d76ee5263dd88b1ac58270b6514e317b0e39556908cbb956c5b56d4e4"
+  },
+  {
+   "request_sha256": "d8804944b9ffa9006efd18d9ae5fa5a403218278f83a2fd15635fa33d7a5340e",
+   "kind": "repair_revise",
+   "sample": 1,
+   "model": "kimi-k3:cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": "A deterministic checker found these problems in your answer or in the model it produces:\n- the reply is not valid JSON: Expecting value: line 1 column 1 (char 0)\n\nOutput ONLY the corrected JSON object {\"diagnosis\": [...], \"patch\": [...]}.",
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 233.09,
+     "error": null
+    }
+   ],
+   "raw_completion": "",
+   "answer": "",
+   "thinking_chars": 131444,
+   "finish_reason": "stop",
+   "cut": true,
+   "seconds": 233.09,
+   "prompt_tokens": 8900,
+   "completion_tokens": 32768,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "fec8394c95498eaa5fc3e3f6bbb7404b4294e53f17eaf3a5362daadd2869530a"
+  }
+ ],
+ "complete": true
+}
