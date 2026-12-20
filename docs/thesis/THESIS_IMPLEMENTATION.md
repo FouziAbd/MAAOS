@@ -3236,4 +3236,9 @@ quotes the sections).
 part); whether the written parent sets are reported beside the edge view; closing
 DEBT-T10-WEAK-PRECONDITION.
 
-**Next:** the owner's go for the measurement. Nothing after T11 is started.
+**Owner decision (2026-12-20, the go).** The measurement is run: `t11dev1`, then `t11test1`
+once, ten samples per row, the cap of 300 requests kept, rows in the order W1, W2, W5, W3,
+W4, W6, W7, W9; the written parent sets of the project's DBN view are reported beside the
+edge view, defined before the first call (ADR T11, Amendment 4).
+
+**Next:** the runs of Amendment 4, in its order of work. Nothing after T11 is started.

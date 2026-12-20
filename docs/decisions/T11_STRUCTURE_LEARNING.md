@@ -574,3 +574,116 @@ committed source and no review; the option is not to be relied on as written.
   of 300, so the last rows would probably be cut. The choices are the order of the rows with
   the cap kept, fewer samples per row, or a higher cap.
 - `tests/t11_runs.py` keeps refusing `--live` until the decision is recorded in it.
+
+### Amendment 4 (2026-12-20): the owner's go; the written view beside the edge view; order, budget and the order of work
+
+Written before any call. No call has been made.
+
+**Project owner, 2026-12-20.**
+
+1. The measurement registered in Amendment 3 is run: `t11dev1`, then `t11test1`, once.
+2. `t11test1` keeps ten samples per row and the cap of 300 requests. Its rows run in the
+   order W1, W2, W5, W3, W4, W6, W7, W9, so the cap cuts the last rows first.
+3. The written parent sets are reported beside the edge view. Their definition is fixed
+   here, before the first call.
+
+**The written view.** For an accepted model it is read from the project's DBN view,
+`pomdp.dbn.dbn_view` (ADR T1, decision 5), which is not changed. A written edge is a triple:
+
+- (skill, `outcome`, literal) for every literal among the outcome's parents in that view: the
+  literals written in the skill's preconditions, in its negative preconditions and in the
+  conditions of its outcome cases;
+- (skill, `obs:<channel>`, literal) for every literal written in the conditions of the
+  channel's cases;
+- (skill, `child`, predicate) for every predicate that an effect of the skill touches.
+
+A literal is the predicate with its arguments as written (parameter names, constants, the
+wildcard). Three choices are part of the definition:
+
+- The sign of a literal is dropped. A parent is a variable; which value does what belongs to
+  the local model.
+- Parameter equalities (`agent = A`) are not counted. They select groundings and are not
+  variables of the model.
+- Preconditions and case conditions form one parent set of the outcome, as the DBN view has
+  them.
+
+Scores: written precision and recall of a model against the true model's written edges;
+"written-recovered" when the two sets are equal; the written target edges of an injection are
+the true written edges it lacks; the written recall of the target edges per final model.
+`tests.t9_curves.edges` is not reused: it reduces a literal to its predicate name, so `Goto`
+losing `at(B, handle_left)` or `at(agent, goal)` changes nothing in it.
+
+**What the written view shows on committed models.** Computed by the main session with a
+scratch script; the implementation's default tests must give the same numbers from literals.
+
+- The true models: 27 written edges on CoopGrid-Wedge-PO (18 outcome parents, 3 observation
+  parents, 6 children) and 22 on CoopGrid-Jam-PO r2 (15, 3, 4).
+- Each of these injections lacks exactly one written edge:
+
+  | Id | Written target edge |
+  |---|---|
+  | J1 | (`ClearJam`, `obs:rattle`, `jammed(door)`) |
+  | J2 | (`CooperateOpen`, `outcome`, `jammed(door)`) |
+  | W1 | (`Inspect`, `obs:indicator`, `jammed(door)`) |
+  | W2 | (`CooperateOpen`, `obs:status`, `open(door)`) |
+  | W3 | (`Goto`, `outcome`, `at(B,handle_left)`) |
+  | W4 | (`Goto`, `outcome`, `at(agent,goal)`) |
+  | W5 | (`Goto`, `obs:status`, `at(agent,place)`) |
+  | W9 | (`ClearJam`, `outcome`, `jammed(door)`) |
+  | P1 | (`CooperateOpen`, `outcome`, `at(partner,handle_right)`) |
+  | P2 | (`Goto`, `outcome`, `at(*,place)`) |
+
+- W6, W7 and W8 lack no written edge: the skill still has an effect on the predicate `at`,
+  and the hidden prior is not in the view. The written view does not measure these three.
+  Their written scores are not reported as recovery.
+- W3 and W4 have different written target edges, while they share target edges in the edge
+  view. This is reported. The gated list of Amendment 2 does not change.
+- The rewrites of gate item 2: the swapped cases and the renamed parameter have written
+  precision 1 and recall 1; the declared unused outcome has precision 27/28 (22/23 on Jam)
+  and recall 1, because the view counts the child of an outcome that no case reaches.
+- The known wrong models: `never_wedges` and `one_shake` have written precision 1 and recall
+  1. The written view does not see them: the literal is still written, and what is wrong is
+  what its case does. `inspect_anywhere` has recall 26/27; `inspect_at_handle` precision
+  26/27 and recall 26/27; T10's control recall 24/27; the typed sample 4 of `t10test1`
+  recall 26/27 (the lost precondition).
+- A status channel written with the complementary case first is written-recovered and
+  recovered in the edge view.
+
+The two views miss different things. The written view misses a wrong use of a written
+literal and an effect removed from a skill that keeps another effect on the same predicate.
+The edge view misses what Amendment 1 lists. Both are reported for every final model;
+neither replaces the other.
+
+**What is reported, added to Amendment 3.** Per final model, in both views: precision,
+recall, recovered, recall of the target edges. For W3, its own edge in each view: the written
+edge above and the edge of Amendment 3.
+
+**Gate G-S** is unchanged: the edge view, items 4 to 7 on W1, W2 and W5, the verdict "not
+met" by item 3. The stop rule before the test run (fewer than half of the development
+trajectories recovered) is read in the edge view, as registered.
+
+**A row that the cap cuts.** The rows run in plan order, one after the other
+(`tests.t10_repair.run_plan`). A row with fewer than ten complete trajectories is reported
+as incomplete, with the trajectories it has, and is kept out of every pooled number. A cut
+of a gated row goes to the owner (Amendment 2).
+
+**Failures and resuming** are T10's: the harness's own retry of a transport failure; a
+stored call is never asked again; a run that stops partway is reported to the owner with the
+number of requests made, and is not restarted without the owner.
+
+**Cost stated before the runs** (from the 220 stored typed repair requests of the same model
+in the T10 test runs: 13.1 s and about 13,000 tokens per request, 3.65 to 4.0 requests per
+trajectory): `t11dev1` about 37 requests and 8 minutes, cap 60; `t11test1` about 296
+requests and 65 minutes, cap 300. Model `gemma4:31b-cloud` only.
+
+**The order of work.**
+
+1. The code that records this decision and the written view (`pomdp/structure.py`, reading
+   `pomdp.dbn`) is committed; `t11dev1` is prepared again if its manifest changed.
+2. `t11dev1` is run. The raw replies are committed before anything reads them. Replay.
+3. The result code is built and reviewed on the development data: both views, the companion
+   counts, W3's own edge, the selection, the gate block. It is committed before any test
+   data exists.
+4. `t11test1` is prepared and committed. The cost measured on the development run is
+   reported. The test run is made once. Its raw replies are committed before any result is
+   computed.
