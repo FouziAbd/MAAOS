@@ -744,3 +744,173 @@ one round per trajectory; 10 of 10 final models recovered in the edge view and i
 written view; 0 of 10 with the true tables and 0 of 10 with the true number of parameters
 (5 where the true model has 4). The stop rule before the test run does not apply. Measured
 cost: 9.6 s and about 9,200 tokens per request, one request per trajectory.
+
+### Amendment 5 (2026-12-20): the results of the runs
+
+Written after both runs were made and evaluated. No rule above is changed. The numbers are
+those of `docs/thesis/results/t11/structure_t11dev1.json` and
+`docs/thesis/results/t11/structure_t11test1.json`. The reviewer rebuilt the test result from
+the raw replies with its own evaluator (its own fit, held-out numbers, commit rule, patch
+applier and table comparison): 3,830 comparisons with the file, none different. Both files
+regenerate byte for byte in two independent runs each, and both runs replay to their stored
+summaries.
+
+**The runs.** Model `gemma4:31b-cloud`, typed arm, prompt `v3`, the repair loop of T10
+unchanged; dspy 3.1.0, Ollama 0.40.22, the versions of T10's runs.
+
+| Run | Domain | Rows | Trajectories | Requests | Answers | Transport failures | Model time | Tokens |
+|---|---|---|---|---|---|---|---|---|
+| `t11dev1` | CoopGrid-Jam-PO | J1, J2 | 10 of 10 | 10 | 10 | 0 | 96 s | 92,090 |
+| `t11test1` | CoopGrid-Wedge-PO | W1, W2, W5, W3, W4, W6, W7, W9 | 80 of 80 | 173 | 173 | 0 | 2,077 s | 2,079,123 |
+
+Each run was prepared and committed before its first call and made once. The raw replies
+were committed before anything read them (`bd710c5`, `b3154b8`). The result code was built
+on the development run, read independently twice and frozen (`255c126`) before `t11test1`
+was prepared; `t11test1` was evaluated with that code unchanged (`2efffcf`). The test run
+stayed under its cap of 300 requests, so no row is cut. The estimate recorded before the run
+(Amendment 4) was about 296 requests and 65 minutes, from T10's rate; the run made 173
+requests in 35 minutes of model time, and 87 of them went to W4. The 173 requests
+make 141 rounds: 32 are a second request inside a round, after a first answer that the
+checks refused (W4 27, W5 4, W9 1). Nineteen of those first answers removed a precondition
+and were refused by the guard (W4 15, W5 4), so item 7 below holds under the guard, as
+Amendment 1 (d) says.
+
+**Per injection** (ten trajectories each on the test domain, five on the development
+domain; "recovered" is decision 2's, in the edge view; "true tables" is T10's table
+equality; the likelihood is the held-out log-likelihood of the final models, with the true
+model's beside it).
+
+| Row | Role | Rounds | Requests | Recovered, edge view | Recovered, written view | True tables | Parameters (true) | Held-out log-likelihood, final models | True model |
+|---|---|---|---|---|---|---|---|---|---|
+| J1 | development | 5 | 5 | 5 of 5 | 5 of 5 | 0 | 5 (4) | -1054.58 | -1053.55 |
+| J2 | development | 5 | 5 | 5 of 5 | 5 of 5 | 0 | 5 (4) | -1055.66 | -1053.55 |
+| W1 | gated | 10 | 10 | 10 of 10 | 10 of 10 | 0 | 6 (5) | -28250.25 | -28047.15 |
+| W2 | gated | 10 | 10 | 10 of 10 | 10 of 10 | 10 | 5 (5) | -28047.15 | -28047.15 |
+| W5 | gated | 18 | 22 | 10 of 10 | 10 of 10 | 10 | 5 (5) | -28047.15 | -28047.15 |
+| W3 | reported | 10 | 10 | 10 of 10 | 10 of 10 | 10 | 5 (5) | -28047.15 | -28047.15 |
+| W4 | reported | 60 | 87 | 0 of 10 | 0 of 10 | 0 | 5, 6 or 7 (5) | -70889.04 (eight), -60385.00, -36295.39 | -28047.15 |
+| W6 | reported | 10 | 10 | 10 of 10 | not measured | 10 | 5 (5) | -28047.15 | -28047.15 |
+| W7 | reported | 10 | 10 | 10 of 10 | not measured | 10 | 5 (5) | -28047.15 | -28047.15 |
+| W9 | reported | 13 | 14 | 10 of 10 | 9 of 10 | 10 | 5 (5) | -28047.15 | -28047.15 |
+
+Pooled over the test run: 70 of 80 final models recovered in the edge view (gated 30 of 30,
+reported 40 of 50); 49 of the 60 the written view measures; 60 of 80 with the true tables.
+Added edges, pooled: precision 814/826, recall 814/850; without W4, 810/810 both. Of the
+141 rounds, 83 were committed, 55 rolled back and 3 invalid; W4 has all 55 rolled-back
+rounds. No final model lacks a true applicability edge, and none changes a precondition.
+
+**Gate G-S: not met.** Item 3 is not met (3 gated injections of 7; the threshold is 4), as
+recorded before any call (Amendment 2). Items 4 to 7, read on the three gated rows, hold:
+
+| Item | Threshold | Value | Companion counts |
+|---|---|---|---|
+| 3. Gated injections | at least 4 | 3 of 7 | |
+| 4. Gated trajectories recovered | at least 50% | 30 of 30 | 20 of the 30 with the true tables and the true number of parameters (none of W1's) |
+| 5. Selected model recovered | 3 of 3 | 3 of 3 | 2 of the 3 selected models with the true tables (not W1's) |
+| 6. A recovered model in the top set | every row | 3 of 3 | |
+| 7. Final models lacking a true applicability edge | none | 0 | 0 with different written preconditions |
+
+**The three measures of the source (section 15.3).**
+
+- Structural precision and recall on injected dependencies: the table above, in two views.
+- Held-out likelihood: the table above. Where the tables are the true ones the likelihood is
+  the true model's. W1's ten final models are 203.10 below the true model and 5,436.78
+  above the injection.
+- Sample efficiency: not measured for recovery. Every trajectory used the same evidence
+  (100 episodes of stream 0). What exists is the data size at which an injection has
+  evidence at all, over the 20 streams (`injections.json`): 5 episodes for W2, W5, W6, W7
+  and W9, 20 for W1, W3 and W4, 100 for J1 and J2.
+
+**What the numbers show.**
+
+1. The LLM restored seven of the eight injected dependencies of the test domain in every
+   trajectory, 70 of 70, and both development ones, 10 of 10. In 59 of the 70 the accepted
+   answer of the first round is already the recovered model; five of the seven rows took one
+   request per trajectory.
+2. It never restored W4 (the refusal cases of `Goto` without "the agent is not in the
+   goal"): 0 of 10 trajectories in 60 rounds and 87 requests. None of the 87 answers names
+   `goal` in a literal. All 87 replace no skill but `Goto`. Read by their meaning on the
+   reachable states, 75 never refuse, 5 refuse with certainty in other states than the
+   injection, 7 refuse with a probability, and 18 also change when the call applies. Eight
+   trajectories end at the injection. Two commit a model that fits
+   the held-out data better and has the wrong structure. Sample 4 makes the two refusals
+   probabilistic (one new parameter, no new edge; its held-out likelihood is 8,248 below
+   the true model's). Sample 6 writes a case on `open(door)` and makes every
+   `Goto` probabilistic (two new parameters, twelve false edges, two true edges lost). The
+   edge view counts sample 6 with target recall 4/4: where these calls apply, the door is
+   open only with an agent in the goal, so on the reachable states a dependency on
+   `open(door)` and one on `at(agent, goal)` give the same edges, and two of W4's four
+   target edges name `open(door)`, which the true `Goto` does not write. The written view
+   counts it 0 of 1. This is a limit of the edge view: on reachable states it cannot tell a
+   parent from a literal that goes with it.
+3. A recovered structure is not the true parametrization. W1, J1 and J2 restore the
+   dependency with a parameter of its own where the true model reuses one (W1: the reading
+   in the jammed state gets its own probability, 0.214 from 14 of 68 evidence readings under
+   the prior; the true model has one accuracy for both states, which gives 0.134). The edge
+   set and the written parents equal the true ones, the tables do not, and the held-out
+   likelihood stays below the true model's. The loop stops there because the evidence tests flag nothing.
+   The repair prompt's rule R2 says that a probability that differs in two situations needs
+   two parameters; the extra parameter is consistent with it. The cause is not established.
+4. The statistical half of the claim was not put to a test by these runs. Outside W4 the
+   commit rule refused nothing: 80 rounds committed and 1 invalid. In each of the seven
+   recovered rows the ten final models have one score, so the selection of decision 5 has
+   nothing to tell apart; it picks sample 1. Read without the commit rule (decision 6), the
+   result is the same model in 70 of 70 recovered trajectories, and the count of recovered
+   trajectories is the same, 70 of 80. In W4 no candidate is right. There the commit rule
+   rolled back 55 proposals, each of which adds no edge and leaves more held-out steps
+   unexplained (14,368 against 3,101); by the reviewer's own evaluator each also removes two
+   true edges, which the result file does not store. It also committed three patches, one of
+   which (sample 6, round 4) removes those two edges by the same reading. The one selection
+   that separated models ranks sample 4 (no target edge, score -36332.01) above sample 6
+   (-60427.72). So in W4 the
+   statistics kept worse models out, and a better held-out likelihood did not give the
+   right parents.
+5. The two views differ where the IR can write one meaning in two ways. W9 sample 8 has the
+   true tables and lacks the written parent `jammed(door)` of `ClearJam`: it shakes every
+   door that is not wedged with one probability, and freeing a door that is not jammed
+   changes nothing. W6 and W7 lack no written parent, so the written view cannot measure
+   them.
+6. For W1, J1 and J2 the evidence itself names the target literal (a flagged pair of
+   parameter and literal, decision 6): the statistics point at the dependency and the LLM
+   writes it. For the other rows the evidence is a list of steps the model gives
+   probability zero, and the LLM has to find the literal in them. W4 is one of these.
+
+7. The ten samples of a row are not ten different answers. A row's ten final models are 2
+   to 6 distinct documents, and 22 of the 80 equal the true document as JSON.
+
+**What the numbers do not show.**
+
+- Whether the LLM found the dependencies in the evidence or wrote what a door domain
+  usually looks like. The repair request shows the interface with its names, and an
+  injection is the true model with one piece missing. This run cannot separate the two.
+- Anything beyond one LLM, the typed arm, one test domain, ten samples per injection and
+  single removed dependencies in an otherwise true model. Five of the eight test rows are
+  not new by the rule: a stored T10 round had added one of their target edges. W1, W2 and
+  W5 are the new ones.
+- Why W4 fails. The proposals were not studied beyond the counts above.
+- Why W1's likelihood stays 203 below the true model's. A parameter of its own fitted from
+  68 readings is the likely reason; it was not checked further.
+
+What was not done against the source stays as Amendment 3 lists it: patches at the grain of
+one parent, a statistical structure learner, interactions, new state variables, and the
+sample efficiency of recovery.
+
+**Claim 4, as it can be reported.** On CoopGrid-Wedge-PO, with `gemma4:31b-cloud` and the
+repair loop of T10, an injected missing dependency was recovered in 70 of 80 trajectories:
+seven of eight injections every time and one never. In 59 of the 70 the answer of the first
+round was accepted and is the recovered model; the runs hold no case in
+which the statistics chose a right structure over a wrong one. One of the seven recovered
+injections (W1), and both development ones, come back with one parameter more than the true
+model. Gate G-S, the phase's own, is not met at item 3.
+
+**Review.** The result code was read independently twice before it was frozen, and the test
+result was rebuilt independently after the run (above). The readings 1 to 7 were checked by
+the reviewer against the raw replies; it corrected the reading of W4 sample 6 and the
+counts of W4's rounds. A separate audit recomputed the numbers of this amendment from the
+committed files; it found two wordings wrong (the count of first-round recoveries, and the
+models with one parameter more), which are corrected above, and it could not recompute
+from the files the two-true-edges reading and the comparison count of the reviewer. Not
+checked independently: the list checker, the IR and the guard
+(the three invalid rounds and the 32 refused first answers are read from the stored
+record), the construction of the evidence, the stop reasons and the prompts. The data
+loader and the fixtures are the repository's own.

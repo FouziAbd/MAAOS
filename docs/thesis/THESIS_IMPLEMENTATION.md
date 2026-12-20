@@ -277,6 +277,13 @@ efficiency. It sets no threshold and does not ask that an injected dependency be
 stays as registered and is not met at item 3; the measures are reported for every injection
 that is run.
 
+Addition 2026-12-20, after the runs (ADR T11, Amendment 5). The development run and the
+test run were made once each. Item 3 stays failed, so gate G-S is not met. Items 4 to 7 hold
+on the three gated rows (30 of 30 trajectories recovered; the selected model recovered in 3
+of 3; no lost applicability edge). Item 1 holds with one deviation: the byte-for-byte replay
+of the test run is opt-in (`MAAOS_T11_FULL=1`). The section "Phase T11, the runs made" has
+the result.
+
 Addition 2026-12-20 to item 8 (ADR T10, Amendment 7, "Made exact"): the two T10 result test
 modules carry two literals and two tests each, the round digest and the sha256 of
 `repair.json`; nothing else in them changed. `tests/t10_repair.py` changed additively for the
@@ -312,7 +319,7 @@ view; LLM calls, tokens and seconds; the development run.
 | T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
 | T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
-| T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the supervisor's plan read after the stop (ADR T11, Amendment 3); the measurement on eight injections is registered and waits for the owner's go** |
+| T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the supervisor's plan read after the stop (ADR T11, Amendment 3); the measurement on eight injections was run on 2026-12-20 under the owner's go (ADR T11, Amendments 4 and 5): 70 of 80 trajectories recovered, gate G-S not met at item 3; waits for the owner** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -685,6 +692,8 @@ owner selected the option stated here.
   quiet, 9 have the true edges under the structure view of T11. The numbers were recomputed
   by the main session and, with its own code, by the independent reviewer. The debt stays
   open until the owner decides at the T11 summary.
+  Seen live 2026-12-20 (`t11test1`): the guard refused 19 first answers that removed a
+  precondition (W4 15, W5 4); no final model of the 80 changes a precondition.
 - DEBT-T10-V2-TESTS (2026-12-19, from the independent review of prompt v2 after the run): the
   v2 path of the repair loop is tested through the stored answers only. Five of the
   reviewer's eleven mutants pass the four T10 test modules: the replay check also ignoring the
@@ -721,6 +730,11 @@ owner selected the option stated here.
   rollback and no revise, and the assertion on `public_log_only` in
   `tests/test_t10_results2.py` (the paired counts themselves are checked exactly by
   `check_sign_test`).
+- DEBT-T11-SUITE-TIME (2026-12-20, from the result code of T11): `TestAScriptedWedgeRun` in
+  `tests/test_t11_runs.py` loads the Wedge data and runs the result code on a scripted run in
+  the default suite, about 77 s; the suite takes about 470 s where it took about 405 s.
+  Cleanup: load the Wedge data once for the T11 test classes, or move the class behind
+  `MAAOS_T11_FULL=1`; with the next change of `tests/test_t11_runs.py`.
 
 ## Phase T0 — done 2026-11-07 (branch `thesis/plan-docs`)
 
@@ -3253,5 +3267,179 @@ frozen before `t11test1` is prepared; the rules the first read found open and th
 rulings by the main session are in ADR T11, Amendment 4, "Made exact after the independent
 read of the result code". Suite pin 1944.
 
-**Next:** `t11test1`, prepared and committed before its first call, run once. Nothing after
-T11 is started.
+**Next (then):** `t11test1`, prepared and committed before its first call, run once; the
+section below has it.
+
+## Phase T11, the runs made: gate G-S not met, 2026-12-20 (branch `thesis/t11-structure-learning`)
+
+**Gate G-S: not met. Item 3 fails (3 gated injections of 7; the gate asks for at least 4),
+as recorded before any call.** The measurement the supervisor's plan asks for (section
+15.3) was made on eight injections under the owner's decision of 2026-12-20 and is reported
+below as a measurement. The phase is not closed; closing it is the owner's decision.
+
+| # | Item | Threshold | Result |
+|---|---|---|---|
+| 1 | Exact and offline | equality | **holds with one deviation.** The default suite replays the development run byte for byte and pins the test run's files by sha256 with its result as literals. The byte-for-byte replay of the test run is opt-in (`MAAOS_T11_FULL=1`, about 250 s), not in the default suite as the item says; it passes, and two independent regenerations give the committed bytes. T10's default result tests pass and the opt-in full replays of both T10 test runs pass on the final code tree |
+| 2 | The edge view sees what the T9 measure missed | all hold | **pass** (default tests) |
+| 3 | Gated injections | at least 4 of 7 | **fail: 3 of 7 (W1, W2, W5)** |
+| 4 | Gated trajectories recovered | at least 50% | 30 of 30 (20 of them with the true tables and the true number of parameters) |
+| 5 | Selected model recovered | 3 of 3 | 3 of 3 (2 with the true tables) |
+| 6 | A recovered model in the top set | every gated row | 3 of 3 |
+| 7 | Final models lacking a true applicability edge | none | 0 of 30, under the precondition guard, which refused 4 first answers of W5 |
+| 8 | Nothing else moved | | **pass** (`/thesis-gates`, suite pin 1962) |
+
+Items 4 to 7 hold on the three gated rows. They do not make the gate met.
+
+### What was built after the stop
+
+- The written view, `pomdp.structure.written_edges`: the parent sets of the project's DBN
+  view as triples, beside the edge view (ADR T11, Amendment 4).
+- The result code in `tests/t11_runs.py` (`--structure`, `--report`): both views per final
+  model, the companion counts, the held-out likelihood, the selection of decision 5, the
+  readings of decision 6 that depend on a run, the pooled numbers, the gate block, the cost.
+  It was built on the development run, read independently twice, and frozen at `255c126`
+  before the test run was prepared. The test run was evaluated with it unchanged.
+- The runs `t11dev1` and `t11test1`, each prepared and committed before its first call and
+  made once by the main session; the raw replies committed before anything read them.
+- Default tests of both results; the two full recomputations of the test run under
+  `MAAOS_T11_FULL=1`.
+
+### The runs
+
+| Run | Domain | Rows | Trajectories | Requests | Transport failures | Model time | Tokens |
+|---|---|---|---|---|---|---|---|
+| `t11dev1` | CoopGrid-Jam-PO | J1, J2 | 10 of 10 | 10 | 0 | 96 s | 92,090 |
+| `t11test1` | CoopGrid-Wedge-PO | W1, W2, W5, W3, W4, W6, W7, W9 | 80 of 80 | 173 | 0 | 2,077 s | 2,079,123 |
+
+The cap of the test run was 300 requests; no row was cut. The estimate recorded before the
+run was about 296 requests (ADR T11, Amendment 4). No probe request was made: the measured
+rate of the development run (one request per trajectory, 9.6 s) was read in its place.
+
+### The result
+
+| Row | Role | Rounds | Requests | Recovered, edge view | Recovered, written view | True tables | Held-out log-likelihood of the final models (true model: -28047.15; Jam: -1053.55) |
+|---|---|---|---|---|---|---|---|
+| J1 | development | 5 | 5 | 5 of 5 | 5 of 5 | 0 | -1054.58 |
+| J2 | development | 5 | 5 | 5 of 5 | 5 of 5 | 0 | -1055.66 |
+| W1 | gated | 10 | 10 | 10 of 10 | 10 of 10 | 0 | -28250.25 |
+| W2 | gated | 10 | 10 | 10 of 10 | 10 of 10 | 10 | -28047.15 |
+| W5 | gated | 18 | 22 | 10 of 10 | 10 of 10 | 10 | -28047.15 |
+| W3 | reported | 10 | 10 | 10 of 10 | 10 of 10 | 10 | -28047.15 |
+| W4 | reported | 60 | 87 | 0 of 10 | 0 of 10 | 0 | -70889.04 (eight), -60385.00, -36295.39 |
+| W6 | reported | 10 | 10 | 10 of 10 | not measured | 10 | -28047.15 |
+| W7 | reported | 10 | 10 | 10 of 10 | not measured | 10 | -28047.15 |
+| W9 | reported | 13 | 14 | 10 of 10 | 9 of 10 | 10 | -28047.15 |
+
+Test run, pooled: 70 of 80 final models recovered in the edge view (gated 30 of 30, reported
+40 of 50), 60 of 80 with the true tables. Of 141 rounds, 83 committed, 55 rolled back, 3
+invalid.
+
+### What the result means, and its limits
+
+The full reading, with the review of each point, is ADR T11, Amendment 5. In short:
+
+1. The LLM restored seven of the eight injected dependencies in every trajectory, and in
+   59 of those 70 the accepted answer of the first round is already the recovered model.
+2. It never restored W4, the refusal of `Goto` without "the agent is not in the goal": 0 of
+   10 in 60 rounds and 87 requests, and none of the 87 answers names the goal in a literal.
+3. The statistical half of claim 4 was not put to a test. Outside W4 the commit rule
+   refused nothing and the ten final models of a row tie, so the selection had nothing to
+   tell apart; without the commit rule the count is the same 70 of 80. In W4 the commit rule
+   kept 55 worse proposals out and committed three patches that fit better and have the
+   wrong parents.
+4. A recovered structure is not the true parametrization: W1, J1 and J2 come back with one
+   parameter more than the true model, and W1's held-out likelihood stays 203 below it.
+5. The edge view has a limit that the run showed: on reachable states it counts a literal
+   that goes with a parent (W4 sample 6, `open(door)`). The written view has the opposite
+   limit: it misses a meaning written another way (W9 sample 8) and cannot measure W6 and
+   W7.
+6. The ten samples of a row are 2 to 6 distinct final documents.
+
+Not shown: whether the LLM read the dependencies in the evidence or wrote what a door domain
+usually looks like; anything beyond one LLM, the typed arm, one test domain and single
+removed dependencies in an otherwise true model; why W4 fails. Five of the eight test rows
+are not new by the rule: a stored T10 round had added one of their target edges. Not done
+against the source, as ADR T11, Amendment 3 lists: patches at the grain of one parent, a statistical structure
+learner, interactions, new state variables, the sample efficiency of recovery.
+
+**Claim 4, as it can be reported:** an injected missing dependency was recovered in 70 of
+80 trajectories on the test domain, seven of eight injections every time and one never; the
+recovery is the LLM's proposal accepted by the statistics, and the runs hold no case in
+which the statistics chose a right structure over a wrong one. This is the descriptive
+report that risk 5 of the approved plan provides for.
+
+### Deviations from the approved plan, for the owner to confirm
+
+1. Gate item 1 asks for the byte-for-byte replay of the committed answers in the default
+   suite. For the test run it is opt-in (`MAAOS_T11_FULL=1`), because it takes about 250 s;
+   the default suite pins the files and the result.
+2. The plan named three probe requests and a measured cost before the test run. No probe
+   was made; the development run's measured rate was read in its place.
+3. The result files are `structure_t11dev1.json` and `structure_t11test1.json`; the plan
+   named one `structure.json`.
+4. The main session, as reviewer of the phase, fixed the rules the first read of the result
+   code found open, before the test run was prepared (ADR T11, Amendment 4, "Made exact
+   after the independent read of the result code"): what a valid proposal is in decision 6;
+   companion counts among the recovered models; an incomplete gated row gives items 4 to 7
+   no verdict; the written view is not reported where it measures nothing; the seconds of
+   every attempt are counted; an empty row has no added-edge precision; a transport failure
+   is not asked again. All of them were fixed and built before the test run was prepared;
+   none was changed after test data existed.
+5. The default suite takes about 470 s where it took about 405 s before the result code
+   (the scripted Wedge test, about 77 s). Named DEBT-T11-SUITE-TIME below.
+
+### Review
+
+- The written view: the main session's own function against the implementer's on 24
+  documents, none different.
+- The result code: two independent reads before the freeze. The first found three rules
+  open and five smaller points; all were ruled on and built. The second found one sentence
+  of the ADR to make exact and five mutants that passed the tests while the code was right;
+  their tests were added after the run, with the code unchanged. The main session ran six
+  mutants of the aggregation in a scratch copy; the tests fail on each.
+- The test result: rebuilt by the reviewer from the raw replies with its own evaluator,
+  3,830 comparisons, none different; its readings corrected two of the main session's (the
+  cause of W4 sample 6's target edges; the counts of W4's rounds).
+- During the last test round the implementer ran its mutants on the live copy of the frozen
+  file and restored it. `git diff 255c126 HEAD -- tests/t11_runs.py pomdp/` is empty, and
+  the regenerations and gates below ran after it had finished.
+- Not checked independently: the list checker, the IR and the guard on this run (read from
+  the stored record), the construction of the evidence, the stop reasons, the prompts.
+
+### Debt
+
+- DEBT-T10-ROUND-VERDICTS: the digest is built (commit `d8d7580`). Its two remaining notes
+  stay open with their cleanup, as the debt list records.
+- DEBT-T10-WEAK-PRECONDITION: the quiet reading is built (`d8d7580`). In `t11test1` the
+  guard refused 19 first answers that removed a precondition (W4 15, W5 4), and no final
+  model changes a precondition. Closing the debt stays the owner's decision.
+- DEBT-T11-SUITE-TIME (new): `TestAScriptedWedgeRun` adds about 77 s to the default suite.
+  Cleanup: load the Wedge data once for the T11 test classes, or move the class behind
+  `MAAOS_T11_FULL=1`. When: with the next change of `tests/test_t11_runs.py`.
+
+### Tests, commands, results
+
+- `/thesis-gates` on the final tree: all pass; suite 1962 tests, skipped 26.
+- `MAAOS_T10_FULL=1 python -B -m unittest tests.test_t10_results.TestTheFullReplay tests.test_t10_results2.TestTheFullReplay`: OK (`t10test1` replay 1,002 s, `t10test2` 447 s), on the final code tree.
+- `MAAOS_T11_FULL=1 python -B -m unittest tests.test_t11_runs.TestTheTestRunFull`: 2 tests, OK, 255 s.
+- `/regenerate-check` on `structure_t11test1.json` and `structure_t11dev1.json`: two runs
+  each, the committed bytes; `--replay` of both runs a second time: equal to the stored
+  summaries.
+- The numbers of this section and of ADR T11, Amendment 5: recomputed from the committed
+  files by a separate audit. Two wordings were wrong and are corrected (59 of 70 is the count
+  of first-round answers that are the recovered model; one of the seven recovered test rows,
+  with both development rows, has one parameter more). Not recomputable from the files and
+  resting on the reviewer's reports or on this session's logs: the 3,830 comparisons, the
+  two true edges that W4's rolled-back proposals remove, the 24 documents, the mutant
+  counts and the times.
+
+### Open with the owner
+
+1. Whether T11 is closed with gate G-S not met and claim 4 reported as above.
+2. The deviations 1 to 5.
+3. Closing DEBT-T10-WEAK-PRECONDITION.
+4. The two citation remarks on the approved plan (above, after the stop).
+5. The note to the supervisor on BoxPush-PO-lite, which the owner sends.
+6. Claim 3's LLM-only baseline, not run.
+
+**Next:** nothing is started. The next phase waits for the owner.
