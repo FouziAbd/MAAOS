@@ -247,3 +247,104 @@ None is opened by the plan. The two T10 debts handled in this phase are recorded
 
 A change from development data, and the gated list, are recorded here before the run they
 govern.
+
+### Amendment 1 (2026-12-20): the first development reading; the action list; companion counts
+
+Written after the first development reading (`docs/thesis/results/t11/development.json`,
+decision 6), before the harness of the runs is written and before any call. The numbers below
+were read from that file by the main session; the guard reading and the count for point (b)
+were run by the main session.
+
+**What the reading shows.**
+
+- Gate item 2 holds as traced. The true models have 151 edges (CoopGrid-Wedge-PO, 20 states)
+  and 137 (CoopGrid-Jam-PO r2, 19 states). Three rewrites without a change of meaning have
+  precision 1 and recall 1 on both. Recall: `one_shake` 149/151, `never_wedges` 147/151,
+  `inspect_anywhere` 145/151, T10's control 143/151, the typed sample 4 of `t10test1` 148/151
+  (precision 74/89). The r1 model of CoopGrid-Jam-PO has recall 133/137; its four missing
+  edges name `at(agent, goal)` together with `open(door)`, as the minimal-set rule intends.
+- **"Recovered" is easier than the table equality the gate's forecasts were made with.** On
+  the control rows of `t10test1`: typed, 20 of 20 final models are recovered and 13 have the
+  true tables; prose, 20 of 20 and 11. Over the four T10 runs, 127 of 281 stored final models
+  are recovered and 91 have the true tables; no model has the true tables without being
+  recovered.
+- So item 4 reads 20 of 20 on the typed control row, where the forecast said about 65%. Items
+  5 and 6 hold on both control rows and say little there: when every final model is recovered
+  they cannot fail. The tie-break of decision 5 has not acted on real data: all 40 control
+  finals differ from the control in 8 edges, and the selected model is the lowest sample of
+  the top set.
+- The score separates what the edge view does not. With n = 199,717 held-out transitions, the
+  control finals with 5 parameters score -28077.656646 and form the top sets (13 typed, 12
+  prose); those with 6 parameters score -28155.718161. The top sets hold 13 of 13 (typed) and
+  11 of 12 (prose) models with the true tables.
+
+**What "recovered" does not see** (limits, added to "Limits"):
+
+1. a parameter where the true model has a certainty: the parents are the same;
+2. a precondition on a static fact, when the grounding it would allow is never applicable in
+   `U`. The selected model of the prose control row (sample 2) is such a model: its first
+   patch removed `handle(place)` from `ClearJam`;
+3. anything outside `U` (already in decision 1).
+
+**Decisions.**
+
+- (a) The definition of "recovered" and every threshold of gate G-S stay as they are.
+- (b) **The action list.** `A` is every typed grounding of the interface's skills over the
+  interface's objects (20 names on CoopGrid-Wedge-PO, 18 on CoopGrid-Jam-PO), in place of the
+  true model's ground actions (16, 14), for the scores and for the count of decision 5. A
+  model that drops a static precondition then gets edges for the grounding it newly allows,
+  when that grounding is applicable somewhere in `U`. On the stored data nothing moves: the
+  true edge sets are the same, and 0 of the 281 stored final models change their edge set.
+- (c) **Companion counts**, reported beside the gated items and never gated. For items 4 and
+  5, per gated injection and pooled: the recovered final models, and the selected model, that
+  have the true tables (T10's table equality), and those with the true number of parameters.
+  For item 7: the final models whose written preconditions (positive and negative, per skill,
+  as sets) differ from the true model's.
+- (d) **Item 7 under the guard.** Prompt `v3` refuses a patch that removes a precondition
+  which no recorded call violates. The data record only applicable calls of the true model,
+  so no recorded call violates a true precondition, and every gated injection keeps the true
+  preconditions. The guard reading of `t10test1` gives the stored patch named in limit 2 a
+  guard line (control/prose, sample 2, round 1; committed under `v2`). Item 7 is expected to
+  hold by this construction; the count of (c) checks that it did.
+- (e) **The development file** also records: the number of parameters and the precondition
+  comparison of (c) for every stored final model; the number of samples without a stored
+  final model; and the scores and top sets of the typed rows that start from LLM-written
+  models (`t10test1`, `t10test2`), where recovered and other models are mixed (5 of 18 and 9
+  of 20 recovered). Those rows have no selected model: their samples start from different
+  models, so decision 5's count from one injection is not defined.
+
+**The file after (b) and (e)** (regenerated the same day; read by the main session):
+
+- The four T10 runs hold 300 repair samples; 281 have a stored final model and 19 do not (all
+  in `t10test1`).
+- The 36 final models that are recovered without the true tables: 33 have more parameters than
+  the true model and the true preconditions as written; 1 has the true number of parameters
+  and a written precondition that differs (limit 2 above); 2 have both; none is unexplained.
+- The mixed rows. Typed row of `t10test1`: 18 final models, 5 recovered; the top set has 11
+  models, 4 of them recovered. Typed row of `t10test2`: 20 final models, 9 recovered; the top
+  set has 12, 7 of them recovered. On both rows the best model that is not recovered has the
+  same score as the best recovered one (-28077.656646), and every top-set model that is not
+  recovered differs from the true model in a written precondition. This is the limit T10
+  recorded (DEBT-T10-WEAK-PRECONDITION) seen through the score: exploration data hold only
+  applicable calls, so the held-out likelihood cannot separate a model with a weaker
+  precondition from the true one. It does not arise from an injection of decision 3, which
+  keeps the true preconditions, under the guard of point (d); item 6 and the count of (c)
+  check that on the test run.
+
+**Made exact after the independent read of S1** (2026-12-20; the reviewer rebuilt the edge
+sets of the fixtures, the known cases and the 281 stored final models with its own evaluator
+and found them equal):
+
+- Goal states are read like any other state of `U`. The view reads what the skills say, not
+  where an episode ends; the reference evaluator's absorption of goal states is not applied.
+- A probability written as a constant other than 0 or 1 has no stand-in, so the view refuses
+  such a model. Written models and patches cannot hold one (rule G3 of the list checker), and
+  the sentence of decision 1 on equal probabilities then holds for every model the view reads.
+- `obs:` targets are read in every state of `U`, whether the call is applicable there or not,
+  and they are constant for a grounding the model lacks. Point (b) is therefore: a model that
+  drops a static precondition gets `applicable` and `change:` edges for the new grounding when
+  it is applicable somewhere in `U`, and `obs:` edges whenever the skill's reading depends on
+  a fact.
+- A fourth thing "recovered" does not see: the hidden prior. The view reads the skills only,
+  and a model without the prior of `jammed` has the true edges. So W8 has no target edge: it
+  fails rule 2 of decision 3, is listed with that reason, and no call is made for it.

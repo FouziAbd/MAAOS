@@ -247,6 +247,16 @@ development reading of T11 recomputes the forecasts of items 4 to 6 with the edg
 control rows. If item 5 or 6 is below its threshold there, the phase stops and goes to the
 owner. No threshold moves.
 
+Addition 2026-12-20, after the first development reading (ADR T11, Amendment 1). With the
+edge view, the typed control row of `t10test1` has 20 of 20 final models recovered, 13 of them
+with the true tables; the prose control row 20 of 20 and 11. "Recovered" is easier than the
+table equality used for the forecasts above: it does not see a parameter in place of a
+certainty, nor a static precondition whose grounding is never applicable in the reachable
+states. Items 5 and 6 hold on both rows and cannot fail there, because every final model is
+recovered. No stop rule applies and no threshold moves. Reported beside items 4, 5 and 7 from
+now on: the same counts for the models with the true tables and with the true number of
+parameters, and the final models whose written preconditions differ from the true ones.
+
 Stop rules, each to the owner: fewer than 4 injections on the gated list (before any call);
 the development reading above; fewer than half of the development trajectories recovered
 (before the test run).
