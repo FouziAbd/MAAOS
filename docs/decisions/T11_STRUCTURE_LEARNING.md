@@ -1,0 +1,249 @@
+# ADR-T11 — Structure learning: injected dependencies, LLM proposals, selection by held-out likelihood
+
+- Status: Proposed (accepted when the T11 pull request is merged)
+- Date: 2026-12-20
+- Scope: thesis phase T11, gate G-S (`docs/thesis/THESIS_IMPLEMENTATION.md`). Covered by the
+  "Thesis exception" (b) in `.claude/rules/v1-scope.md`, whose `pomdp/` list the project owner
+  extended on 2026-12-20 to name the structure view and the selection.
+
+## Context
+
+Thesis claim 4: LLM-proposed structural hypotheses combined with statistical model selection
+recover an injected missing dependency, measured by structural precision and recall
+(supervisor plan, sections 4.4 and 15.3). The schedule's row for it: inject a missing
+dependency, the LLM proposes candidates, held-out likelihood or BIC selects.
+
+What T10 already gives:
+
+- The repair loop (`pomdp/repair.py`): the LLM proposes one typed patch per round; a patch is
+  committed when the held-out log-likelihood improves by more than `1/2 (k_new - k_old) ln n`
+  and no more held-out steps are unexplained; otherwise it is rolled back.
+- A repair request holds the interface, the current model, the fit report, the evidence and
+  the history. It holds no description. T10's control row (one fixed wrong model, repaired 20
+  times per arm) is therefore an injected-dependency experiment with one injection.
+- No structure measure that fits the claim. `tests/t9_curves.edges` reduces literals to
+  predicate names and counts an outcome that no case reaches.
+
+Decisions that already bind this phase:
+
+- **LLM proposes, statistics decides** (`docs/thesis/HANDOFF.md`, decision 6).
+- T10's repair prompt and protocol are frozen: prompt version `v3` (the instructions of `v2`
+  and the precondition guard), six rounds, the options of `tests.t9_live.repair_options`, the
+  gated model `gemma4:31b-cloud`.
+- The owner decisions of the T11 planning session (2026-12-20) are in the running record: T11
+  is structure learning with a gated live run on new injections; the plan's fallback applies
+  to BoxPush-PO-lite; two T10 debts are handled in this phase.
+
+## Decisions
+
+### 1. The edge set of a model
+
+`pomdp/structure.py` computes the edges of a model from its meaning, not from its wording.
+
+Inputs: a model (domain and problem), a set `U` of literal states, and a list `A` of ground
+action names. For the scores against the true model, `U` is the true model's reachable literal
+states and `A` its ground actions (`tests.t9_curves.true_universe` on CoopGrid-Wedge-PO; the
+same construction on CoopGrid-Jam-PO r2).
+
+- **Stand-in values.** The model's parameters, sorted by name, get the values 1/3, 1/5, 1/7,
+  1/11, ... (one over the odd primes in order). Declared values and priors are not read. No
+  two stand-ins are equal, none is the complement of another, and none is 0, 1/2 or 1, so two
+  probabilities are equal exactly when they name the same parameter on the same side.
+- **Targets**, for a ground action `a`, each with a value at a state:
+  - `applicable`: whether the model allows `a` in the state (false when the model has no such
+    ground action).
+  - `change:X`, for every ground literal `X` of a fluent predicate: the probability that the
+    call changes the truth of `X` (0 when the call is not applicable).
+  - `obs:c`, for every observation channel `c`: the distribution of the channel's symbol when
+    the state is read as the state after the call (`ReferenceModel.symbols`), symbols with
+    probability 0 left out.
+- **Parents.** For an action and a target, take every pair of states of `U` whose values
+  differ, and the set of literals in which the two states differ. A literal is a parent when it
+  belongs to a minimal such set (no other differing pair differs in a strict subset of it).
+- **Edge**: (action name, target, parent literal).
+
+Why minimal sets and not single literals: a place is spread over several literals, and some
+literals never change alone inside `U` (an agent is in the goal only when the door is open).
+With minimal sets such a dependency is still seen, and its confounded literals are named
+together. For independent facts a minimal set is one literal.
+
+What the edge set does not depend on: the order of cases that cannot both hold, outcome
+labels, an outcome that no case reaches, parameter names, parameter values.
+
+Limits of the view: an edge is counted once per ground action, so a dependency of a skill
+with symmetric groundings counts several times; a dependency on states outside `U` is not
+seen.
+
+### 2. Scores
+
+With `E` the edges of a model and `E*` those of the true model, both over the true `U` and `A`:
+
+- precision `|E ∩ E*| / |E|`, recall `|E ∩ E*| / |E*|`, the missing and the extra edges;
+- a model is **recovered** when `E = E*`;
+- for a trajectory that starts from an injection `I`: the **target edges** are `E* − E(I)`;
+  the added edges are `E(final) − E(I)`; target recall is the share of the target edges among
+  the added ones; added precision is the share of the added edges that are in `E*` (not
+  defined when nothing was added, and then reported as "no change");
+- an **applicability edge** is an edge whose target is `applicable`.
+
+The table-equality check of T10 (`true_structure` in `tests/t10_repair.py`) is reported beside
+"recovered". It is stricter in one way (two parameters where the true model has one are not
+equal tables) and blind in another (it is computed on fitted numbers).
+
+### 3. Injections
+
+An injection is the hand-written true structure with one dependency removed. It is built by
+code from the fixtures, as `tests.t10_repair.control_document` is, with the interface's
+placeholder version and provenance.
+
+Development domain, CoopGrid-Jam-PO r2:
+
+| Id | Skill | What is removed |
+|---|---|---|
+| J1 | `ClearJam` | the `jammed` case of the `rattle` channel: one reading distribution in every state |
+| J2 | `CooperateOpen` | the `jammed` outcome case: one pull probability in every state |
+
+Test domain, CoopGrid-Wedge-PO, candidates for the gated list:
+
+| Id | Skill | What is removed |
+|---|---|---|
+| W1 | `Inspect` | the `jammed` case of the `indicator` channel |
+| W2 | `CooperateOpen` | the `open(door)` case of the `status` channel: the status is always `fail` |
+| W3 | `Goto` | the first refusal case (agent A to `handle_right` while B is at `handle_left`) |
+| W4 | `Goto` | the literal `not at(agent, goal)` in both refusal cases (the r1 model that T5 corrected) |
+| W5 | `Goto` | the `at(agent, place)` case of the `status` channel: the status is always `fail` |
+| W6 | `Enter` | the effect that deletes `at(agent, *)`: the agent stays at its old place too |
+| W7 | `Goto` | the effect that deletes `at(agent, *)` |
+
+Reported rows, never gated: W8, no hidden prior for `jammed`; W9, `ClearJam` without its
+`jammed` case and without `shake_success` (the kind of omission T10 used for development, on
+the test domain).
+
+**The rule for the gated list** (gate item 3), applied by code before any call:
+
+1. the injection is a valid document (`pomdp.generation.check_document` and `accept`);
+2. it has at least one target edge;
+3. it is **visible**: fitted on the evidence episodes it has evidence
+   (`pomdp.repair.evidence_for` is not `None`), the pool rejects it (`pomdp.repair.repaired`
+   is false), and the patch that restores the true skill is committed by
+   `pomdp.repair.commit`;
+4. it is **new**: no stored round of a T10 run (`t10dev1`, `t10dev2`, `t10test1`, `t10test2`)
+   added one of its target edges. A round adds an edge when the model before the round lacks
+   it and the round's patched model has it, whatever the round's verdict. The stored models
+   are read on their own domain's `U`; edges are matched by name.
+
+A candidate that fails rule 4 only is run as a reported row. A candidate that fails rule 1, 2
+or 3 is listed with the reason and no call is made for it. The wedge mechanism in any form
+(T10's test omission, the control, `never_wedges`, `one_shake`) is never a candidate.
+
+Injections that remove a precondition are listed as not visible, with the numbers that show
+it, and no call is made: exploration data hold only applicable calls (DEBT-T10-WEAK-PRECONDITION).
+
+### 4. Trajectories
+
+A trajectory is one run of `pomdp.repair.repair` from an injection: prompt `v3`, the typed
+arm, at most six rounds, sample `k` (temperature 0.7, seed `k`, thinking on). The data are
+T10's: on the test domain the evidence is stream 0, episodes 0-99, the held-out set is streams
+1-19 and the pool is all 10,000 episodes; on the development domain T10's split of the 400
+pilot episodes.
+
+`pomdp/repair.py`, `pomdp/generation.py` and `pomdp/fit.py` are not edited. The first sentence
+of the instructions says the current model was written from an incomplete description. It
+stays as it is: the wording is frozen, and T10's control row used it the same way.
+
+### 5. Selection
+
+For the final models of one injection:
+
+- **Score**: the held-out log-likelihood of the model fitted on the evidence episodes
+  (`pomdp.repair.held_out`), minus `1/2 k ln n`, with `k` the number of declared parameters
+  and `n` the number of held-out transitions. Rounded to 6 decimals.
+- **Top set**: the final models with the highest score.
+- **Selected model**: in the top set, the model with the fewest edges changed from the
+  injection (added plus removed), then the lowest sample. For this count both edge sets are
+  computed over the literal states recorded in the pool and the ground actions of the
+  interface, so the selection reads no true model.
+
+Exact ties are expected and are reported: in the five stored T10 rows read at planning time,
+11 to 17 of the 18 to 20 final models share the top score, because exploration data cannot
+separate models that differ only where no call was recorded.
+
+### 6. Readings without an LLM call
+
+Reported, from committed files only:
+
+- every stored T9 and T10 model under the edge view (the development reading), with the
+  agreement between "recovered" and T10's table equality;
+- for every candidate: the smallest T8 data size at which it has evidence, over the 20
+  streams;
+- whether the evidence alone names a target literal (a flagged pair of kind 2, or the state of
+  an example of kind 1);
+- every valid proposal applied without the commit rule, against the committed result; the
+  rolled-back patches and the edges they would have added;
+- the selection with held-out sets of fewer streams.
+
+### 7. Protocol
+
+- **Development data**: every stored T9 and T10 answer and model; the run `t11dev1` (J1 and
+  J2, samples 1-5, at most 60 requests). The metric's details and the wording may change from
+  development data only. A wording change is a new prompt version by an amendment, at most
+  one, and the T10 replays stay as they are.
+- **Test data**: the run `t11test1` on the gated list and the reported rows, samples 1-10, at
+  most 300 requests, gated rows first, reported rows only inside the budget. It is made once
+  by the main session. The gated list, the manifest and the prompt hashes are committed before
+  its first call; the raw replies are committed before the result is computed.
+- **Thresholds** are those of gate G-S in the running record, fixed on 2026-12-20 before any
+  T11 code. The forecasts of items 4 to 6 were made with table equality in place of the edge
+  view. The development reading recomputes them with the edge view on T10's control rows. If
+  item 5 or 6 is below its threshold there, the phase stops before `t11dev1` is prepared and
+  goes to the owner. No threshold moves.
+- **Stop rules**, each to the owner: fewer than 4 injections on the gated list; the
+  development reading above; fewer than half of the development trajectories recovered.
+- Cost: three probe requests are made before the test run and the measured seconds and tokens
+  per request are reported to the owner.
+
+### 8. Where things live
+
+- `pomdp/structure.py`: the edge set, the scores, the selection. Standard library, `shared`
+  and `pomdp`; no LLM library.
+- `tests/t11_structure.py` (harness, not a test module): the injections, the rule of decision
+  3, the runs (through `tests.t10_repair`'s loop and store), the readings of decision 6.
+- `docs/thesis/results/t11/`: `development.json`, `injections.json`, `replies/<run>/`, and one
+  result file per run. Every result file is a pure function of committed files, with no
+  timestamp, path or host name.
+
+## Limits
+
+- One domain family, two small door domains, single dependencies.
+- The evidence comes from true states of a controlled exploration phase, as in T8 to T10.
+- The trajectories start from the true structure minus one dependency. A model with several
+  errors at once is T10's case, not this one.
+- T11 measures structure and held-out likelihood. It solves no policy and measures no return;
+  that repaired models perform is T10's result.
+- The gated list can only hold dependencies the exploration data can see. Preconditions are
+  outside it.
+- Ties in the score are broken by the size of the change, not by data.
+
+## Debt
+
+None is opened by the plan. The two T10 debts handled in this phase are recorded in
+`docs/decisions/T10_REPAIR.md` (Amendment 7 and "Debt").
+
+## Code impact
+
+- New: `pomdp/structure.py`; `tests/t11_structure.py`; `tests/test_t11_*.py`;
+  `docs/thesis/results/t11/`; `tests/t10_quiet.py`, `tests/test_t10_quiet.py`,
+  `docs/thesis/results/t10/repaired_quiet.json` (ADR T10, Amendment 7).
+- Changed: `tests/test_t10_results2.py` and, if it has the same gap, `tests/test_t10_results.py`
+  (the round digest); `tests/t10_repair.py` only if the harness needs a parameter T11 lacks,
+  additively and with unchanged defaults; `.claude/rules/v1-scope.md`, `CLAUDE.md` (the
+  structure view); `docs/thesis/THESIS_IMPLEMENTATION.md`, `docs/thesis/HANDOFF.md`,
+  `docs/refactor/NEXT_DOMAIN.md`; `docs/refactor/REFACTOR_STATUS.md` (pin).
+- Not changed: `runtime/`, `shared/`, `kit/`, `app/`, `domain/`, `symbolic/`, `nl/`, the domain
+  packages, `julia/`, `pomdp/repair.py`, `pomdp/generation.py`, `pomdp/fit.py`,
+  `tests/t10_curves.py`, the T5-T10 artifacts and result files.
+
+## Amendments
+
+A change from development data, and the gated list, are recorded here before the run they
+govern.

@@ -694,6 +694,44 @@ no run has asked (point 4).
   requests and about 85 minutes of model time; budget 400. One request outside the run ("toy
   call", not stored) checks that the provider answers.
 
+### Amendment 7 (2026-12-20, owner decision, T11 planning session): the quiet reading, and the round digest
+
+Written before any code of this amendment. It changes no decision, no threshold and no stored
+verdict of T10.
+
+- **The cleanup of DEBT-T10-WEAK-PRECONDITION is built as an offline reading.** The owner
+  chose the cleanup on 2026-12-19: a model counts as repaired only if the alarm on task
+  returns stays quiet on it. On 2026-12-20 the owner scheduled it for phase T11.
+  - **Unit**: a repaired candidate of a run (a distinct final model that decision 6 calls
+    repaired) over its 20 stream points at N = 100. Each point has 40 windows of 50
+    evaluation episodes, so a candidate has 800 windows.
+  - **Rule**: a window is flagged as decision 7 and Amendment 2 say (`gap > TAU[50]`, the
+    stored constant). A candidate is **quiet** when fewer than half of its 800 windows are
+    flagged. A candidate with an unsolved point has no reading.
+  - **What is computed**: for both test runs, from the committed `repair_curves.json` and
+    `alarm_windows.json` only: every repaired candidate's flagged share and whether it is
+    quiet; per arm, the samples that are repaired and quiet; gate items 3 and 4 read again
+    with "repaired and quiet" in place of "repaired". Gate item 5 is read again the same way
+    if the committed files and the existing functions of `tests/t10_curves.py` give the
+    curves of the changed set without an edit of that file; if they do not, the reading says
+    so. Item 6 is not read again: with quiet as a condition, its false-alarm share has no
+    meaning. Code `tests/t10_quiet.py`, result `docs/thesis/results/t10/repaired_quiet.json`.
+    No model is solved and no LLM is called.
+  - **What it is and is not**: the majority rule is a threshold chosen after the T10 data
+    were seen, and the T10 models are the data it is read on. The reading is post hoc. It is
+    reported beside the stored G2 verdicts, with every candidate's flagged share, and it
+    replaces none of them. The ringing rule of decision 7 is not used: the owner's decision
+    of 2026-12-19 refers to the windows.
+  - Closing the debt is the owner's call when the reading is reported.
+- **DEBT-T10-ROUND-VERDICTS**: a sha256 over every stored round of `repair.json` (row,
+  sample, round, and the round's whole stored content) joins the state block of
+  `tests/test_t10_results2.py`, built as the digest of the guard lines is. The same gap is
+  checked in `tests/test_t10_results.py` and closed the same way if it is there. The two
+  mutants recorded on 2026-12-19 (a flipped round verdict in the typed samples 21 and 23) must
+  fail a default test.
+- **DEBT-T10-RESULT-KEY-ORDER keeps its trigger**: phase T11 does not change
+  `tests/t10_curves.py` and regenerates no T10 result file.
+
 ## Evidence
 
 Added 2026-12-19, after the runs. The tables, the commands and every number are in the running

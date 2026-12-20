@@ -328,6 +328,12 @@ Model repair (phase T10, ADR `docs/decisions/T10_REPAIR.md`): the deterministic 
 `pomdp/repair.py` and imports no LLM library; its opt-in DSPy module `ModelHypothesisGenerator`
 lives in the same binding file `tests/t9_live.py`.
 
+Structure learning (phase T11, ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`): the
+deterministic core is `pomdp/structure.py` (the edge set of a model, its scores, the selection
+among candidate models) and imports no LLM library; the runs reuse the repair loop and its
+binding unchanged. `domains/box_push_po_lite/` is not built in the thesis (project owner,
+2026-12-20: the plan's fallback applies; CoopGrid-Wedge-PO is the test domain).
+
 ## Primary manual workflows
 
 Normal maintenance workflows:
