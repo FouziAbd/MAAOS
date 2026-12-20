@@ -3108,6 +3108,13 @@ not done; the decision below is the owner's.
 Each subtask was written by the implementer agent from a brief, reviewed by the main session
 (commands re-run, numbers recomputed) and read independently by the reviewer agent, which
 rebuilt the edge sets, the quiet reading, the injections and rules 3 and 4 with its own code.
+One part had no independent read: the last fix round of the injections' tests (the tests of
+the rule-4 reader on known inputs and the refusal of the runs, nine tests), which the main
+session read alone.
+
+Deviation from decision 7, for the owner to confirm: no probe request was made. The cost
+estimate below comes from the stored T10 requests of the same model and arm, and the
+development run's measured seconds and tokens would be the report before the test run.
 
 **Measured, all offline.**
 
