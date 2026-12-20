@@ -40,18 +40,19 @@ fail-closed short-circuit behavior.
 Repeated-failure bookkeeping must not become a hidden symbolic feasibility
 predicate.
 
-## Phase-owned changes
+## Delivered by R2-R4
 
-R2 owns extraction of policy strategies and policy input requirements.
+R2, R3 and R4 delivered these; preserve them:
 
-R3 owns comparison-before-final-decision for policies that request both tracks.
+- R2: policy strategies and policy input requirements are extracted;
+- R3: comparison happens before the final decision for policies that request
+  both tracks;
+- R4: the generic runtime holds no BoxPush/concrete-track knowledge, and
+  composition/injection happens at application level.
 
-R4 owns removal of BoxPush/concrete-track knowledge from the generic runtime and
-application-level composition/injection.
-
-Before those phases, known existing coupling is scheduled debt, not permission
-to implement all later work early.
+Coupling of that kind that reappears in the generic runtime is a regression,
+not scheduled debt.
 
 Policies must remain pure transformations of immutable context into typed
-decisions. Illegal decision states should be unrepresentable once the assigned
-phase introduces typed variants.
+decisions. Illegal decision states stay unrepresentable through the typed
+decision variants (`shared/contracts/policy.py`).

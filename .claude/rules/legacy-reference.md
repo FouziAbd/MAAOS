@@ -10,7 +10,7 @@ paths:
 These paths contain pre-V1 research/reference implementations.
 
 They are not an alternative supported Symbolic-Twin runtime and must not be
-used as architectural precedent for the R0-R6 refactor.
+used as architectural precedent.
 
 Useful algorithms, backend semantics, prompts, and experiments may be inspected
 for evidence, but classify them before reuse as one of:
@@ -24,6 +24,6 @@ for evidence, but classify them before reuse as one of:
 Do not migrate legacy behavior into the current runtime merely because it
 exists.
 
-Do not perform broad legacy package moves/deletions as part of an unrelated
-R-phase. R6 may quarantine legacy code only as a separate reviewable hygiene
-change.
+The legacy trees were moved under `legacy/` on 2026-09-18. Do not move or
+delete them again without an explicit owner request (see
+`legacy-packages.md`).

@@ -40,8 +40,9 @@ not improvise a scaffold or a validator by hand.
 
 ## `new <name>`
 
-1. Confirm `domains/<name>/` does not exist and `git status` is clean; work on a fresh branch
-   cut from `main` (`git checkout -b domain-<name> main`).
+1. Confirm `domains/<name>/` does not exist and `git status` is clean; `git fetch origin`, then
+   work on a fresh branch cut from `origin/main` (`git checkout -b domain-<name> origin/main`).
+   Local `main` can be stale.
 2. Run the scaffold and show its output verbatim:
    ```bash
    python -m maaos create-domain <name>

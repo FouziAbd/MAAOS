@@ -38,9 +38,9 @@ requested for a real next domain.
 The R5 synthetic counter domain is permitted only as a test fixture proving
 architectural substitutability. It must not become production functionality.
 
-Preserve later-useful legacy/POMDP research code unless the project owner
-explicitly requests the recorded post-R6 relocation as a separate reviewable
-hygiene change (see `legacy-packages.md`).
+Preserve later-useful legacy/POMDP research code. The legacy trees were moved
+under `legacy/` on 2026-09-18; do not move or delete them again without an
+explicit owner request (see `legacy-packages.md`).
 
 ## Thesis exception (project owner, 2026-11-07; supervisor-approved)
 

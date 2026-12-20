@@ -15,9 +15,13 @@ paths:
 
 # R0-R6 Refactor Architecture Rules
 
-The current architectural program is the behavior-preserving R0-R6 refactor.
+The behavior-preserving R0-R6 refactor is complete and audited PASS (2026-09-05).
+These rules describe the architecture it delivered.
 
 ## Phase discipline
+
+This discipline applies when the project owner reopens a phase (`CLAUDE.md`,
+"R-phase discipline").
 
 Treat the supervisor report as a phased migration.
 
