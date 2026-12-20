@@ -869,7 +869,8 @@ recorded before any call (Amendment 2). Items 4 to 7, read on the three gated ro
    true tables and lacks the written parent `jammed(door)` of `ClearJam`: it shakes every
    door that is not wedged with one probability, and freeing a door that is not jammed
    changes nothing. W6 and W7 lack no written parent, so the written view cannot measure
-   them.
+   them. None of the 70 recovered models rests on the edge view alone: each is also
+   recovered in the written view (49) or has the true tables (60).
 6. For W1, J1 and J2 the evidence itself names the target literal (a flagged pair of
    parameter and literal, decision 6): the statistics point at the dependency and the LLM
    writes it. For the other rows the evidence is a list of steps the model gives
@@ -896,12 +897,14 @@ one parent, a statistical structure learner, interactions, new state variables, 
 sample efficiency of recovery.
 
 **Claim 4, as it can be reported.** On CoopGrid-Wedge-PO, with `gemma4:31b-cloud` and the
-repair loop of T10, an injected missing dependency was recovered in 70 of 80 trajectories:
-seven of eight injections every time and one never. In 59 of the 70 the answer of the first
-round was accepted and is the recovered model; the runs hold no case in
-which the statistics chose a right structure over a wrong one. One of the seven recovered
-injections (W1), and both development ones, come back with one parameter more than the true
-model. Gate G-S, the phase's own, is not met at item 3.
+repair loop of T10, an injected missing dependency was recovered in 30 of 30 trajectories
+on the three injections the rule marks new, and in 40 of 50 on the five it marks not new:
+four of those five every time and W4 never. Pooled, that is 70 of 80; a row's ten
+trajectories are 2 to 6 distinct final documents. In 59 of the 70 the answer of the first
+round was accepted and is the recovered model; the runs hold no case in which the
+statistics chose a right structure over a wrong one. One of the seven recovered injections
+(W1), and both development ones, come back with one parameter more than the true model.
+Gate G-S, the phase's own, is not met at item 3.
 
 **Review.** The result code was read independently twice before it was frozen, and the test
 result was rebuilt independently after the run (above). The readings 1 to 7 were checked by

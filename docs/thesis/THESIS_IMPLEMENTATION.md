@@ -3362,19 +3362,24 @@ are not new by the rule: a stored T10 round had added one of their target edges.
 against the source, as ADR T11, Amendment 3 lists: patches at the grain of one parent, a statistical structure
 learner, interactions, new state variables, the sample efficiency of recovery.
 
-**Claim 4, as it can be reported:** an injected missing dependency was recovered in 70 of
-80 trajectories on the test domain, seven of eight injections every time and one never; the
-recovery is the LLM's proposal accepted by the statistics, and the runs hold no case in
-which the statistics chose a right structure over a wrong one. This is the descriptive
-report that risk 5 of the approved plan provides for.
+**Claim 4, as it can be reported:** an injected missing dependency was recovered in 30 of
+30 trajectories on the three injections the rule marks new, and in 40 of 50 on the five it
+marks not new (four of them every time, W4 never); pooled, 70 of 80, where a row's ten
+trajectories are 2 to 6 distinct final documents. Each of the 70 is also recovered in the
+written view or has the true tables. The recovery is the LLM's proposal accepted by the
+statistics, and the runs hold no case in which the statistics chose a right structure over
+a wrong one. This is the descriptive report that risk 5 of the approved plan provides for.
 
 ### Deviations from the approved plan, for the owner to confirm
 
 1. Gate item 1 asks for the byte-for-byte replay of the committed answers in the default
    suite. For the test run it is opt-in (`MAAOS_T11_FULL=1`), because it takes about 250 s;
    the default suite pins the files and the result.
-2. The plan named three probe requests and a measured cost before the test run. No probe
-   was made; the development run's measured rate was read in its place.
+2. The plan named three probe requests and a measured cost reported to the owner before
+   the test run. No probe was made. The development run's measured rate was recorded in the
+   ADR before the test run was prepared, and the range it implies (80 requests to the cap)
+   was stated in the session before the command was confirmed; the owner's decision to run
+   rested on the estimate of Amendment 4, about 296 requests.
 3. The result files are `structure_t11dev1.json` and `structure_t11test1.json`; the plan
    named one `structure.json`.
 4. The main session, as reviewer of the phase, fixed the rules the first read of the result
