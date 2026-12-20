@@ -348,3 +348,93 @@ and found them equal):
 - A fourth thing "recovered" does not see: the hidden prior. The view reads the skills only,
   and a model without the prior of `jammed` has the true edges. So W8 has no target edge: it
   fails rule 2 of decision 3, is listed with that reason, and no call is made for it.
+
+### Amendment 2 (2026-12-20): the rule's outcome is three gated injections; the first stop rule applies
+
+Written after the injections and the rule of decision 3 were built
+(`docs/thesis/results/t11/injections.json`) and before any call. No call has been made. The
+numbers were read from that file by the main session; the independent reviewer rebuilt the
+documents, the target edges, rule 3 and rule 4 with its own code and found the same lists.
+
+**The outcome.** Every candidate is a valid document. `n` is 199,717 held-out transitions on
+CoopGrid-Wedge-PO and 5,137 on CoopGrid-Jam-PO; every inverse patch reaches the true model's
+held-out log-likelihood (-28047.145005 and -1053.552111).
+
+| Id | Target edges | Evidence on the evidence episodes | Pool: unexplained steps, flagged pairs | Inverse patch | Stored T10 rounds that added a target edge | Outcome |
+|---|---|---|---|---|---|---|
+| J1 | 4 | kind 2 (a flagged pair that names the target) | 0, 1 | committed | 0 | development |
+| J2 | 1 | kind 2 (names the target) | 0, 1 | committed | 0 | development |
+| W1 | 2 | kind 2 (names the target) | 0, 5 | committed | 0 | **gated** |
+| W2 | 4 | kind 1 | 9,842, 0 | committed | 0 | **gated** |
+| W3 | 3 | kind 1 | 7,676, 0 | committed | 4 | reported (rule 4) |
+| W4 | 4 | kind 1 | 3,231, 0 | committed | 4 | reported (rule 4) |
+| W5 | 4 | kind 1 | 64,419, 0 | committed | 0 | **gated** |
+| W6 | 20 | kind 1 | 29,276, 0 | committed | 9 | reported (rule 4) |
+| W7 | 40 | kind 1 | 44,496, 0 | committed | 8 | reported (rule 4) |
+| W8 | 0 | kind 1 | 5,045, 0 | committed | 0 | listed (rule 2) |
+| W9 | 8 | kind 1 | 4,254, 0 | committed (one more parameter, penalty 6.102328) | 70 | reported (never gated) |
+| P1 | 3 | none | 0, 0 (the pool accepts it) | not committed (equal likelihood) | 182 | listed (not visible) |
+| P2 | 32 | none | 0, 0 (the pool accepts it) | not committed (equal likelihood) | 7 | listed (not visible) |
+
+**The gated list is W1, W2, W5: 3 of 7.** Gate item 3 asks for at least 4 of 7 and is not
+met. The first stop rule of decision 7 applies: no call is made, the development run
+included, and the decision is the owner's. No rule, candidate or threshold was changed.
+
+**Why four candidates are not new.**
+
+- W3 and W4: four committed rounds of the public-log arm (`t10dev2` samples 3 and 10,
+  `t10test1` sample 18, `t10test2` sample 35) added the edges that make `Goto`'s refusal
+  depend on `at(agent, goal)` and `open(door)`. These are W4's four target edges and two of
+  W3's three. W3's own edge, the dependence on `at(B, handle_left)`, was added by no stored
+  round: W3 is dropped through the edges it shares with W4.
+- W6 and W7: 9 and 8 stored rounds on LLM-written start models added target edges of theirs.
+  In the reviewer's reading, 6 and 4 of these rounds put the deleting effect of `Enter` and
+  of `Goto` back; the others changed something else in the same skill, such as a wrong
+  precondition, and added the same edges.
+- Each of the four has a committed round on the test domain among its hits, so the outcome
+  does not depend on matching edges by name across the two domains, nor on rolled-back rounds.
+
+**What the three gated injections are.** All three remove an observation dependency (`W1`:
+the indicator's reading on the jam; `W2`, `W5`: the status of a pull and of a move on its
+result). None removes a dependency of a transition. Only W1 has evidence that names its target;
+W2 and W5 show as steps the model cannot explain. In the independent reviewer's reading of the
+1,298 stored T10 requests, no model on the test domain lacked one of their target edges: T10
+never posed these three.
+
+**Readings of rule 4 other than the ADR's** (information for the owner's decision; nothing is
+changed): counting hits on the same domain only, or committed rounds only, gives the same
+list. Dropping a candidate only when every one of its target edges was added by a stored
+round gives W1, W2, W3, W5 (4 of 7). One incomplete stored sample and the replies the loop
+could not parse are not read by the rule; read leniently by the reviewer they add one hit for
+W7 and none for W1, W2 or W5.
+
+**Made exact.**
+
+- The injections, the rule and the runs are in `tests/t11_runs.py` (tests in
+  `tests/test_t11_runs.py`); `tests/t11_structure.py` keeps the structure view on stored
+  models. Decision 8 named one file.
+- `tests/t10_repair.py` changed additively: an optional field for named fixed start documents
+  and its handling in the start models, the stamp label and the manifest. No T10 manifest,
+  summary or replay changes.
+- W8 keeps the parameter `jam_prior` declared; the checker accepts it unused.
+- P1 and P2 are not pure applicability changes under the edge view: 1 of P1's 3 target edges
+  and 8 of P2's 32 are applicability edges, the others are `change:` edges of the same calls.
+- The data-size reading: all 20 streams give evidence from 5 episodes on for W2, W5, W6, W7,
+  W8 and W9, from 20 for W1, W3 and W4, and from 100 for J1 and J2 (on 20 CoopGrid-Jam-PO
+  streams generated for this reading, which no committed T8 result uses). P1 and P2 never
+  do: 3 streams at 5 episodes, 1 at 50, none at the other sizes.
+- The stored T10 rounds read by rule 4: 1,035 rounds of 281 completed samples in the four
+  runs; 924 have a patch that applies and reads, 29 are refused by the IR, 82 have no patch.
+  19 samples of `t10test1` are not read (no start model, not stored, or not complete).
+- The prepared directory of `t11dev1` holds, beside the manifest, the generation request of
+  the T9 prompt with its description, because T10's store writes it for every run. No T11
+  row sends it: every T11 trajectory starts from a fixed document. A default test checks
+  that the first repair requests show no injection id and no label of a fixed start; the
+  independent reviewer read the first requests of W1, W2 and W5 and found no description in
+  them.
+- `tests/t11_runs.py` refuses `--live` and the preparation of `t11test1` while the gated list
+  has fewer than 4 injections and no owner decision is recorded in it.
+- If a run follows: a gated trajectory that the budget leaves incomplete makes the result
+  incomplete and goes to the owner; and the seconds and tokens per request measured on the
+  development run are the cost report that decision 7 asks for before the test run, in place
+  of separate probe requests.

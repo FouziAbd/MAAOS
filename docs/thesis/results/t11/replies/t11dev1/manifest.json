@@ -1,0 +1,144 @@
+{
+ "format": "maaos-t10-repair/1",
+ "run": "t11dev1",
+ "setup": "jam_incomplete",
+ "domain": "jam_incomplete",
+ "models": [],
+ "domain_label": "coopgrid-jam-po-inc",
+ "plan": {
+  "setup": "jam_incomplete",
+  "rows": [
+   {
+    "kind": "repair",
+    "start": "J1",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "temperature": 0.7,
+    "role": "development"
+   },
+   {
+    "kind": "repair",
+    "start": "J2",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5
+    ],
+    "temperature": 0.7,
+    "role": "development"
+   }
+  ]
+ },
+ "hashes": {
+  "description": "4d4b75152a0e9443a39583b14f0452c7723b755bcf6b7f7eccc692ea3c9825d2",
+  "repair_instructions": "00767ec60e6229a4b1b976f65d5ddb2310c85b5f3d844a87c2877557e5a09c89",
+  "t9_instructions": "4405af3c92dfb871505a2fab80d736260a34aa0dbcba3691c5dd4044c08197ef",
+  "t9_example_interface": "5feec17a19083a2536abc52369d338d014db6ec874f4ba66c7460a94e0bbc4a1",
+  "t9_example_model": "ec613e0660a4e26c50413ff164e5f1befe6bb4151c6e1bb4a597d7bb3ff0c2b2",
+  "interface": "019da78b251705deefd55399170511087226d14bc2d8f0fa888c88816526d4e5",
+  "t9_prompt": "9571c28ebcb76e95501d39fe7c7c2362affc64bd49a10ce457577587fd507135",
+  "control": null,
+  "reference": "a7abf85f3fb34391d7b89d591757ee0096f26185f53dfb708772ef570f88f006",
+  "split_reference": null,
+  "prompt_fixture": {
+   "typed": {
+    "request": "096e778544b5e97e83e520dc8f4e4c2183077ee9a0b4c0143bf030443ae568bc",
+    "revise": "3241e7b0828c44ae86c8dc7383812d31e87f5c3211626e571d6b34bbfac84a00",
+    "second_round": "3d56c40ff7efa72c7fbd52914f55ded4d113cac29f79e6e28e5abb462e70a128"
+   },
+   "prose": {
+    "request": "882212dc53f95599e5097365f9abfafc766ae05387f243da6182a85802a87acb",
+    "revise": "266f519d8052f555e0fb3967e295d91e5ff91b77cfa8d11b0a471a6c1dbb98b9",
+    "second_round": "e739b8dd6c9902967d3c030a69152aed754a992386b17fec77bd0e7a70a0e78b"
+   },
+   "public_log": {
+    "request": "1bd5c37f8c0b80ba576fd54ec7b6d0b17de7a30ae0d7f46d552231ab3a8183e6",
+    "revise": "8a492ada61a26f56244c5879148b289c48d81d8d895e2f1b493ca1b7f117129a",
+    "second_round": "cfec3c2b688ca0b8aca11a3b8bc6d50a0e2132a7cb352719f7cc36b7010e50d8"
+   }
+  },
+  "data": {
+   "evidence": "75717690153a32db5cfebaf728d3f5901473e0142f695db76f62935e1becbdde",
+   "held_out": "49c2f59492a3918c00267ccec61174b16ec7e2da411b76c899566546ed671465",
+   "pool": "86307f518caccd039a5ca6db6bea655edbd6f29fae48ffc9a8f1c5e4a7411481"
+  },
+  "sources": {
+   "pomdp/repair.py": "1f1a06e9a965051189c25d03dfd9c2e63db45453188e8c09ecdd232317a8bd2a",
+   "pomdp/generation.py": "96f40b1d6a8a2e774d05cdf4fdbc4e74adf18a071e0af0f4c52fc1d56617d13e",
+   "pomdp/fit.py": "5c8c9d5d97bfa0ae43634a55465b1f7b323b285dfba7874ea6b2ca372b0c735a"
+  },
+  "starts": {
+   "J1": "17d73810b735a4c5f3f03c893e9797adc34239f90c8f4c50f0757d18420e8575",
+   "J2": "2705d77e4623723ae7e3e5acef86fb0d7ebb4d8a39324a7aa7b99229b3eac903"
+  },
+  "first_requests": {
+   "J1/typed": "c8107d374364a074a4d80e4bcbd513ba10ce8ffdce38ab56d1d087fede475123",
+   "J2/typed": "fbdbd42e464f6979e7c174869cf2610baede32c25d2938eca4eb6761c44f94fc"
+  }
+ },
+ "options": {
+  "J1/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "J2/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  }
+ },
+ "constants": {
+  "EPSILON": 1e-06,
+  "SPLIT_MARGIN": 2.0,
+  "ROUNDS": 6,
+  "CONDITIONS": 5,
+  "EXAMPLES_PER_CONDITION": 5,
+  "PAIRS": 5,
+  "LOG_EPISODES": 5,
+  "penalty": "max(0, 1/2 (k_new - k_old) ln n), n = held-out transitions"
+ },
+ "data": {
+  "evidence": "T9 pilot data (CoopGrid-Jam-PO stage A, streams 0-1, first 200 episodes each): stream 0 episodes 0-99",
+  "held_out": "stream 0 episodes 100-199 and stream 1 episodes 0-199 (300)",
+  "pool": "both streams, 400 episodes"
+ },
+ "prompt": "v3",
+ "guard": {
+  "version": "v3",
+  "positive": "skill {S}: the patch removes the precondition {L}, and the data hold no call of {S} made while {L} was false. A precondition may be removed only when the data show the call made without it. Keep {L}.",
+  "negative": "skill {S}: the patch removes the negative precondition {L}, and the data hold no call of {S} made while {L} was true. A negative precondition may be removed only when the data show the call made while it was true. Keep it.",
+  "fixture": [
+   "skill Goto: the patch removes the precondition handle(place), and the data hold no call of Goto made while handle(place) was false. A precondition may be removed only when the data show the call made without it. Keep handle(place).",
+   "skill Goto: the patch removes the negative precondition at(*, place), and the data hold no call of Goto made while at(*, place) was true. A negative precondition may be removed only when the data show the call made while it was true. Keep it."
+  ]
+ },
+ "date": "2026-12-20",
+ "package_versions": {
+  "dspy": "3.1.0",
+  "litellm": "1.80.11"
+ }
+}

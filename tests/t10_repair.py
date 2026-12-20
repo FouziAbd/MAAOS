@@ -68,7 +68,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from pomdp import compile_tables
 from pomdp import repair as rp
@@ -173,6 +173,18 @@ def control_stamp(label: str) -> Stamp:
                  "the fixed wrong model (ADR T10, decision 2)")
 
 
+def start_stamp(label: str, start: str) -> Stamp:
+    """The stamp of a fixed start model named `start` (`RepairSetup.starts`)."""
+    return Stamp(ModelVersion(0, f"{label}-{start}"), f"the fixed start model {start}")
+
+
+def fixed_start(setup: "RepairSetup", start: str) -> Optional[Dict[str, Any]]:
+    """The fixed start document named `start` (`RepairSetup.starts`), or None."""
+    if start == CONTROL or setup.starts is None:
+        return None
+    return setup.starts().get(start)
+
+
 def jam_reference_document() -> Dict[str, Any]:
     """The development domain's fixed reference model, used only for the manifest's prompt
     fixtures (no run repairs it): CoopGrid-Jam-PO r2's true structure with what the incomplete
@@ -244,6 +256,10 @@ class RepairSetup:
     reference: Optional[Callable[[], Dict[str, Any]]] = None
     #: A model with kind-2 evidence on the setup's evidence episodes (a prompt fixture).
     split_reference: Optional[Callable[[], Dict[str, Any]]] = None
+    #: Fixed start models by start name, each repaired as the control is (ADR T11, decision 3:
+    #: the injections). None for every T10 setup; when set, the manifest pins each document a
+    #: row starts from and each row's first request (`start_pins`).
+    starts: Optional[Callable[[], Mapping[str, Dict[str, Any]]]] = None
 
     @property
     def name(self) -> str:
@@ -593,7 +609,42 @@ def manifest_of(run: str, plan: RunPlan, setup: RepairSetup) -> Dict[str, Any]:
         out["prompt"] = plan.prompt
     if rp.prompt_guard(plan.prompt):
         out["guard"] = guard_fixture(setup)
+    if setup.starts is not None:
+        out["hashes"].update(start_pins(plan, setup))
     return out
+
+
+def first_request(setup: RepairSetup, document: Dict[str, Any], arm: str, prompt: str,
+                  evidence_episodes: Optional[Sequence[Episode]] = None) -> rp.RepairRequest:
+    """The request round 1 of the loop sends for a start `document` in `arm`, built as
+    `prompt_fixtures` builds its requests (the evidence episodes default to the setup's)."""
+    episodes = setup.data().evidence if evidence_episodes is None else evidence_episodes
+    domain, problem = accept(document, control_stamp(setup.label))
+    fit = fit_parameters(domain, problem, episodes,
+                         version=ModelVersion(1, f"{setup.label}-fit"))
+    evidence = rp.evidence_for(domain, problem, episodes)
+    if evidence is None:
+        raise ValueError(f"{setup.name}: a start model has no evidence")
+    return rp.RepairRequest(rp.prompt_instructions(prompt), render(setup.interface()),
+                            render(document), arm, rp.render_evidence(evidence, arm),
+                            rp.fit_report_text(fit), rp.prompt_history_text(prompt, []))
+
+
+def start_pins(plan: RunPlan, setup: RepairSetup) -> Dict[str, Dict[str, str]]:
+    """The manifest's pins of a setup with fixed starts (`RepairSetup.starts`): the sha256 of
+    every start document a repair row of the plan starts from (`starts`), and per such row the
+    sha256 of the messages of its first request (`first_requests`)."""
+    starts: Dict[str, str] = {}
+    first: Dict[str, str] = {}
+    for row in plan.rows:
+        if not isinstance(row, RepairRow):
+            continue
+        document = fixed_start(setup, row.start)
+        if document is None:
+            continue
+        starts[row.start] = _sha(json.dumps(document, sort_keys=True))
+        first[row.name] = _messages_sha(first_request(setup, document, row.arm, plan.prompt))
+    return {"starts": starts, "first_requests": first}
 
 
 def guard_fixture(setup: RepairSetup) -> Dict[str, Any]:
@@ -946,6 +997,13 @@ def start_models(run: str, plan: RunPlan, setup: RepairSetup, start: str,
         samples = sorted({s for r in plan.rows if isinstance(r, RepairRow)
                           and r.start == CONTROL for s in r.samples})
         return {s: model for s in samples}
+    fixed = fixed_start(setup, start)
+    if fixed is not None:
+        domain, problem = accept(fixed, start_stamp(setup.label, start))
+        model = StartModel(fixed, domain, problem, str(domain.model_version))
+        samples = sorted({s for r in plan.rows if isinstance(r, RepairRow)
+                          and r.start == start for s in r.samples})
+        return {s: model for s in samples}
     [row] = [r for r in plan.start_rows if r.row == start]
     out: Dict[int, Optional[StartModel]] = {}
     for sample, g in replay_start(run, row, setup, root).items():
@@ -959,8 +1017,13 @@ def start_models(run: str, plan: RunPlan, setup: RepairSetup, start: str,
 
 def repair_label(setup: RepairSetup, row: RepairRow) -> str:
     """The stamp's domain label: the control rows get their own, so that a control repair and a
-    gated repair of the same sample, arm and round never share a version."""
-    return f"{setup.label}-control" if row.start == CONTROL else setup.label
+    gated repair of the same sample, arm and round never share a version; so does each fixed
+    start (`RepairSetup.starts`), under its name."""
+    if row.start == CONTROL:
+        return f"{setup.label}-control"
+    if fixed_start(setup, row.start) is not None:
+        return f"{setup.label}-{row.start}"
+    return setup.label
 
 
 def repair_sample(run: str, row: RepairRow, sample: int, start: StartModel,

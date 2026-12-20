@@ -261,6 +261,13 @@ Stop rules, each to the owner: fewer than 4 injections on the gated list (before
 the development reading above; fewer than half of the development trajectories recovered
 (before the test run).
 
+Addition 2026-12-20, after the rule for the gated list was applied (ADR T11, Amendment 2).
+The gated list is W1, W2, W5: 3 of 7. **Item 3 is not met**, and the first stop rule applies:
+no call is made, the development run included, until the owner decides. W3, W4, W6 and W7 fail
+the "new" rule, because stored T10 rounds added some of their target edges; W8 has no target
+edge. No rule, candidate or threshold was changed. The section "Phase T11, stopped at the first
+stop rule" below gives the state and the open decision.
+
 Addition 2026-12-20 to item 8 (ADR T10, Amendment 7, "Made exact"): the two T10 result test
 modules carry two literals and two tests each, the round digest and the sha256 of
 `repair.json`; nothing else in them changed. `tests/t10_repair.py` changed additively for the
@@ -296,7 +303,7 @@ view; LLM calls, tokens and seconds; the development run.
 | T9 | 9 (out of the buffer weeks) | ADR `docs/decisions/T9_GENERATION.md`: the generation core `pomdp/generation.py` (the interface, the prompt, the list checker, the interface check, one feedback round, acceptance through `shared.skill_ir`), the opt-in DSPy writer `tests/t9_live.py`, the data check (a candidate is rejected when the fit leaves an unexplained transition), the pilot on CoopGrid-Jam-PO r2, one test run on CoopGrid-Wedge-PO with gemma4:31b (gated), one stronger open-weights model and gemma4:e4b (reported), the generated curve beside T8's two | G-G | **done 2026-12-16; G-G passed** on gemma4:31b (19 of 20 usable, 11 of 20 consistent; at N = 100 the generated curve equals the hand-written structure's, 1.3431). Reported: kimi-k3 20 usable and 9 consistent; gemma4:e4b 0 of 10 usable; after the gate, gemma4:12b 4 of 10 usable and 0 consistent, gemma4:26b 9 of 10 usable and 4 consistent |
 | T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
-| T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harness `tests/t11_structure.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; in progress** |
+| T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the owner's decision is open** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -3069,3 +3076,105 @@ run)". Left open: the supervisor's answer on the wording of claim 2, and the mer
 pull request.
 
 **Next after T10:** unchanged: not started; it gets its own plan and needs the owner's go.
+
+## Phase T11, stopped at the first stop rule, 2026-12-20 (branch `thesis/t11-structure-learning`)
+
+**Gate G-S: not met. Item 3 fails (3 gated injections of 7; the gate asks for at least 4).**
+The first stop rule applies. No LLM call was made, the development run included. The phase is
+not done; the decision below is the owner's.
+
+| # | Item | State on 2026-12-20 |
+|---|---|---|
+| 1 | Exact and offline | no T11 answer exists; T10's default result tests pass; the opt-in full replay of both T10 test runs passes on this tree (1,011 s and 449 s), after the additive change of `tests/t10_repair.py` |
+| 2 | The edge view sees what the T9 measure missed | **pass** (default tests, `tests/test_t11_structure.py`) |
+| 3 | At least 4 of 7 candidates on the gated list | **fail: 3 of 7 (W1, W2, W5)** |
+| 4 to 7 | Recovery, selection, no lost precondition | not measured (no run) |
+| 8 | Nothing else moved | pass on this tree: the suite (1896 tests, 24 skipped), ruff, mypy (88 files), both V1 demos byte for byte, `validate-domain` with 0 FAIL for the four domains, the frozen paths unchanged against 2a9a7cb |
+
+**Built** (ADR `docs/decisions/T11_STRUCTURE_LEARNING.md` with Amendments 1 and 2; ADR
+`docs/decisions/T10_REPAIR.md`, Amendment 7):
+
+- The plan records and gate G-S, before any code (commit 7d005cf).
+- The structure view `pomdp/structure.py` and its harness `tests/t11_structure.py`; the
+  development reading `docs/thesis/results/t11/development.json` (commit 80c155f).
+- The two T10 debts: the quiet reading `tests/t10_quiet.py` with
+  `docs/thesis/results/t10/repaired_quiet.json`, and the digests in both T10 result test
+  modules (commit d8d7580).
+- The injections, the rule for the gated list and the run plans `tests/t11_runs.py`, with
+  `docs/thesis/results/t11/injections.json`; the development run `t11dev1` prepared offline
+  (manifest and pins, no call). `--live` and the preparation of `t11test1` refuse while the
+  stop rule holds.
+
+Each subtask was written by the implementer agent from a brief, reviewed by the main session
+(commands re-run, numbers recomputed) and read independently by the reviewer agent, which
+rebuilt the edge sets, the quiet reading, the injections and rules 3 and 4 with its own code.
+
+**Measured, all offline.**
+
+- The edge view: 151 true edges on CoopGrid-Wedge-PO and 137 on CoopGrid-Jam-PO r2, over the
+  true model's reachable states (20 and 19) and the interface's typed groundings (20 and 18).
+- The development reading of the 281 stored final models of T10: 127 are recovered under the
+  edge view; 91 of them have the true tables. Of the other 36, 33 have more parameters only,
+  1 differs in a written precondition only, 2 in both. Both control rows of `t10test1` have
+  20 of 20 final models recovered (typed: 13 with the true tables; prose: 11). "Recovered" is
+  easier than the table equality behind the forecasts of items 4 to 6 (ADR T11, Amendment 1).
+- Selection on the stored rows. The two control rows: the selected model is recovered (it
+  cannot be otherwise there). The two typed rows that start from LLM drafts: `t10test1` has 18
+  final models, 5 recovered, and a top set of 11 with 4 recovered; `t10test2` has 20, 9, and
+  a top set of 12 with 7 recovered. Every model of a top set that is not recovered differs
+  from the true model in a written precondition. So the held-out likelihood ties a recovered
+  model with models that lost or changed a precondition, and the tie is broken by the rule
+  "fewest changed edges", which those rows cannot test (they have no injection).
+- The quiet reading and the digests: section "Known debt", DEBT-T10-WEAK-PRECONDITION and
+  DEBT-T10-ROUND-VERDICTS.
+- The injections: ADR T11, Amendment 2 (table). All thirteen documents are valid; the inverse
+  patch of each visible one is committed by the commit rule and reaches the true model's
+  held-out likelihood.
+
+**Why the stop.** Four candidates are not new. W3 and W4 (the refusal cases of `Goto`): four
+committed rounds of the public-log arm in three T10 runs added the edges that W4 targets, which
+are also two of W3's three. W6 and W7 (the deleting effect of `Enter` and of `Goto`): 9 and 8
+stored rounds on LLM-written start models added target edges of theirs. The three that remain
+remove an observation dependency each; no dependency of a transition is on the gated list.
+
+**Open decision for the owner.** Options, none taken:
+
+- (a) Run on the three gated injections, with W3, W4, W6, W7 and W9 as reported rows. Nothing
+  registered moves. Item 3 stays failed, so gate G-S is recorded as not met whatever the run
+  gives; items 4 to 7 are measured on 3 injections and 30 gated trajectories (item 5 then
+  needs 3 of 3). Estimate from the 220 stored typed repair requests of the same model in the
+  T10 test runs (13.1 s and about 13,000 tokens per request; 3.65 to 4.0 requests per
+  trajectory): development run about 37 requests and 8 minutes (cap 60); gated rows about 111
+  requests and 25 minutes; reported rows about 185 requests and 40 minutes, cut at the run's
+  cap of 300 requests. The calls go to the owner's provider subscription and count against
+  its allowance; one T10 test run made about 620 requests to this model.
+- (b) Add candidates by ADR amendment before any call and apply the unchanged rule to them.
+  The true model still has dependencies no candidate touches, for example the effect that
+  puts the agent at its new place in `Goto` and in `Enter`, and the effect that opens the
+  door. Whether they pass the rule is not known; none was tried. Item 3 as registered stays
+  failed; the amendment would be made after the rule's outcome was seen and before any LLM
+  outcome, and the record would say so. Cost: one more build and review of the injections
+  (offline), then as (a) with more gated rows.
+- (c) Read rule 4 as "every target edge of the candidate was added by a stored round". W3
+  then joins the gated list (4 of 7): its own edge, the dependence on the other agent's
+  place, was never added. This changes a registered rule after its outcome was seen.
+- (d) No run. Claim 4 is then reported from the offline readings only: the control rows of
+  T10 as one injection that had been looked at before, and the limits above.
+
+The main session recommends (a): it changes nothing after the outcome was seen, its cost is
+known, and the reported rows carry the transition dependencies, labelled as not new.
+
+**Also for the owner.**
+
+- Closing DEBT-T10-WEAK-PRECONDITION: the quiet reading is built; read again with it, item 5
+  of the first T10 test run passes post hoc, and the stored verdict stands.
+- The limit of "recovered" and the companion counts that Amendment 1 registered beside items
+  4, 5 and 7.
+- The note for the supervisor on BoxPush-PO-lite (owner decision 2 of 2026-12-20) has not been
+  sent by the main session; it is the owner's to send.
+
+**Not done:** any live call; the development run and the test run; the result file and the
+run-dependent readings of decision 6; the pull request. `DEBT-T10-RESULT-KEY-ORDER` keeps its
+trigger.
+
+**Next:** the owner's decision on the stop. Nothing after T11 is started.
