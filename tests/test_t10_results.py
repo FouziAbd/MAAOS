@@ -129,6 +129,13 @@ GATED_NUMBERS: Dict[str, Any] = {
     "detection": 0.8877777777777778, "false_alarms": 0.12107142857142857,   # item 6, W = 50
     "item_7_models": 1820, "item_7_points": 4060, "item_7_faults": 0,       # item 7
 }
+#: sha256 of the JSON of the sorted (row, sample, round, the round's whole stored content) of
+#: every stored round of repair.json (`stored_rounds`; DEBT-T10-ROUND-VERDICTS, ADR T10
+#: Amendment 7): 662 rounds.
+EXPECTED_ROUNDS_SHA = "97ce07088519caaa93011aa2e0d43634f7c67e02c5b6cab24b2271fceb5ae569"
+#: sha256 of the committed repair.json file itself (every byte: the content outside the rounds,
+#: the order of the stored lists; the full replay, `TestTheFullReplay`, gives these bytes).
+EXPECTED_REPAIR_SHA = "7581e03a4ada38f1dc636c72a8132afb194088ef50382643d017703b46010e77"
 # ═══ end of the state block ════════════════════════════════════════════════════════════════════
 
 FULL = os.environ.get("MAAOS_T10_FULL") == "1"
@@ -1023,6 +1030,19 @@ def check_sign_test(case: unittest.TestCase, r: RunFiles, gated: str,
                       Fraction(stored["sign_test_p_exact"])), (wins, losses, p))
 
 
+def stored_rounds(r: RunFiles) -> List[Tuple[str, int, int, Dict[str, Any]]]:
+    """Every stored round of repair.json: (row, sample, round, the round's whole stored
+    content), sorted by (row, sample, round)."""
+    return sorted(((row, x["sample"], rnd["round"], rnd)
+                   for row, entry in r.summary()["rows"].items() for x in entry["samples"]
+                   for rnd in x.get("rounds", [])), key=lambda t: t[:3])
+
+
+def rounds_sha(r: RunFiles) -> str:
+    """The sha256 over `stored_rounds`, built as the digest of the guard lines is."""
+    return sha256(json.dumps(stored_rounds(r)).encode("utf-8"))
+
+
 def check_row_totals(case: unittest.TestCase, r: RunFiles) -> None:
     for name, row in r.summary()["rows"].items():
         samples = row["samples"]
@@ -1080,6 +1100,15 @@ class TestTheSummary(unittest.TestCase):
 
     def test_the_row_totals(self):
         check_row_totals(self, T1)
+
+    def test_every_stored_round_is_the_state(self):
+        """The content of every stored round (verdicts, numbers, patches, problems), also of
+        the samples the default suite does not replay (DEBT-T10-ROUND-VERDICTS)."""
+        self.assertEqual(rounds_sha(T1), EXPECTED_ROUNDS_SHA)
+
+    def test_the_repair_file_is_the_state(self):
+        """Every byte of repair.json, independently of the result file's provenance tie."""
+        self.assertEqual(sha256(h.summary_path(RUN, REPLIES).read_bytes()), EXPECTED_REPAIR_SHA)
 
     def test_the_missing_list_is_the_pending_samples(self):
         check_missing_list(self, T1)

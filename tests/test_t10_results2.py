@@ -60,6 +60,7 @@ from tests.test_t10_results import (
     check_sign_test,
     check_tables_row_for_row,
     expected_members,
+    rounds_sha,
 )
 
 # ═══ THE STATE OF THE COMMITTED FILES ══════════════════════════════════════════════════════════
@@ -89,6 +90,13 @@ EXPECTED_GUARD_LINES: Dict[str, int] = {
     "gemma4:31b-cloud/public_log": 55}
 #: sha256 of the JSON of the sorted (row, sample, round, answer index, line) of those lines.
 EXPECTED_GUARD_LINES_SHA = "ef43de4bb849d1b0625db3575ec54c8823daa1416d5e471e1e7e6ee9e1f0670b"
+#: sha256 of the JSON of the sorted (row, sample, round, the round's whole stored content) of
+#: every stored round of repair.json (`tests.test_t10_results.stored_rounds`;
+#: DEBT-T10-ROUND-VERDICTS, ADR T10 Amendment 7): 254 rounds.
+EXPECTED_ROUNDS_SHA = "a9a66738b48ba707b23a086d07945b31e3a92bab823fee2a55c4ca6acdbd600d"
+#: sha256 of the committed repair.json file itself (every byte: the content outside the rounds,
+#: the order of the stored lists; the full replay, `TestTheFullReplay`, gives these bytes).
+EXPECTED_REPAIR_SHA = "a298db6c6f9ca181356dfe7277519a0f2823da2466681470c5d1dac2096c1af0"
 #: LM requests the run recorded (every attempt; the commit: 363 requests, 363 answers).
 EXPECTED_REQUESTS = 363
 #
@@ -205,6 +213,16 @@ class TestTheSummary(unittest.TestCase):
 
     def test_the_row_totals(self):
         check_row_totals(self, T2)
+
+    def test_every_stored_round_is_the_state(self):
+        """The content of every stored round (verdicts, numbers, patches, problems), also of
+        the samples the default suite does not replay (DEBT-T10-ROUND-VERDICTS)."""
+        self.assertEqual(rounds_sha(T2), EXPECTED_ROUNDS_SHA)
+
+    def test_the_repair_file_is_the_state(self):
+        """Every byte of repair.json, independently of the result file's provenance tie."""
+        self.assertEqual(hashlib.sha256(h.summary_path(RUN, REPLIES).read_bytes()).hexdigest(),
+                         EXPECTED_REPAIR_SHA)
 
     def test_the_missing_list_is_the_pending_samples(self):
         check_missing_list(self, T2)

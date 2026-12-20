@@ -1,0 +1,46 @@
+{
+ "run": "t11test1",
+ "start": "W1",
+ "model": "gemma4:31b-cloud",
+ "arm": "typed",
+ "sample": 8,
+ "calls": [
+  {
+   "request_sha256": "dbad8b36ed04eb6ee430283335b046c99663dd7dcde4fef2ece11a3d22cb4f62",
+   "kind": "repair",
+   "sample": 8,
+   "model": "gemma4:31b-cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 13.07,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\n \"diagnosis\": [\"The Inspect skill's indicator observation is currently independent of whether the door is jammed, but the evidence shows that the probability of showing 'shows_free' differs significantly depending on the jammed status.\"],\n \"patch\": [\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"inspect_accuracy_jammed\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"Inspect\",\n   \"body\": {\n    \"preconditions\": [],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"*\"\n      ]\n     },\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"outcomes\": [\n     {\n      \"label\": \"seen\",\n      \"effects\": []\n     }\n    ],\n    \"outcome_label\": \"seen\",\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ],\n     \"indicator\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"jammed\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"inspect_accuracy_jammed\"\n         },\n         \"then\": \"shows_free\",\n         \"else\": \"shows_jam\"\n        }\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"inspect_accuracy\"\n         },\n         \"then\": \"shows_free\",\n         \"else\": \"shows_jam\"\n        }\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "answer": "```json\n{\n \"diagnosis\": [\"The Inspect skill's indicator observation is currently independent of whether the door is jammed, but the evidence shows that the probability of showing 'shows_free' differs significantly depending on the jammed status.\"],\n \"patch\": [\n  {\n   \"op\": \"add_parameter\",\n   \"name\": \"inspect_accuracy_jammed\",\n   \"prior\": {\n    \"beta\": [\n     \"1\",\n     \"1\"\n    ]\n   }\n  },\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"Inspect\",\n   \"body\": {\n    \"preconditions\": [],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"*\"\n      ]\n     },\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"outcomes\": [\n     {\n      \"label\": \"seen\",\n      \"effects\": []\n     }\n    ],\n    \"outcome_label\": \"seen\",\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ],\n     \"indicator\": [\n      {\n       \"when\": [\n        {\n         \"literal\": {\n          \"name\": \"jammed\",\n          \"args\": [\n           \"door\"\n          ]\n         },\n         \"positive\": true\n        }\n       ],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"inspect_accuracy_jammed\"\n         },\n         \"then\": \"shows_free\",\n         \"else\": \"shows_jam\"\n        }\n       }\n      },\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"bernoulli\": {\n         \"p\": {\n          \"parameter\": \"inspect_accuracy\"\n         },\n         \"then\": \"shows_free\",\n         \"else\": \"shows_jam\"\n        }\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "thinking_chars": 15236,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 13.07,
+   "prompt_tokens": 5753,
+   "completion_tokens": 5097,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "53fdaafa595125141cec6a0194b3e1bc7a41f8587fa5620dfa529fb472913030"
+  }
+ ],
+ "complete": true
+}

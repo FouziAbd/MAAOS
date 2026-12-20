@@ -1,0 +1,46 @@
+{
+ "run": "t11test1",
+ "start": "W6",
+ "model": "gemma4:31b-cloud",
+ "arm": "typed",
+ "sample": 1,
+ "calls": [
+  {
+   "request_sha256": "6a963a07c6a3739cba788e30ec0d2a9e7c3c615a57d872d618590b5ca02e62aa",
+   "kind": "repair",
+   "sample": 1,
+   "model": "gemma4:31b-cloud",
+   "options": {
+    "temperature": 0.7,
+    "max_tokens": 32768,
+    "num_ctx": 65536,
+    "cache": false,
+    "num_retries": 0,
+    "transport_retries": 2,
+    "seed": "the sample number",
+    "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+    "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+   },
+   "problems": null,
+   "attempts": [
+    {
+     "attempt": 0,
+     "seconds": 6.53,
+     "error": null
+    }
+   ],
+   "raw_completion": "```json\n{\n \"diagnosis\": [\"The Enter skill fails to remove the agent's previous location when they move to the goal.\"],\n \"patch\": [\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"Enter\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"goal\"\n      ]\n     }\n    ],\n    \"outcomes\": [\n     {\n      \"label\": \"arrived\",\n      \"effects\": [\n       {\n        \"predicate\": {\n         \"name\": \"at\",\n         \"args\": [\n          \"agent\",\n          \"*\"\n         ]\n        },\n        \"positive\": false\n       },\n       {\n        \"predicate\": {\n         \"name\": \"at\",\n         \"args\": [\n          \"agent\",\n          \"goal\"\n         ]\n        },\n        \"positive\": true\n       }\n      ]\n     }\n    ],\n    \"outcome_label\": \"arrived\",\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "answer": "```json\n{\n \"diagnosis\": [\"The Enter skill fails to remove the agent's previous location when they move to the goal.\"],\n \"patch\": [\n  {\n   \"op\": \"replace_skill\",\n   \"skill\": \"Enter\",\n   \"body\": {\n    \"preconditions\": [\n     {\n      \"name\": \"open\",\n      \"args\": [\n       \"door\"\n      ]\n     }\n    ],\n    \"negative_preconditions\": [\n     {\n      \"name\": \"at\",\n      \"args\": [\n       \"agent\",\n       \"goal\"\n      ]\n     }\n    ],\n    \"outcomes\": [\n     {\n      \"label\": \"arrived\",\n      \"effects\": [\n       {\n        \"predicate\": {\n         \"name\": \"at\",\n         \"args\": [\n          \"agent\",\n          \"*\"\n         ]\n        },\n        \"positive\": false\n       },\n       {\n        \"predicate\": {\n         \"name\": \"at\",\n         \"args\": [\n          \"agent\",\n          \"goal\"\n         ]\n        },\n        \"positive\": true\n       }\n      ]\n     }\n    ],\n    \"outcome_label\": \"arrived\",\n    \"observation_cases\": {\n     \"status\": [\n      {\n       \"when\": [],\n       \"distribution\": {\n        \"deterministic\": \"ok\"\n       }\n      }\n     ]\n    }\n   }\n  }\n ]\n}\n```",
+   "thinking_chars": 8303,
+   "finish_reason": "stop",
+   "cut": false,
+   "seconds": 6.53,
+   "prompt_tokens": 6786,
+   "completion_tokens": 2959,
+   "parse_error": null,
+   "error": null,
+   "messages_sha256": "7ba357cdd662f388c40f578f7b2ecf09843660d5b1f8ec830dd3991205e910ef"
+  }
+ ],
+ "complete": true
+}

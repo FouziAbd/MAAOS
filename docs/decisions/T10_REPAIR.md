@@ -694,6 +694,87 @@ no run has asked (point 4).
   requests and about 85 minutes of model time; budget 400. One request outside the run ("toy
   call", not stored) checks that the provider answers.
 
+### Amendment 7 (2026-12-20, owner decision, T11 planning session): the quiet reading, and the round digest
+
+Written before any code of this amendment. It changes no decision, no threshold and no stored
+verdict of T10.
+
+- **The cleanup of DEBT-T10-WEAK-PRECONDITION is built as an offline reading.** The owner
+  chose the cleanup on 2026-12-19: a model counts as repaired only if the alarm on task
+  returns stays quiet on it. On 2026-12-20 the owner scheduled it for phase T11.
+  - **Unit**: a repaired candidate of a run (a distinct final model that decision 6 calls
+    repaired) over its 20 stream points at N = 100. Each point has 40 windows of 50
+    evaluation episodes, so a candidate has 800 windows.
+  - **Rule**: a window is flagged as decision 7 and Amendment 2 say (`gap > TAU[50]`, the
+    stored constant). A candidate is **quiet** when fewer than half of its 800 windows are
+    flagged. A candidate with an unsolved point has no reading.
+  - **What is computed**: for both test runs, from the committed `repair_curves.json` and
+    `alarm_windows.json` only: every repaired candidate's flagged share and whether it is
+    quiet; per arm, the samples that are repaired and quiet; gate items 3 and 4 read again
+    with "repaired and quiet" in place of "repaired". Gate item 5 is read again the same way
+    if the committed files and the existing functions of `tests/t10_curves.py` give the
+    curves of the changed set without an edit of that file; if they do not, the reading says
+    so. Item 6 is not read again: with quiet as a condition, its false-alarm share has no
+    meaning. Code `tests/t10_quiet.py`, result `docs/thesis/results/t10/repaired_quiet.json`.
+    No model is solved and no LLM is called.
+  - **What it is and is not**: the majority rule is a threshold chosen after the T10 data
+    were seen, and the T10 models are the data it is read on. The reading is post hoc. It is
+    reported beside the stored G2 verdicts, with every candidate's flagged share, and it
+    replaces none of them. The ringing rule of decision 7 is not used: the owner's decision
+    of 2026-12-19 refers to the windows.
+  - Closing the debt is the owner's call when the reading is reported.
+- **DEBT-T10-ROUND-VERDICTS**: a sha256 over every stored round of `repair.json` (row,
+  sample, round, and the round's whole stored content) joins the state block of
+  `tests/test_t10_results2.py`, built as the digest of the guard lines is. The same gap is
+  checked in `tests/test_t10_results.py` and closed the same way if it is there. The two
+  mutants recorded on 2026-12-19 (a flipped round verdict in the typed samples 21 and 23) must
+  fail a default test.
+- **DEBT-T10-RESULT-KEY-ORDER keeps its trigger**: phase T11 does not change
+  `tests/t10_curves.py` and regenerates no T10 result file.
+
+**Made exact after the build and the independent read (2026-12-20).**
+
+- The reading also reads the committed `replies/<run>/repair.json` of each run: which samples
+  of an arm are repaired, whether a row is complete, and the stored paired comparison come
+  from it. Nothing that is not committed is read.
+- The unit is a distinct final document, the candidate of `tests/t10_curves.py`. Several
+  documents fit to the same models: at N = 100 the 88 repaired candidates of `t10test1` are 14
+  distinct sets of 20 fitted models, the 36 of `t10test2` are 13. Counted by fitted model the
+  reading is the same; the one candidate that is not quiet shares its models with no other.
+- A candidate without a reading would not count as "repaired and quiet". Neither run has one.
+- The result file also gives the smallest, median and largest flagged share and the
+  candidates between 0.25 and 0.75 (none), so that the reading's dependence on the majority
+  line can be seen.
+- The digest. The independent read showed that fields of `repair.json` outside the rounds (a
+  sample's call count, version and start, the document of a sample that is not repaired, the
+  mean seconds) were still pinned only through the result file's own sha256. The sha256 of
+  `repair.json` itself therefore joins both state blocks beside the round digest.
+
+**Result (2026-12-20; `docs/thesis/results/t10/repaired_quiet.json`; recomputed by the main
+session and, with its own code, by the independent reviewer).**
+
+| Run | Repaired candidates | Quiet | Not quiet | Flagged windows of 800 |
+|---|---|---|---|---|
+| `t10test1` | 88 | 87 | 1 | 40 (55 candidates), 52 (32), 800 (1) |
+| `t10test2` | 36 | 36 | 0 | 40 (21 candidates), 52 (15) |
+
+- The one candidate that is not quiet is the typed sample 4 of the gated model in `t10test1`,
+  with all 800 windows flagged: the model that lost the precondition `at(partner,
+  handle_right)` and opened this debt. No candidate lies near the majority line, so the
+  reading does not depend on where that line is.
+- Gated start of `t10test1`, read again with "repaired and quiet": item 3, 14 becomes 13 and
+  still passes; item 4, the difference 14 (p = 1/16384) becomes 13 (p = 1/8192) and still
+  passes; item 5, the lower bound of R − F moves from -0.156 to -0.004 and that of R − U from
+  0.421 to 0.572, so the item, which the stored verdict fails, passes in this reading. The
+  other starts of `t10test1` and every arm and item of `t10test2` are unchanged.
+- This is a post-hoc reading. The stored G2 verdicts stand: the first test run failed item 5
+  and the second passed.
+- What the reading does not show. A quiet model can still have a weaker precondition than the
+  true model: the alarm reads task returns, and a weaker precondition that the solved policy
+  never uses costs no return. The structure view of phase T11 counts them: of the 18 repaired
+  typed samples of `t10test2`, all quiet, 9 have the true edges
+  (`docs/thesis/results/t11/development.json`).
+
 ## Evidence
 
 Added 2026-12-19, after the runs. The tables, the commands and every number are in the running

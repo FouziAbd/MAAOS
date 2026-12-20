@@ -20,7 +20,10 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
                      and the recorded writer, the checks, acceptance, `generate` (T9);
 - `pomdp.repair`     model repair: the typed patch, the evidence, the repair requests, the
                      held-out commit rule, the loop `pomdp.repair.repair` (T10; the loop is
-                     not re-exported here, its name is the module's).
+                     not re-exported here, its name is the module's);
+- `pomdp.structure`  the structure view: the edge set of a model from its meaning, its scores
+                     against the true model, the selection among an injection's repairs, and
+                     the written view (the DBN view's parent sets as edges) beside it (T11).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
@@ -92,6 +95,15 @@ from pomdp.qmdp import QmdpPolicy, q_values
 from pomdp.reference import ReferenceModel
 from pomdp.services import BeliefPlanner, PomdpServices
 from pomdp.simulate import AuditResult, SimulationResult, audit_policy, simulate_policy
+from pomdp.structure import (
+    Scores,
+    TrajectoryScores,
+    edge_set,
+    scores,
+    select,
+    trajectory_scores,
+    written_edges,
+)
 from pomdp.tabular import RewardRule, episodes_digest, reward_rule, tabular_tables
 from pomdp.track import BeliefState, BeliefStep, BeliefTrack
 
@@ -117,6 +129,8 @@ __all__ = [
     "QmdpPolicy", "q_values",
     "ReferenceModel",
     "BeliefPlanner", "PomdpServices",
+    "Scores", "TrajectoryScores", "edge_set", "scores", "select", "trajectory_scores",
+    "written_edges",
     "AuditResult", "SimulationResult", "audit_policy", "simulate_policy",
     "RewardRule", "episodes_digest", "reward_rule", "tabular_tables",
     "BeliefState", "BeliefStep", "BeliefTrack",

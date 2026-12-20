@@ -1,0 +1,2607 @@
+{
+ "format": "maaos-t10-repaired-quiet/1",
+ "amendment": "ADR T10, Amendment 7",
+ "unit": "a repaired candidate over its 20 stream points at N = 100, 40 windows of 50 evaluation episodes per point, 800 windows; its members are the (arm set, sample) pairs whose final model it is, and each member counts in the arm totals",
+ "rule": "a repaired candidate (a distinct final model that decision 6 calls repaired) is quiet when fewer than half of its windows of 50 episodes at N = 100 are flagged (2 * flagged < windows; exactly half is not quiet); flagged as decision 7 and Amendment 2 say (gap = value_b0 - window mean > TAU[50], strictly, TAU[50] the stored constant); a candidate with an unsolved point has no reading",
+ "note": "Post hoc: the majority rule was chosen after the T10 data were seen, and the T10 models are the data it is read on (ADR T10, Amendment 7). The stored G2 verdicts of repair_curves.json stand; this reading replaces none of them. The ringing rule is not used. Item 6 is not read again.",
+ "runs": {
+  "t10test1": {
+   "run": "t10test1",
+   "inputs": [
+    {
+     "file": "docs/thesis/results/t10/repair_curves.json",
+     "sha256": "86c7ae34f6a9b0f393d4983ef85accda9bb00fee59c36767738e718fd3746d06"
+    },
+    {
+     "file": "docs/thesis/results/t10/alarm_windows.json",
+     "sha256": "74df81d83bcc55be56140d94abcfda8d320aae7a330c828c6b2dc135dff208f0"
+    },
+    {
+     "file": "docs/thesis/results/t10/replies/t10test1/repair.json",
+     "sha256": "7581e03a4ada38f1dc636c72a8132afb194088ef50382643d017703b46010e77"
+    }
+   ],
+   "constants": {
+    "window": 50,
+    "tau": 0.24214649577350533,
+    "streams": 20,
+    "n": 100,
+    "windows_per_point": 40,
+    "windows_per_candidate": 800,
+    "rule": "a repaired candidate (a distinct final model that decision 6 calls repaired) is quiet when fewer than half of its windows of 50 episodes at N = 100 are flagged (2 * flagged < windows; exactly half is not quiet); flagged as decision 7 and Amendment 2 say (gap = value_b0 - window mean > TAU[50], strictly, TAU[50] the stored constant); a candidate with an unsolved point has no reading"
+   },
+   "totals": {
+    "candidates": 88,
+    "quiet": 87,
+    "not_quiet": 1,
+    "no_reading": 0,
+    "shares": {
+     "minimum": 0.05,
+     "median": 0.05,
+     "maximum": 1.0
+    },
+    "between_0_25_and_0_75": []
+   },
+   "candidates": [
+    {
+     "candidate": "control-s01-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s01-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s01-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s01-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s02-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s02-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s02-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s02-typed"
+      },
+      {
+       "set": "control/typed",
+       "sample": "control-s05-typed"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s19-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s03-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s03-prose"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s13-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s03-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s03-typed"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s12-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s04-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s04-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s05-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s05-prose"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s08-prose"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s09-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s06-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s06-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s06-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s06-typed"
+      },
+      {
+       "set": "control/typed",
+       "sample": "control-s08-typed"
+      },
+      {
+       "set": "control/typed",
+       "sample": "control-s18-typed"
+      },
+      {
+       "set": "control/typed",
+       "sample": "control-s20-typed"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s15-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s07-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s07-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s07-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s07-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s09-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s09-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s10-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s10-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s10-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s10-typed"
+      },
+      {
+       "set": "control/typed",
+       "sample": "control-s12-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s11-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s11-prose"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s14-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s11-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s11-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s13-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s13-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s14-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s14-typed"
+      },
+      {
+       "set": "control/typed",
+       "sample": "control-s19-typed"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s04-prose"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s18-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s15-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s15-typed"
+      },
+      {
+       "set": "control/prose",
+       "sample": "control-s16-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s16-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s16-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s17-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s17-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s17-typed",
+     "members": [
+      {
+       "set": "control/typed",
+       "sample": "control-s17-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "control-s20-prose",
+     "members": [
+      {
+       "set": "control/prose",
+       "sample": "control-s20-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s01-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s01-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s01-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s01-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s02-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s02-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s02-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s02-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s03-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s03-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s03-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s03-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s04-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s04-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s04-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s04-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 800,
+     "windows": 800,
+     "share": 1.0,
+     "reading": "not quiet",
+     "quiet": false
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s05-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s05-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s05-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s05-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s06-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s06-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s06-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s06-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s07-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s07-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s07-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s07-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s08-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s08-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s08-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s08-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s10-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s10-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s10-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s10-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s11-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s11-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s11-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s11-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s12-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s12-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s13-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s13-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s13-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s13-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s14-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s14-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s14-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s14-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s19-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s19-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s19-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s19-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s20-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s20-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s20-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s20-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s01-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s01-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s01-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s01-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s02-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s02-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s02-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s02-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s03-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s03-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s03-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s03-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s04-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s04-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s04-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s04-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s05-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s05-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s05-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s05-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s06-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s06-typed"
+      },
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s06-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s07-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s07-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s07-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s07-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s08-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s08-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s08-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s08-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s09-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s09-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s09-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s09-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s10-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s10-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s10-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s10-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s11-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s11-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s11-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s11-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s12-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s12-typed"
+      },
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s12-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s13-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s13-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s13-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s13-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s14-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s14-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s14-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s14-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s15-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s15-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s15-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s15-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s16-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s16-typed"
+      },
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s16-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s17-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s17-typed"
+      },
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s17-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s18-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s18-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s18-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s18-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s19-prose",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s19-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s19-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s19-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "kimi-k3-cloud-s20-typed",
+     "members": [
+      {
+       "set": "kimi-k3:cloud/typed",
+       "sample": "kimi-k3-cloud-s20-typed"
+      },
+      {
+       "set": "kimi-k3:cloud/prose",
+       "sample": "kimi-k3-cloud-s20-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    }
+   ],
+   "arms": {
+    "gemma4:31b-cloud": {
+     "typed": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 14,
+      "repaired_and_quiet": 13,
+      "repaired_not_quiet": [
+       "gemma4-31b-cloud-s04-typed"
+      ],
+      "repaired_no_reading": [],
+      "flagged": 1356,
+      "windows": 11200
+     },
+     "prose": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 15,
+      "repaired_and_quiet": 15,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 684,
+      "windows": 12000
+     },
+     "public_log": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 0,
+      "repaired_and_quiet": 0,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 0,
+      "windows": 0
+     }
+    },
+    "kimi-k3:cloud": {
+     "typed": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 20,
+      "repaired_and_quiet": 20,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 836,
+      "windows": 16000
+     },
+     "prose": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 20,
+      "repaired_and_quiet": 20,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 896,
+      "windows": 16000
+     },
+     "public_log": {
+      "complete": false,
+      "samples": 20,
+      "repaired": 0,
+      "repaired_and_quiet": 0,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 0,
+      "windows": 0
+     }
+    },
+    "control": {
+     "typed": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 20,
+      "repaired_and_quiet": 20,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 884,
+      "windows": 16000
+     },
+     "prose": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 20,
+      "repaired_and_quiet": 20,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 896,
+      "windows": 16000
+     },
+     "public_log": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 0,
+      "repaired_and_quiet": 0,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 0,
+      "windows": 0
+     }
+    }
+   },
+   "gate": {
+    "gemma4:31b-cloud": {
+     "gated": true,
+     "item_3": {
+      "stored": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 14,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "quiet": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 13,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_4": {
+      "stored": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "typed_only": 14,
+       "public_log_only": 0,
+       "difference": 14,
+       "p": "1/16384",
+       "p_float": 6.103515625e-05,
+       "passes": true
+      },
+      "quiet": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "typed_only": 13,
+       "public_log_only": 0,
+       "difference": 13,
+       "p": "1/8192",
+       "p_float": 0.0001220703125,
+       "passes": true
+      }
+     },
+     "item_5": {
+      "stored": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.15607668815935147,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.4211879789245893,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 14,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": false
+      },
+      "computed": true,
+      "how": "tests.t10_curves.start_curves and item_5 at N = 100 on the typed set's quiet members; U, F, B and the points' mean returns from repair_curves.json (the same path gives the stored item 5)",
+      "quiet": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.004112666195763492,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.5717761230961961,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 13,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_6": "not read again (with quiet as a condition its false-alarm share has no meaning; ADR T10, Amendment 7)"
+    },
+    "kimi-k3:cloud": {
+     "gated": false,
+     "item_3": {
+      "stored": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 20,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "quiet": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 20,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_4": {
+      "stored": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "difference": null,
+       "p": null,
+       "passes": false,
+       "reason": "not every row of this start is complete: kimi-k3:cloud/public_log"
+      },
+      "quiet": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "difference": null,
+       "p": null,
+       "passes": false,
+       "reason": "not every row of this start is complete: kimi-k3:cloud/public_log"
+      }
+     },
+     "item_5": {
+      "stored": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.002676405292135442,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.521485959127504,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 20,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "computed": true,
+      "how": "tests.t10_curves.start_curves and item_5 at N = 100 on the typed set's quiet members; U, F, B and the points' mean returns from repair_curves.json (the same path gives the stored item 5)",
+      "quiet": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.002676405292135442,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.521485959127504,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 20,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_6": "not read again (with quiet as a condition its false-alarm share has no meaning; ADR T10, Amendment 7)"
+    },
+    "control": {
+     "gated": false,
+     "item_3": {
+      "stored": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 20,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "quiet": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 20,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_4": {
+      "stored": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "typed_only": 20,
+       "public_log_only": 0,
+       "difference": 20,
+       "p": "1/1048576",
+       "p_float": 9.5367431640625e-07,
+       "passes": true
+      },
+      "quiet": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "typed_only": 20,
+       "public_log_only": 0,
+       "difference": 20,
+       "p": "1/1048576",
+       "p_float": 9.5367431640625e-07,
+       "passes": true
+      }
+     },
+     "item_5": {
+      "stored": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.006244945681649317,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.5201410861492184,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 20,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "computed": true,
+      "how": "tests.t10_curves.start_curves and item_5 at N = 100 on the typed set's quiet members; U, F, B and the points' mean returns from repair_curves.json (the same path gives the stored item 5)",
+      "quiet": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.006244945681649317,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.5201410861492184,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 20,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_6": "not read again (with quiet as a condition its false-alarm share has no meaning; ADR T10, Amendment 7)"
+    }
+   }
+  },
+  "t10test2": {
+   "run": "t10test2",
+   "inputs": [
+    {
+     "file": "docs/thesis/results/t10/t10test2/repair_curves.json",
+     "sha256": "846feff429bc6c8b25894d5c53f8a9a81a7a86fc9a90c5381650edab2bcfcb62"
+    },
+    {
+     "file": "docs/thesis/results/t10/t10test2/alarm_windows.json",
+     "sha256": "0cfc2c3588f75b2fdc1057a698e16dfc9391c8bbc5282a557ec312b2afa61816"
+    },
+    {
+     "file": "docs/thesis/results/t10/replies/t10test2/repair.json",
+     "sha256": "a298db6c6f9ca181356dfe7277519a0f2823da2466681470c5d1dac2096c1af0"
+    }
+   ],
+   "constants": {
+    "window": 50,
+    "tau": 0.24214649577350533,
+    "streams": 20,
+    "n": 100,
+    "windows_per_point": 40,
+    "windows_per_candidate": 800,
+    "rule": "a repaired candidate (a distinct final model that decision 6 calls repaired) is quiet when fewer than half of its windows of 50 episodes at N = 100 are flagged (2 * flagged < windows; exactly half is not quiet); flagged as decision 7 and Amendment 2 say (gap = value_b0 - window mean > TAU[50], strictly, TAU[50] the stored constant); a candidate with an unsolved point has no reading"
+   },
+   "totals": {
+    "candidates": 36,
+    "quiet": 36,
+    "not_quiet": 0,
+    "no_reading": 0,
+    "shares": {
+     "minimum": 0.05,
+     "median": 0.05,
+     "maximum": 0.065
+    },
+    "between_0_25_and_0_75": []
+   },
+   "candidates": [
+    {
+     "candidate": "gemma4-31b-cloud-s21-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s21-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s22-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s22-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s22-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s22-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s23-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s23-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s23-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s23-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s24-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s24-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s24-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s24-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s25-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s25-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s25-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s25-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s26-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s26-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s26-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s26-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s27-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s27-typed"
+      },
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s27-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s28-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s28-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s28-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s28-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s29-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s29-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s29-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s29-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s30-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s30-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s30-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s30-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s31-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s31-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s31-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s31-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s32-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s32-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s32-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s32-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s33-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s33-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s33-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s33-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s34-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s34-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s34-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s34-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s36-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s36-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s36-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s36-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s37-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s37-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s37-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s37-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s38-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s38-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s38-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s38-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s39-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s39-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s39-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s39-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s40-prose",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/prose",
+       "sample": "gemma4-31b-cloud-s40-prose"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 52,
+     "windows": 800,
+     "share": 0.065,
+     "reading": "quiet",
+     "quiet": true
+    },
+    {
+     "candidate": "gemma4-31b-cloud-s40-typed",
+     "members": [
+      {
+       "set": "gemma4:31b-cloud/typed",
+       "sample": "gemma4-31b-cloud-s40-typed"
+      }
+     ],
+     "points": 20,
+     "unsolved_points": 0,
+     "flagged": 40,
+     "windows": 800,
+     "share": 0.05,
+     "reading": "quiet",
+     "quiet": true
+    }
+   ],
+   "arms": {
+    "gemma4:31b-cloud": {
+     "typed": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 18,
+      "repaired_and_quiet": 18,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 792,
+      "windows": 14400
+     },
+     "prose": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 19,
+      "repaired_and_quiet": 19,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 868,
+      "windows": 15200
+     },
+     "public_log": {
+      "complete": true,
+      "samples": 20,
+      "repaired": 0,
+      "repaired_and_quiet": 0,
+      "repaired_not_quiet": [],
+      "repaired_no_reading": [],
+      "flagged": 0,
+      "windows": 0
+     }
+    }
+   },
+   "gate": {
+    "gemma4:31b-cloud": {
+     "gated": true,
+     "item_3": {
+      "stored": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 18,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "quiet": {
+       "what": "samples repaired in the typed arm at least 10 of 20",
+       "repaired": 18,
+       "threshold": 10,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_4": {
+      "stored": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "typed_only": 18,
+       "public_log_only": 0,
+       "difference": 18,
+       "p": "1/262144",
+       "p_float": 3.814697265625e-06,
+       "passes": true
+      },
+      "quiet": {
+       "what": "typed-only minus public-log-only at least 5; exact one-sided sign test p < 0.05",
+       "threshold_difference": 5,
+       "threshold_p": "1/20",
+       "typed_only": 18,
+       "public_log_only": 0,
+       "difference": 18,
+       "p": "1/262144",
+       "p_float": 3.814697265625e-06,
+       "passes": true
+      }
+     },
+     "item_5": {
+      "stored": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.005953851183221004,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.567309631773403,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 18,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      },
+      "computed": true,
+      "how": "tests.t10_curves.start_curves and item_5 at N = 100 on the typed set's quiet members; U, F, B and the points' mean returns from repair_curves.json (the same path gives the stored item 5)",
+      "quiet": {
+       "what": "at N = 100 the lower CI bound of R_typed - F above -0.05 and of R_typed - U above +0.30",
+       "lower_bound_r_minus_f": -0.005953851183221004,
+       "threshold_r_minus_f": -0.05,
+       "lower_bound_r_minus_u": 0.567309631773403,
+       "threshold_r_minus_u": 0.3,
+       "fallbacks": 0,
+       "repaired_models": 18,
+       "unsolved_points_u": 0,
+       "unsolved_points_r": 0,
+       "incomplete_rows": [],
+       "reasons": [],
+       "passes": true
+      }
+     },
+     "item_6": "not read again (with quiet as a condition its false-alarm share has no meaning; ADR T10, Amendment 7)"
+    }
+   }
+  }
+ }
+}

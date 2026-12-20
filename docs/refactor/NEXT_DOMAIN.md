@@ -27,6 +27,11 @@ like. Status history:
   fitting. In the new domain a pull on a jammed door wedges it, a shake gives no reading, and
   the only reading is an inspection from the hall. Same answers to the fields below; no new
   contract was needed (ADR `docs/decisions/T7_COOPGRID_WEDGE_PO.md`).
+- **2026-12-20 (project owner): `box_push_po_lite` is not built in the thesis.** The thesis
+  plan's fallback applies: the experiments stay on the two door domains, with
+  `cooperative_grid_wedge_po` as the test domain, and BoxPush-PO-lite moves to future work
+  (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decisions (2026-12-20, T11 planning
+  session)", point 2). The answers in the table below stand for the door domains.
 
 | Field | Question | Answer (2026-11-07) |
 |---|---|---|

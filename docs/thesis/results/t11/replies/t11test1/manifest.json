@@ -1,0 +1,355 @@
+{
+ "format": "maaos-t10-repair/1",
+ "run": "t11test1",
+ "setup": "wedge_incomplete",
+ "domain": "wedge_incomplete",
+ "models": [],
+ "domain_label": "coopgrid-wedge-po-inc",
+ "plan": {
+  "setup": "wedge_incomplete",
+  "rows": [
+   {
+    "kind": "repair",
+    "start": "W1",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "gated"
+   },
+   {
+    "kind": "repair",
+    "start": "W2",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "gated"
+   },
+   {
+    "kind": "repair",
+    "start": "W5",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "gated"
+   },
+   {
+    "kind": "repair",
+    "start": "W3",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "reported"
+   },
+   {
+    "kind": "repair",
+    "start": "W4",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "reported"
+   },
+   {
+    "kind": "repair",
+    "start": "W6",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "reported"
+   },
+   {
+    "kind": "repair",
+    "start": "W7",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "reported"
+   },
+   {
+    "kind": "repair",
+    "start": "W9",
+    "model": "gemma4:31b-cloud",
+    "arm": "typed",
+    "samples": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "temperature": 0.7,
+    "role": "reported"
+   }
+  ]
+ },
+ "hashes": {
+  "description": "61de18daa0a71a62c6e2aa49d16836d5e07d8df5597ca3790421746a79644ef4",
+  "repair_instructions": "00767ec60e6229a4b1b976f65d5ddb2310c85b5f3d844a87c2877557e5a09c89",
+  "t9_instructions": "4405af3c92dfb871505a2fab80d736260a34aa0dbcba3691c5dd4044c08197ef",
+  "t9_example_interface": "5feec17a19083a2536abc52369d338d014db6ec874f4ba66c7460a94e0bbc4a1",
+  "t9_example_model": "ec613e0660a4e26c50413ff164e5f1befe6bb4151c6e1bb4a597d7bb3ff0c2b2",
+  "interface": "96828f320c67ee4c5bf7ba933f69fafacd7f45e9eccb802ee229ccb450a1de54",
+  "t9_prompt": "1a341f737531084c2e5f7def2532247680338370d5ef02064395797db2df655a",
+  "control": "34b48767a82516383fc60cca382ce9111ec9f2849ea86a6a6c7258398fa74561",
+  "reference": "34b48767a82516383fc60cca382ce9111ec9f2849ea86a6a6c7258398fa74561",
+  "split_reference": "fb705b2d2d69c05777f2af3b1e6a48c8ca66c83a5eacb29074a67dfc7a9344b2",
+  "prompt_fixture": {
+   "typed": {
+    "request": "b3aad0bb8da0246a1e87e807c81fc5ae3e091f0b4b3bedf916c306df7c9d8332",
+    "revise": "1bcd719742d9d052b84fe8cc7369e69142f062bd0c6ed8d49ff771a9a3af302e",
+    "second_round": "f4f31d77ae7f50d03e913da1a78776dfc5ae80f1f4187ae3e5b67445b07bd748",
+    "split": "c1470feeaa0b7f5f8dbe2dc5118cb133d55a545a197596337563d202033875cc"
+   },
+   "prose": {
+    "request": "57033fd46989f64e51a7dc5682ee143d06a0b9ae6db3efb95c7713defc14ccaa",
+    "revise": "3b427db4848964d0935ad217b11ba96bbd9948a60c41cd508edf8bebc66f9a33",
+    "second_round": "b0b394d83de97f6c87a198639c4cfca8270fb99362d89d7f10c68f7dcc643791",
+    "split": "c671e4cf12fa1f5629c93b5ca198fd8977b9c7d5b736305cdf38d3d8ae50013d"
+   },
+   "public_log": {
+    "request": "13e5d7c5ad787454f4604925bcceff8535675bd70e964dc856165f907fc0bcc5",
+    "revise": "98f38b3b440772cebb78a59817e3825eb7beed2b24b06c40030041d6c1b84cb3",
+    "second_round": "7cd067239f6fb7d1bb81880ce2d228395d8b4a47262ca57003cba0873bd28345",
+    "split": "f696cec1f60cd957045e71c856b247d58e184645951788a50ec268d93ef370c9"
+   }
+  },
+  "data": {
+   "evidence": "c8fdfe24d3c1f193234f7ea9b9955344011f1fb7093356f27c909abce7928916",
+   "held_out": "2c22a10169a246ad43cf2d11a17e9b89d066603b53e8ff68c1e270e91231d693",
+   "pool": "bd88d455f43224a98c45499beb1d84bd819b39f398503ac5f03d197c8498b7b0"
+  },
+  "sources": {
+   "pomdp/repair.py": "1f1a06e9a965051189c25d03dfd9c2e63db45453188e8c09ecdd232317a8bd2a",
+   "pomdp/generation.py": "96f40b1d6a8a2e774d05cdf4fdbc4e74adf18a071e0af0f4c52fc1d56617d13e",
+   "pomdp/fit.py": "5c8c9d5d97bfa0ae43634a55465b1f7b323b285dfba7874ea6b2ca372b0c735a"
+  },
+  "starts": {
+   "W1": "0357d0fed2ab2e70026a847498d3333e60517a6cba2e47ab04bb1f38335dcd61",
+   "W2": "913bc9d1c72446bd48baed88e0a770b2455bdba46d690d99f218731dfc24272e",
+   "W5": "9c2161cbd875173237d7adaa27449521cf1db82c804c37908a5af86c74bf2fd5",
+   "W3": "d85543e283d332e2d1f32d58b92fe0ab208f8010ea85a98ed657b06135ab93c4",
+   "W4": "ef5ff7810a50f849b46bb63faae4dc831e37c5b1ef9df342e1c9ceb450a77f0a",
+   "W6": "6ad3bc649b3ccf14fdde0b69c5f62c8fa201d63c66b532e6243e3a3751178736",
+   "W7": "f1718aac586b494eb6094488da28c022f2d10ec4a5e41cdf8726b92b714a2cbc",
+   "W9": "3a59870c15acd3bc32408544dd1a725ad3e6d9428fd70345df922937d6adaf4b"
+  },
+  "first_requests": {
+   "W1/typed": "53fdaafa595125141cec6a0194b3e1bc7a41f8587fa5620dfa529fb472913030",
+   "W2/typed": "a103521b8c748163ee9aaf594bca84085e8c447addcd82a6f1979a5b0d5f7707",
+   "W5/typed": "d1ffd76d17661f657601c07d3ddbcc7e0731f50e571bfb461c3e25d7f7757370",
+   "W3/typed": "5a80f5bfc07c13c7c2e962380c40a57ad459bbd43e565d024ac3886a24fd75f2",
+   "W4/typed": "81b095284ca5b6dd516b1276da28640f6c5ffb66d013765c8c4a60a5d9312b53",
+   "W6/typed": "7ba357cdd662f388c40f578f7b2ecf09843660d5b1f8ec830dd3991205e910ef",
+   "W7/typed": "5a99ce3a2295c07eef2b3cf8ae1c5e796730b11f1e41a0ba7f5a9b524be15719",
+   "W9/typed": "38e26e438816d0fa5cc8ebada0fe89132927dd6419a14e345c0b27b65b04099c"
+  }
+ },
+ "options": {
+  "W1/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W2/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W5/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W3/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W4/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W6/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W7/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  },
+  "W9/typed": {
+   "temperature": 0.7,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "cache": false,
+   "num_retries": 0,
+   "transport_retries": 2,
+   "seed": "the sample number",
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true"
+  }
+ },
+ "constants": {
+  "EPSILON": 1e-06,
+  "SPLIT_MARGIN": 2.0,
+  "ROUNDS": 6,
+  "CONDITIONS": 5,
+  "EXAMPLES_PER_CONDITION": 5,
+  "PAIRS": 5,
+  "LOG_EPISODES": 5,
+  "penalty": "max(0, 1/2 (k_new - k_old) ln n), n = held-out transitions"
+ },
+ "data": {
+  "evidence": "T8 stage-A stream 0, episodes 0-99",
+  "held_out": "T8 stage-A streams 1-19, episodes 0-499 (9,500)",
+  "pool": "T8 stage-A streams 0-19, episodes 0-499 (10,000)"
+ },
+ "prompt": "v3",
+ "guard": {
+  "version": "v3",
+  "positive": "skill {S}: the patch removes the precondition {L}, and the data hold no call of {S} made while {L} was false. A precondition may be removed only when the data show the call made without it. Keep {L}.",
+  "negative": "skill {S}: the patch removes the negative precondition {L}, and the data hold no call of {S} made while {L} was true. A negative precondition may be removed only when the data show the call made while it was true. Keep it.",
+  "fixture": [
+   "skill Goto: the patch removes the precondition handle(place), and the data hold no call of Goto made while handle(place) was false. A precondition may be removed only when the data show the call made without it. Keep handle(place).",
+   "skill Goto: the patch removes the negative precondition at(*, place), and the data hold no call of Goto made while at(*, place) was true. A negative precondition may be removed only when the data show the call made while it was true. Keep it."
+  ]
+ },
+ "date": "2026-12-20",
+ "package_versions": {
+  "dspy": "3.1.0",
+  "litellm": "1.80.11"
+ }
+}

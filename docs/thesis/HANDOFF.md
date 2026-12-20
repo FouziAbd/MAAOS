@@ -46,6 +46,10 @@ The supervisor's spec is already in the repo:
    model, because CoopGrid-Jam-PO separates neither a POMDP planner from QMDP nor true numbers
    from untrained ones (phase T7 of the running record; ADR
    `docs/decisions/T7_COOPGRID_WEDGE_PO.md`). CoopGrid-Jam-PO stays as it is.
+   *Addition, project owner, 2026-12-20:* the fallback applies. BoxPush-PO-lite was not started
+   by the end of week 9, CoopGrid-Wedge-PO is the thesis's test domain, and BoxPush-PO-lite
+   moves to future work (running record, "Owner decisions (2026-12-20, T11 planning session)",
+   point 2).
 
 ## Status of approvals
 
