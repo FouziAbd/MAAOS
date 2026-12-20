@@ -13,6 +13,8 @@ Standard library, `shared` and `pomdp` only; no LLM library.
     selection_score, top_set, changed_edges, select
                     the selection among the final models of one injection (decision 5), pure
                     functions over numbers and edge sets the caller supplies
+    pooled_share, quorum
+                    a share pooled as sums; a share of a count rounded up (gate G-S item 5)
     written_edges(domain)
                     the written view (Amendment 4): the parent sets of the DBN view
                     (`pomdp.dbn.dbn_view`, ADR T1 decision 5) as triples (skill, `outcome`,
@@ -268,6 +270,18 @@ def trajectory_scores(injection: EdgeSet, final: EdgeSet, true_edges: EdgeSet
 
 
 # ── decision 5: selection ───────────────────────────────────────────────────────────────────
+def pooled_share(parts: Iterable[Tuple[int, int]]) -> Optional[Fraction]:
+    """A share pooled as sums: the sum of the parts over the sum of the wholes of the
+    (part, whole) pairs; None when the wholes sum to 0."""
+    pairs = list(parts)
+    return _share(sum(p for p, _ in pairs), sum(w for _, w in pairs))
+
+
+def quorum(count: int, share: Fraction) -> int:
+    """The smallest whole number at least `share * count` (a share of a count, rounded up)."""
+    return -(-share.numerator * count // share.denominator)
+
+
 def selection_score(log_likelihood: float, k: int, n: int) -> float:
     """`LL - 1/2 k ln n` (`pomdp.repair.penalty` from 0 parameters), rounded to 6 decimals."""
     return round(log_likelihood - penalty(0, k, n), SCORE_DECIMALS)
@@ -332,7 +346,8 @@ __all__ = [
     "APPLICABLE", "CHANGE", "CHILD", "Edge", "EdgeSet", "OBSERVATION", "OUTCOME",
     "SCORE_DECIMALS", "Scores",
     "TrajectoryScores", "applicability_edges", "changed_edges", "edge_set", "is_applicability",
-    "minimal_sets", "odd_primes", "parents", "probability_constants", "scores", "select",
+    "minimal_sets", "odd_primes", "parents", "pooled_share", "probability_constants", "quorum",
+    "scores", "select",
     "selection_score",
     "sorted_edges", "stand_in_domain", "stand_in_values", "top_set", "trajectory_scores",
     "written_edges",

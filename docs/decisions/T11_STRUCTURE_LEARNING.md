@@ -687,3 +687,60 @@ requests and 65 minutes, cap 300. Model `gemma4:31b-cloud` only.
 4. `t11test1` is prepared and committed. The cost measured on the development run is
    reported. The test run is made once. Its raw replies are committed before any result is
    computed.
+
+**Made exact after the independent read of the result code** (2026-12-20; the development run
+is made and read, no test data exists). The reviewer rebuilt every number of the development
+result with its own evaluator and found none different. It found rules that the text above
+left open. The main session, as reviewer of the phase, fixes them here before `t11test1` is
+prepared and before any test data exists. They are not owner decisions; the phase summary
+lists them for the owner.
+
+- Decision 6, "every valid proposal". "Valid" is read as in the repair loop (ADR T10): a
+  proposal counts when its round's verdict is committed or rolled back, so it passed the list
+  checker, the IR and the precondition guard and reached the statistical test. This is
+  narrower than the two document checks that rule 1 of decision 3 names for an injection: a
+  proposal the guard refused is not applied. A proposal with the verdict invalid is not
+  applied. A proposal that no longer applies to the running model, or whose result the list
+  checker or the IR refuses, is skipped and counted. The guard is not run a second time on
+  the running model: its verdict is the one of the stored round.
+- The companion counts of Amendment 1 (c) are counts among the recovered final models, per
+  trajectory group, per row, pooled and in the gate block. The same counts over all complete
+  final models stand beside them under their own names.
+- A gated row that is incomplete. Items 4 to 7 of gate G-S are read on the complete gated
+  rows, like the pooled numbers. When a gated row is incomplete or was not run, the gate
+  block says so and items 4 to 7 carry no verdict. The development stop rule divides by the
+  planned trajectories, so a trajectory that is not complete counts as not recovered.
+- The written view of an injection it does not measure (W6, W7): "written-recovered" is not
+  reported for its trajectories either. Their written precision and recall are kept.
+- Cost: the seconds of a request are summed over every attempt, failed attempts included.
+- A row or a group with no complete trajectory has no added-edge precision (null). "No
+  change" is said only of a model that ran and added no edge.
+- A request that fails at the transport level is tried at most twice more inside the call
+  (`tests/t9_live.py`, as in T10). When every attempt fails, the trajectory stays incomplete
+  and its row is reported incomplete. The run is not started again to ask it once more.
+- A limit of both views, seen in a scripted case of the result code's tests: a model whose
+  case names the right literal and gives it a wrong value (the jammed pull written as
+  opening) has the right parents and counts as recovered. The held-out likelihood, not a
+  structure score, tells such a model from the true one.
+
+**The second read** (2026-12-20, the same reviewer, after the rules above were built). Every
+rule holds on the reviewer's own cases, and the development file again equals its own
+evaluator. Over the 281 stored T10 samples, the only stored trajectories with several rounds,
+the reading of decision 6 raises nowhere: no round with the verdict invalid is applied (48
+are listed as not applied), 13 proposals are skipped, and "recovered" is always defined. The
+guard, run again on the running model, would refuse one more of the 905 valid stored rounds
+(`t10test1`, typed, sample 12, round 4), with no change to that sample's final model; under
+prompt v3 (`t10test2`) it would refuse none of 199. The main session ran six mutants of the
+aggregation in a scratch copy and the reviewer seven; the default tests fail on each. Five
+mutants the reviewer tried pass the tests, while the code is right on its cases: the
+selection read from the log-likelihood in place of the score, a half-stored sample counted as
+complete, the file of transport failures ignored, items 5 to 7 reading an incomplete gated
+row, and the companion counts of item 5 over every selected model. Their tests are added
+with the evaluation of the test run. The scoring code is frozen at this commit: a change to
+it after test data exists is reported as such.
+
+The development run, read with the reviewed code (`structure_t11dev1.json`): 10 requests,
+one round per trajectory; 10 of 10 final models recovered in the edge view and in the
+written view; 0 of 10 with the true tables and 0 of 10 with the true number of parameters
+(5 where the true model has 4). The stop rule before the test run does not apply. Measured
+cost: 9.6 s and about 9,200 tokens per request, one request per trajectory.

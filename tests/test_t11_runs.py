@@ -10,6 +10,14 @@ pinned by its sha256 in the state block below; its parts that need no episode da
 default, and `MAAOS_T11_FULL=1` regenerates the whole file (the replay of every stored T10 round
 through the real loop, the pool verdicts and the 20-stream readings) and compares it byte for
 byte. A missing file FAILS.
+
+Subtask S2b, the result of a run (`--structure`, ADR T11 decisions 2, 5, 6, Amendments 1, 3,
+4): the pure readings (row summary, selection, pooled numbers, stop rule, gate block, W3's own
+edge, the written target recall, the proposals without the commit rule) on hand-made records
+and on a scripted trajectory through the real loop; the committed
+`docs/thesis/results/t11/structure_t11dev1.json` pinned by sha256 with the development numbers as
+literals, recomputed byte for byte by default (about 3 s), and the run's `repair.json` pinned
+and replayed in memory (about 5 s).
 """
 from __future__ import annotations
 
@@ -24,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
@@ -45,6 +54,10 @@ FULL = os.environ.get("MAAOS_T11_FULL") == "1"
 #
 #: sha256 of docs/thesis/results/t11/injections.json
 EXPECTED_SHA256 = "9b178ad1558001a4dbf51ef57e011be95df11f6f8ed1994e4b784b082388d9d1"
+#: sha256 of docs/thesis/results/t11/structure_t11dev1.json (`--structure t11dev1`)
+STRUCTURE_T11DEV1_SHA256 = "13aa5bc57b7acc2f59499c11520080bbad3ab3ac432c5445808dedb6e082a067"
+#: sha256 of docs/thesis/results/t11/replies/t11dev1/repair.json (`--replay t11dev1`)
+REPAIR_T11DEV1_SHA256 = "8f0f3440bd6a055957c769af22961d841ae299aa577eb71f272296a78ceb59b6"
 # ═══ end of the state block ════════════════════════════════════════════════════════════════════
 
 #: The target edges of every injection (the true edges it lacks), written out. Hand-derived
@@ -950,6 +963,615 @@ class TestTheT10Seam(unittest.TestCase):
             self.assertIsNone(setup.starts, name)
             self.assertIsNone(t10.fixed_start(setup, "J1"))
         self.assertIsNone(t10.fixed_start(h.SETUPS["wedge_incomplete"], t10.CONTROL))
+
+
+# ── the result of a run (subtask S2b): the pure readings on hand-made records ────────────────
+def _traj(sample: int, *, recovered: bool = True, written: bool = True,
+          true_structure: bool = False, params_equal: bool = False, pre_equal: bool = True,
+          lacking: int = 0, added: Tuple[int, int] = (1, 1), target: Tuple[int, int] = (1, 1),
+          score: str = "-1.000000", changed: int = 1, state: str = t10.DONE,
+          requests: int = 1) -> Dict[str, Any]:
+    """A trajectory record with only the fields the pure readings read."""
+    if state != t10.DONE:
+        return {"sample": sample, "state": state, "requests": requests}
+    return {"sample": sample, "state": state, "requests": requests,
+            "edge": {"recovered": recovered, "missing_applicability": lacking,
+                     "added_true": added[0], "added": added[1], "target_added": target[0],
+                     "targets": target[1]},
+            "written": {"recovered": written},
+            "companion": {"true_structure": true_structure,
+                          "parameters_equal_true": params_equal,
+                          "preconditions_equal_true": pre_equal},
+            "likelihood": {"score": score, "log_likelihood": score},
+            "changed_edges": changed}
+
+
+def _row(ident: str, role: str, trajectories: List[Dict[str, Any]], *, planned: int = 0,
+         measured: bool = True) -> Dict[str, Any]:
+    planned = planned or len(trajectories)
+    complete = sum(x["state"] == t10.DONE for x in trajectories)
+    return {"injection": ident, "role": role, "planned": planned,
+            "incomplete": complete < planned, "trajectories": trajectories,
+            "targets": {"written_measured": measured},
+            "selection": h.row_selection(trajectories, "-0.500000", measured)}
+
+
+def _gated_rows(ids: Tuple[str, ...]) -> List[Dict[str, Any]]:
+    """Every gated row: two trajectories, the first recovered and on top."""
+    return [_row(i, "gated", [_traj(1, score="-1.000000"),
+                              _traj(2, recovered=False, score="-2.000000")]) for i in ids]
+
+
+class TestTheResultArithmetic(unittest.TestCase):
+    def test_ratios_are_written_as_counted(self):
+        self.assertEqual(h.ratio(137, 137), "137/137")
+        self.assertEqual(h.ratio(2, 4), "2/4")
+        self.assertIsNone(h.ratio(0, 0))
+
+    def test_quorum_and_pooled_share(self):
+        self.assertEqual([st.quorum(n, Fraction(3, 4)) for n in (0, 1, 2, 3, 4, 5, 7)],
+                         [0, 1, 2, 3, 3, 4, 6])
+        self.assertEqual(st.pooled_share([(1, 2), (3, 4)]), Fraction(4, 6))
+        self.assertIsNone(st.pooled_share([(0, 0)]))
+        self.assertIsNone(st.pooled_share([]))
+
+    def test_the_row_summary(self):
+        rows = [_traj(1, added=(1, 2), target=(1, 1)),
+                _traj(2, recovered=False, written=False, lacking=2, pre_equal=False,
+                      added=(0, 0), target=(0, 1)),
+                _traj(3, state="incomplete", requests=4)]
+        s = h.row_summary(rows, True)
+        self.assertEqual((s["complete"], s["recovered"], s["written_recovered"],
+                          s["lacking_applicability"], s["preconditions_differ"], s["requests"]),
+                         (2, 1, 1, 1, 1, 6))
+        self.assertEqual((s["added_precision"], s["added_recall"]), ("1/2", "1/2"))
+        self.assertIsNone(h.row_summary(rows, False)["written_recovered"])
+        nothing = h.row_summary([_traj(1, added=(0, 0), target=(0, 0))], True)
+        self.assertEqual((nothing["added_precision"], nothing["added_recall"]),
+                         ("no change", None))
+
+    def test_pooled_leaves_out_an_incomplete_row(self):
+        rows = [_row("W1", "gated", [_traj(1, added=(1, 1), target=(1, 2)),
+                                     _traj(2, recovered=False, added=(0, 2), target=(0, 2))]),
+                _row("W2", "gated", [_traj(1, added=(5, 5), target=(5, 5))], planned=2),
+                _row("W6", "reported", [_traj(1, added=(1, 1), target=(1, 1))],
+                     measured=False)]
+        p = h.pooled(rows)
+        self.assertEqual(p["gated"], {
+            "rows": ["W1"], "incomplete_rows": ["W2"], "trajectories": 2, "recovered": 1,
+            "written_recovered": 2, "written_trajectories": 2,
+            "recovered_true_structure": 0, "recovered_true_parameters": 0,
+            "complete_true_structure": 0, "complete_true_parameters": 0,
+            "preconditions_differ": 0, "added_precision": "1/3", "added_recall": "1/4"})
+        self.assertEqual((p["all"]["rows"], p["all"]["trajectories"], p["all"]["recovered"]),
+                         (["W1", "W6"], 3, 2))
+        # W6 lacks no written edge: its trajectory enters no written count.
+        self.assertEqual((p["all"]["written_recovered"], p["all"]["written_trajectories"]),
+                         (2, 2))
+        self.assertEqual((p["all"]["added_precision"], p["all"]["added_recall"]),
+                         ("2/4", "2/5"))
+        self.assertEqual(p["reported"]["rows"], ["W6"])
+        # Not measured in the written view: the selected model's written recovery is null.
+        self.assertIsNone(rows[2]["selection"]["selected_written_recovered"])
+        self.assertTrue(rows[0]["selection"]["selected_written_recovered"])
+
+    def test_item_3_fixes_the_verdict(self):
+        g = h.gate_block(_gated_rows(("W1", "W2", "W5")), ("W1", "W2", "W5"), 7, 4)
+        items = g["items"]
+        self.assertEqual((items["3"]["value"], items["3"]["met"]), ("3/7", False))
+        self.assertEqual([items[i]["met"] for i in "4567"], [True, True, True, True])
+        self.assertEqual(items["4"]["value"], "3/6")
+        self.assertEqual(items["5"]["threshold"], "at least 3 of 3 (three quarters, rounded up)")
+        self.assertEqual(items["5"]["value"], "3/3")
+        self.assertEqual((g["verdict"], g["complete"]), ("not met", True))
+        four = ("W1", "W2", "W3", "W5")
+        self.assertEqual(h.gate_block(_gated_rows(four), four, 7, 4)["verdict"], "met")
+
+    def test_item_5_needs_three_of_three(self):
+        rows = _gated_rows(("W1", "W2"))
+        rows.append(_row("W5", "gated", [_traj(1, recovered=False, score="-1.000000"),
+                                         _traj(2, score="-2.000000")]))
+        items = h.gate_block(rows, ("W1", "W2", "W5"), 7, 4)["items"]
+        self.assertEqual((items["5"]["value"], items["5"]["met"]), ("2/3", False))
+        # W5 has a recovered trajectory outside its top set: item 6 fails too.
+        self.assertEqual(items["6"]["recovered_in_top_set"],
+                         {"W1": True, "W2": True, "W5": False})
+        self.assertFalse(items["6"]["met"])
+
+    def test_item_7_and_its_companion(self):
+        rows = _gated_rows(("W1", "W2"))
+        rows.append(_row("W5", "gated", [_traj(1), _traj(2, recovered=False, lacking=1,
+                                                         pre_equal=False)]))
+        items = h.gate_block(rows, ("W1", "W2", "W5"), 7, 4)["items"]
+        self.assertEqual((items["7"]["value"], items["7"]["met"], items["7"]["lacking"],
+                          items["7"]["preconditions_differ"]), (1, False, [["W5", 2]], 1))
+
+    def test_an_incomplete_or_missing_gated_row(self):
+        rows = _gated_rows(("W1", "W2"))
+        rows.append(_row("W5", "gated", [_traj(1, recovered=False)], planned=10))
+        for g in (h.gate_block(rows, ("W1", "W2", "W5"), 7, 4),
+                  h.gate_block(_gated_rows(("W1", "W2")), ("W1", "W2", "W5"), 7, 4)):
+            self.assertFalse(g["complete"])
+            self.assertEqual(g["rows_read"], ["W1", "W2"])
+            self.assertEqual([g["items"][i]["met"] for i in "34567"],
+                             [False, None, None, None, None])
+            self.assertIn("no verdict", g["items"]["4"]["reason"])
+            self.assertEqual(g["verdict"], "not met")
+            # Items 4 to 7 read the complete gated rows only, like the pooled numbers.
+            self.assertEqual(g["items"]["4"]["value"], "2/4")
+
+    def test_the_stop_rule(self):
+        rows = [_row("J1", "development", [_traj(s, recovered=s < 3) for s in range(1, 6)]),
+                _row("J2", "development", [_traj(s, recovered=s < 3) for s in range(1, 5)],
+                     planned=5)]
+        self.assertEqual(h.stop_rule(rows),
+                         {"recovered": "4/10", "at_least_half": False, "complete": False})
+        rows[0]["trajectories"][3]["edge"]["recovered"] = True
+        self.assertTrue(h.stop_rule(rows)["at_least_half"])
+
+    def test_a_selection_tie(self):
+        rows = [_traj(1, score="-2.000000", changed=0),
+                _traj(2, recovered=False, score="-1.000000", changed=3),
+                _traj(3, score="-1.000000", changed=1),
+                _traj(4, recovered=False, true_structure=True, score="-1.000000", changed=1),
+                _traj(5, state="incomplete")]
+        sel = h.row_selection(rows, "-0.900000")
+        assert sel is not None
+        self.assertEqual((sel["top_set"], sel["top_recovered"], sel["top_true_structure"],
+                          sel["selected"], sel["selected_recovered"]),
+                         ([2, 3, 4], 1, 1, 3, True))
+        self.assertEqual((sel["top_score"], sel["true_log_likelihood"]),
+                         ("-1.000000", "-0.900000"))
+        self.assertIsNone(h.row_selection([_traj(1, state="missing")], "-1.000000"))
+
+    def test_the_selection_by_held_out(self):
+        rows = [_traj(1), _traj(2, recovered=False)]
+        for x, scores in zip(rows, (("-3.000000", "-1.000000"), ("-2.000000", "-2.000000"))):
+            x["likelihood_by_held_out"] = [{"held_out": label, "n": n, "score": s}
+                                           for label, n, s in zip(("small", "all"), (10, 30),
+                                                                  scores)]
+        self.assertEqual(
+            [(r["held_out"], r["n"], r["selected"], r["selected_recovered"])
+             for r in h.held_out_selection(rows)],
+            [("small", 10, 2, False), ("all", 30, 1, True)])
+
+
+class TestTheResultRules(unittest.TestCase):
+    """Amendment 4, "Made exact after the independent read of the result code"."""
+
+    def test_companions_are_counted_among_the_recovered_models(self):
+        rows = [_traj(1, true_structure=True, params_equal=True),
+                _traj(2, recovered=False, params_equal=True),
+                _traj(3, params_equal=True)]
+        s = h.row_summary(rows, True)
+        self.assertEqual((s["recovered_true_structure"], s["recovered_true_parameters"],
+                          s["complete_true_structure"], s["complete_true_parameters"]),
+                         (1, 2, 1, 3))
+        g = h.gate_block([_row("W1", "gated", rows)], ("W1",), 7, 4)["items"]["4"]
+        self.assertEqual((g["recovered_true_structure"], g["recovered_true_parameters"],
+                          g["complete_true_parameters"]), (1, 2, 3))
+
+    def test_an_empty_row_and_an_empty_group(self):
+        # A row the cap cut before its first trajectory: nothing to say, not "no change".
+        empty = h.row_summary([_traj(1, state="missing"), _traj(2, state="missing")], True)
+        self.assertEqual((empty["added_precision"], empty["added_recall"]), (None, None))
+        p = h.pooled([_row("W1", "gated", [_traj(1, added=(0, 0), target=(0, 1))])])
+        self.assertEqual((p["gated"]["added_precision"], p["gated"]["added_recall"]),
+                         ("no change", "0/1"))
+        self.assertEqual((p["reported"]["trajectories"], p["reported"]["added_precision"],
+                          p["reported"]["added_recall"]), (0, None, None))
+
+    def test_recovered_in_top_set_null_and_false(self):
+        none = h.row_selection([_traj(1, recovered=False), _traj(2, recovered=False)], "-1")
+        assert none is not None
+        self.assertIsNone(none["recovered_in_top_set"])   # no recovered model exists
+        out = h.row_selection([_traj(1, recovered=False, score="-1.000000"),
+                               _traj(2, score="-2.000000")], "-1")
+        assert out is not None
+        self.assertIs(out["recovered_in_top_set"], False)  # one exists, not in the top set
+
+    def test_cost_counts_every_attempt(self):
+        calls = [{"attempts": [{"attempt": 0, "seconds": 2.5, "error": "timeout"},
+                               {"attempt": 1, "seconds": 3.0, "error": None}],
+                  "seconds": 3.0, "prompt_tokens": 10, "completion_tokens": 4},
+                 {"attempts": [], "seconds": 1.25, "prompt_tokens": None,
+                  "completion_tokens": None}]
+        self.assertEqual(h.cost_of(calls), {"requests": 3, "seconds": "6.75",
+                                            "prompt_tokens": 10, "completion_tokens": 4})
+
+
+class TestTheResultViews(unittest.TestCase):
+    """Both views from the injection and true documents alone (no episode data)."""
+
+    def test_own_edge_only_for_w3(self):
+        true = s11.true_edges(s11.WEDGE), h.true_written(s11.WEDGE)
+        self.assertEqual(h.own_edge("W3", *true), {"edge_view": True, "written_view": True})
+        doc = h.injection_document("W3")
+        injected = h.document_edges(doc, s11.WEDGE), st.written_edges(s11.accepted(doc)[0])
+        self.assertEqual(h.own_edge("W3", *injected),
+                         {"edge_view": False, "written_view": False})
+        for ident in ("W1", "W2", "W4", "W5", "W6", "W7", "W9", "J1"):
+            self.assertIsNone(h.own_edge(ident, *true), ident)
+
+    def test_written_target_recall_is_null_when_not_measured(self):
+        true_w = h.true_written(s11.WEDGE)
+        for ident in ("W6", "W7"):
+            self.assertEqual(h.written_targets(ident), frozenset(), ident)
+            injected = st.written_edges(s11.accepted(h.injection_document(ident))[0])
+            block = h.written_block(true_w, injected, true_w, False)
+            self.assertEqual(block, {"precision": "27/27", "recall": "27/27", "measured": False,
+                                     "recovered": None, "target_recall": None})
+        injected = st.written_edges(s11.accepted(h.injection_document("W1"))[0])
+        self.assertEqual(h.written_block(true_w, injected, true_w, True)["target_recall"],
+                         "1/1")
+        self.assertEqual(h.written_block(injected, injected, true_w, True),
+                         {"precision": "26/26", "recall": "26/27", "measured": True,
+                          "recovered": False, "target_recall": "0/1"})
+
+    def test_the_edge_block(self):
+        true = s11.true_edges(s11.JAM)
+        injected = h.document_edges(h.injection_document("J1"), s11.JAM)
+        b = h.edge_block(true, injected, true)
+        self.assertEqual((b["precision"], b["recall"], b["recovered"], b["target_recall"],
+                          b["added_precision"], b["missing_applicability"]),
+                         ("137/137", "137/137", True, "4/4", "4/4", 0))
+        same = h.edge_block(injected, injected, true)
+        self.assertEqual((same["recall"], same["target_recall"], same["added_precision"]),
+                         ("133/137", "0/4", "no change"))
+
+
+# ── decision 6: the proposals without the commit rule ───────────────────────────────────────
+def wrong_jam_patch() -> List[Dict[str, Any]]:
+    """J2's restoring patch with the jammed case written as "opened": it adds the target edge
+    and contradicts the data (a jammed door never opens)."""
+    body = h.true_body(s11.JAM, "CooperateOpen")
+    assert body["outcome_cases"][0]["distribution"] == {"deterministic": "stuck"}
+    body["outcome_cases"][0]["distribution"] = {"deterministic": "opened"}
+    return [{"op": "replace_skill", "skill": "CooperateOpen", "body": body}]
+
+
+def _stored_round(n: int, verdict: str, patch: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {"round": n, "verdict": verdict, "patch": patch}
+
+
+class TestWithoutTheCommitRule(unittest.TestCase):
+    START = staticmethod(lambda: h.injection_document("J2"))
+
+    def committed_of(self, *patches: List[Dict[str, Any]]) -> Dict[str, Any]:
+        doc = self.START()
+        for patch in patches:
+            doc, errs = rp.apply_patch(doc, {"diagnosis": [], "patch": patch})
+            assert doc is not None, errs
+        return doc
+
+    def injected_body_patch(self) -> List[Dict[str, Any]]:
+        """`replace_skill` back to the injection's CooperateOpen (the jammed case gone)."""
+        body = {k: v for k, v in t9.skill_of(self.START(), "CooperateOpen").items()
+                if k in rp.WRITTEN_FIELDS}
+        return [{"op": "replace_skill", "skill": "CooperateOpen", "body": body}]
+
+    def run_rounds(self, *rounds: Dict[str, Any]) -> Dict[str, Any]:
+        return h.without_commit_rule(self.START(), list(rounds), s11.JAM, h.target_edges("J2"),
+                                     self.committed_of(h.inverse_patch("J2")))
+
+    def test_a_rolled_back_round_and_one_that_does_not_apply(self):
+        r = self.run_rounds(
+            _stored_round(1, rp.ROLLED_BACK, wrong_jam_patch()),
+            _stored_round(2, rp.ROLLED_BACK, [{"op": "remove_parameter", "name": "no_such"}]),
+            _stored_round(3, rp.COMMITTED, h.inverse_patch("J2")))
+        self.assertEqual((r["applied_rounds"], r["skipped_rounds"],
+                          r["not_applied_invalid_rounds"], r["same_as_committed"],
+                          r["recovered"], r["committed_recovered"]),
+                         ([1, 3], [2], [], True, True, True))
+        self.assertEqual(r["rolled_back"],
+                         [{"round": 1, "status": "read", "added": 1, "target_added": 1},
+                          {"round": 2, "status": "not applied", "added": 0,
+                           "target_added": 0}])
+
+    def test_a_rolled_back_patch_is_applied_an_invalid_one_is_not(self):
+        # Rolled back: it passed the checks and reached the statistical test, so it is applied.
+        # The result differs from the committed model and is not recovered.
+        r = self.run_rounds(_stored_round(1, rp.COMMITTED, h.inverse_patch("J2")),
+                            _stored_round(2, rp.ROLLED_BACK, self.injected_body_patch()))
+        self.assertEqual((r["applied_rounds"], r["not_applied_invalid_rounds"],
+                          r["same_as_committed"], r["recovered"], r["committed_recovered"]),
+                         ([1, 2], [], False, False, True))
+        # Invalid (say, guard-refused): the same patch is not applied.
+        r = self.run_rounds(_stored_round(1, rp.COMMITTED, h.inverse_patch("J2")),
+                            _stored_round(2, rp.INVALID, self.injected_body_patch()))
+        self.assertEqual((r["applied_rounds"], r["not_applied_invalid_rounds"],
+                          r["skipped_rounds"], r["same_as_committed"], r["recovered"]),
+                         ([1], [2], [], True, True))
+
+    def test_a_value_the_views_do_not_see(self):
+        # "opened" in place of "stuck" changes a value, not a parent: the result differs from
+        # the committed model and is still recovered (Amendment 4, "Made exact ...").
+        r = self.run_rounds(_stored_round(1, rp.COMMITTED, h.inverse_patch("J2")),
+                            _stored_round(2, rp.ROLLED_BACK, wrong_jam_patch()))
+        self.assertEqual((r["applied_rounds"], r["same_as_committed"], r["recovered"],
+                          r["rolled_back"]),
+                         ([1, 2], False, True,
+                          [{"round": 2, "status": "read", "added": 0, "target_added": 0}]))
+
+    def test_the_stored_rounds_must_end_at_the_stored_document(self):
+        rounds = [_stored_round(1, rp.ROLLED_BACK, h.inverse_patch("J2"))]
+        with self.assertRaises(AssertionError):
+            h.without_commit_rule(self.START(), rounds, s11.JAM, h.target_edges("J2"),
+                                  self.committed_of(h.inverse_patch("J2")))
+
+
+class ByRound:
+    """Answers the n-th request of a sample with the n-th answer."""
+
+    def __init__(self, row: Any, answers: List[str]) -> None:
+        self.row = row
+        self.answers = answers
+        self.records: List[CallRecord] = []
+
+    def complete(self, request: Any, sample: int, /) -> str:
+        answer = self.answers[len(self.records)]
+        self.records.append(_record_call(request, sample, self.row.model, answer))
+        return answer
+
+
+class TestAScriptedRolledBackRound(unittest.TestCase):
+    """The real loop: round 1 answers the wrong patch (rolled back), round 2 the inverse patch
+    (committed); decision 6's reading of the stored sample."""
+
+    def test_the_trajectory(self):
+        run = "t11script2"
+        plan = t10.RunPlan("jam_incomplete",
+                           (t10.RepairRow("J2", GATED, rp.TYPED, (1,), "development"),),
+                           prompt="v3")
+        answers = [json.dumps({"diagnosis": ["A jammed door opens."],
+                               "patch": wrong_jam_patch()}),
+                   json.dumps(h.inverse_answer("J2"))]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            t10.prepare(run, plan, SETUP, root=root)
+            t10.run_plan(run, plan, SETUP, repair_writer=lambda row: ByRound(row, answers),
+                         root=root, log=lambda s: None)
+            x = t10.summary(run, plan, SETUP, root=root)["rows"]["J2/typed"]["samples"][0]
+        self.assertEqual([r["verdict"] for r in x["rounds"]], [rp.ROLLED_BACK, rp.COMMITTED])
+        r = h.without_commit_rule(h.injection_document("J2"), x["rounds"], s11.JAM,
+                                  h.target_edges("J2"), x["document"])
+        self.assertEqual((r["applied_rounds"], r["skipped_rounds"], r["same_as_committed"],
+                          r["recovered"], r["committed_recovered"]),
+                         ([1, 2], [], True, True, True))
+        self.assertEqual(r["rolled_back"],
+                         [{"round": 1, "status": "read", "added": 1, "target_added": 1}])
+
+
+class InverseOrNothing:
+    """Sample 1 answers the inverse patch (W6: nothing); every other sample an empty patch, so
+    its trajectory spends its rounds and ends with the injection unrepaired."""
+
+    def __init__(self, row: Any) -> None:
+        self.row = row
+        self.records: List[CallRecord] = []
+
+    def complete(self, request: Any, sample: int, /) -> str:
+        restore = sample == 1 and self.row.start != "W6"
+        answer = json.dumps(h.inverse_answer(self.row.start) if restore
+                            else {"diagnosis": ["Nothing to change."], "patch": []})
+        self.records.append(_record_call(request, sample, self.row.model, answer))
+        return answer
+
+
+def _wedge_plan(w5: Tuple[int, ...]) -> t10.RunPlan:
+    return t10.RunPlan("wedge_incomplete", (
+        t10.RepairRow("W1", GATED, rp.TYPED, (1, 2), "gated"),
+        t10.RepairRow("W2", GATED, rp.TYPED, (1, 2), "gated"),
+        t10.RepairRow("W5", GATED, rp.TYPED, w5, "gated"),
+        t10.RepairRow("W3", GATED, rp.TYPED, (1, 2), "reported"),
+        t10.RepairRow("W6", GATED, rp.TYPED, (1,), "reported")), prompt="v3")
+
+
+class TestAScriptedWedgeRun(unittest.TestCase):
+    """The real `structure()` on a scripted Wedge run in a temporary root, through the real
+    loop: W1 and W2 complete (sample 1 restored by the inverse patch, sample 2 unrepaired), W5
+    with sample 1 restored and sample 2 missing (incomplete), then the same with W5 planned for
+    sample 1 only (complete); W3 restored once and not once; W6 unrepaired. About 75 s: the
+    Wedge data (T8 stage-A streams, about 34 s) and the summary's pool verdicts (about 30 s)."""
+
+    RUN = "t11wedgescript"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(cls.tmp.name)
+        setup = h.SETUPS["wedge_incomplete"]
+        ran = _wedge_plan((1,))
+        t10.prepare(cls.RUN, ran, setup, root=root)
+        t10.run_plan(cls.RUN, ran, setup, repair_writer=InverseOrNothing, root=root,
+                     log=lambda s: None)
+        # One summary (its pool verdicts take most of the time) serves both plans: `structure`
+        # reads only the samples its plan names.
+        t10.write_atomic(t10.summary_path(cls.RUN, root), t10.dumps(
+            t10.summary(cls.RUN, _wedge_plan((1, 2)), setup, root=root)))
+        cls.docs: Dict[str, Dict[str, Any]] = {}
+        for name, plan in (("w5_incomplete", _wedge_plan((1, 2))), ("w5_complete", ran)):
+            with mock.patch.object(h, "REPLIES", root), \
+                    mock.patch.dict(h.PLANS, {cls.RUN: plan}):
+                cls.docs[name] = h.structure(cls.RUN)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def rows(self, name: str) -> Dict[str, Dict[str, Any]]:
+        return {r["injection"]: r for r in self.docs[name]["rows"]}
+
+    def test_the_gate_with_w5_incomplete(self):
+        g = self.docs["w5_incomplete"]["gate"]
+        self.assertEqual((g["complete"], g["rows_read"], g["verdict"]),
+                         (False, ["W1", "W2"], "not met"))
+        self.assertEqual((g["items"]["3"]["value"], g["items"]["3"]["met"]), ("3/7", False))
+        self.assertEqual([g["items"][i]["met"] for i in "4567"], [None] * 4)
+        self.assertEqual(g["items"]["4"]["value"], "2/4")
+
+    def test_the_gate_with_w5_complete(self):
+        g = self.docs["w5_complete"]["gate"]
+        self.assertEqual((g["complete"], g["rows_read"], g["verdict"]),
+                         (True, ["W1", "W2", "W5"], "not met"))
+        items = g["items"]
+        self.assertEqual((items["4"]["value"], items["4"]["met"]), ("3/5", True))
+        self.assertEqual((items["5"]["value"], items["5"]["met"],
+                          items["5"]["selected_recovered"]), ("3/3", True, ["W1", "W2", "W5"]))
+        self.assertEqual((items["6"]["recovered_in_top_set"], items["6"]["met"]),
+                         ({"W1": True, "W2": True, "W5": True}, True))
+        self.assertEqual((items["7"]["value"], items["7"]["met"],
+                          items["7"]["preconditions_differ"]), (0, True, 0))
+
+    def test_pooled_gated_leaves_w5_out(self):
+        p = self.docs["w5_incomplete"]["pooled"]["gated"]
+        self.assertEqual((p["rows"], p["incomplete_rows"], p["trajectories"], p["recovered"]),
+                         (["W1", "W2"], ["W5"], 4, 2))
+
+    def test_the_companions_are_among_the_recovered_models(self):
+        # The unrepaired W1 and W2 keep the true number of parameters: counted over the complete
+        # models, never among the recovered ones.
+        for name, row in self.rows("w5_incomplete").items():
+            if name in ("W1", "W2"):
+                s = row["summary"]
+                self.assertEqual((s["recovered"], s["recovered_true_structure"],
+                                  s["recovered_true_parameters"], s["complete_true_parameters"]),
+                                 (1, 1, 1, 2), name)
+        p = self.docs["w5_incomplete"]["pooled"]["gated"]
+        self.assertEqual((p["recovered_true_parameters"], p["complete_true_parameters"]), (2, 4))
+        g = self.docs["w5_incomplete"]["gate"]["items"]["4"]
+        self.assertEqual((g["recovered_true_parameters"], g["complete_true_parameters"]), (2, 4))
+
+    def test_w3_own_edge(self):
+        w3 = self.rows("w5_incomplete")["W3"]["trajectories"]
+        self.assertEqual([x["own_edge"] for x in w3],
+                         [{"edge_view": True, "written_view": True},
+                          {"edge_view": False, "written_view": False}])
+        for name, row in self.rows("w5_incomplete").items():
+            if name != "W3":
+                for x in row["trajectories"]:
+                    self.assertNotIn("own_edge", x)
+
+    def test_w6_is_not_measured_in_the_written_view(self):
+        w6 = self.rows("w5_incomplete")["W6"]
+        self.assertFalse(w6["targets"]["written_measured"])
+        [x] = w6["trajectories"]
+        self.assertEqual((x["written"]["measured"], x["written"]["recovered"],
+                          x["written"]["precision"], x["written"]["recall"]),
+                         (False, None, "27/27", "27/27"))
+        self.assertEqual((x["edge"]["recovered"], w6["summary"]["written_recovered"]),
+                         (False, None))
+
+    def test_the_rule_labels(self):
+        self.assertEqual({i: (r["rule"]["outcome"], r["rule"]["label"])
+                          for i, r in self.rows("w5_incomplete").items()}, {
+            "W1": ("gated", "new"), "W2": ("gated", "new"), "W5": ("gated", "new"),
+            "W3": ("reported", "a stored T10 round added a target edge"),
+            "W6": ("reported", "a stored T10 round added a target edge")})
+
+    def test_the_held_out_sets(self):
+        w1 = self.rows("w5_incomplete")["W1"]
+        self.assertEqual([(s["held_out"], s["n"]) for s in w1["selection_by_held_out"]],
+                         [("stream 1", 10446), ("streams 1-5", 52894),
+                          ("streams 1-10", 104896), ("streams 1-19", 199717)])
+        self.assertEqual(self.rows("w5_incomplete")["W5"]["incomplete"], True)
+
+
+# ── the committed result of the development run ─────────────────────────────────────────────
+def structure_text() -> str:
+    return h.structure_path("t11dev1").read_text(encoding="utf-8")
+
+
+class TestTheDevelopmentResult(unittest.TestCase):
+    """`docs/thesis/results/t11/structure_t11dev1.json`. The numbers below were read by the
+    main session from the stored run with its own scratch code."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = json.loads(structure_text())
+
+    def test_the_file_is_the_state(self):
+        self.assertEqual(hashlib.sha256(structure_text().encode("utf-8")).hexdigest(),
+                         STRUCTURE_T11DEV1_SHA256)
+        self.assertEqual(self.doc["inputs"], {"repair_json_sha256": REPAIR_T11DEV1_SHA256,
+                                              "injections_json_sha256": EXPECTED_SHA256})
+
+    def test_the_development_numbers(self):
+        d = self.doc
+        self.assertEqual((d["format"], d["run"], d["domain"], d["model"], d["prompt"]),
+                         ("maaos-t11-structure/1", "t11dev1", "jam", GATED, "v3"))
+        self.assertEqual(d["true_model"]["parameters"], 4)
+        self.assertEqual([r["injection"] for r in d["rows"]], ["J1", "J2"])
+        for r, target in zip(d["rows"], ("4/4", "1/1")):
+            self.assertEqual((r["planned"], r["complete_trajectories"], r["incomplete"]),
+                             (5, 5, False))
+            self.assertEqual(r["summary"]["recovered"], 5)
+            self.assertEqual(r["summary"]["written_recovered"], 5)
+            for x in r["trajectories"]:
+                with self.subTest(row=r["injection"], sample=x["sample"]):
+                    self.assertEqual((x["state"], x["rounds"], x["verdicts"], x["stop"],
+                                      x["requests"]),
+                                     ("done", 1, ["committed"], "no_evidence", 1))
+                    self.assertEqual((x["edge"]["precision"], x["edge"]["recall"],
+                                      x["edge"]["recovered"], x["edge"]["target_recall"]),
+                                     ("137/137", "137/137", True, target))
+                    self.assertEqual((x["written"]["recovered"], x["written"]["target_recall"]),
+                                     (True, "1/1"))
+                    self.assertEqual((x["companion"]["true_structure"],
+                                      x["companion"]["parameters"]), (False, 5))
+                    self.assertTrue(x["likelihood"]["ll_matches_stored"])
+        self.assertEqual((d["cost"]["total"]["requests"], d["cost"]["total"]["seconds"]),
+                         (10, "95.98"))
+        for r in d["rows"]:
+            self.assertEqual((r["summary"]["recovered_true_structure"],
+                              r["summary"]["recovered_true_parameters"]), (0, 0))
+        self.assertEqual((d["pooled"]["gated"]["added_precision"],
+                          d["pooled"]["reported"]["added_precision"]), (None, None))
+        self.assertEqual(d["stop_rule"], {"recovered": "10/10", "at_least_half": True,
+                                          "complete": True})
+        self.assertEqual((d["pooled"]["all"]["trajectories"], d["pooled"]["all"]["recovered"]),
+                         (10, 10))
+        self.assertNotIn("gate", d)
+
+    def test_recomputed_byte_for_byte(self):
+        # About 3 s: the Jam data and 10 final models.
+        self.assertEqual(h.dumps(h.structure("t11dev1")), structure_text())
+
+    def test_the_replay_gives_the_stored_repair_json(self):
+        path = t10.summary_path("t11dev1", h.REPLIES)
+        text = path.read_text(encoding="utf-8")
+        self.assertEqual(hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                         REPAIR_T11DEV1_SHA256)
+        plan = h.plan_of("t11dev1")
+        self.assertEqual(t10.dumps(t10.summary("t11dev1", plan, h.setup_for(plan),
+                                               root=h.REPLIES)), text)
+
+    def test_no_path_or_host_name(self):
+        text = structure_text()
+        self.assertNotIn(str(h.REPO), text)
+        self.assertNotIn("/home/", text)
+        host = os.uname().nodename
+        if len(host) >= 8:
+            self.assertNotIn(host, text)
+
+    def test_the_command_line(self):
+        out: List[str] = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch("builtins.print", lambda *a, **k: out.append(" ".join(map(str, a)))):
+            target = pathlib.Path(tmp) / "s.json"
+            self.assertEqual(h.main(["--structure", "t11dev1", "--out", str(target)]), 0)
+            self.assertEqual(target.read_text(encoding="utf-8"), structure_text())
+            self.assertEqual(h.main(["--report", "t11dev1"]), 0)
+        table = out[-1].splitlines()
+        self.assertEqual(len(table), 4)
+        self.assertTrue(table[2].startswith("| J1 | development | new (0) | 5/5 | 5/5 | 5/5 |"))
+        # A run with no stored repair.json: refused before any data is read, nothing written.
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(h, "REPLIES", pathlib.Path(tmp)), \
+                mock.patch.object(t10, "write_atomic", _never):
+            with self.assertRaisesRegex(SystemExit, "no stored repair.json"):
+                h.main(["--structure", "t11dev1", "--out", str(pathlib.Path(tmp) / "x")])
+            self.assertEqual(list(pathlib.Path(tmp).iterdir()), [])
 
 
 # ── imports ─────────────────────────────────────────────────────────────────────────────────

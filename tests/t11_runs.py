@@ -28,6 +28,19 @@ Command line:
     MAAOS_LIVE_LM=1 python -B -m tests.t11_runs --live t11dev1 [--max-calls N]
     python -B -m tests.t11_runs --replay t11dev1    offline: rebuilds repair.json from the stored
                                                     calls; refuses to overwrite a different one
+    python -B -m tests.t11_runs --structure t11dev1 [--out FILE]
+                                                    offline: the result file
+                                                    docs/thesis/results/t11/structure_<run>.json
+    python -B -m tests.t11_runs --report t11dev1    prints its Markdown table
+
+`structure(run)` reads the run's `repair.json` (written by `--replay`), its call files,
+`injections.json`, the fixtures and the data: per injection the target edges of both views,
+per trajectory the edge view (decision 2), the written view (Amendment 4), the companion counts
+(Amendment 1), the likelihood and score (decision 5), W3's own edge, and decision 6's readings
+(the proposals without the commit rule, the rolled-back patches, the selection with smaller
+held-out sets); per row the counts, the pooled added-edge shares and the selection; `pooled`
+over the rows that are not incomplete; `stop_rule` (development) or `gate` (test run); `cost`.
+Ratios are written as counted ("137/137"), not reduced.
 
 `--live` (any run) and `--prepare t11test1` refuse while `stop_reason()` is not None (fewer
 than `MIN_GATED` gated rows and no `OWNER_DECISION`; ADR T11, decision 7 and Amendment 2). The
@@ -54,6 +67,7 @@ import os
 import pathlib
 import sys
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from pomdp import repair as rp
@@ -778,6 +792,561 @@ def leaks(messages: Sequence[Mapping[str, str]], setup: t10.RepairSetup) -> List
     return found + (["inject"] if "inject" in text.lower() else [])
 
 
+# ── the result of a run (ADR T11, decisions 2, 5, 6; Amendments 1, 3, 4) ────────────────────
+STRUCTURE_FORMAT = "maaos-t11-structure/1"
+NO_CHANGE = "no change"
+#: W3's own edge in each view (Amendments 3 and 4).
+W3_OWN_EDGE: st.Edge = ("Goto(A,handle_right)", "change:at(A,handle_right)", "at(B,handle_left)")
+W3_OWN_WRITTEN: st.Edge = ("Goto", "outcome", "at(B,handle_left)")
+#: Gate G-S item 5: the share of the gated injections, rounded up.
+ITEM_5_SHARE = Fraction(3, 4)
+ROLE_GROUPS = ("gated", "reported")
+
+
+def structure_path(run: str) -> pathlib.Path:
+    return RESULTS / f"structure_{run}.json"
+
+
+def ratio(part: int, whole: int) -> Optional[str]:
+    """"part/whole" as counted, not reduced ("137/137"); None when `whole` is 0."""
+    return f"{part}/{whole}" if whole else None
+
+
+def share_text(x: Optional[Fraction], parts: Tuple[int, int]) -> Optional[str]:
+    """A pooled share as its sums ("part/whole"), checked against the reduced value."""
+    text = ratio(*parts)
+    assert (x is None) == (text is None) and (x is None or x == Fraction(*parts))
+    return text
+
+
+def true_written(key: str) -> st.EdgeSet:
+    return st.written_edges(s11.true_model(key)[0])
+
+
+def written_targets(ident: str) -> FrozenSet[st.Edge]:
+    """The true written edges the injection lacks (Amendment 4)."""
+    inj = injection(ident)
+    return frozenset(true_written(inj.domain)
+                     - st.written_edges(s11.accepted(injection_document(ident))[0]))
+
+
+def own_edge(ident: str, edges: st.EdgeSet, written: st.EdgeSet) -> Optional[Dict[str, bool]]:
+    """W3 only: whether a final model has W3's own edge in each view; None for any other."""
+    if ident != "W3":
+        return None
+    return {"edge_view": W3_OWN_EDGE in edges, "written_view": W3_OWN_WRITTEN in written}
+
+
+def edge_block(final: st.EdgeSet, injected: st.EdgeSet, true: st.EdgeSet) -> Dict[str, Any]:
+    """Decision 2 for one final model, with the counts the pooled shares need."""
+    s = st.scores(final, true)
+    t = st.trajectory_scores(injected, final, true)
+    both = len(final & true)
+    target = set(t.target)
+    added = set(t.added)
+    return {"precision": ratio(both, len(final)), "recall": ratio(both, len(true)),
+            "recovered": s.recovered, "missing": len(s.missing), "extra": len(s.extra),
+            "targets": len(target), "target_added": len(target & added),
+            "target_recall": ratio(len(target & added), len(target)),
+            "added": len(added), "added_true": len(added & true),
+            "added_precision": ratio(len(added & true), len(added)) or NO_CHANGE,
+            "missing_applicability": len(t.missing_applicability)}
+
+
+def written_block(final: st.EdgeSet, injected: st.EdgeSet, true: st.EdgeSet,
+                  measured: bool) -> Dict[str, Any]:
+    """Amendment 4 for one final model. When the injection lacks no written edge (`measured`
+    false: W6, W7), "written-recovered" and the target recall are None, never true or 1; the
+    precision and the recall are kept (Amendment 4, "Made exact after the independent read of
+    the result code")."""
+    both = len(final & true)
+    target = true - injected
+    hit = len(target & (final - injected))
+    return {"precision": ratio(both, len(final)), "recall": ratio(both, len(true)),
+            "measured": measured, "recovered": final == true if measured else None,
+            "target_recall": ratio(hit, len(target)) if measured else None}
+
+
+# ── decision 6: the proposals without the commit rule; the rolled-back patches ─────────────
+def _applied(current: Mapping[str, Any], patch: Sequence[Mapping[str, Any]],
+             interface: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The patched document when the patch applies, the list checker finds no problem against
+    `interface` (when given) and the IR accepts the result; else None."""
+    if not patch:
+        return None
+    try:
+        patched, _ = rp.apply_patch(current, {"diagnosis": [], "patch": list(patch)})
+    except Exception:  # a malformed operation: `apply_patch` reports, a later step may raise
+        return None
+    if patched is None:
+        return None
+    if interface is not None and check_document(patched, interface):
+        return None
+    try:
+        s11.accepted(patched)
+    except Exception:  # the IR is the authority, whatever it raises
+        return None
+    return patched
+
+
+def _recovered(document: Mapping[str, Any], key: str) -> Optional[bool]:
+    try:
+        return document_edges(document, key) == s11.true_edges(key)
+    except ValueError:      # a probability constant: the view does not read it
+        return None
+
+
+def without_commit_rule(start: Mapping[str, Any], rounds: Sequence[Mapping[str, Any]],
+                        key: str, targets: FrozenSet[st.Edge],
+                        committed: Mapping[str, Any]) -> Dict[str, Any]:
+    """Decision 6 (Amendment 4, "Made exact after the independent read of the result code").
+    (a) From the start document, the proposal of every round whose verdict is committed or
+    rolled back (it passed the list checker, the IR and the guard) applied in round order to
+    this reading's own running model; a round with the verdict invalid is not applied; a
+    proposal that no longer applies to the running model, or whose result the list checker or
+    the IR refuses, is skipped and counted. (b) Per rolled-back round, the edges its patch would
+    have added to the model the loop held then (the committed one), and how many of them are
+    target edges."""
+    interface = setup_of(key).interface()
+    current: Dict[str, Any] = copy.deepcopy(dict(start))
+    held: Dict[str, Any] = copy.deepcopy(dict(start))
+    applied: List[int] = []
+    skipped: List[int] = []
+    not_valid: List[int] = []
+    rolled_back: List[Dict[str, Any]] = []
+    for r in rounds:
+        if r["verdict"] not in (rp.COMMITTED, rp.ROLLED_BACK):
+            if r["patch"]:
+                not_valid.append(r["round"])
+        else:
+            patched = _applied(current, r["patch"], interface)
+            if patched is not None:
+                current = patched
+                applied.append(r["round"])
+            else:
+                skipped.append(r["round"])
+        if r["verdict"] == rp.ROLLED_BACK:
+            status, added, _ = read_patch(held, r["patch"], key)
+            rolled_back.append({"round": r["round"], "status": status, "added": len(added),
+                                "target_added": len(added & targets)})
+        if r["verdict"] == rp.COMMITTED:
+            after = _applied(held, r["patch"])
+            assert after is not None, "a committed patch that does not apply"
+            held = after
+    if held != committed:
+        raise AssertionError("the stored rounds do not end at the stored document")
+    return {"applied_rounds": applied, "skipped_rounds": skipped,
+            "not_applied_invalid_rounds": not_valid,
+            "document_sha256": sha(current), "same_as_committed": current == committed,
+            "recovered": _recovered(current, key),
+            "committed_recovered": _recovered(committed, key),
+            "rolled_back": rolled_back}
+
+
+# ── the pure readings over the records ──────────────────────────────────────────────────────
+def _done(trajectories: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    return [x for x in trajectories if x["state"] == t10.DONE]
+
+
+def _pooled_parts(trajectories: Sequence[Mapping[str, Any]]) -> Dict[str, Optional[str]]:
+    added = [(x["edge"]["added_true"], x["edge"]["added"]) for x in trajectories]
+    target = [(x["edge"]["target_added"], x["edge"]["targets"]) for x in trajectories]
+    sums = (sum(p for p, _ in added), sum(w for _, w in added))
+    tsums = (sum(p for p, _ in target), sum(w for _, w in target))
+    precision = share_text(st.pooled_share(added), sums)
+    # "no change" only when models ran and added no edge; with no complete trajectory (a row
+    # the cap cut before it began, an empty group) there is nothing to say: None.
+    return {"added_precision": (precision if precision is not None
+                                else NO_CHANGE if trajectories else None),
+            "added_recall": share_text(st.pooled_share(target), tsums)}
+
+
+def _companions(done: Sequence[Mapping[str, Any]]) -> Dict[str, int]:
+    """Amendment 1 (c): the true tables and the true number of parameters among the recovered
+    final models (edge view); beside them, the same counts over every complete final model."""
+    recovered = [x for x in done if x["edge"]["recovered"]]
+    return {
+        "recovered_true_structure": sum(x["companion"]["true_structure"] for x in recovered),
+        "recovered_true_parameters": sum(x["companion"]["parameters_equal_true"]
+                                         for x in recovered),
+        "complete_true_structure": sum(x["companion"]["true_structure"] for x in done),
+        "complete_true_parameters": sum(x["companion"]["parameters_equal_true"] for x in done)}
+
+
+def row_summary(trajectories: Sequence[Mapping[str, Any]], written_measured: bool
+                ) -> Dict[str, Any]:
+    """Counts over the complete trajectories of a row; the written recovery count is None when
+    the row's injection lacks no written edge."""
+    done = _done(trajectories)
+    return {"complete": len(done),
+            "recovered": sum(x["edge"]["recovered"] for x in done),
+            "written_recovered": (sum(x["written"]["recovered"] for x in done)
+                                  if written_measured else None),
+            **_companions(done),
+            "preconditions_differ": sum(not x["companion"]["preconditions_equal_true"]
+                                        for x in done),
+            "lacking_applicability": sum(x["edge"]["missing_applicability"] > 0 for x in done),
+            **_pooled_parts(done),
+            "requests": sum(x["requests"] for x in trajectories)}
+
+
+def row_selection(trajectories: Sequence[Mapping[str, Any]], true_log_likelihood: str,
+                  written_measured: bool = True) -> Optional[Dict[str, Any]]:
+    """Decision 5 over the complete trajectories of a row (None without one); the selected
+    model's written recovery is None when the injection lacks no written edge."""
+    done = {x["sample"]: x for x in _done(trajectories)}
+    if not done:
+        return None
+    score_of = {s: float(x["likelihood"]["score"]) for s, x in done.items()}
+    top = st.top_set(score_of)
+    selected = st.select(score_of, {s: x["changed_edges"] for s, x in done.items()})
+    assert selected is not None
+    chosen = done[selected]
+    return {"top_score": done[top[0]]["likelihood"]["score"], "top_set": list(top),
+            "top_size": len(top),
+            "top_recovered": sum(done[s]["edge"]["recovered"] for s in top),
+            "top_true_structure": sum(done[s]["companion"]["true_structure"] for s in top),
+            "selected": selected, "selected_recovered": chosen["edge"]["recovered"],
+            "selected_written_recovered": (chosen["written"]["recovered"]
+                                           if written_measured else None),
+            "selected_true_structure": chosen["companion"]["true_structure"],
+            "selected_true_parameters": chosen["companion"]["parameters_equal_true"],
+            "selected_log_likelihood": chosen["likelihood"]["log_likelihood"],
+            "true_log_likelihood": true_log_likelihood,
+            # None: no final model of the row is recovered; False: one is, none in the top set.
+            "recovered_in_top_set": (None if not any(x["edge"]["recovered"]
+                                                     for x in done.values())
+                                     else any(done[s]["edge"]["recovered"] for s in top))}
+
+
+def held_out_selection(trajectories: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Decision 6: the selection repeated with each smaller held-out set."""
+    done = {x["sample"]: x for x in _done(trajectories)}
+    if not done:
+        return []
+    labels = [h["held_out"] for h in next(iter(done.values()))["likelihood_by_held_out"]]
+    out = []
+    for i, label in enumerate(labels):
+        score_of = {s: float(x["likelihood_by_held_out"][i]["score"]) for s, x in done.items()}
+        top = st.top_set(score_of)
+        selected = st.select(score_of, {s: x["changed_edges"] for s, x in done.items()})
+        assert selected is not None
+        out.append({"held_out": label,
+                    "n": next(iter(done.values()))["likelihood_by_held_out"][i]["n"],
+                    "top_set": list(top), "selected": selected,
+                    "selected_recovered": done[selected]["edge"]["recovered"]})
+    return out
+
+
+def pooled(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Per group (gated, reported, all), over the rows that are not incomplete (Amendment 4);
+    an incomplete row is listed and enters no pooled number."""
+    out: Dict[str, Any] = {}
+    for group in ROLE_GROUPS + ("all",):
+        members = [r for r in rows if group == "all" or r["role"] == group]
+        whole = [r for r in members if not r["incomplete"]]
+        done = [x for r in whole for x in _done(r["trajectories"])]
+        measured = [x for r in whole if r["targets"]["written_measured"]
+                    for x in _done(r["trajectories"])]
+        out[group] = {
+            "rows": [r["injection"] for r in whole],
+            "incomplete_rows": [r["injection"] for r in members if r["incomplete"]],
+            "trajectories": len(done),
+            "recovered": sum(x["edge"]["recovered"] for x in done),
+            "written_recovered": sum(x["written"]["recovered"] for x in measured),
+            "written_trajectories": len(measured),
+            **_companions(done),
+            "preconditions_differ": sum(not x["companion"]["preconditions_equal_true"]
+                                        for x in done),
+            **_pooled_parts(done)}
+    return out
+
+
+def stop_rule(rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The development stop rule (decision 7): development trajectories recovered in the edge
+    view, over the planned trajectories (one that is not complete is not recovered)."""
+    planned = sum(r["planned"] for r in rows)
+    recovered = sum(x["edge"]["recovered"] for r in rows for x in _done(r["trajectories"]))
+    return {"recovered": ratio(recovered, planned), "at_least_half": 2 * recovered >= planned,
+            "complete": not any(r["incomplete"] for r in rows)}
+
+
+def gate_block(rows: Sequence[Mapping[str, Any]], gated: Sequence[str], candidates: int,
+               min_gated: int) -> Dict[str, Any]:
+    """Gate G-S items 3 to 7 with the companion counts (Amendment 1 (c), among the recovered
+    final models; the counts over every complete final model beside them). Items 4 to 7 read
+    the gated rows that are complete, like `pooled`; when a gated row is incomplete or was not
+    run, `complete` is false and items 4 to 7 carry no verdict (`met` None, with the reason).
+    The verdict is "not met" while item 3 is not met (Amendment 4, "Made exact after the
+    independent read of the result code")."""
+    by = {r["injection"]: r for r in rows}
+    present = [by[i] for i in gated if i in by]
+    whole = [r for r in present if not r["incomplete"]]
+    missing = [i for i in gated if i not in by]
+    incomplete = [r["injection"] for r in present if r["incomplete"]]
+    complete = not missing and not incomplete
+    done = [x for r in whole for x in _done(r["trajectories"])]
+    recovered = [x for x in done if x["edge"]["recovered"]]
+    selected = {r["injection"]: r["selection"] for r in whole}
+    hits = [i for i, s in selected.items() if s is not None and s["selected_recovered"]]
+    need = st.quorum(len(gated), ITEM_5_SHARE)
+    with_recovered = [r for r in whole if any(x["edge"]["recovered"]
+                                              for x in _done(r["trajectories"]))]
+    lacking = [[r["injection"], x["sample"]] for r in whole for x in _done(r["trajectories"])
+               if x["edge"]["missing_applicability"] > 0]
+    chosen = [s for s in selected.values() if s is not None]
+    items: Dict[str, Dict[str, Any]] = {
+        "3": {"gated": list(gated), "value": ratio(len(gated), candidates),
+              "threshold": f"at least {min_gated}", "met": len(gated) >= min_gated},
+        "4": {"value": ratio(len(recovered), len(done)), "threshold": "at least 50%",
+              "met": bool(done) and 2 * len(recovered) >= len(done),
+              **_companions(done)},
+        "5": {"value": ratio(len(hits), len(gated)), "selected_recovered": hits,
+              "threshold": f"at least {need} of {len(gated)} (three quarters, rounded up)",
+              "met": len(hits) >= need,
+              "selected_recovered_true_structure": sum(
+                  s["selected_recovered"] and s["selected_true_structure"] for s in chosen),
+              "selected_recovered_true_parameters": sum(
+                  s["selected_recovered"] and s["selected_true_parameters"] for s in chosen),
+              "selected_true_structure": sum(s["selected_true_structure"] for s in chosen),
+              "selected_true_parameters": sum(s["selected_true_parameters"] for s in chosen)},
+        "6": {"rows_with_a_recovered_trajectory": [r["injection"] for r in with_recovered],
+              "recovered_in_top_set": {r["injection"]: r["selection"]["recovered_in_top_set"]
+                                       for r in with_recovered},
+              "threshold": "all",
+              "met": all(r["selection"]["recovered_in_top_set"] for r in with_recovered)},
+        "7": {"value": len(lacking), "threshold": "none", "met": not lacking,
+              "lacking": lacking,
+              "preconditions_differ": sum(not x["companion"]["preconditions_equal_true"]
+                                          for x in done)},
+    }
+    if not complete:
+        reason = ("no verdict: gated rows incomplete " + str(incomplete)
+                  + ", not run " + str(missing) + "; read on the complete gated rows "
+                  + str([r["injection"] for r in whole]))
+        for i in "4567":
+            items[i]["met"] = None
+            items[i]["reason"] = reason
+    return {"items": items, "complete": complete,
+            "rows_read": [r["injection"] for r in whole],
+            "verdict": ("met" if all(i["met"] is True for i in items.values())
+                        else "not met")}
+
+
+# ── the run's records ───────────────────────────────────────────────────────────────────────
+def _calls_of(run: str, row: t10.RepairRow, sample: int) -> List[Dict[str, Any]]:
+    """Every stored call of one sample: the sample file and its transport failures."""
+    out: List[Dict[str, Any]] = []
+    path = t10.repair_path(run, row, sample, REPLIES)
+    if path.exists():
+        out += json.loads(path.read_text(encoding="utf-8"))["calls"]
+    failures = t10.run_dir(run, REPLIES) / "repair" / "transport_failures.json"
+    if failures.exists():
+        out += [c for e in json.loads(failures.read_text(encoding="utf-8"))
+                if e["row"] == row.name and e["sample"] == sample for c in e["calls"]]
+    return out
+
+
+def _requests(calls: Sequence[Mapping[str, Any]]) -> int:
+    return sum(max(1, len(c.get("attempts") or [])) for c in calls)
+
+
+def _seconds(call: Mapping[str, Any]) -> float:
+    """A call's seconds summed over every attempt, failed attempts included (Amendment 4,
+    "Made exact after the independent read of the result code"); a call with no attempt
+    record gives its own `seconds`."""
+    attempts = call.get("attempts") or []
+    if attempts:
+        return float(sum(a.get("seconds") or 0 for a in attempts))
+    return float(call.get("seconds") or 0)
+
+
+def cost_of(calls: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    seconds = sum(_seconds(c) for c in calls)
+    return {"requests": _requests(calls), "seconds": f"{seconds:.2f}",
+            "prompt_tokens": sum(c.get("prompt_tokens") or 0 for c in calls),
+            "completion_tokens": sum(c.get("completion_tokens") or 0 for c in calls)}
+
+
+def _sum_costs(costs: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    return {"requests": sum(c["requests"] for c in costs),
+            "seconds": f"{sum(float(c['seconds']) for c in costs):.2f}",
+            "prompt_tokens": sum(c["prompt_tokens"] for c in costs),
+            "completion_tokens": sum(c["completion_tokens"] for c in costs)}
+
+
+def held_out_sets(key: str, held: Sequence[Episode]) -> List[Tuple[str, Sequence[Episode]]]:
+    """Decision 6's smaller held-out sets, as prefixes of the held-out episodes in stored order:
+    Wedge streams 1, 1-5, 1-10, 1-19 (500 episodes each); Jam the first 100, 200, 300."""
+    if key == WEDGE:
+        per = t8_data.EPISODES
+        assert len(held) == 19 * per
+        return [(f"streams 1-{k}" if k > 1 else "stream 1", held[:k * per])
+                for k in (1, 5, 10, 19)]
+    assert len(held) == 300
+    return [(f"first {n} episodes", held[:n]) for n in (100, 200, 300)]
+
+
+def _last_committed_ll(rounds: Sequence[Mapping[str, Any]]) -> Optional[float]:
+    committed = [r for r in rounds if r["verdict"] == rp.COMMITTED]
+    return committed[-1]["numbers"]["ll_new"] if committed else None
+
+
+def structure(run: str) -> Dict[str, Any]:
+    """The result file of a run: a pure function of committed files."""
+    plan = plan_of(run)
+    setup = setup_for(plan)
+    rows_plan = _repair_rows(plan)
+    key = injection(rows_plan[0].start).domain
+    path = t10.summary_path(run, REPLIES)
+    if not path.exists():
+        raise SystemExit(f"{run}: no stored {t10.SUMMARY}; nothing written (run --replay "
+                         f"{run} once the run is stored)")
+    summary = json.loads(path.read_text(encoding="utf-8"))
+    rule = json.loads(INJECTIONS_FILE.read_text(encoding="utf-8"))
+    data = setup.data()
+    true_domain, true_problem = s11.true_model(key)
+    true = s11.true_edges(key)
+    true_w = true_written(key)
+    true_sc = s11.scored(true_domain, true_problem, data.evidence, data.held_out, 0)
+    true_ll = s11.number(true_sc.log_likelihood)
+    k_true = len(true_domain.parameters)
+    pool_states = s11.recorded_states(data.pool)
+    actions = s11.universe(key)[1]
+    subsets = held_out_sets(key, data.held_out)
+    rows: List[Dict[str, Any]] = []
+    costs: List[Dict[str, Any]] = []
+    for row in rows_plan:
+        ident = row.start
+        record = rule["candidates"][ident]
+        start_doc = injection_document(ident)
+        start = next(m for m in t10.start_models(run, plan, setup, ident, REPLIES).values()
+                     if m is not None)
+        assert start.document == start_doc
+        injected = document_edges(start_doc, key)
+        injected_w = st.written_edges(start.domain)
+        injected_pool = st.edge_set(start.domain, start.problem, pool_states, actions)
+        targets = frozenset(true - injected)
+        measured = bool(true_w - injected_w)
+        stored = {x["sample"]: x for x in summary["rows"][row.name]["samples"]}
+        trajectories = []
+        row_calls: List[Dict[str, Any]] = []
+        for sample in row.samples:
+            calls = _calls_of(run, row, sample)
+            row_calls += calls
+            x = stored.get(sample, {"state": "missing"})
+            rec: Dict[str, Any] = {"sample": sample, "state": x["state"],
+                                   "requests": _requests(calls)}
+            if x["state"] == t10.DONE:
+                rec.update(trajectory(x, ident, key, data, injected, injected_w, injected_pool,
+                                      true, true_w, measured, k_true, pool_states, actions,
+                                      subsets, start_doc, targets))
+            trajectories.append(rec)
+        complete = sum(x["state"] == t10.DONE for x in trajectories)
+        costs.append(cost_of(row_calls))
+        rows.append({
+            "injection": ident, "row": row.name, "role": row.role,
+            "rule": {"outcome": record["outcome"], "new": record["new"]["new"],
+                     "label": ("new" if record["new"]["new"]
+                               else "a stored T10 round added a target edge"),
+                     "hits": len(record["new"]["hits"])},
+            "targets": {"edge_count": len(targets),
+                        "written": edge_list(sorted(true_w - injected_w)),
+                        "written_measured": measured},
+            "planned": len(row.samples), "complete_trajectories": complete,
+            "incomplete": complete < len(row.samples),
+            "trajectories": trajectories,
+            "summary": row_summary(trajectories, measured),
+            "selection": row_selection(trajectories, true_ll, measured),
+            "selection_by_held_out": held_out_selection(trajectories)})
+    out: Dict[str, Any] = {
+        "format": STRUCTURE_FORMAT, "run": run, "setup": setup.name, "domain": key,
+        "model": MODEL, "prompt": plan.prompt, "data": t10.DATA_TEXT[setup.name],
+        "inputs": {"repair_json_sha256": s11.sha256(path.read_text(encoding="utf-8")),
+                   "injections_json_sha256": s11.sha256(
+                       INJECTIONS_FILE.read_text(encoding="utf-8"))},
+        "true_model": {"edges": len(true), "written_edges": len(true_w),
+                       "parameters": k_true, "log_likelihood": true_ll, "n": true_sc.n,
+                       "score": s11.number(true_sc.score)},
+        "rows": rows, "pooled": pooled(rows),
+        "cost": {"rows": {r["injection"]: c for r, c in zip(rows, costs)},
+                 "total": _sum_costs(costs)}}
+    if all(r.role == DEVELOPMENT_ROLE for r in rows_plan):
+        out["stop_rule"] = stop_rule(rows)
+    else:
+        candidates = sum(c["role"] == CANDIDATE for c in rule["candidates"].values())
+        out["gate"] = gate_block(rows, rule["gated"], candidates, MIN_GATED)
+    return out
+
+
+def trajectory(x: Mapping[str, Any], ident: str, key: str, data: t10.Data,
+               injected: st.EdgeSet, injected_w: st.EdgeSet, injected_pool: st.EdgeSet,
+               true: st.EdgeSet, true_w: st.EdgeSet, measured: bool, k_true: int,
+               pool_states: Sequence[Any], actions: Sequence[str],
+               subsets: Sequence[Tuple[str, Sequence[Episode]]], start_doc: Mapping[str, Any],
+               targets: FrozenSet[st.Edge]) -> Dict[str, Any]:
+    """The records of one complete trajectory's final model."""
+    document = x["document"]
+    domain, problem = s11.accepted(document)
+    final = document_edges(document, key)
+    final_w = st.written_edges(domain)
+    sc = s11.scored(domain, problem, data.evidence, data.held_out, x["sample"])
+    stored_ll = _last_committed_ll(x["rounds"])
+    companion = s11.companion(domain, key)
+    out: Dict[str, Any] = {
+        "rounds": len(x["rounds"]), "verdicts": [r["verdict"] for r in x["rounds"]],
+        "stop": x["stop"], "document_sha256": sha(document),
+        "edge": edge_block(final, injected, true),
+        "written": written_block(final_w, injected_w, true_w, measured),
+        "companion": {"true_structure": x["true_structure"],
+                      "parameters": companion["parameters"],
+                      "parameters_equal_true": companion["parameters"] == k_true,
+                      "preconditions_equal_true": companion["preconditions_equal_true"],
+                      "precondition_differences": companion.get("precondition_differences",
+                                                                [])},
+        "likelihood": {"log_likelihood": s11.number(sc.log_likelihood), "k": sc.k, "n": sc.n,
+                       "score": s11.number(sc.score), "unexplained": sc.unexplained,
+                       "stored_ll_new": None if stored_ll is None else s11.number(stored_ll),
+                       "ll_matches_stored": (None if stored_ll is None else
+                                             round(sc.log_likelihood, s11.DECIMALS)
+                                             == stored_ll)},
+        "changed_edges": st.changed_edges(injected_pool, st.edge_set(
+            domain, problem, pool_states, actions)),
+        "likelihood_by_held_out": [
+            {"held_out": label, "n": s.n, "score": s11.number(s.score)}
+            for label, held in subsets
+            for s in [s11.scored(domain, problem, data.evidence, held, x["sample"])]],
+        "without_commit_rule": without_commit_rule(start_doc, x["rounds"], key, targets,
+                                                   document)}
+    mine = own_edge(ident, final, final_w)
+    if mine is not None:
+        out["own_edge"] = mine
+    return out
+
+
+def report(document: Mapping[str, Any]) -> str:
+    """The Markdown table of a result file, one line per injection."""
+    head = ("| Injection | Role | Rule | Complete | Recovered | Written recovered "
+            "| True tables (of recovered) "
+            "| Added precision | Added recall | Top set (recovered) | Selected (recovered) "
+            "| Requests |")
+    lines = [head, "|" + "---|" * 12]
+    for r in document["rows"]:
+        s, sel = r["summary"], r["selection"]
+        written = ("not measured" if s["written_recovered"] is None
+                   else f"{s['written_recovered']}/{s['complete']}")
+        top = "-" if sel is None else f"{sel['top_size']} ({sel['top_recovered']})"
+        chosen = "-" if sel is None else f"s{sel['selected']:02d} ({sel['selected_recovered']})"
+        lines.append(
+            f"| {r['injection']} | {r['role']} | {r['rule']['label']} ({r['rule']['hits']}) "
+            f"| {r['complete_trajectories']}/{r['planned']}"
+            f"{' incomplete' if r['incomplete'] else ''} "
+            f"| {s['recovered']}/{s['complete']} | {written} | {s['recovered_true_structure']}/"
+            f"{s['recovered']} | {s['added_precision']} | {s['added_recall']} | {top} "
+            f"| {chosen} | {s['requests']} |")
+    return "\n".join(lines)
+
+
 # ── command line ────────────────────────────────────────────────────────────────────────────
 def dumps(document: Mapping[str, Any]) -> str:
     return s11.dumps(document)
@@ -790,7 +1359,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     group.add_argument("--prepare", metavar="RUN")
     group.add_argument("--live", metavar="RUN")
     group.add_argument("--replay", metavar="RUN")
-    parser.add_argument("--out", default=None, help="--injections: write the file here")
+    group.add_argument("--structure", metavar="RUN")
+    group.add_argument("--report", metavar="RUN")
+    parser.add_argument("--out", default=None,
+                        help="--injections, --structure: write the file here")
     parser.add_argument("--max-calls", type=int, default=None)
     args = parser.parse_args(argv)
     root = REPLIES
@@ -798,6 +1370,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         out = pathlib.Path(args.out) if args.out else INJECTIONS_FILE
         t10.write_atomic(out, dumps(injections()))
         print(f"wrote {out}")
+        return 0
+    if args.structure:
+        out = pathlib.Path(args.out) if args.out else structure_path(args.structure)
+        text = dumps(structure(args.structure))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        t10.write_atomic(out, text)
+        print(f"wrote {out}")
+        return 0
+    if args.report:
+        path = structure_path(args.report)
+        if not path.exists():
+            raise SystemExit(f"{args.report}: no {path.name}; run --structure first")
+        print(report(json.loads(path.read_text(encoding="utf-8"))))
         return 0
     run = args.prepare or args.live or args.replay
     if args.live or args.prepare == "t11test1":

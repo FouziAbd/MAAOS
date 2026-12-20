@@ -3241,4 +3241,17 @@ once, ten samples per row, the cap of 300 requests kept, rows in the order W1, W
 W4, W6, W7, W9; the written parent sets of the project's DBN view are reported beside the
 edge view, defined before the first call (ADR T11, Amendment 4).
 
-**Next:** the runs of Amendment 4, in its order of work. Nothing after T11 is started.
+**The development run (2026-12-20).** `t11dev1` was made once on CoopGrid-Jam-PO (J1, J2,
+five samples each): 10 requests, 10 answers, no transport failure, 96 s of model time. The
+raw replies were committed before anything read them. Every trajectory took one round and
+ended with a committed patch. Read with the result code (`structure_t11dev1.json`): 10 of
+10 final models are recovered in the edge view and in the written view; none has the true
+tables, and none has the true number of parameters (each adds a parameter where the true
+model writes the dependency with the ones it has). The stop rule before the test run does
+not apply. The result code was built on these data, read independently twice, and is
+frozen before `t11test1` is prepared; the rules the first read found open and their
+rulings by the main session are in ADR T11, Amendment 4, "Made exact after the independent
+read of the result code". Suite pin 1944.
+
+**Next:** `t11test1`, prepared and committed before its first call, run once. Nothing after
+T11 is started.
