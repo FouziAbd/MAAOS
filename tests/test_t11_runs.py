@@ -58,6 +58,12 @@ EXPECTED_SHA256 = "9b178ad1558001a4dbf51ef57e011be95df11f6f8ed1994e4b784b082388d
 STRUCTURE_T11DEV1_SHA256 = "13aa5bc57b7acc2f59499c11520080bbad3ab3ac432c5445808dedb6e082a067"
 #: sha256 of docs/thesis/results/t11/replies/t11dev1/repair.json (`--replay t11dev1`)
 REPAIR_T11DEV1_SHA256 = "8f0f3440bd6a055957c769af22961d841ae299aa577eb71f272296a78ceb59b6"
+#: sha256 of docs/thesis/results/t11/structure_t11test1.json (`--structure t11test1`, 2efffcf)
+STRUCTURE_T11TEST1_SHA256 = "a38b07cbd2ca2f01c44e8ade441ede5c5cc8284ccba7717a40437769bc310213"
+#: sha256 of docs/thesis/results/t11/replies/t11test1/repair.json (`--replay t11test1`)
+REPAIR_T11TEST1_SHA256 = "bb48ea359ce2c7619e40aef6ab98e8de5dae655e2e391e6edad81ae88dd04e91"
+#: sha256 of docs/thesis/results/t11/replies/t11test1/manifest.json (prepared at 6ee62b7)
+MANIFEST_T11TEST1_SHA256 = "1c5efaae0cf3a720cabe69c41a7f8adac68771053a521a562f412f8159a021b3"
 # ═══ end of the state block ════════════════════════════════════════════════════════════════════
 
 #: The target edges of every injection (the true edges it lacks), written out. Hand-derived
@@ -1572,6 +1578,252 @@ class TestTheDevelopmentResult(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "no stored repair.json"):
                 h.main(["--structure", "t11dev1", "--out", str(pathlib.Path(tmp) / "x")])
             self.assertEqual(list(pathlib.Path(tmp).iterdir()), [])
+
+
+# ── the second review's gaps: hand-made records and a half-stored scripted run ──────────────
+class TestTheSecondReviewGaps(unittest.TestCase):
+    def test_the_selection_reads_the_score_not_the_log_likelihood(self):
+        # Sample 1 has the higher log-likelihood, sample 2 the higher score (fewer parameters).
+        one, two = _traj(1, recovered=False), _traj(2)
+        one["likelihood"] = {"log_likelihood": "-5.000000", "score": "-10.000000"}
+        two["likelihood"] = {"log_likelihood": "-9.000000", "score": "-8.000000"}
+        sel = h.row_selection([one, two], "-1.000000")
+        assert sel is not None
+        self.assertEqual((sel["top_set"], sel["selected"], sel["selected_recovered"],
+                          sel["top_score"], sel["selected_log_likelihood"]),
+                         ([2], 2, True, "-8.000000", "-9.000000"))
+
+    def _incomplete_gate(self) -> Dict[str, Any]:
+        """W1 and W2 complete and clean; W5 incomplete with what would change items 5 to 7 if it
+        were read: a recovered selected model (item 5 would read 3/3), a recovered trajectory
+        (item 6 would list W5), a model that lacks an applicability edge (item 7 would read 1)."""
+        rows = _gated_rows(("W1", "W2"))
+        rows.append(_row("W5", "gated", [
+            _traj(1, score="-1.000000"),
+            _traj(2, recovered=False, lacking=1, pre_equal=False, score="-2.000000")],
+            planned=3))
+        return h.gate_block(rows, ("W1", "W2", "W5"), 7, 4)["items"]
+
+    def test_items_5_to_7_read_only_the_complete_gated_rows(self):
+        items = self._incomplete_gate()
+        self.assertEqual((items["5"]["value"], items["5"]["selected_recovered"]),
+                         ("2/3", ["W1", "W2"]))
+        self.assertEqual((items["6"]["rows_with_a_recovered_trajectory"],
+                          items["6"]["recovered_in_top_set"]),
+                         (["W1", "W2"], {"W1": True, "W2": True}))
+        self.assertEqual((items["7"]["value"], items["7"]["lacking"],
+                          items["7"]["preconditions_differ"]), (0, [], 0))
+        self.assertEqual([items[i]["met"] for i in "4567"], [None] * 4)
+
+    def test_item_5_companions_count_only_recovered_selected_models(self):
+        rows = _gated_rows(("W1", "W2"))
+        rows.append(_row("W5", "gated", [
+            _traj(1, recovered=False, true_structure=True, params_equal=True,
+                  score="-1.000000"),
+            _traj(2, score="-2.000000")]))
+        item = h.gate_block(rows, ("W1", "W2", "W5"), 7, 4)["items"]["5"]
+        self.assertEqual((item["selected_recovered_true_structure"],
+                          item["selected_recovered_true_parameters"],
+                          item["selected_true_structure"], item["selected_true_parameters"]),
+                         (0, 0, 1, 1))
+
+
+class TestAHalfStoredRun(unittest.TestCase):
+    """`structure()` on the scripted Jam run cut by the budget (as `TestBudget`): J2 sample 1
+    complete; J1 sample 1 stored half (file present, `complete` false), sample 2 never started;
+    plus a transport-failures record for J2 sample 1 (one failed attempt of 7.5 s)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(cls.tmp.name)
+        t10.prepare(RUN, PLAN, SETUP, root=root)
+        run_script(root, [], max_calls=6)
+        failures = t10.run_dir(RUN, root) / "repair" / "transport_failures.json"
+        failures.write_text(json.dumps([{"row": "J2/typed", "sample": 1, "calls": [{
+            "attempts": [{"attempt": 0, "seconds": 7.5, "error": "timeout"}], "answer": None,
+            "seconds": None, "prompt_tokens": None, "completion_tokens": None}]}]),
+            encoding="utf-8")
+        t10.write_atomic(t10.summary_path(RUN, root),
+                         t10.dumps(t10.summary(RUN, PLAN, SETUP, root=root)))
+        with mock.patch.object(h, "REPLIES", root), mock.patch.dict(h.PLANS, {RUN: PLAN}):
+            cls.doc = h.structure(RUN)
+        cls.rows = {r["injection"]: r for r in cls.doc["rows"]}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_a_half_stored_sample_is_not_complete(self):
+        j1 = self.rows["J1"]
+        self.assertEqual([(x["sample"], x["state"], x["requests"]) for x in j1["trajectories"]],
+                         [(1, "incomplete", 3), (2, "missing", 0)])
+        self.assertEqual((j1["complete_trajectories"], j1["incomplete"],
+                          j1["summary"]["complete"], j1["selection"]), (0, True, 0, None))
+        self.assertEqual(self.doc["stop_rule"],
+                         {"recovered": "1/3", "at_least_half": False, "complete": False})
+        self.assertEqual(self.doc["pooled"]["all"]["rows"], ["J2"])
+
+    def test_the_cost_reads_the_transport_failures(self):
+        self.assertEqual(self.rows["J2"]["trajectories"][0]["requests"], 2)
+        self.assertEqual(self.doc["cost"]["rows"],
+                         {"J2": {"requests": 2, "seconds": "8.50", "prompt_tokens": 10,
+                                 "completion_tokens": 5},
+                          "J1": {"requests": 3, "seconds": "3.00", "prompt_tokens": 30,
+                                 "completion_tokens": 15}})
+        self.assertEqual(self.doc["cost"]["total"]["requests"], 5)
+
+
+# ── the test run t11test1 (committed at 2efffcf with the result code frozen at 255c126) ─────
+T11TEST1 = h.REPLIES / "t11test1"
+
+
+def t11test1_structure_text() -> str:
+    return h.structure_path("t11test1").read_text(encoding="utf-8")
+
+
+class TestTheTestRunState(unittest.TestCase):
+    def test_the_files_are_the_state(self):
+        for path, sha in ((h.structure_path("t11test1"), STRUCTURE_T11TEST1_SHA256),
+                          (T11TEST1 / "repair.json", REPAIR_T11TEST1_SHA256),
+                          (T11TEST1 / "manifest.json", MANIFEST_T11TEST1_SHA256)):
+            with self.subTest(path=path.name):
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), sha)
+        self.assertEqual(json.loads(t11test1_structure_text())["inputs"],
+                         {"repair_json_sha256": REPAIR_T11TEST1_SHA256,
+                          "injections_json_sha256": EXPECTED_SHA256})
+
+    def test_the_run_is_complete(self):
+        files = sorted(T11TEST1.glob("repair/*/typed/s*.json"))
+        self.assertEqual(len(files), 80)
+        self.assertTrue(all(json.loads(f.read_text(encoding="utf-8"))["complete"]
+                            for f in files))
+        failures = T11TEST1 / "repair" / "transport_failures.json"
+        self.assertTrue(not failures.exists()
+                        or json.loads(failures.read_text(encoding="utf-8")) == [])
+        summary = json.loads((T11TEST1 / "repair.json").read_text(encoding="utf-8"))
+        self.assertEqual((summary["complete"], summary["missing"], summary["harness_errors"]),
+                         (True, [], []))
+        self.assertEqual(t10.stored_requests("t11test1", h.plan_of("t11test1"), h.REPLIES), 173)
+
+
+class TestTheTestRunResult(unittest.TestCase):
+    """`structure_t11test1.json` as literals: the numbers the main session read from the file;
+    the W4 verdict counts counted by the implementer from the file. Nothing is recomputed."""
+
+    ORDER = ["W1", "W2", "W5", "W3", "W4", "W6", "W7", "W9"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = json.loads(t11test1_structure_text())
+        cls.rows = {r["injection"]: r for r in cls.doc["rows"]}
+
+    def per_row(self, read: Any) -> List[Any]:
+        return [read(r) for r in self.doc["rows"]]
+
+    def test_the_rows_and_the_requests(self):
+        d = self.doc
+        self.assertEqual((d["run"], d["domain"], d["model"], d["prompt"]),
+                         ("t11test1", "wedge", GATED, "v3"))
+        self.assertEqual(self.per_row(lambda r: r["injection"]), self.ORDER)
+        self.assertEqual(self.per_row(lambda r: r["role"]), ["gated"] * 3 + ["reported"] * 5)
+        self.assertEqual(self.per_row(lambda r: (r["complete_trajectories"], r["planned"],
+                                                 r["incomplete"])), [(10, 10, False)] * 8)
+        self.assertEqual([d["cost"]["rows"][i]["requests"] for i in self.ORDER],
+                         [10, 10, 22, 10, 87, 10, 10, 14])
+        self.assertEqual((d["cost"]["total"]["requests"], d["cost"]["total"]["seconds"]),
+                         (173, "2076.63"))
+        self.assertEqual(self.per_row(lambda r: r["summary"]["requests"]),
+                         [10, 10, 22, 10, 87, 10, 10, 14])
+
+    def test_recovered_in_both_views(self):
+        self.assertEqual(self.per_row(lambda r: r["summary"]["recovered"]),
+                         [10, 10, 10, 10, 0, 10, 10, 10])
+        self.assertEqual(self.per_row(lambda r: r["summary"]["written_recovered"]),
+                         [10, 10, 10, 10, 0, None, None, 9])
+        p = self.doc["pooled"]
+        self.assertEqual([(p[g]["recovered"], p[g]["trajectories"])
+                          for g in ("all", "gated", "reported")], [(70, 80), (30, 30), (40, 50)])
+        self.assertEqual([(p[g]["written_recovered"], p[g]["written_trajectories"])
+                          for g in ("all", "gated", "reported")], [(49, 60), (30, 30), (19, 30)])
+
+    def test_the_true_tables_among_the_recovered(self):
+        self.assertEqual(self.per_row(lambda r: r["summary"]["recovered_true_structure"]),
+                         [0, 10, 10, 10, 0, 10, 10, 10])
+        self.assertEqual([x["companion"]["parameters"] for x in self.rows["W1"]["trajectories"]],
+                         [6] * 10)
+        self.assertEqual(self.doc["true_model"]["parameters"], 5)
+
+    def test_the_added_edges(self):
+        self.assertEqual(self.per_row(lambda r: (r["summary"]["added_precision"],
+                                                 r["summary"]["added_recall"])),
+                         [("20/20", "20/20"), ("40/40", "40/40"), ("40/40", "40/40"),
+                          ("30/30", "30/30"), ("4/16", "4/40"), ("200/200", "200/200"),
+                          ("400/400", "400/400"), ("80/80", "80/80")])
+        p = self.doc["pooled"]["all"]
+        self.assertEqual((p["added_precision"], p["added_recall"]), ("814/826", "814/850"))
+
+    def test_the_selection(self):
+        for ident, r in self.rows.items():
+            s = r["selection"]
+            with self.subTest(row=ident):
+                if ident == "W4":
+                    self.assertEqual((s["selected"], s["selected_recovered"], s["top_set"],
+                                      s["recovered_in_top_set"], s["selected_log_likelihood"]),
+                                     (4, False, [4], None, "-36295.394285"))
+                else:
+                    self.assertEqual((s["selected"], s["selected_recovered"], s["top_set"]),
+                                     (1, True, list(range(1, 11))))
+
+    def test_the_gate(self):
+        g = self.doc["gate"]
+        items = g["items"]
+        self.assertEqual((items["3"]["value"], items["3"]["met"]), ("3/7", False))
+        self.assertEqual((items["4"]["value"], items["4"]["met"]), ("30/30", True))
+        self.assertEqual((items["5"]["value"], items["5"]["met"]), ("3/3", True))
+        self.assertTrue(items["6"]["met"])
+        self.assertEqual((items["7"]["value"], items["7"]["met"]), (0, True))
+        self.assertEqual((g["complete"], g["verdict"]), (True, "not met"))
+        self.assertNotIn("stop_rule", self.doc)
+
+    def test_the_likelihoods(self):
+        t = self.doc["true_model"]
+        self.assertEqual((t["edges"], t["written_edges"], t["log_likelihood"], t["n"]),
+                         (151, 27, "-28047.145005", 199717))
+        self.assertEqual({x["likelihood"]["log_likelihood"]
+                          for x in self.rows["W1"]["trajectories"]}, {"-28250.246210"})
+
+    def test_w3_and_w9(self):
+        self.assertEqual([x["own_edge"] for x in self.rows["W3"]["trajectories"]],
+                         [{"edge_view": True, "written_view": True}] * 10)
+        [s8] = [x for x in self.rows["W9"]["trajectories"] if x["sample"] == 8]
+        self.assertEqual((s8["edge"]["recovered"], s8["written"]["recall"],
+                          s8["written"]["recovered"]), (True, "26/27", False))
+
+    def test_w4_rounds(self):
+        w4 = self.rows["W4"]["trajectories"]
+        verdicts = [v for x in w4 for v in x["verdicts"]]
+        self.assertEqual(sum(x["rounds"] for x in w4), 60)
+        self.assertEqual({v: verdicts.count(v) for v in set(verdicts)},
+                         {rp.ROLLED_BACK: 55, rp.COMMITTED: 3, rp.INVALID: 2})
+        rolled = [e for x in w4 for e in x["without_commit_rule"]["rolled_back"]]
+        self.assertEqual(len(rolled), 55)
+        self.assertEqual({e["added"] for e in rolled}, {0})
+
+
+@unittest.skipUnless(FULL, "MAAOS_T11_FULL=1: replays t11test1 and recomputes its result "
+                           "(the Wedge data and 80 trajectories)")
+class TestTheTestRunFull(unittest.TestCase):
+    def test_the_replay_gives_the_stored_repair_json(self):
+        plan = h.plan_of("t11test1")
+        setup = h.setup_for(plan)
+        self.assertEqual(t10.check_prepared("t11test1", plan, setup, root=h.REPLIES,
+                                            ignore=t10.REPLAY_IGNORES), [])
+        self.assertEqual(t10.dumps(t10.summary("t11test1", plan, setup, root=h.REPLIES)),
+                         (T11TEST1 / "repair.json").read_text(encoding="utf-8"))
+
+    def test_the_result_byte_for_byte(self):
+        self.assertEqual(h.dumps(h.structure("t11test1")), t11test1_structure_text())
 
 
 # ── imports ─────────────────────────────────────────────────────────────────────────────────
