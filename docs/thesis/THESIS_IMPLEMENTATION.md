@@ -3781,8 +3781,16 @@ the phase ends.
   same amendment states three things the text left to the code: a registry domain declares its
   predicates with the same flags and has no problem scope; a graph built from a domain alone is
   the graph without the problem scope; the named parameters are carried as a table.
+- Amendment 2 (2026-12-21, with S0; wording). Decision 6 said a `depends_on` pattern gets "the
+  checks a precondition pattern gets". A precondition also refuses a hidden predicate and, when
+  positive, the wildcard, and decision 6 needs both allowed. The sentence now names the checks
+  that apply. The code was right and the sentence was not; found by the independent review of
+  S0. The amendment also states one consequence: a written document that carries the key now
+  loads through `pomdp.generation.accept` when no interface is given, and is refused as before
+  with the interface of T9 to T11. No stored document carries the key.
 
 **Subtasks.**
 
 | Subtask | Content | State |
 |---|---|---|
+| S0 | The optional `depends_on` of a declared skill in `shared/skill_ir.py`: three values, refused on a registry skill, form checks only, written only when present (`tests/test_t12_depends_on.py`, 33 tests) | done 2026-12-21. Independent review: no blocking finding; one test gap (a JSON `null` read as "not declared" would have passed) and small notes, all closed; two mutations of the parser now fail a test. The digests of BoxPush V1 and of the two door models are equal on the tree before and after (compared by the main session and, with eight models, the PDDL files and 2,211 stored files, by the review). ADR Amendment 2 (wording of the form check). Gates pass, suite 1995 |

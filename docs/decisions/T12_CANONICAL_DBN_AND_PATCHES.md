@@ -612,8 +612,13 @@ constants and the wildcard, as in the supervisor's example (`robot_position`,
   none. Present with patterns: declared.
 - **Form, checked in `shared/skill_ir.py`.** A registry (V1) skill may not carry the field,
   tested as "is present" and not as "is non-empty", and a registry canonical form that
-  carries the key is refused. Each pattern names a declared predicate with the right arity
-  and argument types, by the checks a precondition pattern gets. No pattern is listed twice.
+  carries the key is refused. Each pattern names a declared predicate with the right arity,
+  and each argument is a parameter of the skill, a declared constant or the wildcard, of the
+  declared type: the check every written predicate pattern of a skill gets. The two further
+  rules of a precondition do not apply: a pattern may name a hidden predicate, and it may
+  hold the wildcard in any position. No pattern is written twice; patterns that overlap
+  (`at(agent, place)` beside `at(agent, *)`) are accepted together. A value that is not a
+  list, JSON `null` included, is refused and is not read as "not declared".
 - **Coverage, checked in `pomdp/graph.py`.** A skill that declares its dependencies and writes
   a state atom no declared pattern covers is invalid. A declared pattern that covers no
   written atom is reported and not refused: a declaration may be wider than the model. This
@@ -1128,3 +1133,18 @@ invents nothing:
 - *Parameters.* The named parameters with their priors and values are part of the IR and are
   carried by the graph as a table, not as nodes: a case's distribution names its parameter, and
   the evaluation reads the value from the table.
+
+### Amendment 2 — the form check of `depends_on`, worded as built (2026-12-21, with S0; wording)
+
+Decision 6 said a pattern is checked "by the checks a precondition pattern gets". A
+precondition also refuses a hidden predicate and, when positive, the wildcard, and the rest of
+decision 6 needs both to be allowed: the outcome cases read hidden predicates, and a pattern
+ranges over "the skill's parameters, declared constants and the wildcard". The sentence now
+names the checks that apply and the two that do not. Found by the independent review of S0;
+the code was right and the sentence was not.
+
+One consequence of the field, stated because no file under `pomdp/` changed: a written
+document that carries the key was refused by the parser before S0 and now loads through
+`pomdp.generation.accept` when no interface is given. With the interface of T9 to T11 it is
+refused as before (`key 'depends_on' is not allowed in a skill`). No stored document, reply or
+artifact carries the key.
