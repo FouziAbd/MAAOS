@@ -338,6 +338,17 @@ among candidate models) and imports no LLM library; the runs reuse the repair lo
 binding unchanged. `domains/box_push_po_lite/` is not built in the thesis (project owner,
 2026-12-20: the plan's fallback applies; CoopGrid-Wedge-PO is the test domain).
 
+Model-learning programme (project owner, 2026-12-20: for model learning and model maintenance
+the target is the supervisor's v5 document; roadmap T12 to T20 in
+`docs/thesis/DBN_LEARNING_ROADMAP.md`, review in `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`).
+Canonical DBN and patches (phase T12, ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`,
+accepted 2026-12-21): `pomdp/graph.py` (the canonical graph, a function of the IR alone),
+`pomdp/patch.py` (typed graph patches on the written document, their inverses, the patch log
+and the lineage of identities) and `pomdp/bundle.py` (the digests, the bundle check, the
+derived applicability and nominal successor). They import no LLM library and none of `kit`,
+`runtime`, `app` or a domain package. `shared/skill_ir.py` gains the optional `depends_on` of
+a declared skill. No T13 work starts before the owner has reviewed T12's acceptance results.
+
 ## Primary manual workflows
 
 Normal maintenance workflows:

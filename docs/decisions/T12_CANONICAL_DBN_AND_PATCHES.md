@@ -1,12 +1,11 @@
 # ADR-T12 — Canonical DBN, typed graph patches, and the model bundle
 
-- Status: Proposed. No production code and no test code is written for this phase until the
-  project owner accepts this ADR. Accepted when the owner says so in the pull request that
-  carries it.
-- Date: 2026-12-20, revised 2026-12-21 after the second design read
-- Scope: thesis phase T12, gate G-C (`docs/thesis/THESIS_IMPLEMENTATION.md`). The phase needs new
-  scope lines in `.claude/rules/v1-scope.md`; their proposed text is in "Scope lines" below and
-  is applied only when the owner accepts the ADR.
+- Status: Accepted by the project owner on 2026-12-21, with five clarifications that are
+  resolved in this text (section "Acceptance" at the end). The text as proposed is the one
+  pull request #50 carries; the changes made on acceptance are listed in that section.
+- Date: 2026-12-20, revised 2026-12-21 after the second design read, accepted 2026-12-21
+- Scope: thesis phase T12, gate G-C (`docs/thesis/THESIS_IMPLEMENTATION.md`). The scope lines
+  of the phase are in `.claude/rules/v1-scope.md`, "Thesis exception", applied on acceptance.
 - Roadmap: `docs/thesis/DBN_LEARNING_ROADMAP.md`. Review this ADR rests on:
   `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`.
 
@@ -251,8 +250,9 @@ Rules:
 - A bundle is **consistent** when every stored member matches the current IR by its rule and
   the policy is valid.
 - A consistent bundle is the default requirement. A solved policy that is compatible and not
-  valid may be used only when the composition asks for it by name, and the bundle then reports
-  it as `stale_policy`.
+  valid is refused by default. It may be used only for a designated experiment: the caller
+  asks for it by name and states the experiment, and the bundle reports it as `stale_policy`
+  with that purpose. It is never a default and never a fallback.
 - For T15: a bundle that is not consistent is refused when the composition is built, or as a
   planner failure, as a tables mismatch is today (`PomdpServices.plan`). It is never left to
   show up as an execution discrepancy.
@@ -335,6 +335,24 @@ only module that may import both `pomdp` and `kit`. T12 writes no adapter.
 
 ### 4. The canonical graph
 
+**Two layers, never mixed.**
+
+- The **canonical graph** is the semantic object, the `canonical_dbn` of the supervisor's
+  text. It is a pure function of the IR pair and of nothing else. It holds the variables, the
+  edges, the local conditional models and, for each case, its position, its written atoms, its
+  distribution, its context, its activity and its content digest. The only provenance in it is
+  what the IR itself carries: the stamps of the domain and of each skill. Two models with equal
+  IR pairs have equal graphs, whatever their histories. No function of the graph reads a patch
+  log.
+- The **lineage** (decision 5) is an annotation laid over a graph: the logical identity of
+  each case and the history of each element. It is a pure function of the origin document and
+  the patch log and of nothing else, and it is joined to a graph by node id and case position.
+  No id is consulted to evaluate the graph, and the graph is not consulted to assign an id.
+
+The equality of two graphs, the meaning, the digests of decision 2 and every gate equality on
+meaning are stated on the graph alone. "Provenance" in the supervisor's list of what the graph
+exposes is answered by the annotated graph: the graph with its lineage.
+
 **Supported subset.** Every `DomainIR` that `shared/skill_ir.py` loads is mapped. Each field
 of the IR is either mapped to the graph or listed by the builder as carried and not mapped;
 nothing is dropped without being listed. Carried and not mapped: `cost` and the problem's
@@ -355,28 +373,44 @@ where the only event is the end of one call. The supervisor's events are executi
 (sec. 4.3, 5); T18 revisits the index. The ground two-slice graph of an instance is derived
 with `pomdp.ground.Grounding`.
 
-**Nodes.** A node has a scope (a skill, or the problem), a kind and a qualifier:
+**Nodes and edges.** The graph is a two-slice graph: the current slice, shared by every
+skill, and one next slice per skill. Every dependency is an edge between two nodes. An edge
+carries the lifted patterns through which the child reads the parent (`at(agent, from)` on
+the edge from the current `at` to `Goto`'s `applicable`). The parent set of a node is its
+incoming edges, and its children are its outgoing ones. A node has a scope (`state`, a skill,
+or `problem`), a kind and a qualifier:
 
-| Kind | One per | Parents | Local model |
+| Kind | One per | Parents (edges into the node) | Local model |
 |---|---|---|---|
-| `state` | lifted literal pattern read by the skill, at the slice it is read on | none in the fragment | none |
-| `command` | skill | none | the skill's bound parameters |
-| `applicable` | skill | the precondition patterns, `command` | a conjunction of signed literals |
-| `executed` | skill | `applicable`, the problem's goal literals | applicable and not in a goal state: the step rule |
-| `outcome` | skill | the atoms of its outcome cases, `command`, `executed` | the outcome decision list; the constant nominal label for a skill with one outcome or none |
-| `next` | skill and predicate it writes | `outcome`, `executed`, `command`, the predicate's previous value | per outcome label, the delete patterns and then the add patterns on that predicate; a literal no pattern matches persists, and everything persists when not executed |
-| `observation` | skill and declared channel | the atoms of its cases on the next slice, `command`, `executed` | the channel's decision list; the default symbol when the skill lists no case for the channel, and when not executed |
-| `visible` | problem | the observable fluent literals of the next slice | a copy: the observation carries the observable part of the post-state |
+| `current` | fluent predicate of the domain (scope `state`) | none; at the first step, the `prior` nodes of its hidden literals | the value in the state |
+| `static` | static predicate (scope `state`) | none | the constant read from `init` |
+| `goal` | problem | the `current` nodes of the goal's predicates | the goal's conjunction |
 | `prior` | hidden literal of the problem | none | its Bernoulli or constant |
+| `command` | skill | none | the skill's bound parameters |
+| `applicable` | skill | `command`; the `current` and `static` nodes of the precondition predicates | a conjunction of signed literals |
+| `executed` | skill | `applicable`, `goal` | applicable and not in a goal state: the step rule |
+| `outcome` | skill | `command`, `executed`; the `current` and `static` nodes of the predicates its case atoms read | the outcome decision list; the constant nominal label for a skill with one outcome or none |
+| `next` | skill and fluent predicate of the domain | always the predicate's `current` node, the **persistence edge**; and `outcome`, `executed` and `command` when an outcome of the skill writes the predicate | the identity for a predicate the skill never writes. Otherwise, per outcome label, the delete patterns and then the add patterns; a literal no pattern matches keeps its current value, and every literal keeps it when not executed |
+| `observation` | skill and declared channel | `command`, `executed`; the `next` nodes (and `static` nodes) of the predicates its case atoms read | the channel's decision list on next-slice values; the default symbol when the skill lists no case for the channel, and when not executed |
+| `visible` | skill | the `next` nodes of the observable fluent predicates | a copy: the observation carries the observable part of the post-state |
+
+So the connections are explicit: current to `applicable` and `outcome`; current to next, by
+the persistence edge, for every fluent predicate whether the skill writes it or not; `outcome`
+to next; next to `observation` and `visible`. The meaning of a step is computed by evaluating
+each node from the values of its parents along these edges. The evaluator reads the state
+only through the `current` and `static` nodes and holds no frame rule of its own: an unchanged
+variable is unchanged because its `next` node says so.
 
 One `next` node per predicate, not per effect pattern: two patterns on one predicate can match
 the same ground literal (the move pattern, a wildcard delete and an add), and their order is
-one local model.
+one local model. In the ground two-slice graph of an instance every ground fluent literal has
+a current and a next variable joined by its persistence edge.
 
-**Local conditional model of a decision list.** The ordered cases as written. Each case has a
-logical identity (decision 5), its written atoms, its distribution (labels and a parameter name
-or a constant), and a derived **context**: its own condition together with the negation of
-every earlier case.
+**Local conditional model of a decision list.** The ordered cases as written. Each case has
+its position in the list, its written atoms, its distribution (labels and a parameter name
+or a constant), its content digest, and a derived **context**: its own condition together with
+the negation of every earlier case. The logical identity of a case is not in the graph; it is
+the lineage's (decision 5).
 
 **Activity of a case.** Decided in two steps. First over the node's own atoms, each distinct
 lifted literal taken as a free truth value and each parameter as equal to at most one constant:
@@ -407,21 +441,26 @@ name. A later phase extends the set. Where it would attach, in prose only:
 
 - a duration: a new node kind, a child of `outcome` and of the context it depends on, with a
   local model for a continuous distribution;
-- an active skill: a new kind of `state` node at the current slice, a parent of `outcome`
+- an active skill: a new kind of node at the current slice, a parent of `outcome`
   (the supervisor's `add_parent(Push.Success, active_skill(other_agent))`);
 - an interaction fragment: a new scope beside the skill and the problem, with its own
   `outcome` node whose children are `next` nodes of several agents.
 
 No code, type or test for these is written in T12.
 
-### 5. Identity is not content
+### 5. Identity is not content: the lineage layer
 
-An element of the graph has a **logical identity** and a **content digest**. They are
-different things. A change to an element keeps its identity and its history; its digest
-changes.
+An element has a **content**, which is in the graph, and a **logical identity** with a
+history, which are in the lineage. They are different things. A change to an element keeps
+its identity and adds to its history; its content digest changes.
 
-**Node identity** is `scope/kind/qualifier`, built from declared names: `Goto/applicable`,
-`Goto/outcome`, `Goto/next/at`, `Inspect/observation/indicator`, `problem/prior/jammed(door)`.
+The lineage is rebuilt from two inputs only: the origin document and the patch log. It never
+changes what a model means. Two models with equal IR pairs and different logs have equal
+graphs and different lineages.
+
+**Node identity** is `scope/kind/qualifier`, built from declared names: `state/current/at`,
+`Goto/applicable`, `Goto/outcome`, `Goto/next/at`, `Inspect/observation/indicator`,
+`problem/prior/jammed(door)`. It is semantic: it comes from the IR and is part of the graph.
 The declarations are fixed in T12, so no operation changes a node's identity.
 
 **Named and atomic elements.** An outcome is identified by its label and a parameter by its
@@ -463,13 +502,27 @@ duplicate is refused: this is a rule of T12's validator, on top of the existing 
 | Split of case `c` on an atom | `c` keeps its id and stays the general case; the new, narrower case gets a new id | the new case records `split_from: c` |
 | Merge of `drop` into `keep` | `keep` keeps its id; `drop` is retired | `drop` records `merged_into: keep` and keeps its history in the log |
 | Deletion | the id is retired | the log keeps a tombstone with the content and the id of the case that followed it |
-| Restoration (the inverse of a logged deletion or merge) | the same id returns | the history continues |
+| Restoration (the inverse of a logged deletion or merge) | the same id returns | the history continues: the entry of the removal stays, and the restoration is a new entry after it |
 | A new case equal in content to a deleted one, not a restoration | a new id | new history |
 | Two cases of one node with equal content | two ids | the later one is `shadowed` and marked `duplicate_of` |
 | Two cases equal in meaning on the instance, written differently | two ids | reported `equivalent_on_instance` |
 
+**What an inverse restores, and what it does not.** Four things are told apart. A rollback
+discards a provisional patch. A committed inverse is a new patch that undoes an earlier
+committed one.
+
+| | After the rollback of a provisional patch | After a committed inverse |
+|---|---|---|
+| Meaning: the graph, in the three equalities of decision 4 | as before the patch | as before the patch |
+| Bytes of the written document; the `structure` digest | as before | as before |
+| Logical identities of the live cases | as before | as before: a kept case has its id, a restored case has its old id. The ids the undone patch created are retired and are given to no other case |
+| History: the log, the head, the provenance of the touched elements | unchanged, because the patch never entered the log | two entries longer than before the patch: the patch and its inverse, both kept. The head is a new value. Each touched element lists both entries |
+
+A committed entry is never removed and never rewritten. The only way to undo committed
+history is to add to it.
+
 **Content digest.** The sha256 of a case's canonical content with its atoms sorted. It answers
-"is this the same content", never "is this the same element".
+"is this the same content", never "is this the same element". It is part of the graph.
 
 **Serialization.** The document carries no ids. The patch log is canonical JSON with a format
 tag: the origin's `structure` digest, then the entries in order. A document with its log gives
@@ -477,7 +530,7 @@ the same ids on every machine. A document alone gives origin ids: its history is
 meaning is not.
 
 **Positions.** `pomdp.fit.Site` addresses a case by its index and stays the fitter's address.
-The graph gives both directions between a case id and a site for a given document.
+The lineage gives both directions between a case id and a site for a given document.
 
 Rejected: an optional `id` key inside the IR. A repaired model would then differ in bytes and
 in digest from a model of equal content, and the stored documents of T10 and T11 could not be
@@ -509,7 +562,7 @@ a label on it. It never removes it.
 
 | View | Relation to the graph |
 |---|---|
-| `dbn_view(domain)` | reproduced exactly as a projection: per skill, the written parents of `applicable` and of `outcome` in one tuple, in the written order; the predicate names of the `next` nodes; the written parents of each `observation` node. Inactive ones included |
+| `dbn_view(domain)` | reproduced exactly as a projection: per skill, the written parents of `applicable` and of `outcome` in one tuple, in the written order; the predicate names of the `next` nodes that have an edge from `outcome`; the written parents of each `observation` node. Inactive ones included |
 | `written_edges(domain)` | reproduced exactly: the same written parents as triples, the sign dropped |
 | `edge_set(domain, problem, states, actions)` | not reproduced: it is a different kind of statement, the dependence **observed on a set of states**. Its parents are the literals of the minimal difference sets between states where a target's value differs (ADR T11, decision 1). For `applicable` and `change:<literal>` the states are pre-states; for `obs:<channel>` the state is read as the post-state. It names literals that vary only together (an agent is in exactly one place) as parents together |
 
@@ -539,32 +592,36 @@ They are not a second threshold.
 
 **Declaring dependencies.** The existing field `dependencies` is free text, belongs to the
 canonical form only and is empty everywhere; it is left exactly as it is and given no new
-meaning. The proposal is one new optional field on a declared skill, `depends_on`: a list of
-lifted predicate patterns over the skill's parameters, constants and the wildcard, as in the
-supervisor's example (`robot_position`, `terrain(target)`), held as the IR's existing
-predicate type. Absent means not declared; present, even empty, means declared.
+meaning. T12 adds one optional field on a declared skill, `depends_on` (accepted by the
+owner, 2026-12-21): a list of lifted predicate patterns over the skill's parameters, declared
+constants and the wildcard, as in the supervisor's example (`robot_position`,
+`terrain(target)`), held as the IR's existing predicate type.
 
-- The default is absent (`None`). The canonical form writes the key only when it is present
-  (ADR T1, decision 6), so every existing digest and artifact is unchanged.
-- A registry (V1) skill may not carry it, tested as "is present" and not as "is non-empty",
-  and a registry canonical form that carries the key is refused.
-- Tests on `parameter = constant` are on the command and need no declaration.
-- `pomdp.generation.check_document` with an interface refuses any skill key outside its fixed
-  list, and that module is not changed. T12's validator therefore runs that check with rules
-  only, and compares the interface itself (decision 7).
-
-This is an in-place extension of `shared/skill_ir.py` and needs the owner's scope line. The
-owner's criterion that "not declared" and "declared, none" be told apart cannot be met without
-such a field. If the owner declines it, everything that reads a declaration goes with it: in
-gate item 11a the label `declared`, the clause on "not declared" against "declared, none" and
-the mismatch report; the operations `declare_dependency` and `undeclare_dependency`; the
-refusal class "a state atom outside a declared `depends_on`"; and the check of sec. 15.2
-below. The owner's criterion and that requirement of the supervisor's text are then recorded
-as not met.
-
-Checks: a skill that declares its dependencies and writes a state atom no declared pattern
-covers is invalid; a declared pattern that covers no written atom is reported. This is the
-test of sec. 15.2.
+- **What it declares.** The state variables the skill's local models read: every state atom
+  written in its preconditions, of either sign, in its outcome cases and in its observation
+  cases. It is one list for the whole skill, as the supervisor's field is. The slice is not
+  declared: a precondition or outcome atom reads the current slice, an observation atom the
+  next slice, and a pattern covers the predicate at whichever slice the model reads it.
+- **What it does not declare.** The effects (what the skill can change), the persistence edge
+  of a variable to its own next value, the tests on `parameter = constant` (they read the
+  command) and the goal.
+- **Cover.** A pattern covers a written atom when the predicate names are equal and, position
+  by position, the pattern's argument is the wildcard or is equal to the atom's argument. The
+  sign is ignored. A wildcard in an atom is covered only by a wildcard.
+- **Three values.** Absent (`None`, the default): not declared. Present and empty: declared,
+  none. Present with patterns: declared.
+- **Form, checked in `shared/skill_ir.py`.** A registry (V1) skill may not carry the field,
+  tested as "is present" and not as "is non-empty", and a registry canonical form that
+  carries the key is refused. Each pattern names a declared predicate with the right arity
+  and argument types, by the checks a precondition pattern gets. No pattern is listed twice.
+- **Coverage, checked in `pomdp/graph.py`.** A skill that declares its dependencies and writes
+  a state atom no declared pattern covers is invalid. A declared pattern that covers no
+  written atom is reported and not refused: a declaration may be wider than the model. This
+  is the test of sec. 15.2. `pomdp/dbn.py` `check_dbn` is not changed.
+- **Serialization.** The canonical form and the written form write the key only when the
+  field is present (ADR T1, decision 6). So every existing digest, document and artifact is
+  unchanged. The generation prompt and the interface check of T9 to T11 do not know the key,
+  and no document of those phases carries it.
 
 ### 7. The patch grammar
 
@@ -619,8 +676,10 @@ On a skill:
 | `set_nominal_outcome(skill, label)` | moves the nominal label to an existing outcome | `set_nominal_outcome` with the old label |
 
 On the model: `add_parameter(name, prior, at)` and `remove_parameter(name)`, each the other's
-inverse; `set_hidden_prior`, its own inverse with the old value; `declare_dependency` and
-`undeclare_dependency` if decision 6's field is accepted.
+inverse; `set_hidden_prior`, its own inverse with the old value; `declare_dependency(skill,
+pattern, at)` and `undeclare_dependency(skill, pattern)`, each the other's inverse, on the
+field of decision 6. Declaring into an absent field creates it, and removing the last pattern
+leaves "declared, none" unless the operation carries `drop_keys`.
 
 Because the IR asks for a case list exactly when a skill has two or more outcomes, a patch
 that takes a skill from one outcome to two holds both operations: the `add_outcome` and the
@@ -657,15 +716,20 @@ last ties a patch to the bundle: it says which members go stale before anything 
 **Validation and atomicity.** A patch is applied to a copy. Each operation must find its
 address in the intermediate document. The final document must pass, in this order:
 
-1. `pomdp.generation.check_document` with rules only. Its interface step is not used, because
-   it refuses any skill key outside its fixed list;
-2. `pomdp.generation.generation_problems`, the rules G1 to G3;
-3. T12's own rules on the document: the interface parts are equal to the head document's
-   (the keys `pomdp.generation.interface_of` fixes: the declarations, the skills' names,
-   parameters and parameter types, and the problem's name, domain, objects, `init`, goal,
-   rewards and discount), and no operation creates a duplicate;
-4. `pomdp.generation.accept`, which loads through `shared.skill_ir` and runs `check_dbn`;
-5. on the loaded pair, T12's check of the declared dependencies.
+1. the existing checks, whole and unchanged: `pomdp.generation.check_document(copy,
+   interface)`, where `copy` is the final document with the `depends_on` key of every skill
+   left out, and `interface` is the interface of the origin model
+   (`pomdp.generation.interface_of`). This runs the schema rules F1 to F11, the interface
+   check and the generation rules G1 to G3 exactly as T9 to T11 run them. The key is left out
+   of the copy only because that check knows a fixed list of skill keys; nothing else is
+   hidden from it;
+2. T12's own rules on the full document: no operation created a duplicate, and each
+   `depends_on` is a list of well-formed patterns;
+3. `pomdp.generation.accept`, which loads through `shared.skill_ir` and runs `check_dbn`;
+4. on the loaded pair, the coverage check of the declared dependencies (decision 6).
+
+T12 removes no existing check and rewrites none. For a document without `depends_on`, steps 1
+and 3 are the validation of T10, and T12's validator refuses whenever that validation does.
 
 If anything fails, the document, the version and the log are unchanged.
 
@@ -715,8 +779,9 @@ So it is equal in meaning and not in bytes, and gate item 14 is worded according
 - A provisional patch that is rolled back does not enter the model's log. It is kept in the
   run's record, as T10 keeps its rounds. The committed model and its provenance show no trace
   of it.
-- An inverse patch that is committed later is a new log entry. Elements it restores get their
-  ids and their history back.
+- An inverse patch that is committed later is a new log entry. It does not erase the entry it
+  undoes. Elements it restores get their ids back, and their history goes on: the earlier
+  entries stay and the inverse is added after them (decision 5, "What an inverse restores").
 - An operation changes the provenance of the element it addresses and of no other.
 - An adapter produces a `shared.versioning.ModelPatch` record (target, rationale, versions)
   from a committed entry. That class is not changed, and T12 adds nothing to the trace schema.
@@ -778,8 +843,8 @@ T12 reports no return and solves nothing for an evaluation.
 
 ### 11. Gate G-C
 
-Proposed thresholds. They are fixed when the owner accepts this ADR, before any code. Equality
-of bytes and equality of meaning are separate items.
+The thresholds were fixed when the owner accepted this ADR on 2026-12-21, before any code.
+Equality of bytes and equality of meaning are separate items.
 
 **Kinds of test data**, written per item so that no known case is read as evidence of
 generality:
@@ -788,9 +853,60 @@ generality:
   a registry domain with no ground view, so it enters items 1 and 2 only.
 - `stored`: the stored models and answers of T9 to T11. Known; regression.
 - `built`: small examples written for the test.
-- `generated`: produced by rule or by a seeded random choice. In T12 these are operations and
-  sequences of operations on the fixtures, and the models they produce. No random generator of
-  whole models is built unless the owner asks (decision 6 of the owner's list below).
+- `generated`: produced by rule or by a seeded random choice: twelve small models from a
+  bounded generator, and operations and sequences of operations on the door models and on
+  those twelve, with the models they produce. The space is fixed below.
+
+**The generated test space.** Fixed here, before any code (owner's acceptance, 2026-12-21).
+All of it is in the test harness (`tests/t12_corpus.py`, standard library only); none of it is
+in `pomdp/`. It is one generator and one enumeration, not a framework.
+
+*Base models.* The two door models, and twelve small models `G0` to `G11` from a seeded
+generator, seeds 0 to 11. The generator builds each model valid by construction, within these
+bounds: one or two types and at most four objects; three to five predicates of arity one or
+two, at most one of them hidden and at most one static; one channel with two symbols; two or
+three skills, each with one or two parameters, at most two preconditions, one or two outcomes,
+at most two conditional outcome cases and at most two conditional observation cases; at most
+three named parameters; one goal literal; at most 64 reachable literal states. Its vocabulary
+is its own, with no word of the door domains. A seed whose model does not load or exceeds a
+bound is a failure of the test and is never replaced by another seed. The sha256 of the twelve
+written documents are recorded in the results file, so a later change of the generator shows.
+
+*Candidates on a base model, by rule.* For a skill, the candidate literals are every declared
+predicate with each argument drawn from the skill's parameters of the right type, the declared
+constants of the right type and the wildcard, in both signs. For a node, the candidate
+distributions are each single declared label or symbol, and each ordered pair of two declared
+labels with each declared parameter. A candidate `add_case` has one or two atoms. The
+candidate single operations are every operation kind of decision 7 at every address with
+every candidate: a finite list in a fixed order. The validator divides it into accepted and
+refused. The refused ones are the generated data of item 8.
+
+*Sequences.* A seeded walk from a base model: at each step one operation drawn from the
+accepted single operations at the current document. Lengths two to five.
+
+*Seeds.* Every random choice uses `random.Random(n)`, with `n` the first eight bytes of the
+sha256 of the text `t12|<base model>|<purpose>|<index>`. There is no other source of
+randomness and no dependence on the order of a set or a dictionary.
+
+*Parameter values.* Both sides of an equality on meaning get the same valued IR. The tests
+give every parameter its stand-in value (ADR T11, decision 1).
+
+*Budgets.*
+
+| | Default suite | Opt-in, `MAAOS_T12_FULL=1` |
+|---|---|---|
+| Base models | the two door models, `G0` to `G3` | the two door models, `G0` to `G11` |
+| Single operations, per base model and operation kind (items 6 to 10) | the first 12 accepted and the first 4 refused in the seeded order of that kind's candidates, looking at no more than 200 candidates | the first 400 accepted and the first 40 refused, looking at no more than 20,000 candidates |
+| Sequences per base model (items 6, 7, 9, 10) | 10 | 200 |
+| Meaning on the results of accepted operations, per base model (items 3, 5, 11b, 13) | 20 | 500 for a door model, 100 for a generated model |
+| Compiled tables compared, per base model (item 5) | 3 | 50 for a door model, 10 for a generated model |
+| Time | the T12 tests add at most 150 seconds to the default suite | measured and reported |
+
+Every item is run first on the base models themselves. The gate is judged on the opt-in run,
+made once at the end of the phase and repeated independently. The default suite keeps the
+bounded part as a regression. If the default tests exceed their ceiling, the default counts
+are lowered and the change is recorded with the measured times; the thresholds and the opt-in
+counts are not changed.
 
 **An equality counts only when its two sides do not call each other.** No module of a new side
 imports the module of its old side. `pomdp/__init__` loads every module, so the rule is on
@@ -810,22 +926,22 @@ grounding.
 | # | Item | Data | Threshold |
 |---|---|---|---|
 | 1 | Mapping: every model is mapped; each IR field is mapped or listed as carried and not mapped; for a registry domain the lifted fragment only | fixtures, generated | all |
-| 2 | The graph exposes nodes, parent sets, children, local models and provenance, and reproduces `dbn_view` and `written_edges` exactly | fixtures; every stored model that loads through `accept` | equality |
+| 2 | The graph exposes nodes, edges (parent sets and children) and local models, with the provenance the IR carries. Every fluent predicate has a `current` node and, in each skill's fragment, a `next` node joined to it by a persistence edge; every state parent of an `observation` node is a `next` or `static` node. The graph reproduces `dbn_view` and `written_edges` exactly. The graph of a model is the same whatever patch log the model has | fixtures, generated; every stored model that loads through `accept` | equality |
 | 3 | First match: the case the graph selects by context is the case the reference evaluator selects, on every reachable state and ground action | fixtures, generated | all |
 | 4 | Activity: contradictory, shadowed (by one earlier case and by several together) and unreached cases are found; their written dependencies stay in the written view and carry the inactive label with its reason | built | all |
-| 5 | Meaning: the joint distribution of next state and observation read from the graph equals the reference evaluator's exactly, on every reachable state and ground action; and the compiled tables of the same model equal it, compared as the existing T4 test compares tables with the reference evaluator | fixtures, generated | all |
-| 6 | Identity: node ids and origin ids do not depend on key order or on unrelated elements; a created id depends on the head and the operations of its patch and on nothing else; each row of decision 5's table holds; a document with its log gives the same ids after a round trip through JSON; a provisional patch has the same id before and after its commit; two different sequences of patches that reach equal content have different heads | generated | all |
-| 7 | Patches: every single valid operation on each fixture, by rule, and seeded random sequences, with the standard library only. For each: the result is a valid model; the inverse restores the bytes, the graph and the ids; the written parents change as declared; the bytes change at the addressed element only; the digests change as declared | generated | all |
-| 8 | Refusals: every class of decision 7 has cases; each is refused with its typed reason and changes nothing | built, generated | every class |
+| 5 | Meaning: the joint distribution of next state and observation, computed by evaluating each node of the graph from the values of its parents only, equals the reference evaluator's exactly, on every reachable state and ground action; and the compiled tables of the same model equal it, compared as the existing T4 test compares tables with the reference evaluator | fixtures, generated | all |
+| 6 | Identity, in the lineage layer: node ids and origin ids do not depend on key order or on unrelated elements; a created id depends on the head and the operations of its patch and on nothing else; each row of decision 5's table holds; a document with its log gives the same ids after a round trip through JSON; a provisional patch has the same id before and after its commit; two different sequences of patches that reach equal content have different heads | generated | all |
+| 7 | Patches: on every accepted operation and sequence of the test space, the result is a valid model; the written parents change as declared; the bytes change at the addressed element only; the digests change as declared. After a rollback, the document, the log and the head are as before. After the inverse is committed, the meaning (the graph), the bytes and the ids of the live cases are as before the patch; the log is two entries longer and still holds the patch's entry unchanged; the head differs from the head before the patch | generated | all |
+| 8 | Refusals: every class of decision 7 has cases; each is refused with its typed reason and changes nothing. The existing checks are kept: on every candidate without `depends_on`, T12's validator refuses whenever the validation of T10 refuses (`check_document` with the interface, then `accept`), and when T12's refuses alone the reason is its duplicate rule | built, generated | every class; all |
 | 9 | Atomicity: a failing operation at any position leaves document, version and log unchanged | generated | all |
-| 10 | Provenance: an operation changes its element's provenance only; a rolled-back patch leaves no trace in the committed model | generated | all |
+| 10 | Provenance, in the lineage layer: an operation changes the history of its element only; a rolled-back patch leaves no trace in the log; a committed inverse leaves both entries in the history of what it touches | generated | all |
 | 11a | Dependency labels: written, effective and inactive are told apart with their reasons. With the field of decision 6: declared is a fourth label, "not declared" differs from "declared, none", and a mismatch between declared and written is reported | built | all |
 | 11b | Parent lists against the edge view: every minimal difference set of every target contains a parent the graph lists | fixtures, generated | all sets |
 | 12 | Bundle: a bundle with one stale member is refused; the four policy properties are reported separately (a refit keeps compatibility and ends validity; a stamp-only change and a rewrite that keeps the meaning keep validity); no committed artifact changes | built, generated | all |
 | 13 | Derived twin: equal to each hand-written twin on every reachable literal state and ground action; on a patched model equal to the reference evaluator's applicability and nominal successor, with the hand-written twin reported stale; it reads no hidden literal | fixtures, generated | all |
 | 14 | Known repairs: each of the 13 inverse patches is written in the new operations and gives the same bytes as the stored inverse patch gives | stored | all 13 |
 | 15 | Imports: the new modules import only the standard library, `shared` and `pomdp`, no LLM library, and no new side imports its old side | standing | pass |
-| 16 | `/thesis-gates`; every T5 to T11 artifact and result file unchanged; V1 byte-identical; no change to an existing file under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, `domains/` or `julia/` | standing | pass |
+| 16 | `/thesis-gates`; every T5 to T11 artifact and result file unchanged; V1 byte-identical; every existing canonical form, digest and document unchanged by the new field; no change to an existing file under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, `domains/` or `julia/` | standing | pass |
 
 Reported, not gated: the share of the stored LLM rounds of T10 and T11 that the decomposer
 rewrites into the new operations, the operations per round, and the rest by reason; for item
@@ -850,22 +966,23 @@ code is seen.
 - No operation for a third outcome inside one case, for a new state variable, a duration or an
   interaction: each needs an IR extension (T16, T18, T19).
 - No change to an existing file under `pomdp/` except the exports of `pomdp/__init__.py`. No
-  change to `shared/` except, if accepted, the field of decision 6 in `shared/skill_ir.py`.
+  change to `shared/` except the field of decision 6 in `shared/skill_ir.py`.
   No change to `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, any
   package under `domains/`, or `julia/`.
 
-## Scope lines (proposed text, applied when the owner accepts this ADR)
+## Scope lines (applied on 2026-12-21, on the owner's acceptance)
 
 `.claude/rules/v1-scope.md`, "Thesis exception":
 
-- (a), if decision 6's field is accepted: add "and, project owner, <date>, ADR
+- (a): "and, project owner, 2026-12-21, ADR
   `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the optional `depends_on` of a declared
   skill, written only when present".
-- (b), in the `pomdp/` list: add "and, project owner, <date>, ADR
-  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph with its local models,
-  identities and dependency labels, the typed graph patches with their inverses and log, and the
-  model bundle with its digests and the derivation of the twin's applicability and nominal
-  successor, with no LLM library and no import of `kit`, `runtime`, `app` or a domain package".
+- (b), in the `pomdp/` list: "and, project owner, 2026-12-21, ADR
+  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph with its local models
+  and dependency labels, the typed graph patches with their inverses, their log and the
+  lineage of identities, and the model bundle with its digests and the derivation of the
+  twin's applicability and nominal successor, with no LLM library and no import of `kit`,
+  `runtime`, `app` or a domain package".
 
 `CLAUDE.md`, "Thesis work": one paragraph naming the modules, as for T9 to T11.
 
@@ -877,10 +994,11 @@ commit with the suite pin.
 
 | Subtask | Content |
 |---|---|
-| S1 | The graph: nodes, local models, contexts and activity, its own evaluation, the dependency labels, the two written views reproduced (`pomdp/graph.py`, new; `pomdp/dbn.py` unchanged) |
-| S2 | The projection of a model to its written document, identities, the patch log, the operations with positions, inverses and declarations, refusals, atomicity, the decomposer (`pomdp/patch.py`, new) |
+| S0 | The field `depends_on` in `shared/skill_ir.py`, alone, under the byte-identity gate |
+| S1 | The graph: nodes, edges, local models, contexts and activity, its own evaluation, the dependency labels and the coverage check, the two written views reproduced (`pomdp/graph.py`, new; `pomdp/dbn.py` unchanged); the generator of the twelve small models |
+| S2 | The projection of a model to its written document, the operations with positions, inverses and declarations, validation, refusals, atomicity, the patch log and the lineage (`pomdp/patch.py`, new) |
 | S3 | The five digests, the bundle check and manifest, the derived applicability and nominal successor (`pomdp/bundle.py`, new) |
-| S4 | The tests of the gate, the 13 known repairs, the decomposer's report (`tests/test_t12_*.py`, `tests/t12_corpus.py`, `docs/thesis/results/t12/`) |
+| S4 | The gate: the opt-in run, the 13 known repairs, the results file (`tests/test_t12_*.py`, `tests/t12_corpus.py`, `docs/thesis/results/t12/`); last, the decomposer of stored `replace_skill` rounds and its report, which is not gated |
 | S5 | The record: results, deviations, debt |
 
 Reused by the new modules: `pomdp.ground.Grounding`, `pomdp.fit.Site`, `pomdp.generation`
@@ -899,23 +1017,41 @@ Test data: the two twin tests, `tests.t11_runs` (injected documents and inverse 
 `tests.t10_repair` (the store readers), and `tests.t9_curves.written`, whose projection T12
 restates in its own module.
 
-## Decisions the owner takes when accepting this ADR
+## Acceptance (project owner, 2026-12-21)
 
-1. The field `depends_on` in `shared/skill_ir.py` (decision 6). Without it everything that
-   reads a declaration is struck (the list is in decision 6), and the owner's criterion and
-   the check of sec. 15.2 are recorded as not met. A third way, reading the existing
-   `dependencies` text as patterns when it is not empty, needs no new key and cannot express
-   "declared, none".
-2. The module names (`pomdp/graph.py`, `pomdp/patch.py`, `pomdp/bundle.py`) and the scope
-   lines.
-3. Gate G-C's items and thresholds as written, or changed.
-4. That a stale solved policy is refused by default and usable only by name (decision 2).
-5. That an operation may produce an inactive case, reported and not refused (decision 7).
-6. Whether the generated data stay operations on the fixtures, as proposed, or a seeded
-   generator of small whole models is added to the test harness.
-7. Whether the identity rules beyond "a change keeps the id" (restoration, `merged_into`,
-   `duplicate_of`, `equivalent_on_instance`) are all kept. They answer the owner's point on
-   identity; no phase before T13 reads them.
+The owner accepted this ADR and pull request #50. The seven decisions the proposal left to
+the owner were taken as follows.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | The field `depends_on` in `shared/skill_ir.py` | Accepted: optional and typed. Existing artifacts stay compatible and V1 stays frozen. The other ways (reading the free-text `dependencies` as patterns; no declaration) are not taken |
+| 2 | The modules and the scope lines | Accepted: `pomdp/graph.py`, `pomdp/patch.py`, `pomdp/bundle.py`, and the scope lines above |
+| 3 | Gate G-C | Accepted, with the clarifications below |
+| 4 | A stale solved policy | Refused by default. Using one by name is allowed only for a designated experiment (decision 2) |
+| 5 | A valid patch that produces an inactive case | Applied, with the inactivity and its reason reported (decision 7) |
+| 6 | The generated test data | A bounded seeded generator of small independent models is added to the operations on the fixtures. No larger test-generation framework is built (decision 11) |
+| 7 | The identity rules | Accepted: identity, restoration, merging, deletion and provenance as proposed (decisions 5 and 8) |
+
+Five clarifications were required before implementation and are resolved in this text. They
+tighten the proposal; no threshold was loosened.
+
+| Clarification | Where it is resolved | What changed in the text |
+|---|---|---|
+| The semantic graph, derived from the IR alone, is kept apart from identity and provenance rebuilt from the patch log | Decision 4, "Two layers"; decision 5; gate items 2, 6 and 10 | The graph holds positions and content digests only. Case ids and histories are the lineage, a function of the origin document and the log. Item 2 now requires the graph to be the same whatever the log |
+| The graph shows the connections between current-state variables, next-state variables, outcome nodes and observation nodes, with the persistence of unchanged variables | Decision 4, "Nodes and edges"; gate items 2 and 5 | `current` and `static` nodes; a `next` node for every fluent predicate in every skill's fragment, with a persistence edge; observation parents are `next` nodes. Item 5 now requires the meaning to be computed from parents' values only |
+| The meaning of a dependency declaration; the new validation path keeps the existing schema and interface checks | Decision 6, "Declaring dependencies"; decision 7, "Validation and atomicity"; gate item 8 | What `depends_on` declares and does not, the cover rule, where form and coverage are checked. The validator runs the existing `check_document` with the interface, whole and unchanged, on a copy without the new key. Item 8 now requires agreement with T10's validation |
+| The finite generated test space, the seeds and the budgets, with bounded default tests and larger opt-in checks | Decision 11, "The generated test space" | The twelve generated models and their bounds, the candidate rule, the seeds, the default and opt-in counts, the 150-second ceiling and what happens if it is exceeded |
+| For an inverse: restoring the meaning, the bytes and the logical identities is not restoring the history. A committed inverse is a new event and does not erase the earlier one | Decision 5, "What an inverse restores"; decision 8; gate items 7 and 10 | The table of four things restored or not, for a rollback and for a committed inverse. Item 7 now requires the log to be two entries longer and the head to differ |
+
+Further directions of the owner, recorded with the acceptance:
+
+- T12 stays focused on what T13, T14 and T15 need: a correct and usable sequential learning
+  architecture. No speculative abstraction and no infrastructure beyond this text.
+- The results and artifacts of T10 and T11 are preserved, and no existing regression gate is
+  weakened.
+- T13 does not begin until the acceptance results of T12 have been reviewed by the owner.
+- The roadmap T12 to T20 stays in place. The owner's near-term target is T12 to T15 within
+  about one month.
 
 ## Consequences
 
@@ -936,17 +1072,18 @@ restates in its own module.
 - The first step of the activity check, and the definition of an effective dependency, treat
   distinct lifted literals as independent. A case that no binding can reach for a reason that
   step does not see is found only on an instance.
-- The generated data are operations on the committed fixtures. They show generality over
-  operations and states of those models, not over domains.
+- The generated data are operations on the two door models and on twelve small generated
+  models. They show generality over operations, states and small models of one generator, not
+  over real domains.
 - Gate item 11b shows that the graph's parent lists cover every observed difference. It does
   not show that each listed parent is needed (decision 6).
 - The derived twin of T12 is two functions. What a composition still needs from a domain is
   listed in decision 3 and is not built.
 - The digests of decision 2 add no check to a running composition in T12, and the compiler's
   version is in none of them.
-- The time the generated tests add to the default suite is not estimated. If it is large, the
-  full enumeration becomes an opt-in re-check, as in T10 and T11, and the default suite runs a
-  seeded part; the split is stated in the S4 brief before the tests are written.
+- The counts of the generated test space were fixed before any code existed, so the time of
+  the default tests against their 150-second ceiling is not known until they run. The rule
+  for that case is in decision 11.
 
 ## Review
 

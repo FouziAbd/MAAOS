@@ -299,31 +299,54 @@ the candidates that are not visible; the reported rows (candidates that are not 
 prior, the shake that never frees a jammed door); every stored T9 and T10 model under the edge
 view; LLM calls, tokens and seconds; the development run.
 
-## Success criterion (gate G-C, end of T12), proposed
+## Success criterion (gate G-C, end of T12)
 
-**Status: proposed, not fixed.** The gate is fixed when the owner accepts ADR T12
-(`docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`), before any T12 code. Its table is in the
-ADR, decision 11, and is copied here on acceptance, so that one text exists until then.
+**Status: fixed on 2026-12-21**, when the project owner accepted ADR T12
+(`docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`), before any T12 code. The table below is
+the ADR's (decision 11), copied on acceptance. The ADR also fixes the generated test space,
+its seeds and its budgets, and says which module may not import which.
 
 **Main criterion.** The canonical graph derived from the IR has the same meaning as the
 reference evaluator and the compiled tables; every typed patch is valid, undoable and local;
-and the bundle check
-refuses an artifact built from an older model. T12 adds that check as a function and its
-tests; no running composition uses it before T15.
+and the bundle check refuses an artifact built from an older model. T12 adds that check as a
+function and its tests; no running composition uses it before T15.
 
-The gate has no learning result: T12 runs no statistics and no LLM. Its items, by name: the
-mapping of every IR field (1); the graph and the two written views reproduced (2); first-match
-semantics (3); inactive cases found and kept in the written view (4); meaning equal to the
-reference evaluator and the compiled tables (5); identities (6); generated patches with their inverses (7); typed
-refusals (8); atomicity (9); provenance (10); the dependency labels (11a) and the graph's
-parent lists against the edge view (11b); the model bundle and the four properties of a policy
-(12); the derived twin (13); the 13 known inverse patches (14); the import rule (15); the
-standing gates (16). The ADR names the data of each item: the committed fixtures, the stored
-models of T9 to T11, built examples, or generated operations on the fixtures. Every item runs
-on known models or on operations generated on them; items 2 and 14 compare with stored known
-cases. No item is evidence of generality over domains. Forecast stated before any code: items
-5 and 7 are not known; item 11b's statement held in a read-only run on six known models; the
-others are expected to pass.
+The gate has no learning result: T12 runs no statistics and no LLM.
+
+| # | Item | Data | Threshold |
+|---|---|---|---|
+| 1 | Mapping: every model is mapped; each IR field is mapped or listed as carried and not mapped; for a registry domain the lifted fragment only | fixtures, generated | all |
+| 2 | The graph exposes nodes, edges (parent sets and children) and local models, with the provenance the IR carries. Every fluent predicate has a `current` node and, in each skill's fragment, a `next` node joined to it by a persistence edge; every state parent of an `observation` node is a `next` or `static` node. The graph reproduces `dbn_view` and `written_edges` exactly. The graph of a model is the same whatever patch log the model has | fixtures, generated; every stored model that loads through `accept` | equality |
+| 3 | First match: the case the graph selects by context is the case the reference evaluator selects, on every reachable state and ground action | fixtures, generated | all |
+| 4 | Activity: contradictory, shadowed (by one earlier case and by several together) and unreached cases are found; their written dependencies stay in the written view and carry the inactive label with its reason | built | all |
+| 5 | Meaning: the joint distribution of next state and observation, computed by evaluating each node of the graph from the values of its parents only, equals the reference evaluator's exactly, on every reachable state and ground action; and the compiled tables of the same model equal it, compared as the existing T4 test compares tables with the reference evaluator | fixtures, generated | all |
+| 6 | Identity, in the lineage layer: node ids and origin ids do not depend on key order or on unrelated elements; a created id depends on the head and the operations of its patch and on nothing else; each row of decision 5's table holds; a document with its log gives the same ids after a round trip through JSON; a provisional patch has the same id before and after its commit; two different sequences of patches that reach equal content have different heads | generated | all |
+| 7 | Patches: on every accepted operation and sequence of the test space, the result is a valid model; the written parents change as declared; the bytes change at the addressed element only; the digests change as declared. After a rollback, the document, the log and the head are as before. After the inverse is committed, the meaning (the graph), the bytes and the ids of the live cases are as before the patch; the log is two entries longer and still holds the patch's entry unchanged; the head differs from the head before the patch | generated | all |
+| 8 | Refusals: every class of decision 7 has cases; each is refused with its typed reason and changes nothing. The existing checks are kept: on every candidate without `depends_on`, T12's validator refuses whenever the validation of T10 refuses (`check_document` with the interface, then `accept`), and when T12's refuses alone the reason is its duplicate rule | built, generated | every class; all |
+| 9 | Atomicity: a failing operation at any position leaves document, version and log unchanged | generated | all |
+| 10 | Provenance, in the lineage layer: an operation changes the history of its element only; a rolled-back patch leaves no trace in the log; a committed inverse leaves both entries in the history of what it touches | generated | all |
+| 11a | Dependency labels: written, effective and inactive are told apart with their reasons. With the field of decision 6: declared is a fourth label, "not declared" differs from "declared, none", and a mismatch between declared and written is reported | built | all |
+| 11b | Parent lists against the edge view: every minimal difference set of every target contains a parent the graph lists | fixtures, generated | all sets |
+| 12 | Bundle: a bundle with one stale member is refused; the four policy properties are reported separately (a refit keeps compatibility and ends validity; a stamp-only change and a rewrite that keeps the meaning keep validity); no committed artifact changes | built, generated | all |
+| 13 | Derived twin: equal to each hand-written twin on every reachable literal state and ground action; on a patched model equal to the reference evaluator's applicability and nominal successor, with the hand-written twin reported stale; it reads no hidden literal | fixtures, generated | all |
+| 14 | Known repairs: each of the 13 inverse patches is written in the new operations and gives the same bytes as the stored inverse patch gives | stored | all 13 |
+| 15 | Imports: the new modules import only the standard library, `shared` and `pomdp`, no LLM library, and no new side imports its old side | standing | pass |
+| 16 | `/thesis-gates`; every T5 to T11 artifact and result file unchanged; V1 byte-identical; every existing canonical form, digest and document unchanged by the new field; no change to an existing file under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, `domains/` or `julia/` | standing | pass |
+
+Data: `fixtures` are the two door models and BoxPush V1 (lifted, items 1 and 2 only);
+`stored` are the stored models and answers of T9 to T11; `built` are small examples written
+for a test; `generated` are twelve small models from a bounded seeded generator and operations
+on the door models and on those twelve. Items 2 and 14 compare with stored known cases. No
+item is evidence of generality over real domains.
+
+The gate is judged on the opt-in run (`MAAOS_T12_FULL=1`), made once at the end of the phase
+and repeated independently. The default suite keeps a bounded part, with a ceiling of 150
+seconds.
+
+Forecast stated before any code: items 5 and 7 are not known; item 11b's statement held in a
+read-only run on six known models, and item 14's comparison was made read-only; the others
+are expected to pass. If an item fails, the phase stops and reports to the owner. A threshold
+is not moved after the code is seen.
 
 ## Phase table
 
@@ -346,7 +369,7 @@ others are expected to pass.
 | T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
 | T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the supervisor's plan read after the stop (ADR T11, Amendment 3); the measurement on eight injections was run on 2026-12-20 under the owner's go (ADR T11, Amendments 4 and 5): 70 of 80 trajectories recovered, gate G-S not met at item 3; waits for the owner; pull request #49 merged by the owner on 2026-12-20, the result and the gate stay as reported** |
-| T12 | not in the plan's table | ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md` (Proposed): the canonical graph derived from the IR (nodes, parent sets, children, local conditional models, provenance), typed graph patches with inverses and a patch log, the model bundle with its digests, and the IR-derived deterministic twin; no statistics, no LLM call, no runtime change | G-C (proposed) | **proposed 2026-12-20: documents only (the review `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`, the roadmap `docs/thesis/DBN_LEARNING_ROADMAP.md`, the ADR); no code until the owner accepts the ADR** |
+| T12 | not in the plan's table | ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph derived from the IR (nodes, parent sets, children, local conditional models, provenance), typed graph patches with inverses and a patch log, the model bundle with its digests, and the IR-derived deterministic twin; no statistics, no LLM call, no runtime change | G-C | **ADR accepted by the owner on 2026-12-21 (pull request #50 carries the proposal; section "Owner decisions (2026-12-21, acceptance of ADR T12)"); implementation in progress on branch `thesis/t12-canonical-dbn`** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -730,6 +753,71 @@ about the gap were given to the reviewer to check independently; the checked fin
     integration and of model replacement in T15. It does not replace belief-space planning in
     the research evaluation; the existing POMDP solver path is kept and used for revised models.
 12. **T11's pull request (#49) was merged** by the owner on 2026-12-20.
+
+## Owner decisions (2026-12-21, acceptance of ADR T12)
+
+The project owner accepted pull request #50 and ADR T12
+(`docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`) on 2026-12-21, and authorized the
+implementation of T12 once these decisions were recorded. The ADR's section "Acceptance"
+carries the same decisions with the places where each clarification is resolved.
+
+**The seven decisions the proposal left to the owner.**
+
+1. **The field `depends_on`.** Decided: an optional, typed `depends_on` on a declared skill in
+   `shared/skill_ir.py`. Existing artifacts stay compatible and V1 behaviour stays frozen.
+   Options considered: the new field; reading the existing free-text `dependencies` as
+   patterns when it is not empty; no declaration. Basis: only the new field can tell "not
+   declared" from "declared, none" (ADR T12, decision 6).
+2. **Modules and scope.** Decided: `pomdp/graph.py`, `pomdp/patch.py`, `pomdp/bundle.py`, and
+   the scope lines the ADR proposed. They were applied on 2026-12-21 to
+   `.claude/rules/v1-scope.md` ("Thesis exception", (a) and (b)) and to `CLAUDE.md`
+   ("Thesis work"). ADR T1 has Amendment 3 for its decision 5.
+3. **Gate G-C.** Decided: accepted, with the five clarifications below. The gate is fixed
+   (section "Success criterion (gate G-C, end of T12)").
+4. **Stale solved policies.** Decided: refused by default. Using one by name is allowed only
+   for a designated experiment (ADR T12, decision 2).
+5. **Inactive cases.** Decided: a valid patch that produces an inactive case is applied, and
+   its inactivity is reported with its reason (ADR T12, decisions 4 and 7).
+6. **Generated test data.** Decided: a bounded seeded generator of small independent models,
+   in addition to operations on the existing fixtures. Options considered: operations on the
+   fixtures only; the bounded generator. No larger test-generation framework is built
+   (ADR T12, decision 11).
+7. **Identity rules.** Decided: the proposed rules for identity, restoration, merging,
+   deletion and provenance are all kept (ADR T12, decisions 5 and 8).
+
+**Five clarifications required before implementation.** Each is resolved in the ADR's text;
+none loosens a threshold.
+
+1. The semantic canonical DBN, derived from the IR alone, is kept apart from identity and
+   provenance, which are rebuilt from the patch log (decision 4, "Two layers"; decision 5).
+2. The canonical graph shows the connections between current-state variables, next-state
+   variables, outcome nodes and observation nodes, with the persistence of unchanged
+   variables (decision 4, "Nodes and edges").
+3. The meaning of a dependency declaration is defined, and the new validation path keeps the
+   existing schema and interface checks whole (decision 6, "Declaring dependencies";
+   decision 7, "Validation and atomicity").
+4. The finite generated test space, its seeds and its budgets are fixed before
+   implementation, with bounded tests in the default suite and larger opt-in checks
+   (decision 11, "The generated test space").
+5. For an inverse, restoring the meaning, the bytes and the logical identities is told apart
+   from restoring the history. A committed inverse is a new event and does not erase the
+   earlier committed event (decision 5, "What an inverse restores"; decision 8).
+
+**Directions for the work.**
+
+- T12 stays focused on what T13, T14 and T15 need: a correct, usable sequential learning
+  architecture, without speculative abstraction or unnecessary infrastructure.
+- The working mode stays: the implementer agent writes code and tests from written briefs,
+  the main session reviews, an independent reviewer reads each subtask.
+- The results and artifacts of T10 and T11 are preserved. No existing regression gate is
+  weakened.
+- T13 does not begin until the owner has reviewed T12's acceptance results.
+- The roadmap T12 to T20 stays in place. The owner's near-term target is T12 to T15 within
+  about one month.
+
+**State of pull request #50.** It is open and carries the ADR as proposed. The acceptance, the
+scope lines and the code of T12 are on branch `thesis/t12-canonical-dbn`, which starts from
+that pull request's branch.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
@@ -3675,4 +3763,4 @@ suite; what the closure regimes of sec. 9.1 require.
 the field `depends_on` in `shared/skill_ir.py`. The six questions for the supervisor, which
 the owner sends. The points left open by T11 (above) are unchanged.
 
-**Next:** T12 code starts only after the owner accepts ADR T12.
+**Next:** ADR T12 was accepted on 2026-12-21 (section "Owner decisions (2026-12-21, acceptance of ADR T12)"); T12 is implemented on branch `thesis/t12-canonical-dbn`.
