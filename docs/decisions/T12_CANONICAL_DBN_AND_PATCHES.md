@@ -856,18 +856,22 @@ generality:
 
 - `fixtures`: the committed models: the two door models and BoxPush V1. Known. BoxPush V1 is
   a registry domain with no ground view, so it enters items 1 and 2 only.
-- `stored`: the stored models and answers of T9 to T11. Known; regression.
+- `stored`: the stored models and answers of T9 to T11 and of the T2 spikes, as the walker of
+  `tests/t12_corpus.py` finds them (Amendment 3). Known; regression.
 - `built`: small examples written for the test.
 - `generated`: produced by rule or by a seeded random choice: twelve small models from a
   bounded generator, and operations and sequences of operations on the door models and on
   those twelve, with the models they produce. The space is fixed below.
 
 **The generated test space.** Fixed here, before any code (owner's acceptance, 2026-12-21).
-All of it is in the test harness (`tests/t12_corpus.py`, standard library only); none of it is
-in `pomdp/`. It is one generator and one enumeration, not a framework.
+All of it is in the test harness (`tests/t12_corpus.py`; no third-party library, and the models
+are loaded and checked by the repository's own loaders); none of it is in `pomdp/`. It is one
+generator and one enumeration, not a framework.
 
 *Base models.* The two door models, and twelve small models `G0` to `G11` from a seeded
-generator, seeds 0 to 11. The generator builds each model valid by construction, within these
+generator; the seed of `G<i>` is the seed rule below with base model `G<i>`, purpose `model`
+and index 0, and Amendment 3 says what a table in the generator decides and what the seed
+decides. The generator builds each model valid by construction, within these
 bounds: one or two types and at most four objects; three to five predicates of arity one or
 two, at most one of them hidden and at most one static; one channel with two symbols; two or
 three skills, each with one or two parameters, at most two preconditions, one or two outcomes,
@@ -875,7 +879,8 @@ at most two conditional outcome cases and at most two conditional observation ca
 three named parameters; one goal literal; at most 64 reachable literal states. Its vocabulary
 is its own, with no word of the door domains. A seed whose model does not load or exceeds a
 bound is a failure of the test and is never replaced by another seed. The sha256 of the twelve
-written documents are recorded in the results file, so a later change of the generator shows.
+written documents are pinned in `tests/test_t12_corpus.py` from the commit that adds the
+corpus and are copied into the results file at S4, so a later change of the generator shows.
 
 *Candidates on a base model, by rule.* For a skill, the candidate literals are every declared
 predicate with each argument drawn from the skill's parameters of the right type, the declared
@@ -1148,3 +1153,59 @@ document that carries the key was refused by the parser before S0 and now loads 
 `pomdp.generation.accept` when no interface is given. With the interface of T9 to T11 it is
 refused as before (`key 'depends_on' is not allowed in a skill`). No stored document, reply or
 artifact carries the key.
+
+### Amendment 3 — the corpus as built (2026-12-21, with S1-corpus, before any code of the graph; wording, and what the twelve models are)
+
+Four sentences of "The generated test space" (decision 11) said something else than what was
+built. They now say what was built. No bound, count, budget or threshold changes.
+
+- *"standard library only".* The harness uses no third-party library. It does import the
+  repository's own loaders (`shared.skill_ir`, `pomdp.generation`, `pomdp.structure` for the
+  stand-in values, `tests.t11_runs` for the two door documents), because a base model is loaded
+  and checked by them.
+- *"seeds 0 to 11".* The seed of `G<i>` follows the seed rule of the same section: base model
+  `G<i>`, purpose `model`, index 0. There is no seed 0 to 11.
+- *"recorded in the results file".* The sha256 of the twelve written documents are pinned in
+  `tests/test_t12_corpus.py` (`FROZEN_SHA256`) from the commit that adds the corpus, so that a
+  change of the generator fails a default test. S4 copies them into the results file.
+- *`stored`: "the stored models and answers of T9 to T11".* As built, the walker reads the
+  `.json` and `.jsonl` files under a fixed list of directories: the results of T9, T10 and T11,
+  the spikes of T2 (`docs/thesis/spikes`), the artifacts of the domains and
+  `tests/pomdp_artifacts`. A stored model is every JSON object with an object-valued `domain`
+  and `problem`, found directly or inside a string value, that `pomdp.generation.accept` loads,
+  counted once per written document. That gives 1,010 written documents, which load to 994
+  distinct models (fifteen pairs differ only by an absent or empty `effects` key and one by its
+  stamps). 690 come from T9 to T11, 318 from the spikes and 2 from the domain artifacts. Gate
+  item 2's "every stored model that loads through `accept`" is these 1,010. Not in it: models
+  written in Python sources and models that exist only as stored patches. The walk reads the
+  working tree; the tracked files give the same list today.
+
+**What the twelve models are.** The ADR said "a seeded generator" that "builds each model valid
+by construction". Both hold: one function, one `random.Random` from the seed rule, no loop that
+builds, tests and draws again, no second seed. What the sentence left out:
+
+- A table in the generator (`_REQUIRED`) names, per model, the constructs that model must
+  hold. Rows `G0` to `G7` name some; rows `G8` to `G11` name none. The seed decides everything
+  the row does not force: the names, the second type and where it is used, the hidden
+  predicate and its kind, the role of the static predicate, the parameters and preconditions
+  of the skills, the number of cases, what they test, their signs, their distributions, the
+  order and the effects of the outcomes, which skills observe, the initial state, the rewards.
+- All twelve follow one template of three roles (a skill that reaches the goal, one that moves
+  a second fluent, one that looks). Which label is nominal is not drawn: it is the outcome
+  that adds the goal predicate.
+- So the twelve are designed to hold many constructs of the IR within the bounds. They are
+  not a sample from a distribution of models, and a result on them is a result on these twelve
+  and the two door models, not on "small models" in general.
+
+**The generator was changed twice before the freeze.** The independent review of the first
+version measured that in `G0` to `G3` no outcome distribution depended on the state and that
+one model had four reachable states. The review of the second measured that an evaluator
+which reads observation atoms from the current slice agreed with the reference evaluator on
+all twelve. Each time the generator was changed and the twelve were made again. Both changes were made before any code of the graph, the patches or the bundle
+existed, so no result of the code under test was seen, and the seed rule did not change: no
+seed was replaced by another. The twelve sha256 are frozen from the commit of the corpus on;
+a later change of the generator is a deviation to be recorded.
+
+The limits of the corpus (what the twelve do not hold, what holds only by the draw, and which
+evaluator errors which base model can show) are listed in the running record, phase T12,
+"The corpus and its limits".

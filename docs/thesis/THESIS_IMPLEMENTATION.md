@@ -334,7 +334,8 @@ The gate has no learning result: T12 runs no statistics and no LLM.
 | 16 | `/thesis-gates`; every T5 to T11 artifact and result file unchanged; V1 byte-identical; every existing canonical form, digest and document unchanged by the new field; no change to an existing file under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, `domains/` or `julia/` | standing | pass |
 
 Data: `fixtures` are the two door models and BoxPush V1 (lifted, items 1 and 2 only);
-`stored` are the stored models and answers of T9 to T11; `built` are small examples written
+`stored` are the stored models and answers of T9 to T11 and of the T2 spikes, as the walker of
+`tests/t12_corpus.py` finds them (ADR Amendment 3); `built` are small examples written
 for a test; `generated` are twelve small models from a bounded seeded generator and operations
 on the door models and on those twelve. Items 2 and 14 compare with stored known cases. No
 item is evidence of generality over real domains.
@@ -3788,9 +3789,185 @@ the phase ends.
   S0. The amendment also states one consequence: a written document that carries the key now
   loads through `pomdp.generation.accept` when no interface is given, and is refused as before
   with the interface of T9 to T11. No stored document carries the key.
+- Amendment 3 (2026-12-21, with S1-corpus, before any code of the graph; wording, and what the
+  twelve models are). Four sentences of "The generated test space" said something else than
+  what was built: the harness is not "standard library only" (it uses no third-party library
+  and loads models with the repository's own loaders); there is no "seeds 0 to 11" (the seed
+  of `G<i>` is the seed rule with base model `G<i>`, purpose `model`, index 0); the sha256 of
+  the twelve are pinned in the test from the commit of the corpus on and go into the results
+  file at S4; and `stored` also holds the models of the T2 spikes (1,010 written documents,
+  994 distinct loaded models). The amendment also states what "a seeded generator" left out:
+  a table in the generator names the constructs `G0` to `G7` must hold, the seed decides the
+  rest, all twelve follow one template, and the generator was changed twice before the freeze
+  because the independent review measured that the models could not show some errors of an
+  evaluator. No bound, count, budget or threshold changes.
 
 **Subtasks.**
 
 | Subtask | Content | State |
 |---|---|---|
 | S0 | The optional `depends_on` of a declared skill in `shared/skill_ir.py`: three values, refused on a registry skill, form checks only, written only when present (`tests/test_t12_depends_on.py`, 33 tests) | done 2026-12-21. Independent review: no blocking finding; one test gap (a JSON `null` read as "not declared" would have passed) and small notes, all closed; two mutations of the parser now fail a test. The digests of BoxPush V1 and of the two door models are equal on the tree before and after (compared by the main session and, with eight models, the PDDL files and 2,211 stored files, by the review). ADR Amendment 2 (wording of the form check). Gates pass, suite 1995 |
+| S1-corpus | The base models and the stored models of gate G-C (`tests/t12_corpus.py`, `tests/test_t12_corpus.py`, 34 tests): the seed rule, the twelve generated models frozen by their sha256, the stand-in values, the default and opt-in base lists, and the walker of the stored models (1,010 written documents). Harness only; no file under `pomdp/` | done 2026-12-21, commit `ae29e50`. Three independent reads; the generator was changed twice before the freeze for the review's findings (models too thin; no model could tell the next slice from the current one at an observation node), and the third read has no blocking finding. The twelve sha256 recomputed by the main session and by the reviewer. ADR Amendment 3. The limits of the corpus are listed below. Gates pass, suite 2029 |
+
+**The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
+base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
+and checks them. What follows is what the corpus is and what it cannot show. It is stated here,
+before any code of the graph, so that a later result is read against it.
+
+*The twelve generated models.* One function, one seeded random source, no loop that builds,
+tests and draws again. A table in the generator names the constructs that `G0` to `G7` must
+hold; the seed decides the rest, and everything in `G8` to `G11`. All twelve follow one
+template of three skills (one reaches the goal, one moves a second fluent, one looks). They are
+designed to hold many constructs of the IR within the ADR's bounds. They are not a sample of
+"small models", and a result on them is a result on these twelve and the two door models.
+
+| Model | Types | Objects | Predicates (hidden, static) | Skills | Ground state literals | Ground actions | Reachable states | Executed (state, action) pairs |
+|---|---|---|---|---|---|---|---|---|
+| `G0` | 2 | 3 | 4 (1, 1) | 2 | 5 | 4 | 15 | 39 |
+| `G1` | 1 | 2 | 3 (1, 1) | 3 | 6 | 6 | 40 | 108 |
+| `G2` | 2 | 3 | 4 (0, 1) | 3 | 6 | 8 | 24 | 120 |
+| `G3` | 2 | 3 | 4 (1, 1) | 3 | 5 | 6 | 24 | 44 |
+| `G4` | 2 | 3 | 4 (0, 1) | 3 | 6 | 8 | 17 | 98 |
+| `G5` | 2 | 3 | 3 (1, 1) | 3 | 5 | 6 | 20 | 52 |
+| `G6` | 2 | 3 | 4 (1, 1) | 3 | 6 | 8 | 48 | 148 |
+| `G7` | 2 | 3 | 4 (1, 1) | 3 | 5 | 6 | 20 | 54 |
+| `G8` | 2 | 3 | 3 (1, 0) | 3 | 5 | 6 | 32 | 72 |
+| `G9` | 2 | 3 | 4 (1, 1) | 3 | 5 | 8 | 24 | 88 |
+| `G10` | 2 | 3 | 4 (1, 1) | 3 | 5 | 7 | 24 | 96 |
+| `G11` | 2 | 3 | 3 (1, 0) | 3 | 6 | 6 | 48 | 136 |
+
+In `G1` and `G5` the static predicate is the hidden one. The default suite uses the two door
+models and `G0` to `G3`; the opt-in run uses all fourteen.
+
+*How the corpus was reviewed.* The independent reviewer read it three times and the generator
+was changed twice before the commit. The first read found no defect of validity and showed
+that the models were too thin: in `G0` to `G3` no outcome distribution depended on the state,
+`G3` had four reachable states, the hidden outcome case changed nothing in four of its five
+models, the walker missed the models held inside multi-object strings (772 found then), and a
+label held a word of the door models. The second read found one more gap: no generated model
+could tell the next slice from the current slice at an observation node, and the joint of next
+state and symbols was a product in all twelve. After the third version the reviewer's two wrong
+evaluators for that gap differ from the reference evaluator on `G0`, `G4` and `G7`, and the
+third read has no blocking finding. All of this happened before any code of the graph existed.
+The seed rule did not change and no seed was replaced. The twelve sha256 were recomputed by the
+main session and by the reviewer (under four hash seeds) and equal the pins.
+
+*The stored models.* 1,010 written documents, 994 distinct loaded models: 690 from the results
+of T9 to T11 (134, 513, 43), 318 from the T2 spikes and 2 from the domain artifacts. 291 are
+objects of a file, 297 sit in a string that is whole JSON and 422 were found by scanning a
+string for the objects it holds. The walk reads the working tree; the tracked files give the
+same list. A JSON file with a model added later under the spikes or the artifacts would move
+the pinned count. Models written in Python sources and models that exist only as stored
+patches are not in it.
+
+*Two definitions chosen in the tests.* They are tests of the corpus, not thresholds of the
+gate. (1) A model is "state-dependent" when two executed states of one ground action select
+different outcome distributions and an atom on an observable fluent in one of the two selected
+cases tells them apart. A stricter first wording (change exactly one tested literal and stay
+reachable) was dropped by the implementer after its first run over other seeds: it failed on
+documents where two literals always change together, which is not independence of the state.
+The main session did not re-measure the stricter wording on the final twelve. (2) "The joint is
+not a product" is measured on the next state and the channel symbols, because the visible part
+of an observation is a function of the next state.
+
+*What holds for the twelve only by the draw* (measured by the reviewer on 3,600 documents from
+300 other seeds; every bound, the validity, the written form, "every skill executes", "the
+hidden predicate matters" and "no conditional case is dead" hold on all 3,600):
+
+- at least 8 reachable states in `G0` to `G3`: one of 1,200 default-row documents has fewer;
+- the goal is reachable in all twelve; in 7 of 3,600 it is not;
+- the observation case on a literal its own skill writes is forced on `G0`, `G4` and `G7`. Each
+  other row draws it about one time in three (933 of 2,700), and none of the nine frozen rows
+  drew it. The two tests on it are therefore met with no margin: three models, one of them a
+  default model;
+- eleven of the twelve have two types and eleven have three skills; other seeds give about half
+  each on the free rows;
+- the freeze rests on the `random` module of CPython (measured on 3.12.3).
+
+*Which wrong evaluator which base model can show* (the reviewer's wrong evaluators against
+`ReferenceModel.step`, re-run by the main session on the final twelve; a model "shows" an error
+when at least one reachable state and ground action differs):
+
+| Error of an evaluator | Generated models (of 12) | Among `G0` to `G3` | Door models |
+|---|---|---|---|
+| Observation atoms read from the current slice | 3 (`G0`, `G4`, `G7`) | `G0` | both |
+| The joint taken as the product of its marginals | 3 (`G0`, `G4`, `G7`) | `G0` | both |
+| `not p(*)` read as "not all" | 4 | none | both |
+| A case atom on an observable static predicate read as true | 2 (`G2`, `G6`) | `G2` | none |
+| A case atom on a hidden static predicate misread | 2 (`G1`, `G5`) | `G1` | none |
+| Effects on a hidden literal dropped | 4 | `G0`, `G3` | both |
+| A wildcard delete deletes nothing | 4 | `G0`, `G1` | both |
+| Adds applied before deletes | 8 | `G0`, `G1`, `G2` | both |
+| Delete effects of named outcomes dropped | 6 | `G1`, `G2` | both |
+| Effects of the non-nominal outcome dropped | 9 | all four | wedge |
+| Positive preconditions on a fluent ignored | 3 | `G1` | both |
+| The second positive precondition ignored | 1 (`G11`) | none | both |
+| Negative preconditions ignored | 7 | `G0`, `G2`, `G3` | both |
+| `parameter = constant` read as true | 5 | `G0`, `G1`, `G3` | both |
+| A two-atom case read as one atom or as "or"; the negation of an earlier two-atom case misread | 4 | `G0`, `G1` | both |
+| Last match instead of first | 9 | all four | wedge |
+| The sign of a case atom ignored | 11 | all four | both |
+| A goal state not absorbing; a call not executed reporting its observation list | 12 | all four | both |
+| The nominal successor taken with the first listed outcome (item 13) | 8 | `G1`, `G2`, `G3` | none |
+
+Every row has a witness among the six default models. Four rows rest on one or two of them:
+the two static-atom rows have no door model, and the `not p(*)` row and the second positive
+precondition have no generated default model.
+
+*What the twelve do not hold.* A dagger marks what a door model holds.
+
+- Outside the ADR's bounds, so only in the door models: two channels; three named outcomes;
+  two goal literals; four or five skills.
+- Inside the bounds and never made by the generator (0 of 3,600 under other seeds):
+  - declarations: four objects; three objects of one type†; five predicates†; a hidden binary
+    predicate; a static predicate over the second type†; a binary predicate whose first
+    argument is of the second type; a prior other than Beta(1,1); `depends_on` on a skill; a
+    skill parameter that hides a constant of the same name†;
+  - preconditions: two negative preconditions on one skill†; a negative precondition on a
+    static predicate; a binary predicate or a binary wildcard in a negative precondition†; a
+    wildcard outside the first position†; a positive precondition on a fluent in a skill that
+    changes the state†;
+  - outcomes and effects: a skill with exactly one named outcome†; two skills with named
+    outcomes†; named outcomes on a skill with two parameters†; a named outcome with three
+    effects; an effect that deletes a hidden literal†; a nominal outcome that writes a hidden
+    literal†; a wildcard delete in the second position†; an effect that deletes the goal
+    predicate; a plain effect that writes it; a nominal label that is not the outcome adding
+    the goal predicate;
+  - outcome cases: a last case that is deterministic to the non-nominal label†; two cases of
+    one list on the same predicate†, so no contradictory case, no shadowed case and no case
+    whose atoms contain another's; an atom on a predicate the skill's precondition fixes†; an
+    atom on the goal predicate†; an atom over the skill's second parameter†;
+  - observation cases: an atom on a literal its skill deletes, on a hidden literal its skill
+    writes, or on a literal a plain effect writes (the door models hold such atoms; no wrong
+    evaluator was run for these three); such an atom in a list with a second condition; a list
+    of one case†; three or more skills with observation lists†; two cases of one list on the
+    same predicate;
+  - parameters: one named parameter used in an outcome list and in an observation list, or in a
+    hidden prior and in a case;
+  - the problem: a hidden ground literal without a prior†; a goal on a hidden, static or binary
+    predicate†; the goal predicate or the second fluent true at the start.
+- Made under other seeds and absent from the frozen twelve: no `constants` key; no named
+  parameter, or exactly one; no skill with observation cases; an observation case with two
+  atoms; 64 reachable states (the twelve reach 48).
+- Written and without effect on any step: the hidden add of `G11`'s non-nominal outcome; the
+  unary static preconditions of `G0` and `G4` (true of both objects); the static predicate of
+  `G9` (no skill reads it); in eight models (`G2`, `G3`, `G4`, `G5`, `G6`, `G7`, `G8`, `G10`)
+  the looking skill has no effect and no observation list, so its executed step equals a step
+  that is not executed; "two positive preconditions" is written in four models and changes a
+  step in `G11` only. In `G8`, `G9` and `G10` the hidden predicate matters through the
+  observation only. `G10` has one outcome case in all and is not state-dependent.
+
+*What this means for the patch tests of S2* (judged with the existing checks only; the
+validator of T12 is not built yet). Some operations have no valid place on a base model, so the
+budget "the first 12 accepted per base model and kind" cannot be filled for them, and they will
+be tested inside sequences and on built examples; the counts will be reported, not forced:
+`remove_outcome` (no base model has a label that no case names), `remove_parameter` (none has
+an unused parameter), `undeclare_dependency` (none declares one), `merge_cases` into a
+conditional case (no place in the twelve), `remove_case` of a channel's only case (the door
+models only), `set_hidden_prior` in `G2` and `G4` (no hidden predicate).
+
+*Limits of the tests themselves.* The variety test reads the documents and counts a construct
+that is written, whether or not it changes a step. The test that the observation case changes
+across a step compares which case is selected, not the two distributions; the reviewer measured
+that they differ on every such step. The tests of the walker call two private functions of the
+module.
