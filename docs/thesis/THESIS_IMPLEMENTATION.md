@@ -3801,6 +3801,18 @@ the phase ends.
   rest, all twelve follow one template, and the generator was changed twice before the freeze
   because the independent review measured that the models could not show some errors of an
   evaluator. No bound, count, budget or threshold changes.
+- Amendment 4 (2026-12-21, with S1a; found by the independent review). One point narrows a
+  sentence of decision 4 and is for the owner's review: "every `DomainIR` the IR loads is
+  mapped" becomes "mapped, or refused by name" for two inputs that have no place in the node
+  table: an effect on a predicate that is not a state predicate (a registry domain can load
+  one; the first builder dropped it without a word) and a skill named `state` or `problem`.
+  No real, stored or generated model has either. The rest is wording of what was built: what
+  is carried beyond decision 4's list (the fields of a registry signature, and the two fields
+  the IR's canonical form does not hold, so that the graph holds nothing the canonical form
+  does not); the declared outcome labels in the `outcome` node; what the edge rule of
+  `check_graph` proves on a built graph (nothing beyond the construction) and which rules are
+  independent; the content digest follows the three free orders and no other; the evaluation
+  checks its grounding by two names only. No threshold changes.
 
 **Subtasks.**
 
@@ -3808,6 +3820,7 @@ the phase ends.
 |---|---|---|
 | S0 | The optional `depends_on` of a declared skill in `shared/skill_ir.py`: three values, refused on a registry skill, form checks only, written only when present (`tests/test_t12_depends_on.py`, 33 tests) | done 2026-12-21. Independent review: no blocking finding; one test gap (a JSON `null` read as "not declared" would have passed) and small notes, all closed; two mutations of the parser now fail a test. The digests of BoxPush V1 and of the two door models are equal on the tree before and after (compared by the main session and, with eight models, the PDDL files and 2,211 stored files, by the review). ADR Amendment 2 (wording of the form check). Gates pass, suite 1995 |
 | S1-corpus | The base models and the stored models of gate G-C (`tests/t12_corpus.py`, `tests/test_t12_corpus.py`, 34 tests): the seed rule, the twelve generated models frozen by their sha256, the stand-in values, the default and opt-in base lists, and the walker of the stored models (1,010 written documents). Harness only; no file under `pomdp/` | done 2026-12-21, commit `ae29e50`. Three independent reads; the generator was changed twice before the freeze for the review's findings (models too thin; no model could tell the next slice from the current one at an observation node), and the third read has no blocking finding. The twelve sha256 recomputed by the main session and by the reviewer. ADR Amendment 3. The limits of the corpus are listed below. Gates pass, suite 2029 |
+| S1a | The canonical graph (`pomdp/graph.py`, `tests/test_t12_graph.py`, 41 tests): nodes of the eleven kinds, an edge for every dependency with its written atoms, a typed local model on every node, the two written projections, the evaluation by nodes; gate items 1, 2, 3, 5 and 15 on the base models | done 2026-12-21, commit `3178d2f`. Three independent reads; the code was changed three times for them (one blocking defect: an effect of a registry skill on a static predicate was dropped without a word, now refused by name; and test gaps). The last read has no blocking finding, and its last open point was closed with its own mutations re-run by the main session. The equalities recomputed by the main session with its own script: 2,822 (state, action) pairs, 1,010 stored models, BoxPush V1, 0 mismatches. ADR Amendment 4. Results and limits below. Gates pass, suite 2070 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -3971,3 +3984,89 @@ that is written, whether or not it changes a step. The test that the observation
 across a step compares which case is selected, not the two distributions; the reviewer measured
 that they differ on every such step. The tests of the walker call two private functions of the
 module.
+
+**The graph, as measured (S1a).** `pomdp/graph.py` builds the canonical graph from the IR pair:
+nodes of the eleven kinds, an edge for every dependency with the written atoms on it, a typed
+local model on every node, the two written projections, and an evaluation that computes every
+node from the values of its parents. It imports the standard library, `shared.skill_ir` and
+`pomdp.ground`, and nothing of the side it is compared with.
+
+| Gate item | What was compared, on what | Result |
+|---|---|---|
+| 1 mapping | every field of seven records is mapped or carried, once; every model builds and passes `check_graph` | the two door models, `G0` to `G11`, BoxPush V1 (31 nodes, 54 edges, lifted fragment only) and all 1,010 stored models build |
+| 2 written views | `written_view` against `pomdp.dbn.dbn_view`, `written_edge_triples` against `pomdp.structure.written_edges` | equal on the fourteen base models, on BoxPush V1 (17 written edges) and on all 1,010 stored models |
+| 3 first match | the case selected by context against `ReferenceModel.first_case`, outcome list and each channel's list | equal on every reachable state and ground action of the fourteen base models |
+| 5 meaning | the joint of next state and observation from the nodes against `ReferenceModel.step`; applicability; the initial distribution; the compiled tables as the T4 test compares them | equal on all 2,822 (state, action) pairs of the fourteen base models (266 and 320 on the door models; 60 to 384 on the generated ones); recomputed by the main session with its own script, 0 mismatches |
+| 15 imports | the modules `pomdp/graph.py` imports, by `ast` | the standard library, `shared.skill_ir`, `pomdp.ground` |
+
+These are the results on the base models. Items 3 and 5 on the results of accepted patch
+operations, and the opt-in run on which the gate is judged, come with S2 and S4. The default
+run uses the two door models and `G0` to `G3`; the numbers above for `G4` to `G11` are from
+the opt-in run of this module (`MAAOS_T12_FULL=1`), made during the subtask and not yet the
+gate run. The graph tests add about 5 seconds to the default suite, 4 of them in the two tests
+that walk the 1,010 stored models.
+
+*The independent review* read the subtask three times (a full read, a second read after the
+fixes and a closure check), and the code was changed three times for it. It found:
+
+- one blocking defect: a registry domain whose skill writes an observable static predicate
+  loads in the IR, and the first builder dropped that effect without a word, so the graph and
+  both written views were wrong for it. No real, stored or generated model has such an effect.
+  The builder now refuses it by name (ADR Amendment 4);
+- test gaps, all closed: the tables the graph carries were tested by nothing (seven changes to
+  the builder passed every test), and later their JSON form; the content digest ignored three
+  more orders than decision 4 names (of the outcomes, of the goal literals, of the hidden prior
+  entries; changed to follow the ADR); the nominal label of a skill with several outcomes, the
+  rule that exactly one context holds, and the de-duplication of observation parents had no
+  witness; one assertion weakened during the fixes was restored. After the last change every
+  change to the builder or the tables that the reviewer had found alive fails a test (its 26
+  rows re-run by the main session: 25 fail a test, and the one left changes no value);
+- the reviewer injected 45 errors into the evaluation (wrong slices, wrong order of adds and
+  deletes, wrong reading of wildcards, of signs, of two-atom cases, of the static predicates,
+  of the prior, and others). Of the 45, on the committed tree (the default rows re-run by the
+  main session with the reviewer's scripts; the opt-in row is the reviewer's run on the first
+  version, and the evaluation has not changed since except for two error checks):
+  - 38 fail a default test on a base model, at least on the models the corpus record
+    predicts;
+  - 3 fail a default test on a built example only, and no comparison on a base model can show
+    them: the nominal label of a skill with several outcomes taken as the first listed one
+    (there the case list decides the outcome and the evaluation does not read the nominal
+    label; the derived twin of S3 will), and two ways of selecting a case that give the right
+    case on every valid model without the rule that exactly one context holds;
+  - 1 fails on a base model only in the opt-in run (first limit below);
+  - 3 change nothing and so cannot fail: each of two guards on "not executed" is covered by
+    the other (both removed: every default model fails, and that row is among the 38), and
+    a branch for probability zero cannot be reached because the IR refuses the values 0 and 1.
+
+*Limits and readings, stated plainly.*
+
+- A wrong reading of a negative atom on a hidden static predicate (its sign dropped) is shown
+  by one base model, `G5`, which is in the opt-in run and not in the default suite: the only
+  negative atom of that kind in the corpus is there. In the default run the injected error
+  stopped one built test by an exception, not by a comparison.
+- On a graph the builder made, the rule "the incoming edges are exactly what the local model
+  reads" holds by construction: the builder computes the edges from the local models. It is a
+  check on a graph changed afterwards. What does not follow from the construction is checked
+  separately: no cycle, a persistence edge for every state predicate in every skill, and the
+  slice of an observation node's parents.
+- Five short helpers have the same statements as the modules the graph is compared with (the
+  text of an atom, the two entries of a Bernoulli, two idioms that group effects and list
+  channels, one equality test). The reviewer judged that the evaluation is not a transcription
+  of `pomdp/reference.py`: it has per-predicate values, local models that give the "not
+  executed" behaviour, an exactly-one-context selection and an enumeration over node values.
+  The atom text has to be the same, because item 2 compares texts.
+- The evaluation checks that a grounding belongs to the graph by the domain name and the
+  problem name only. A candidate model keeps both names of its base, so the check cannot tell
+  them apart; the caller has to build the grounding from the same IR pair as the graph. This
+  is written into the briefs of S2 and S3 as a duty, and it is not enforced by the code.
+- Two inputs outside the model are not refused cleanly: a literal of an unknown predicate in
+  the state passed to the evaluation is dropped without an error, and an action that does not
+  fit its skill raises `ValueError` from the grounding and not `GraphError`.
+- The evaluation recomputes the order of the nodes on every call (67 to 89 microseconds a
+  step, the reviewer's measure; on the wedge model 320 steps take 29 ms against 1 ms for the
+  reference evaluator). It is a test oracle and a definition, not the path a planner runs on.
+- `same_structure` compares the nodes and not the tables: it does not see the vocabulary, the
+  initial state or the order of the declarations. Equality of two graphs is equality of their
+  canonical JSON, which holds all of it.
+- The graph does not hold the written order of the effects inside an outcome across predicates
+  and signs; the written document does.

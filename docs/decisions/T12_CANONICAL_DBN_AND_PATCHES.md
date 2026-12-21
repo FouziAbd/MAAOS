@@ -353,11 +353,13 @@ The equality of two graphs, the meaning, the digests of decision 2 and every gat
 meaning are stated on the graph alone. "Provenance" in the supervisor's list of what the graph
 exposes is answered by the annotated graph: the graph with its lineage.
 
-**Supported subset.** Every `DomainIR` that `shared/skill_ir.py` loads is mapped. Each field
+**Supported subset.** Every `DomainIR` that `shared/skill_ir.py` loads is mapped, or refused
+by name for one of the two reasons of Amendment 4. Each field
 of the IR is either mapped to the graph or listed by the builder as carried and not mapped;
 nothing is dropped without being listed. Carried and not mapped: `cost` and the problem's
 rewards and discount (the graph has no reward node), and the V1 text fields `observations`,
-`predicted_world_effects` and `dependencies`.
+`predicted_world_effects` and `dependencies` (Amendment 4 adds what the IR's canonical form
+does not hold).
 
 - Declared-domain skills: positive and negative preconditions, named outcomes with effects or
   plain effects, the outcome decision list, one observation decision list per channel,
@@ -1209,3 +1211,75 @@ a later change of the generator is a deviation to be recorded.
 The limits of the corpus (what the twelve do not hold, what holds only by the draw, and which
 evaluator errors which base model can show) are listed in the running record, phase T12,
 "The corpus and its limits".
+
+### Amendment 4 — the graph as built: two refusals by name, and what is carried (2026-12-21, with S1a)
+
+Found by the independent review of S1a. No gate threshold changes. The first point narrows a
+sentence of decision 4 and is listed for the owner's review.
+
+**Two constructs are refused by name.** Decision 4 said "Every `DomainIR` that
+`shared/skill_ir.py` loads is mapped". Two inputs that the IR loads have no place in the node
+table, and the first version of the builder dropped the first of them without a word:
+
+- *An effect on a predicate that is not a state predicate.* The IR refuses it in a declared
+  domain. In a registry domain the IR checks only the declaration, the arity and the types, so
+  a registry skill could write an observable static predicate. The node table has a `next`
+  node only for a state predicate. `build_graph` now raises `GraphError`, naming the skill and
+  the predicate. BoxPush V1 has no such effect, and no stored or generated model has one.
+- *A skill named `state` or `problem`.* These are the names of the two scopes that are not
+  skills. `build_graph` raises `GraphError`, naming the skill. No model has one.
+
+The sentence now reads: every `DomainIR` the IR loads is mapped, or refused by name for one of
+these two reasons. The alternative for the first (to give a registry domain a node for a
+written static predicate) was not built: nothing needs it, and a predicate that is declared
+static and written is a contradiction, which the IR refuses in a declared domain. The owner
+may decide otherwise.
+
+**What is carried and not mapped,** beyond decision 4's list (`cost`, the rewards and the
+discount, the three V1 text fields):
+
+- of a registry skill's signature, everything but its name: its call-facing parameters,
+  `in_symbolic_action_set`, `backend_mapping`, `backend_dispatch_key` and `description`. The
+  IR requires the registry's own signature object, so the name fixes them;
+- `PredicateDecl.description` and `Provenance.note`. The IR's canonical form does not hold
+  them (`shared/skill_ir.py`, the docstring of the domain digest), and the graph holds nothing
+  the canonical form does not hold: two IR pairs with equal canonical forms have equal graphs.
+  So "the stamps of the domain and of each skill" in decision 4 are, in the graph, the source
+  and the version of each stamp without its note. A registry domain's own provenance is not
+  in its canonical form either: it is carried, and the graph of a registry domain has none.
+
+The builder's two lists (`MAPPED`, `CARRIED`) now cover the fields of seven records: the
+three IR records, the two signatures, the predicate declaration and the provenance stamp.
+
+**The `outcome` node holds the declared outcome labels,** in written order, beside the
+nominal label and the cases. The node table named only the decision list and the nominal
+label; without the labels a declared outcome that no case names was not in the graph.
+
+**What the edge rule of `check_graph` proves.** The builder computes the edges from what each
+local model reads, so on a graph the builder made the rule "the incoming edges of a node are
+exactly what its local model reads" holds by construction. It is a check on a graph object
+changed after it was built (a removed edge, an added edge, a changed atom are refused). The
+rules that do not follow from the construction are: no cycle, the persistence edge of every
+state predicate in every skill, and the slice of an observation node's parents. `evaluate`
+takes every parent value through the edges, and the node-value function refuses a set of
+parents that differs from what the model reads; `selected_case` reads the sources of the
+node's own model. Two edges of the node table carry no
+dependence when the node has no case list: `command` into `outcome` and into `observation`.
+The table lists them for every such node, and they are kept.
+
+**The content digest** follows decision 4's three free orders (of the preconditions, of the
+atoms inside a case, of the effects inside one outcome) and ignores no other written order.
+The first version also ignored the order of the outcomes, of the goal literals and of the
+hidden prior entries; the code was changed, not the ADR. One sort stays, and it is not of a
+written order: a `visible` node lists the observable fluents by name, because a node has no
+order of declarations. The order of the declarations (types, constants, predicates, channels,
+parameters, skills) is in the graph's tables and in no node, so "same structure up to free
+order" does not see it; equality of two graphs (their canonical JSON) does. The digest of a
+node covers its id, its kind and its content, not the ids of its parents.
+
+**The evaluation and its grounding.** The evaluation takes the graph and a grounding
+(`pomdp.ground.Grounding`). It reads from the grounding the binding of an action, the static
+facts and the initial observable fluents, and everything else from the graph. It refuses a
+grounding whose domain name or problem name differs from the graph's. It does not check more:
+the caller builds the grounding from the same IR pair as the graph. This is a duty of every
+caller in S2 and S3, where a candidate model and its base carry the same two names.
