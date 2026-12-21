@@ -25,8 +25,11 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
                      against the true model, the selection among an injection's repairs, and
                      the written view (the DBN view's parent sets as edges) beside it (T11).
 - `pomdp.graph`      the canonical graph: nodes, edges and local models, a function of the IR
-                     pair alone, its written projections and its evaluation by nodes (T12;
-                     its record types `Edge`, `Node`, `Case`, ... are imported from the module,
+                     pair alone, its written projections, its evaluation by nodes, the
+                     activity of a case, the coverage of `depends_on` and the parents it lists
+                     for a target of the edge view (T12;
+                     its record types `Edge`, `Node`, `Case`, `Dependency`, `Coverage`, ... and
+                     the functions `dependencies` and `coverage` are imported from the module,
                      `pomdp.Edge` would be read as `pomdp.structure.Edge`).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
@@ -80,9 +83,13 @@ from pomdp.graph import (
     Graph,
     GraphError,
     build_graph,
+    case_activity,
+    case_status,
+    check_coverage,
     check_graph,
     evaluate,
     initial,
+    listed_parents,
     node_value,
     same_structure,
     selected_case,
@@ -143,7 +150,8 @@ __all__ = [
     "rule_problems", "stamp_for", "write_request",
     "CARRIED", "MAPPED", "NODE_KINDS", "Evaluation", "Graph", "GraphError", "build_graph",
     "check_graph", "evaluate", "initial", "node_value", "same_structure", "selected_case",
-    "written_edge_triples", "written_view",
+    "written_edge_triples", "written_view", "case_activity", "case_status", "check_coverage",
+    "listed_parents",
     "GroundAction", "Grounding",
     "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
     "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",

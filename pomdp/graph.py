@@ -35,6 +35,7 @@ from typing import (
     Any,
     Dict,
     FrozenSet,
+    Iterable,
     List,
     Mapping,
     Optional,
@@ -1302,6 +1303,381 @@ def initial(graph: Graph, grounding: Grounding) -> List[Tuple[State, Fraction]]:
     return out
 
 
+# ── S1b: activity of a case (decision 4) ─────────────────────────────────────────────────────
+#: The most distinct atoms of one node that `case_status` and `dependencies` enumerate.
+MAX_ATOMS = 16
+
+#: An atom with its sign dropped: a lifted predicate pattern or a `parameter = constant` test.
+Unsigned = Union[Predicate, ParameterEquals]
+
+
+def _unsigned(atom: Atom) -> Unsigned:
+    return atom if isinstance(atom, ParameterEquals) else atom.predicate
+
+
+def _key(atom: Unsigned) -> Tuple[str, ...]:
+    if isinstance(atom, ParameterEquals):
+        return ("=", atom.parameter, atom.constant)
+    return ("p", str(atom.name)) + tuple(atom.args)
+
+
+def _distinct(atoms: Sequence[Atom]) -> List[Unsigned]:
+    """The distinct unsigned atoms, in order of first occurrence."""
+    seen: Dict[Tuple[str, ...], Unsigned] = {}
+    for atom in atoms:
+        seen.setdefault(_key(_unsigned(atom)), _unsigned(atom))
+    return list(seen.values())
+
+
+class _Space:
+    """The assignments of truth values to a node's distinct unsigned atoms that the atoms
+    allow: each lifted pattern is a free truth value; a parameter equals at most one constant."""
+
+    def __init__(self, atoms: Sequence[Unsigned], where: str) -> None:
+        if len(atoms) > MAX_ATOMS:
+            raise GraphError(f"{where}: {len(atoms)} distinct atoms; the activity and the labels "
+                             f"enumerate at most {MAX_ATOMS}, and are not approximated")
+        self.atoms = list(atoms)
+        self.index = {_key(a): i for i, a in enumerate(self.atoms)}
+        self.by_parameter: Dict[str, List[int]] = {}
+        for i, a in enumerate(self.atoms):
+            if isinstance(a, ParameterEquals):
+                self.by_parameter.setdefault(a.parameter, []).append(i)
+
+    def allowed(self, values: Tuple[bool, ...]) -> bool:
+        return all(sum(values[i] for i in group) <= 1 for group in self.by_parameter.values())
+
+    def assignments(self) -> List[Tuple[bool, ...]]:
+        return [v for v in itertools.product((False, True), repeat=len(self.atoms))
+                if self.allowed(v)]
+
+    def holds(self, atom: Atom, values: Tuple[bool, ...]) -> bool:
+        value = values[self.index[_key(_unsigned(atom))]]
+        return value if isinstance(atom, ParameterEquals) else value == atom.positive
+
+    def all_hold(self, atoms: Sequence[Atom], values: Tuple[bool, ...]) -> bool:
+        return all(self.holds(a, values) for a in atoms)
+
+
+def _decision_list(graph: Graph, node_id_: str) -> Tuple[Case, ...]:
+    model = graph.node(node_id_).model
+    if not isinstance(model, (OutcomeModel, ObservationModel)) or not model.cases:
+        raise GraphError(f"node {node_id_} has no decision list")
+    return model.cases
+
+
+def _status(cases: Sequence[Case], space: _Space) -> Tuple[str, ...]:
+    values = space.assignments()
+    out = []
+    for case in cases:
+        if not any(space.all_hold(case.context.own, v) for v in values):
+            out.append("contradictory")
+        elif not any(space.all_hold(case.context.own, v)
+                     and not any(space.all_hold(w, v) for w in case.context.earlier)
+                     for v in values):
+            out.append("shadowed")
+        else:
+            out.append("possible")
+    return tuple(out)
+
+
+def case_status(graph: Graph, node_id_: str) -> Tuple[str, ...]:
+    """Per case of the node's decision list, in order: `contradictory` (its own atoms cannot
+    hold together), `shadowed` (they can, and its context cannot: the earlier cases cover it,
+    one alone or several together) or `possible`. Over the node's own atoms only, by
+    enumerating every assignment they allow; no instance."""
+    cases = _decision_list(graph, node_id_)
+    space = _Space(_distinct([a for c in cases for a in c.atoms]), node_id_)
+    return _status(cases, space)
+
+
+def case_activity(graph: Graph, grounding: Grounding, node_id_: str,
+                  states: Iterable[State]) -> Tuple[str, ...]:
+    """Per case: `contradictory`, `shadowed`, `unreached` or `active` on the instance. A case of
+    an `outcome` node is active when an executed step from a state of `states` by a ground
+    action of the skill selects it; a case of an `observation` node when it is selected on a
+    next state such a step gives with positive probability. The selection is the graph's own
+    (`evaluate`, `selected_case`). `states` is read once (an iterator is materialized)."""
+    states = tuple(states)
+    _declared(graph, grounding)
+    status = case_status(graph, node_id_)
+    node = graph.node(node_id_)
+    selected: set = set()
+    for action in grounding.actions:
+        if action.skill != node.scope:
+            continue
+        for state in states:
+            found = evaluate(graph, grounding, state, action)
+            if not found.executed:
+                continue
+            if node.kind == "outcome":
+                selected.add(found.outcome_case)
+            else:
+                for post in {post for (post, _) in found.joint}:
+                    selected.add(selected_case(graph, grounding, node_id_, action, post))
+    return tuple(s if s != "possible" else ("active" if i in selected else "unreached")
+                 for i, s in enumerate(status))
+
+
+# ── S1b: the dependency labels (decision 6) ──────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Dependency:
+    """One written atom of a node, its sign dropped, with its labels (decision 6). `inactive`
+    gives a reason or is None: three reasons from the local model alone, and then `effective`
+    is false (`contradictory`, `shadowed`, `redundant`); one from an instance and a set of
+    states, given only when `dependencies` is given a grounding and states (`unreached`:
+    effective in the model, and no case that tests it is selected from the states given)."""
+    node: str
+    atom: Unsigned
+    written: bool
+    effective: bool
+    inactive: Optional[str]  # None, "contradictory", "shadowed", "redundant" or "unreached"
+    declared: str                    # "not_declared", "covered", "not_covered", "not_applicable"
+
+
+def covers(pattern: Predicate, atom: Predicate) -> bool:
+    """A declared pattern covers a written atom: equal names and, position by position, the
+    pattern's argument is the wildcard or equals the atom's (a wildcard in the atom is covered
+    only by a wildcard). The sign is not part of either."""
+    return (str(pattern.name) == str(atom.name) and len(pattern.args) == len(atom.args)
+            and all(p == WILDCARD or p == a for p, a in zip(pattern.args, atom.args)))
+
+
+def _skill_entry(graph: Graph, name: str) -> SkillEntry:
+    for skill in graph.skills:
+        if skill.name == name:
+            return skill
+    raise GraphError(f"no skill {name!r}")
+
+
+def _declared_label(graph: Graph, skill: str, atom: Unsigned) -> str:
+    if isinstance(atom, ParameterEquals):
+        return "not_applicable"
+    declared = _skill_entry(graph, skill).depends_on
+    if declared is None:
+        return "not_declared"
+    return "covered" if any(covers(p, atom) for p in declared) else "not_covered"
+
+
+def _same(a: Distribution, b: Distribution) -> bool:
+    """The same distribution: the same form, labels and parameter name (or constant)."""
+    return a == b
+
+
+def dependencies(graph: Graph, node_id_: str, grounding: Optional[Grounding] = None,
+                 states: Optional[Iterable[State]] = None) -> Tuple[Dependency, ...]:
+    """The written atoms of an `applicable`, `outcome` or `observation` node, sign dropped, in
+    order of first occurrence, each with its labels. Without a grounding and states, read from
+    the local model alone: `effective`, and when it is false the model's reason. With both, for
+    a decision list only, the activity of its cases is computed here by `case_activity` on
+    that instance and those states: an atom the model leaves active (`inactive` None) and
+    that no `active` case tests (every case testing it is `unreached`, `contradictory` or
+    `shadowed`, at least one `unreached`) gets `inactive="unreached"`; `effective` stays
+    true. One of the two without the other is refused, and so are both for a node without a
+    decision list (`applicable` included)."""
+    node = graph.node(node_id_)
+    m = node.model
+    testers: Dict[int, List[int]] = {}
+    activity: Optional[Tuple[str, ...]] = None
+    if (grounding is None) != (states is None):
+        raise GraphError(f"node {node_id_}: a grounding and states are given together or not "
+                         f"at all")
+    if grounding is not None and states is not None:
+        if not isinstance(m, (OutcomeModel, ObservationModel)) or not m.cases:
+            raise GraphError(f"node {node_id_}: an activity is computed only for a decision "
+                             f"list")
+        activity = case_activity(graph, grounding, node_id_, states)
+    if isinstance(m, ApplicableModel):
+        atoms: List[Atom] = list(m.literals)
+        space = _Space(_distinct(atoms), node_id_)
+        values = space.assignments()
+
+        def result(v: Tuple[bool, ...]) -> Any:
+            return space.all_hold(atoms, v)
+        # The conjunction is one case: unsatisfiable means every atom is contradictory.
+        tested = {i: ["possible" if any(result(v) for v in values) else "contradictory"]
+                  for i in range(len(space.atoms))}
+    elif isinstance(m, (OutcomeModel, ObservationModel)):
+        cases = m.cases
+        atoms = [a for c in cases for a in c.atoms]
+        space = _Space(_distinct(atoms), node_id_)
+        values = space.assignments()
+        status = _status(cases, space)
+
+        def result(v: Tuple[bool, ...]) -> Any:
+            for case in cases:
+                if space.all_hold(case.atoms, v):
+                    return case.distribution
+            raise GraphError(f"{node_id_}: no case holds")
+        testers = {i: [k for k, c in enumerate(cases)
+                       if any(_key(_unsigned(a)) == _key(atom) for a in c.atoms)]
+                   for i, atom in enumerate(space.atoms)}
+        tested = {i: [status[k] for k in ks] for i, ks in testers.items()}
+    else:
+        raise GraphError(f"node {node_id_}: dependencies are labelled on applicable, outcome "
+                         f"and observation nodes")
+    if not space.atoms:
+        return ()
+    results = {v: result(v) for v in values}
+    out = []
+    for i, atom in enumerate(space.atoms):
+        effective = False
+        for v in values:
+            if v[i]:
+                continue
+            w = v[:i] + (True,) + v[i + 1:]
+            if w in results and not _same_result(results[v], results[w]):
+                effective = True
+                break
+        inactive: Optional[str] = None
+        if not effective:
+            kinds = tested[i]
+            if all(k == "contradictory" for k in kinds):
+                inactive = "contradictory"
+            elif all(k in ("contradictory", "shadowed") for k in kinds):
+                inactive = "shadowed"
+            else:
+                inactive = "redundant"
+        elif activity is not None:
+            # The activity is this node's own, computed above: an effective atom is tested by
+            # a case its status calls possible, whose activity is `active` or `unreached`;
+            # with no `active` tester, one is `unreached`.
+            on_instance = [activity[k] for k in testers[i]]
+            if "active" not in on_instance:
+                inactive = "unreached"
+        out.append(Dependency(node_id_, atom, True, effective, inactive,
+                              _declared_label(graph, node.scope, atom)))
+    return tuple(out)
+
+
+def _same_result(a: Any, b: Any) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a == b
+    return _same(a, b)
+
+
+# ── S1b: the coverage of declared dependencies (decision 6) ──────────────────────────────────
+@dataclass(frozen=True)
+class Coverage:
+    """A skill's declared dependencies against its written atoms on a predicate."""
+    skill: str
+    declared: Optional[Tuple[Predicate, ...]]
+    uncovered: Tuple[Predicate, ...]
+    unused: Tuple[Predicate, ...]
+
+
+def _written_literal_atoms(graph: Graph, skill: str) -> List[Predicate]:
+    """The written atoms on a predicate (sign dropped; a `parameter = constant` test is not one)
+    of the skill's `applicable`, `outcome` and `observation` nodes, in order of first
+    occurrence. Decision 6's "state atom": an atom on an observable static predicate is one."""
+    ids = [node_id(skill, "applicable"), node_id(skill, "outcome")]
+    ids += [node_id(skill, "observation", ch.name) for ch in graph.channels]
+    atoms: List[Atom] = []
+    for id_ in ids:
+        if id_ not in graph._by_id:
+            continue
+        m = graph.node(id_).model
+        if isinstance(m, ApplicableModel):
+            atoms += list(m.literals)
+        elif isinstance(m, (OutcomeModel, ObservationModel)):
+            atoms += [a for c in m.cases for a in c.atoms]
+    return [a for a in _distinct(atoms) if isinstance(a, Predicate)]
+
+
+def coverage(graph: Graph) -> Tuple[Coverage, ...]:
+    """Per skill: what it declares (`None`, `()` or the patterns), the written atoms on a
+    predicate (observable statics included) no declared pattern covers (empty when not
+    declared), the declared patterns that cover no such written atom."""
+    out = []
+    for skill in graph.skills:
+        written = _written_literal_atoms(graph, skill.name)
+        declared = skill.depends_on
+        if declared is None:
+            out.append(Coverage(skill.name, None, (), ()))
+            continue
+        uncovered = tuple(a for a in written if not any(covers(p, a) for p in declared))
+        unused = tuple(p for p in declared if not any(covers(p, a) for a in written))
+        out.append(Coverage(skill.name, declared, uncovered, unused))
+    return tuple(out)
+
+
+def check_coverage(graph: Graph) -> None:
+    """Raise `GraphError` naming the skill and the atoms when a skill that declares its
+    dependencies writes an atom on a predicate (observable statics included) no declared
+    pattern covers. A skill that does not
+    declare is never refused; an unused pattern is reported by `coverage`, not refused."""
+    for c in coverage(graph):
+        if c.uncovered:
+            atoms = ", ".join(f"{a.name}({','.join(a.args)})" for a in c.uncovered)
+            raise GraphError(f"skill {c.skill} declares its dependencies and does not cover "
+                             f"{atoms}")
+
+
+# ── S1b: the parents the graph lists for a target (decision 6) ───────────────────────────────
+#: The target names of the edge view (`pomdp.structure`), restated here.
+APPLICABLE = "applicable"
+CHANGE = "change:"
+OBSERVATION = "obs:"
+
+
+def _ground_atoms(graph: Graph, grounding: Grounding, id_: str,
+                  binding: Mapping[str, str]) -> set:
+    """The groundings, under `binding`, of the lifted atoms on the edges into node `id_`."""
+    out: set = set()
+    for e in graph.parents(id_):
+        for atom in e.atoms:
+            if isinstance(atom, LiftedLiteral):
+                pattern = _resolve(tuple(atom.predicate.args), binding)
+                out.update(grounding.all_groundings(str(atom.predicate.name), pattern))
+    return out
+
+
+def _parse_literal(text: str) -> GroundLiteral:
+    if not text.endswith(")") or "(" not in text:
+        raise GraphError(f"not a ground literal: {text!r}")
+    name, _, rest = text[:-1].partition("(")
+    return (name, tuple(a for a in rest.split(",") if a))
+
+
+def _state_literal(graph: Graph, grounding: Grounding, text: str) -> GroundLiteral:
+    """The ground literal `text` names; refused unless it is a ground literal of a state
+    predicate of the instance."""
+    literal = _parse_literal(text)
+    name, args = literal
+    if not any(p.name == name and p.is_state for p in graph.predicates):
+        raise GraphError(f"change:{text}: {name} is not a state predicate of the graph")
+    arity = len(graph.predicate(name).param_types)
+    if len(args) != arity or literal not in grounding.all_groundings(name, (WILDCARD,) * arity):
+        raise GraphError(f"change:{text}: not a ground literal of {name} on the instance")
+    return literal
+
+
+def listed_parents(graph: Graph, grounding: Grounding, action: GroundAction,
+                   target: str) -> FrozenSet[GroundLiteral]:
+    """The ground literals the graph lists as parents of `target` for `action`, from the atoms
+    on the edges into the skill's nodes: `applicable`, the precondition patterns of both signs;
+    `change:<literal>`, those, the atoms of the `outcome` node and the literal itself;
+    `obs:<channel>`, the atoms of that channel's `observation` node (a `parameter = constant`
+    test is not listed; observable statics are). A wildcard grounds
+    to every literal it matches over the typed objects. The goal is not listed."""
+    _declared(graph, grounding)
+    skill = action.skill
+    _, binding_pairs = _command(graph, grounding, action)
+    binding = dict(binding_pairs)
+    if target == APPLICABLE:
+        return frozenset(_ground_atoms(graph, grounding, node_id(skill, "applicable"), binding))
+    if target.startswith(CHANGE):
+        out = _ground_atoms(graph, grounding, node_id(skill, "applicable"), binding)
+        out |= _ground_atoms(graph, grounding, node_id(skill, "outcome"), binding)
+        out.add(_state_literal(graph, grounding, target[len(CHANGE):]))
+        return frozenset(out)
+    if target.startswith(OBSERVATION):
+        id_ = node_id(skill, "observation", target[len(OBSERVATION):])
+        graph.node(id_)
+        return frozenset(_ground_atoms(graph, grounding, id_, binding))
+    raise GraphError(f"unknown target {target!r}")
+
+
 __all__ = [
     "CARRIED", "Case", "Context", "Edge", "Evaluation", "Graph", "GraphError", "MAPPED",
     "NODE_KINDS", "Node", "RESERVED_SCOPES", "WrittenSkill", "build_graph", "case_digest", "check_graph",
@@ -1312,4 +1688,8 @@ __all__ = [
     "GoalModel", "LabelEffects", "NextModel", "ObservationModel", "OutcomeModel",
     "ParameterEntry", "PredicateEntry", "PriorModel", "ProblemEntry", "SkillEntry",
     "StampEntry", "StaticModel", "VisibleModel",
+    # S1b
+    "APPLICABLE", "CHANGE", "Coverage", "Dependency", "MAX_ATOMS", "OBSERVATION",
+    "case_activity", "case_status", "check_coverage", "coverage", "covers", "dependencies",
+    "listed_parents",
 ]

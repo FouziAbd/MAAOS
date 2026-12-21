@@ -15,6 +15,8 @@ Standard library and the repository only. Not a test file. One generator and one
                                      from the working tree, not the git index (see its docstring)
     stored_models()                  each of those documents loaded by `accept` (a helper of the T12
                                      tests; one load per document, kept for the process)
+    edge_kinds(domain, problem, states)  the edges of `pomdp.structure.edge_set` classified as
+                                     written, implicit or confounded (ADR T12 decision 6's report)
 
 The twelve generated documents are frozen: their sha256 are pinned in
 `tests/test_t12_corpus.py`. A later change of the generator is a recorded deviation.
@@ -667,3 +669,51 @@ def stored_models() -> List[Tuple[str, DomainIR, ProblemIR]]:
     """`stored_documents()`, each loaded by `accept` with `STORED_STAMP`, in the same order. The
     IR records are frozen, so the list is shared and the loads are made once per process."""
     return list(_stored_models())
+
+
+def edge_kinds(domain: DomainIR, problem: ProblemIR,
+               states: List[Any]) -> Dict[str, List[Tuple[str, str, str]]]:
+    """The edges of `pomdp.structure.edge_set` over `states` and every ground action, by kind
+    (ADR T12, decision 6; a report, not a threshold): `written`, a grounding of a written atom
+    of the target (the precondition patterns for `applicable`; those and the outcome cases'
+    atoms for `change:<literal>`; the channel's case atoms for `obs:<channel>`); `implicit`, the
+    changed literal itself; `confounded`, neither. Read from the IR, not from `pomdp.graph`."""
+    from pomdp.ground import Grounding, literal_text, resolve
+    from pomdp.structure import APPLICABLE, CHANGE, OBSERVATION, edge_set
+    from shared.skill_ir import LiftedLiteral
+
+    valued = stand_in_domain(domain)
+    g = Grounding(valued, problem)
+    actions = {a.name: a for a in g.actions}
+    edges = edge_set(valued, problem, states, sorted(actions))
+
+    def grounded(pattern: Any, binding: Dict[str, str]) -> set:
+        return {literal_text(lit) for lit in g.all_groundings(str(pattern.name),
+                                                              resolve(pattern, binding))}
+
+    def written(name: str, target: str) -> set:
+        action = actions[name]
+        skill, binding = g.skill_of(action), g.binding(action)
+        pre = set().union(*(grounded(p, binding) for p in tuple(skill.preconditions)
+                            + tuple(skill.negative_preconditions)))
+        if target == APPLICABLE:
+            return pre
+        if target.startswith(CHANGE):
+            return pre.union(*(grounded(a.predicate, binding) for c in skill.outcome_cases
+                               for a in c.when if isinstance(a, LiftedLiteral)))
+        channel = target[len(OBSERVATION):]
+        return set().union(*(grounded(a.predicate, binding) for co in skill.observation_cases
+                             if co.channel == channel for c in co.cases for a in c.when
+                             if isinstance(a, LiftedLiteral)))
+
+    out: Dict[str, List[Tuple[str, str, str]]] = {"written": [], "implicit": [],
+                                                  "confounded": []}
+    for edge in sorted(edges):
+        name, target, parent = edge
+        if parent in written(name, target):
+            out["written"].append(edge)
+        elif target == CHANGE + parent:
+            out["implicit"].append(edge)
+        else:
+            out["confounded"].append(edge)
+    return out
