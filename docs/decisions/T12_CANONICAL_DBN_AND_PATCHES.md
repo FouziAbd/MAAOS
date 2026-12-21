@@ -382,20 +382,20 @@ or `problem`), a kind and a qualifier:
 
 | Kind | One per | Parents (edges into the node) | Local model |
 |---|---|---|---|
-| `current` | fluent predicate of the domain (scope `state`) | none; at the first step, the `prior` nodes of its hidden literals | the value in the state |
-| `static` | static predicate (scope `state`) | none | the constant read from `init` |
+| `current` | state predicate of the domain: a fluent, or a hidden static (scope `state`) | none; at the first step, the `prior` nodes of its hidden literals | the value in the state |
+| `static` | observable static predicate (scope `state`) | none | the constant read from `init` |
 | `goal` | problem | the `current` nodes of the goal's predicates | the goal's conjunction |
 | `prior` | hidden literal of the problem | none | its Bernoulli or constant |
 | `command` | skill | none | the skill's bound parameters |
 | `applicable` | skill | `command`; the `current` and `static` nodes of the precondition predicates | a conjunction of signed literals |
 | `executed` | skill | `applicable`, `goal` | applicable and not in a goal state: the step rule |
 | `outcome` | skill | `command`, `executed`; the `current` and `static` nodes of the predicates its case atoms read | the outcome decision list; the constant nominal label for a skill with one outcome or none |
-| `next` | skill and fluent predicate of the domain | always the predicate's `current` node, the **persistence edge**; and `outcome`, `executed` and `command` when an outcome of the skill writes the predicate | the identity for a predicate the skill never writes. Otherwise, per outcome label, the delete patterns and then the add patterns; a literal no pattern matches keeps its current value, and every literal keeps it when not executed |
+| `next` | skill and state predicate of the domain | always the predicate's `current` node, the **persistence edge**; and `outcome`, `executed` and `command` when an outcome of the skill writes the predicate | the identity for a predicate the skill never writes. Otherwise, per outcome label, the delete patterns and then the add patterns; a literal no pattern matches keeps its current value, and every literal keeps it when not executed |
 | `observation` | skill and declared channel | `command`, `executed`; the `next` nodes (and `static` nodes) of the predicates its case atoms read | the channel's decision list on next-slice values; the default symbol when the skill lists no case for the channel, and when not executed |
 | `visible` | skill | the `next` nodes of the observable fluent predicates | a copy: the observation carries the observable part of the post-state |
 
 So the connections are explicit: current to `applicable` and `outcome`; current to next, by
-the persistence edge, for every fluent predicate whether the skill writes it or not; `outcome`
+the persistence edge, for every state predicate whether the skill writes it or not; `outcome`
 to next; next to `observation` and `visible`. The meaning of a step is computed by evaluating
 each node from the values of its parents along these edges. The evaluator reads the state
 only through the `current` and `static` nodes and holds no frame rule of its own: an unchanged
@@ -403,8 +403,8 @@ variable is unchanged because its `next` node says so.
 
 One `next` node per predicate, not per effect pattern: two patterns on one predicate can match
 the same ground literal (the move pattern, a wildcard delete and an add), and their order is
-one local model. In the ground two-slice graph of an instance every ground fluent literal has
-a current and a next variable joined by its persistence edge.
+one local model. In the ground two-slice graph of an instance every ground literal of a state
+predicate has a current and a next variable joined by its persistence edge.
 
 **Local conditional model of a decision list.** The ordered cases as written. Each case has
 its position in the list, its written atoms, its distribution (labels and a parameter name
@@ -926,7 +926,7 @@ grounding.
 | # | Item | Data | Threshold |
 |---|---|---|---|
 | 1 | Mapping: every model is mapped; each IR field is mapped or listed as carried and not mapped; for a registry domain the lifted fragment only | fixtures, generated | all |
-| 2 | The graph exposes nodes, edges (parent sets and children) and local models, with the provenance the IR carries. Every fluent predicate has a `current` node and, in each skill's fragment, a `next` node joined to it by a persistence edge; every state parent of an `observation` node is a `next` or `static` node. The graph reproduces `dbn_view` and `written_edges` exactly. The graph of a model is the same whatever patch log the model has | fixtures, generated; every stored model that loads through `accept` | equality |
+| 2 | The graph exposes nodes, edges (parent sets and children) and local models, with the provenance the IR carries. Every state predicate has a `current` node and, in each skill's fragment, a `next` node joined to it by a persistence edge; every state parent of an `observation` node is a `next` or `static` node. The graph reproduces `dbn_view` and `written_edges` exactly. The graph of a model is the same whatever patch log the model has | fixtures, generated; every stored model that loads through `accept` | equality |
 | 3 | First match: the case the graph selects by context is the case the reference evaluator selects, on every reachable state and ground action | fixtures, generated | all |
 | 4 | Activity: contradictory, shadowed (by one earlier case and by several together) and unreached cases are found; their written dependencies stay in the written view and carry the inactive label with its reason | built | all |
 | 5 | Meaning: the joint distribution of next state and observation, computed by evaluating each node of the graph from the values of its parents only, equals the reference evaluator's exactly, on every reachable state and ground action; and the compiled tables of the same model equal it, compared as the existing T4 test compares tables with the reference evaluator | fixtures, generated | all |
@@ -1038,7 +1038,7 @@ tighten the proposal; no threshold was loosened.
 | Clarification | Where it is resolved | What changed in the text |
 |---|---|---|
 | The semantic graph, derived from the IR alone, is kept apart from identity and provenance rebuilt from the patch log | Decision 4, "Two layers"; decision 5; gate items 2, 6 and 10 | The graph holds positions and content digests only. Case ids and histories are the lineage, a function of the origin document and the log. Item 2 now requires the graph to be the same whatever the log |
-| The graph shows the connections between current-state variables, next-state variables, outcome nodes and observation nodes, with the persistence of unchanged variables | Decision 4, "Nodes and edges"; gate items 2 and 5 | `current` and `static` nodes; a `next` node for every fluent predicate in every skill's fragment, with a persistence edge; observation parents are `next` nodes. Item 5 now requires the meaning to be computed from parents' values only |
+| The graph shows the connections between current-state variables, next-state variables, outcome nodes and observation nodes, with the persistence of unchanged variables | Decision 4, "Nodes and edges"; gate items 2 and 5 | `current` and `static` nodes; a `next` node for every state predicate in every skill's fragment, with a persistence edge; observation parents are `next` nodes. Item 5 now requires the meaning to be computed from parents' values only |
 | The meaning of a dependency declaration; the new validation path keeps the existing schema and interface checks | Decision 6, "Declaring dependencies"; decision 7, "Validation and atomicity"; gate item 8 | What `depends_on` declares and does not, the cover rule, where form and coverage are checked. The validator runs the existing `check_document` with the interface, whole and unchanged, on a copy without the new key. Item 8 now requires agreement with T10's validation |
 | The finite generated test space, the seeds and the budgets, with bounded default tests and larger opt-in checks | Decision 11, "The generated test space" | The twelve generated models and their bounds, the candidate rule, the seeds, the default and opt-in counts, the 150-second ceiling and what happens if it is exceeded |
 | For an inverse: restoring the meaning, the bytes and the logical identities is not restoring the history. A committed inverse is a new event and does not erase the earlier one | Decision 5, "What an inverse restores"; decision 8; gate items 7 and 10 | The table of four things restored or not, for a rollback and for a committed inverse. Item 7 now requires the log to be two entries longer and the head to differ |
@@ -1094,3 +1094,37 @@ design read was made of the rewritten text on 2026-12-21. The changes made after
 read were checked by the main session only. The findings of all four and what was changed are
 in the running record's entry for this step
 (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Step 0 of the model-learning programme").
+
+The changes made on acceptance (2026-12-21: the five clarifications, the generated test space,
+the section "Acceptance") were written by the main session and have had no independent read.
+Each subtask's independent review reads the part of this text it implements.
+
+## Amendments after acceptance
+
+### Amendment 1 — "state predicate" in the node table; what a domain alone gives (2026-12-21, before S1; wording)
+
+The node table of decision 4, its two paragraphs on persistence, gate item 2 and the second row
+of the acceptance table said "fluent predicate" where the code's notion is wider. A state is
+the set of true literals of every state predicate, and a state predicate is a fluent or a
+hidden static (`pomdp.ground.Grounding.is_state_predicate`). A hidden static predicate is in
+the state, has a prior and never changes, so it has a `current` node and a `next` node joined
+by the persistence edge like a fluent. An observable static predicate is not in the state and
+has a `static` node. The text now says "state predicate" in those places, and the copy of the
+gate table in the running record follows. No threshold changes; item 2 asks for nodes for more
+predicates than the earlier wording did. The correction was made before any code of S1.
+
+The same amendment states what the text left to be read from the code, so that the builder
+invents nothing:
+
+- *A registry (V1) domain.* Its predicates are declared with the same two flags as a declared
+  domain's (BoxPush V1 declares seven: four fluents and three observable statics), so the node
+  table applies to it as written. It has no problem, no channel and no named parameter: its
+  graph has no `problem` scope, no `goal`, `prior`, `observation` or `visible` node, and the
+  only parent of an `executed` node is `applicable`.
+- *The domain alone.* The lifted fragments of the skills and the `state` scope are a function
+  of the `DomainIR`; the `problem` scope and the `goal` edge into `executed` need the
+  `ProblemIR`. A graph built from a domain alone is the same graph without them. The two
+  written views are projections of the domain part.
+- *Parameters.* The named parameters with their priors and values are part of the IR and are
+  carried by the graph as a table, not as nodes: a case's distribution names its parameter, and
+  the evaluation reads the value from the table.

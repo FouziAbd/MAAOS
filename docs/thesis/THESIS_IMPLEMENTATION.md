@@ -316,7 +316,7 @@ The gate has no learning result: T12 runs no statistics and no LLM.
 | # | Item | Data | Threshold |
 |---|---|---|---|
 | 1 | Mapping: every model is mapped; each IR field is mapped or listed as carried and not mapped; for a registry domain the lifted fragment only | fixtures, generated | all |
-| 2 | The graph exposes nodes, edges (parent sets and children) and local models, with the provenance the IR carries. Every fluent predicate has a `current` node and, in each skill's fragment, a `next` node joined to it by a persistence edge; every state parent of an `observation` node is a `next` or `static` node. The graph reproduces `dbn_view` and `written_edges` exactly. The graph of a model is the same whatever patch log the model has | fixtures, generated; every stored model that loads through `accept` | equality |
+| 2 | The graph exposes nodes, edges (parent sets and children) and local models, with the provenance the IR carries. Every state predicate has a `current` node and, in each skill's fragment, a `next` node joined to it by a persistence edge; every state parent of an `observation` node is a `next` or `static` node. The graph reproduces `dbn_view` and `written_edges` exactly. The graph of a model is the same whatever patch log the model has | fixtures, generated; every stored model that loads through `accept` | equality |
 | 3 | First match: the case the graph selects by context is the case the reference evaluator selects, on every reachable state and ground action | fixtures, generated | all |
 | 4 | Activity: contradictory, shadowed (by one earlier case and by several together) and unreached cases are found; their written dependencies stay in the written view and carry the inactive label with its reason | built | all |
 | 5 | Meaning: the joint distribution of next state and observation, computed by evaluating each node of the graph from the values of its parents only, equals the reference evaluator's exactly, on every reachable state and ground action; and the compiled tables of the same model equal it, compared as the existing T4 test compares tables with the reference evaluator | fixtures, generated | all |
@@ -3764,3 +3764,25 @@ the field `depends_on` in `shared/skill_ir.py`. The six questions for the superv
 the owner sends. The points left open by T11 (above) are unchanged.
 
 **Next:** ADR T12 was accepted on 2026-12-21 (section "Owner decisions (2026-12-21, acceptance of ADR T12)"); T12 is implemented on branch `thesis/t12-canonical-dbn`.
+
+## Phase T12 — in progress (branch `thesis/t12-canonical-dbn`)
+
+Canonical DBN, typed graph patches and the model bundle (ADR
+`docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`, accepted 2026-12-21; gate G-C). This section
+is the log of the subtasks while the phase runs; the dated summary replaces its heading when
+the phase ends.
+
+**Amendments of the ADR after acceptance.**
+
+- Amendment 1 (2026-12-21, before any code of S1; wording). The node table, gate item 2 and the
+  acceptance table said "fluent predicate" where the code's notion is "state predicate": a
+  fluent or a hidden static (`pomdp.ground.Grounding.is_state_predicate`). The copy of the gate
+  table above follows. No threshold changes; item 2 asks for nodes for more predicates. The
+  same amendment states three things the text left to the code: a registry domain declares its
+  predicates with the same flags and has no problem scope; a graph built from a domain alone is
+  the graph without the problem scope; the named parameters are carried as a table.
+
+**Subtasks.**
+
+| Subtask | Content | State |
+|---|---|---|
