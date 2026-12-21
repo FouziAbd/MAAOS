@@ -13,6 +13,8 @@ Standard library and the repository only. Not a test file. One generator and one
     stored_documents()               every model object that `accept` loads in the JSON files under
                                      the results of T9 to T11, the spikes and the artifacts, read
                                      from the working tree, not the git index (see its docstring)
+    stored_models()                  each of those documents loaded by `accept` (a helper of the T12
+                                     tests; one load per document, kept for the process)
 
 The twelve generated documents are frozen: their sha256 are pinned in
 `tests/test_t12_corpus.py`. A later change of the generator is a recorded deviation.
@@ -650,3 +652,18 @@ def stored_documents() -> List[Tuple[str, Dict[str, Any]]]:
     machine. Not included: models held in Python sources, and models that would be rebuilt by
     applying stored patches. Read-only; fresh copies."""
     return [(name, json.loads(key)) for name, key, _ in _stored()]
+
+
+#: The stamp the stored models are loaded with; `accept` stamps every document it loads.
+STORED_STAMP = Stamp(ModelVersion(0, "t12-stored"), "a stored model loaded for the T12 tests")
+
+
+@lru_cache(maxsize=1)
+def _stored_models() -> Tuple[Tuple[str, DomainIR, ProblemIR], ...]:
+    return tuple((name, *accept(document, STORED_STAMP)) for name, document in stored_documents())
+
+
+def stored_models() -> List[Tuple[str, DomainIR, ProblemIR]]:
+    """`stored_documents()`, each loaded by `accept` with `STORED_STAMP`, in the same order. The
+    IR records are frozen, so the list is shared and the loads are made once per process."""
+    return list(_stored_models())

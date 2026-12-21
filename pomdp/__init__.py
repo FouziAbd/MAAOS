@@ -24,6 +24,10 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.structure`  the structure view: the edge set of a model from its meaning, its scores
                      against the true model, the selection among an injection's repairs, and
                      the written view (the DBN view's parent sets as edges) beside it (T11).
+- `pomdp.graph`      the canonical graph: nodes, edges and local models, a function of the IR
+                     pair alone, its written projections and its evaluation by nodes (T12;
+                     its record types `Edge`, `Node`, `Case`, ... are imported from the module,
+                     `pomdp.Edge` would be read as `pomdp.structure.Edge`).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
@@ -67,6 +71,23 @@ from pomdp.generation import (
     rule_problems,
     stamp_for,
     write_request,
+)
+from pomdp.graph import (
+    CARRIED,
+    MAPPED,
+    NODE_KINDS,
+    Evaluation,
+    Graph,
+    GraphError,
+    build_graph,
+    check_graph,
+    evaluate,
+    initial,
+    node_value,
+    same_structure,
+    selected_case,
+    written_edge_triples,
+    written_view,
 )
 from pomdp.ground import GroundAction, Grounding
 from pomdp.repair import (
@@ -120,6 +141,9 @@ __all__ = [
     "check_answer", "check_document", "extract", "feedback_text", "generate",
     "generation_problems", "interface_of", "interface_problems", "messages_of", "model_slug",
     "rule_problems", "stamp_for", "write_request",
+    "CARRIED", "MAPPED", "NODE_KINDS", "Evaluation", "Graph", "GraphError", "build_graph",
+    "check_graph", "evaluate", "initial", "node_value", "same_structure", "selected_case",
+    "written_edge_triples", "written_view",
     "GroundAction", "Grounding",
     "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
     "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",
