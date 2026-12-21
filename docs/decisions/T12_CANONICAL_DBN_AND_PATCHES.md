@@ -340,7 +340,8 @@ only module that may import both `pomdp` and `kit`. T12 writes no adapter.
 - The **canonical graph** is the semantic object, the `canonical_dbn` of the supervisor's
   text. It is a pure function of the IR pair and of nothing else. It holds the variables, the
   edges, the local conditional models and, for each case, its position, its written atoms, its
-  distribution, its context, its activity and its content digest. The only provenance in it is
+  distribution, its context, its activity and its content digest (as built, the activity is
+  computed from the graph and not stored in it: Amendment 5). The only provenance in it is
   what the IR itself carries: the stamps of the domain and of each skill. Two models with equal
   IR pairs have equal graphs, whatever their histories. No function of the graph reads a patch
   log.
@@ -554,7 +555,8 @@ the dependency.
   another selected distribution, compared by its form and parameter name).
 - **Inactive.** Written and not effective, with a reason: every case that tests it is
   `contradictory`; every case that tests it is `shadowed`; or the test is `redundant` (both
-  sides lead to the same distribution).
+  sides lead to the same distribution). (Amendment 5 adds a fourth reason, `unreached`, given
+  on an instance and a set of states; a dependency with that reason is still effective.)
 
 A written dependency stays in the written view whatever the activity of its case. Inactivity is
 a label on it. It never removes it.
@@ -601,7 +603,8 @@ constants and the wildcard, as in the supervisor's example (`robot_position`,
 
 - **What it declares.** The state variables the skill's local models read: every state atom
   written in its preconditions, of either sign, in its outcome cases and in its observation
-  cases. It is one list for the whole skill, as the supervisor's field is. The slice is not
+  cases (a state atom is an atom on a predicate, an observable static predicate included:
+  Amendment 5). It is one list for the whole skill, as the supervisor's field is. The slice is not
   declared: a precondition or outcome atom reads the current slice, an observation atom the
   next slice, and a pattern covers the predicate at whichever slice the model reads it.
 - **What it does not declare.** The effects (what the skill can change), the persistence edge
@@ -1283,3 +1286,98 @@ facts and the initial observable fluents, and everything else from the graph. It
 grounding whose domain name or problem name differs from the graph's. It does not check more:
 the caller builds the grounding from the same IR pair as the graph. This is a duty of every
 caller in S2 and S3, where a candidate model and its base carry the same two names.
+
+### Amendment 5 — a fourth reason for an inactive dependency, "state atom" in decision 6, and activity computed on demand (2026-12-21, with S1b)
+
+Three points, all found while S1b was built and reviewed. No gate row and no threshold is
+changed. The first two are decisions the ADR's text left open or stated two ways; they are
+listed for the owner's review, the first one first.
+
+**1. The dependencies of an unreached case: decision 6 gains a reason, and gate item 4 holds
+for every dependency that only inactive cases test.** The accepted text said two things:
+
+- gate item 4: contradictory, shadowed and unreached cases are found, and "their written
+  dependencies stay in the written view and carry the inactive label with its reason";
+- decision 6: a dependency is inactive when it is "written and not effective", effective is
+  "a property of the local model alone, with no instance", and the reasons are three:
+  `contradictory`, `shadowed`, `redundant`. An unreached case is a statement about an instance
+  and a set of states (decision 4), and no reason of decision 6 fits it.
+
+The first version of S1b followed decision 6: a dependency tested only by an unreached case
+was labelled effective and not inactive, so item 4 did not hold in its last clause. The
+independent review found the contradiction. The gate is not edited to fit the code. Decision 6
+is extended instead:
+
+- the three reasons stay as they are: they are read from the local model alone, and with any
+  of them the dependency is not effective;
+- a fourth reason, `unreached`, is given on an instance and a set of states: every case that
+  tests the atom is one that no state of the set selects (or is contradictory or shadowed),
+  and at least one is unreached. Such a dependency is still effective in the model: the label
+  says that nothing in the states given exercises it. It is computed only when an instance and
+  a set of states are given (`dependencies(graph, node, grounding, states)`), from the activity
+  of the node's own cases on those states;
+- an atom that an active case also tests carries no label, although an unreached case writes
+  it too. A label sits on a dependency, that is on a node and an atom, and not on one
+  occurrence of the atom in one case. The three reasons of decision 6 were already worded so
+  ("every case that tests it"), and item 4's "their written dependencies ... carry the
+  inactive label" is read the same way: it is met for the atoms that only inactive cases test.
+
+The alternative was to narrow item 4 to contradictory and shadowed cases and leave an
+unreached case to the report of `case_activity`. It was not taken: it moves a gate row after
+the code was seen. The owner may prefer it; the label is two optional arguments and their
+tests.
+
+**2. "State atom" in decision 6.** Decision 6 says a `depends_on` list declares "every state
+atom written in its preconditions, of either sign, in its outcome cases and in its observation
+cases", and that a skill which declares its dependencies and "writes a state atom no declared
+pattern covers is invalid". Amendment 1 had since used "state predicate" for something
+narrower: a fluent or a hidden static, the predicates that get a `current` and a `next` node.
+Read together the two left one case open, and the implementer stopped on it: an atom on an
+observable static predicate.
+
+It is a state atom. In decision 6 a state atom is an atom on a predicate, of either sign, as
+opposed to a `parameter = constant` test, which reads the command. An observable static
+predicate is a parent in the graph through its `static` node, and gate item 2 already says
+"every state parent of an `observation` node is a `next` or `static` node". So there is no
+special case:
+
+- the coverage check counts every written atom on a predicate, observable statics included: a
+  skill that declares its dependencies and reads a static predicate must declare it;
+- the declared label of such an atom is `covered` or `not_covered` like any other;
+- the parents the graph lists for a target include its groundings, as decision 6 already
+  words it ("the groundings of the outcome node's atoms").
+
+The other reading (a static predicate is a constant of the instance and needs no declaration)
+was built first and fits the letter of Amendment 1. It was not kept because it made two views
+of one skill disagree (the label said `not_covered` and the check passed), and because a
+declaration that must match the parents of the graph cannot leave out a parent node. The
+independent review reads the ADR the same way and notes that the supervisor's own example
+does not settle it (the document does not say whether its `terrain` changes). No base model
+and no stored model declares a dependency, so no result depends on this today.
+
+**3. Activity and labels are computed on demand, not stored in a node: a deviation that was
+chosen.** Decision 4's first paragraph lists, for each case, "its context, its activity and
+its content digest" among what the graph holds. As built, a node holds the context and the
+digest, and the activity is computed by two functions: `case_status` for the first step (no
+instance: `contradictory`, `shadowed`, or `possible`) and `case_activity` for the second (an
+instance and a set of states: `unreached` or `active`). The dependency labels are computed
+the same way. The second step cannot be in the graph, which is a function of the IR pair
+alone. The first step could have been stored in the node; it was not, so that one function
+holds each definition and the JSON and the digests of S1a do not change. Nothing is lost in
+content: the status follows from the case contexts, which are in the node.
+
+**What the first step assumes, and its bound.** As decision 4 says, each distinct written
+pattern is one free truth value and each parameter equals at most one constant. Two patterns
+that can denote the same ground literal (a wildcard pattern beside a specific one, or two
+patterns that coincide under a binding) are still two values. A case that cannot hold only for
+such a reason is `possible` in the first step and `unreached` on the instance. The same
+assumption labels both preconditions `p(x)` and `not p(*)` of one skill effective, although
+the skill can then be applicable in no state; an `applicable` node has no second step, so
+nothing in T12 reports it. The first step enumerates every assignment the atoms allow. A node
+with more than 16 distinct atoms is refused by name and is not approximated; the largest node
+of the base models has 7 and the largest of the 1,010 stored models has 13.
+
+**For an `applicable` node** the conjunction of the preconditions is treated as one case: when
+it cannot hold (a literal required and forbidden), every precondition of the skill is labelled
+inactive with the reason `contradictory`, the unrelated ones included. The label then says
+that the conjunction cannot hold, not that this atom is part of the clash.

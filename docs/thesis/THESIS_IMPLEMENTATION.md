@@ -3813,6 +3813,18 @@ the phase ends.
   `check_graph` proves on a built graph (nothing beyond the construction) and which rules are
   independent; the content digest follows the three free orders and no other; the evaluation
   checks its grounding by two names only. No threshold changes.
+- Amendment 5 (2026-12-21, with S1b; two points for the owner's review, the first found by the
+  independent review). First: gate item 4 asks that the written dependencies of an unreached
+  case carry the inactive label, and decision 6 had three reasons and none for such a case; the
+  first build left such a dependency unlabelled. The gate row is unchanged. Decision 6 gains a
+  fourth reason, `unreached`, given on an instance and a set of states; a dependency with it
+  is still effective in the model, and an atom that an active case also tests carries no
+  label. Second: an atom on an observable static predicate is a
+  "state atom" of decision 6, so a skill that declares its dependencies must declare a static
+  predicate it reads. Third, a chosen deviation: the activity of a case and the labels are
+  computed from the graph and are not stored in a node. The amendment also states what the
+  first step of the activity assumes, the bound of 16 distinct atoms in a node, and that the
+  preconditions of a skill are treated as one case. No threshold changes.
 
 **Subtasks.**
 
@@ -3821,6 +3833,7 @@ the phase ends.
 | S0 | The optional `depends_on` of a declared skill in `shared/skill_ir.py`: three values, refused on a registry skill, form checks only, written only when present (`tests/test_t12_depends_on.py`, 33 tests) | done 2026-12-21. Independent review: no blocking finding; one test gap (a JSON `null` read as "not declared" would have passed) and small notes, all closed; two mutations of the parser now fail a test. The digests of BoxPush V1 and of the two door models are equal on the tree before and after (compared by the main session and, with eight models, the PDDL files and 2,211 stored files, by the review). ADR Amendment 2 (wording of the form check). Gates pass, suite 1995 |
 | S1-corpus | The base models and the stored models of gate G-C (`tests/t12_corpus.py`, `tests/test_t12_corpus.py`, 34 tests): the seed rule, the twelve generated models frozen by their sha256, the stand-in values, the default and opt-in base lists, and the walker of the stored models (1,010 written documents). Harness only; no file under `pomdp/` | done 2026-12-21, commit `ae29e50`. Three independent reads; the generator was changed twice before the freeze for the review's findings (models too thin; no model could tell the next slice from the current one at an observation node), and the third read has no blocking finding. The twelve sha256 recomputed by the main session and by the reviewer. ADR Amendment 3. The limits of the corpus are listed below. Gates pass, suite 2029 |
 | S1a | The canonical graph (`pomdp/graph.py`, `tests/test_t12_graph.py`, 41 tests): nodes of the eleven kinds, an edge for every dependency with its written atoms, a typed local model on every node, the two written projections, the evaluation by nodes; gate items 1, 2, 3, 5 and 15 on the base models | done 2026-12-21, commit `3178d2f`. Three independent reads; the code was changed three times for them (one blocking defect: an effect of a registry skill on a static predicate was dropped without a word, now refused by name; and test gaps). The last read has no blocking finding, and its last open point was closed with its own mutations re-run by the main session. The equalities recomputed by the main session with its own script: 2,822 (state, action) pairs, 1,010 stored models, BoxPush V1, 0 mismatches. ADR Amendment 4. Results and limits below. Gates pass, suite 2070 |
+| S1b | Activity, labels, coverage and the listed parents (`pomdp/graph.py`, `tests/test_t12_labels.py`, 68 tests; `edge_kinds` in `tests/t12_corpus.py`): the activity of a case in two steps, the labels of a written dependency, the coverage check of a declared `depends_on`, the parents the graph lists for a target of the edge view; gate items 4, 11a and 11b on built examples and the base models | done 2026-12-21, commit `5efaacc`. The implementer stopped once on an undecided reading (decided, ADR Amendment 5). Two independent reads, no blocking finding in either; the code was changed twice for them (a contradiction inside the ADR on the dependencies of an unreached case, and test gaps: eight injected errors passed every test and now fail). The reviewer's own oracle agrees with the module on 3,000 random models, the 1,010 stored models and the base models. The last change was checked by the main session with that oracle and not read again by the reviewer. ADR Amendment 5. Results and limits below. Gates pass, suite 2138 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -4070,3 +4083,138 @@ fixes and a closure check), and the code was changed three times for it. It foun
   canonical JSON, which holds all of it.
 - The graph does not hold the written order of the effects inside an outcome across predicates
   and signs; the written document does.
+
+**Activity, labels, coverage and the listed parents, as measured (S1b).** `pomdp/graph.py`
+gains functions that read the graph and change nothing in it: `case_status` and
+`case_activity` (decision 4), `dependencies` with the four labels, `coverage` and
+`check_coverage` of a declared `depends_on`, and `listed_parents` (decision 6). The graph of
+every base model is the same before and after (the node digests of the six default models and
+the sha256 of the wedge graph are pinned from the commit of S1a; `pomdp/graph.py` against that
+commit has added lines only). `build_graph` does not call the coverage check: it is a step of
+the patch validation of S2.
+
+| Gate item | What was tested, on what | Result |
+|---|---|---|
+| 4 activity | built examples: a contradictory case (a literal and its negation; a parameter equal to two constants), a case shadowed by one earlier case and by several together, a case possible and unreached, a case unreached because two patterns are one ground literal, an active case; each inactive case's atoms stay in both written views | contradictory and shadowed cases are found without an instance and their dependencies carry that reason; an unreached case is found on an instance and a set of states, and its dependencies carry the reason `unreached` when the instance and the states are given (Amendment 5, point 1: the first version did not label them). In every case the label is on the atom: an atom that an active case also tests carries none |
+| 11a labels | built examples: written and effective; inactive with each of the three reasons of the model, and with `unreached` on an instance; the declared label with its three values and `not_applicable` for a parameter test; "not declared" against "declared, none"; an uncovered atom refused by name; an unused pattern reported and not refused; the cover rule with the wildcard on either side | all as decision 6 says |
+| 11b listed parents against the edge view | every minimal difference set of every target of every ground action, computed as `pomdp.structure.edge_set` computes them, on the reachable states of the fourteen base models | 480 minimal sets, none without a listed parent (jam 115, wedge 127, `G0` to `G11`: 21, 17, 16, 24, 20, 25, 19, 16, 12, 30, 22, 16). With the list of one target emptied, a set of the wedge model is left unexplained |
+
+These are results on built examples and on the base models. Item 11b on the results of
+accepted patch operations, and the opt-in run on which the gate is judged, come with S2 and
+S4; the numbers for `G4` to `G11` are from the opt-in run of the module.
+
+*Reported, not gated (decision 6).* The edges of the edge view by kind, on the reachable
+states:
+
+| Model | Written | Implicit | Confounded |
+|---|---|---|---|
+| jam | 93 | 6 | 38 |
+| wedge | 106 | 7 | 38 |
+| `G0` to `G11` | 17, 11, 8, 20, 12, 23, 9, 10, 8, 22, 15, 12 | 4, 6, 8, 4, 8, 2, 10, 6, 4, 8, 7, 4 | 0 in each |
+
+No generated model has a confounded edge: only the door models hold literals that vary
+together (an agent is in exactly one place), which is where a confounded edge comes from. The
+number of all difference sets is 2,032 on the jam model and 2,395 on the wedge model, the
+numbers of the read-only run decision 6 cites.
+
+*What the base models and the stored models hold.* On the fourteen base models every case is
+active (102 cases) and every written dependency is effective (118). So items 4 and 11a rest on
+the built examples, as the ADR's data column says, and the base models add only that nothing
+is labelled inactive without reason. The stored models give the first inactive elements that
+no test wrote. The counts of cases and of dependencies are the main session's, made with the
+new functions on the committed tree, and the reviewer's code of its own gives the same; the
+counts of models (28, 124) are the main session's alone:
+
+- over the 1,010 stored models, 14,555 cases: 34 are `shadowed`, in 28 models, and none is
+  `contradictory`. Read by hand by the reviewer: each of the 34 is the unconditional last case
+  of a list whose earlier cases already cover everything (a case on a literal and a case on
+  its negation; in two of them a split in three), so it is shadowed by several cases together
+  and by no single one;
+- 19,364 written dependencies: 9 are `redundant` (a test both of whose sides lead to the same
+  distribution), all in outcome lists, and 4 are `contradictory`. The four are the
+  precondition list of one skill in one stored reply: one literal is written with both signs,
+  and the three other preconditions get the label because the conjunction is treated as one
+  case;
+- the largest node has 13 distinct atoms (7 in the base models), so the bound of 16 refuses
+  no model;
+- no stored and no base model declares `depends_on`: every atom on a predicate is
+  `not_declared`, and `check_coverage` passes on all 1,024 graphs;
+- on the reachable states of each stored model's own instance (2 to 62 states, the parameters
+  at their stand-in values, 52 seconds for all), 204 cases are `unreached`, in 124 models
+  (125 in outcome lists, 79 in observation lists), and 138 written dependencies carry the
+  on-instance reason `unreached` (116 and 22). On the base models there is none.
+
+These are models an LLM wrote in T9 to T11 and the T2 spikes. That 34 of their cases can never
+be selected, and that 204 more are selected by no state their instance reaches, is new
+information about them. It changes no stored result, and nobody has read the 204 by hand.
+
+*ADR Amendment 5* holds two decisions for the owner's review and one chosen deviation.
+
+- Gate item 4 says the written dependencies of contradictory, shadowed and unreached cases
+  carry the inactive label with its reason; decision 6 defines three reasons and none for an
+  unreached case. The first version followed decision 6, so the last clause of item 4 did not
+  hold; the independent review found it. The gate row was not changed. Decision 6 gained a
+  fourth reason, `unreached`, given on an instance and a set of states.
+- While building the coverage check the implementer stopped on a reading: is an atom on an
+  observable static predicate a "state atom" of decision 6? Decided: yes. A state atom is an
+  atom on a predicate as opposed to a `parameter = constant` test, so a static predicate a
+  skill reads must be declared like any other.
+- The activity and the labels are computed on demand and are not stored in a node, where
+  decision 4 says the graph "holds" a case's activity. The first step could have been stored;
+  it was not.
+
+*The independent review* found no wrong label. An oracle of its own (truth tables read from
+the IR, no import of the graph module) agrees with the module on 3,000 random models, the
+1,010 stored models and the fourteen base models, and it recounted item 11b and the edge kinds
+from the reference evaluator without the edge view's code. It has no blocking finding in
+either of its two reads. Its should-fix findings, all closed:
+
+- the contradiction between gate item 4 and decision 6 (above);
+- four wrong versions of the coverage functions passed every test, because every declaration
+  in the built examples sat on the first skill and there was one channel. The built examples
+  now have a second declaring skill and a second channel;
+- the function that classifies the edges by kind was pinned by no test. It is now pinned by an
+  example classified by hand and by the counts per model, which the reviewer recounted;
+- `case_activity` gave a wrong answer without an error when its states were a one-shot
+  iterator;
+- found in the second read: the first form of the new label took the activity as a tuple from
+  the caller and did not check that it belonged to the node, so a wrong tuple gave a wrong
+  label without an error. `dependencies` now takes the instance and the states and computes
+  the activity itself.
+
+One of its notes was also acted on: `listed_parents` returned a list for a `change:` target
+that is no literal of the model, and now refuses a target that is not a ground literal of a
+state predicate of the instance.
+
+Of the 70 errors the reviewer injected, 61 failed a test at once, 8 passed every test and one
+could not be run; after the fixes the 69 fail. Of 17 more on the new code, 16 fail and one
+changes no value. The last change (the tuple) was not read again by the reviewer. The main
+session read its diff and ran, on the final tree: the reviewer's oracle (0 differences on the
+same 3,000 random models, the base models and the stored models); the reviewer's first rows
+(all fail, seven of them with their text adapted to the changed code); the reviewer's 17 later
+rows (12 fail, one changes no value as before, and four have no place any more: three were on
+the checks of the tuple, and the fourth is run as one of the main session's rows); the
+implementer's 64 rows (all fail); and nine rows of its own (all fail).
+
+*Limits, stated plainly.*
+
+- Items 4 and 11a are tested on built examples only. No base model has an inactive case or
+  dependency to test them on. The reviewer's oracle encodes its own reading of decisions 4 and
+  6: a misreading shared with the implementer would not show in it.
+- Two preconditions that can hold together on no instance (`p(x)` and `not p(*)`) are both
+  labelled effective, and an `applicable` node has no second step, so nothing reports a skill
+  that can never be applicable for such a reason.
+- A ground action that does not fit its skill raises `ValueError` from the grounding, not
+  `GraphError` (as in S1a).
+- `listed_parents` accepts a `change:` target on a hidden static predicate, which is a state
+  predicate; the edge view never names such a target.
+- The first step of the activity treats two written patterns as independent even when they
+  can denote the same ground literal. Such a case is `possible` there and `unreached` on the
+  instance; a learner that reads only the first step would not see it.
+- "Unreached" and "active" are statements about the states given. On the reachable states of
+  an instance they say what that instance can show, not what the model says in general.
+- Item 11b cannot fail for a parent on a static predicate: static literals never differ
+  between two states of one instance. That such parents are listed is tested on a built
+  example only.
+- Item 11b shows that a list can explain every difference. It does not show that each listed
+  parent is needed (decision 6 says so, with the measure of the earlier read-only run).
