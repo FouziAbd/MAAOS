@@ -12,7 +12,9 @@ A `DomainIR` is one of two kinds (ADR T1, decision 1):
   normalized distributions, plus per-channel observation decision lists. This module holds that
   model as validated data and its canonical JSON exchange form. It does not evaluate it: the table
   compiler and reference evaluator that implement the semantics in ADR T1 decision 5 belong to the
-  thesis `pomdp/` package. `ProblemIR` states one problem over a declared domain.
+  thesis `pomdp/` package. `ProblemIR` states one problem over a declared domain. A declared
+  skill may declare the predicate patterns it reads in the optional `depends_on` (ADR T12,
+  decision 6); the free-text `dependencies` field is unchanged and unrelated to it.
 
 V1 (registry domain) per the project symbolic-model rule: typed signature, declarative
 preconditions, explicit dependencies, one deterministic success outcome, deterministic effects,
@@ -74,7 +76,8 @@ class Predicate:
     e.g. Predicate("in_pose", ("agent", "box")) inside GotoPushPose's effects.
     For the two-agent skill, parameter names are "agent1"/"agent2" (positions within the pair).
     In a declared domain an argument may also name a domain constant, or be `WILDCARD` where the
-    T1 rules allow it; a ground literal of a `ProblemIR` uses the same shape with object names.
+    T1 rules allow it (and in any position of a `depends_on` pattern, ADR T12 decision 6); a
+    ground literal of a `ProblemIR` uses the same shape with object names.
     """
     name: PredicateName
     args: Tuple[str, ...] = field(default_factory=tuple)
@@ -150,7 +153,8 @@ _SIGNATURE_TO_IR_TYPES = {
 # ── Declared-domain vocabulary (ADR T1, decisions 1-4) ─────────────────────────────
 
 #: An argument that ranges over every object of the declared argument type. Allowed only in a
-#: negative precondition ("no grounding holds") and a negative effect ("delete every grounding").
+#: negative precondition ("no grounding holds") and a negative effect ("delete every grounding"),
+#: and in any position of a `depends_on` pattern (ADR T12, decision 6).
 WILDCARD = "*"
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*\Z")
@@ -459,7 +463,7 @@ class SkillIR:
     """One executive skill's model.
 
     With a registry `SkillSignature` this is the deterministic V1 model and the T1 fields must
-    stay empty. With an `ActionSignature` it is a declared-domain skill (ADR T1 decision 3).
+    stay empty and `depends_on` absent (`None`). With an `ActionSignature` it is a declared-domain skill (ADR T1 decision 3).
     """
     signature: Union[SkillSignature, ActionSignature]
     parameters: Tuple[str, ...]              # lifted variable names, e.g. ("agent", "box", "zone")
@@ -482,15 +486,23 @@ class SkillIR:
     outcomes: Tuple[Outcome, ...] = field(default_factory=tuple)
     outcome_cases: Tuple[OutcomeCase, ...] = field(default_factory=tuple)
     observation_cases: Tuple[ChannelObservations, ...] = field(default_factory=tuple)
+    #: ADR T12 decision 6: the lifted predicate patterns the skill's local models read. `None` =
+    #: not declared, `()` = declared, none. Declared skills only. Unrelated to `dependencies`.
+    depends_on: Optional[Tuple[Predicate, ...]] = None
 
     def __post_init__(self) -> None:
         for name in ("negative_preconditions", "outcomes", "outcome_cases", "observation_cases"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
+        if self.depends_on is not None:
+            object.__setattr__(self, "depends_on", tuple(self.depends_on))
         if isinstance(self.signature, ActionSignature):
             self._check_declared()
             return
         used = [name for name in ("negative_preconditions", "outcomes", "outcome_cases",
                                   "observation_cases") if getattr(self, name)]
+        # Present, not non-empty: a registry skill with `depends_on=()` is refused too.
+        if self.depends_on is not None:
+            used.append("depends_on")
         if used:
             raise ValueError(
                 f"{self.name}: a registry skill may not use the declared-domain fields {used}"
@@ -559,6 +571,13 @@ class SkillIR:
                     raise ValueError(f"{n}: a {kind} must be a Predicate, got {lit!r}")
                 if not wildcard_ok and WILDCARD in lit.args:
                     raise ValueError(f"{n}: wildcard not allowed in a {kind}")
+        if self.depends_on is not None:
+            for pattern in self.depends_on:
+                if not isinstance(pattern, Predicate):
+                    raise ValueError(f"{n}: a depends_on pattern must be a Predicate, "
+                                     f"got {pattern!r}")
+            if len(set(self.depends_on)) != len(self.depends_on):
+                raise ValueError(f"{n}: a depends_on pattern is listed twice")
         for where, effects in self._effect_groups():
             for e in effects:
                 if not isinstance(e, Effect):
@@ -711,6 +730,9 @@ class SkillIR:
             out["observation_cases"] = {
                 co.channel: [c.canonical() for c in co.cases] for co in self.observation_cases
             }
+        # ADR T12 decision 6: written when present, so "declared, none" writes `[]`.
+        if self.depends_on is not None:
+            out["depends_on"] = [p.canonical() for p in self.depends_on]
         return out
 
 
@@ -889,6 +911,10 @@ class DomainIR:
             for pred in literals:
                 if not literal(kind, pred).observable:
                     raise ValueError(f"{n}: hidden predicate {pred.name} in a {kind}")
+        # ADR T12 decision 6: form only. A hidden or static predicate is allowed; whether the
+        # declaration covers the written atoms is decided by `pomdp/graph.py`.
+        for pred in s.depends_on or ():
+            literal("depends_on", pred)
         for where, effects in s._effect_groups():
             for e in effects:
                 if not literal(where, e.predicate).fluent:
@@ -1001,7 +1027,8 @@ class DomainIR:
         then raises. One without it is a registry domain: skill signatures are looked up in
         `REGISTRY` by name, and the caller must pass `provenance`. In a declared domain a skill
         may omit `cost` (1), `effects`, `dependencies`, `observations`, `predicted_world_effects`
-        (empty) and `provenance` (the domain's). Unknown keys raise. The result is equal to the source by
+        (empty), `provenance` (the domain's) and `depends_on` (not declared; a registry skill
+        that carries it raises). Unknown keys raise. The result is equal to the source by
         digest: `PredicateDecl.description` and `Provenance.note` are not canonical.
         """
         _keys(data, "domain", ("name", "model_version", "types", "predicates", "skills"),
@@ -1360,6 +1387,8 @@ _V1_SKILL_KEYS = ("name", "parameters", "parameter_types", "preconditions", "eff
                   "outcome_label", "dependencies", "observations", "predicted_world_effects",
                   "provenance")
 _T1_SKILL_KEYS = ("negative_preconditions", "outcomes", "outcome_cases", "observation_cases")
+#: ADR T12 decision 6: optional on a declared skill; a registry skill that carries it is refused.
+_T12_SKILL_KEYS = ("depends_on",)
 
 
 def _parse_skill(
@@ -1371,8 +1400,14 @@ def _parse_skill(
     else:
         required = _V1_SKILL_KEYS
     optional = tuple(k for k in _V1_SKILL_KEYS + _T1_SKILL_KEYS if k not in required)
+    if declared:
+        optional += _T12_SKILL_KEYS
     _keys(data, "skill", required, optional)
     name = _str(data["name"], "skill name")
+    # By presence of the key: absent is "not declared", `[]` is "declared, none".
+    depends_on = (tuple(_parse_predicate(p, f"{name} depends_on")
+                        for p in _list(data["depends_on"], f"{name}.depends_on"))
+                  if "depends_on" in data else None)
     signature: Union[SkillSignature, ActionSignature]
     if declared:
         cost = data.get("cost", 1)
@@ -1431,6 +1466,7 @@ def _parse_skill(
         outcome_cases=tuple(OutcomeCase(*_parse_case(c, f"{name} outcome case"))
                             for c in _list(data.get("outcome_cases", []), f"{name}.cases")),
         observation_cases=observation_cases,
+        depends_on=depends_on,
     )
 
 
