@@ -571,3 +571,32 @@ threshold, item, arm or budget rule changes.
    `<set>` in the seed text is `development`, `validation` or `final_b`. G12 to G39 are used as
    development models beside G0 to G11.
 
+## Amendment 2 (2026-12-22): readings fixed before the freeze
+
+Committed with the frozen code, before any validation or final data was drawn. They settle points
+the text left open. No threshold, data set, arm or search rule changes.
+
+1. **The two explanations of an element the model holds** (decision 7). M without x is the best
+   result of one patch that removes x. X0 is the best of that model and its patches that change
+   only a distribution on the node of x; X1 is the best of M, its patches of the same kind there,
+   and the candidates that add exactly x to the model without it. When no single patch removes x
+   the label is "not enough evidence", with that reason.
+2. **Coverage.** A record concerns a dependency when flipping only x changes the distribution
+   that X1's decision list selects for it.
+3. **The class of an element** (decisions 6 and 7): x with every element written by a candidate
+   that is evidence-equivalent to X1, or to M when M holds x, over the sweeps of every model that
+   lacks x and is one patch away. An atom the node already tests elsewhere counts as written.
+   One kind of twin stays unseen, because no single patch writes it: x alone in a case that has a
+   conditional case after it.
+4. **The node of an effect** is the skill's outcome list, in the learner's classes and in the
+   evaluation's test of identifiability (decision 11). An effect that could stand on another
+   outcome with the same evidence is therefore not identifiable. On set A this holds for
+   `CooperateOpen +open(door)`.
+5. **Gate item 10** counts the 8 removals of set C that are not known cases (decision 10); all 10
+   are printed beside them. "Names it" means an operation on that precondition, or the literal as
+   an atom on the skill's outcome node.
+6. **Applicability** (decision 8) reads the states in which the gate was consulted.
+7. **`development.json`** holds counts and no seconds, so that it regenerates byte for byte. The
+   projected cost is in the log of the running record, not in the file as "Budgets and the
+   benchmark" says.
+

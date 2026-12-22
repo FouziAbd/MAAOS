@@ -173,7 +173,8 @@ def stream_episode(name: str, domain: str, d: int, e: int, allow: Optional[str] 
 
 def stream(name: str, domain: str, d: int, n: int, allow: Optional[str] = None
            ) -> Tuple[AttemptEpisode, ...]:
-    """The first n episodes of stream d of a set."""
+    """The first n episodes of stream d of a set, which must be open also for none."""
+    _registered(LOOP_SETS, name, domain, allow)
     return tuple(stream_episode(name, domain, d, e, allow) for e in range(n))
 
 
@@ -246,6 +247,9 @@ def direct_episode(name: str, domain: str, gate: StartGate, d: int, e: int,
 
 def direct_stream(name: str, domain: str, gate: StartGate, d: int, n: int,
                   allow: Optional[str] = None) -> Tuple[AttemptEpisode, ...]:
+    """The first n episodes of stream d of the direct explorer, whose set must be open also for
+    none."""
+    _registered(DIRECT_SETS, name, domain, allow)
     return tuple(direct_episode(name, domain, gate, d, e, allow) for e in range(n))
 
 

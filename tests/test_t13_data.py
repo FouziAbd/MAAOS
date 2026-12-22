@@ -35,10 +35,10 @@ class TestGenerator(unittest.TestCase):
             self.assertEqual(canonical_key(C.generated_document(i, beyond=True)),
                              canonical_key(C.generated_document(i)))
         for index in (-1, -5, True, 1.0):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "0 and above"):
                 C.generated_document(index, beyond=True)  # type: ignore[arg-type]
-        for index in (12, 39):
-            with self.assertRaises(ValueError):
+        for index in (12, 39, -1):
+            with self.assertRaisesRegex(ValueError, "0 to 11"):
                 C.generated_document(index)
 
     def test_the_development_models_beyond_them(self) -> None:
@@ -73,6 +73,8 @@ class TestClosedSets(unittest.TestCase):
         asked = [
             (D.VALIDATION, lambda a: D.stream_episode(D.VALIDATION, "jam", 0, 0, a)),
             (D.VALIDATION, lambda a: D.stream(D.VALIDATION, "jam", 0, 5, a)),
+            (D.VALIDATION, lambda a: D.stream(D.VALIDATION, "jam", 0, 0, a)),
+            (D.FINAL_C, lambda a: D.direct_stream(D.FINAL_C, "wedge", gate, 0, 0, a)),
             (D.FINAL_A, lambda a: D.stream(D.FINAL_A, "wedge", 20, 5, a)),
             (D.FINAL_C, lambda a: D.direct_episode(D.FINAL_C, "wedge", gate, 0, 0, a)),
             (D.FINAL_C, lambda a: D.direct_stream(D.FINAL_C, "wedge", gate, 0, 2, a)),
@@ -91,7 +93,10 @@ class TestClosedSets(unittest.TestCase):
 
     def test_what_is_not_registered(self) -> None:
         gate = D.StartGate(C.base_document("wedge"))
+        self.assertEqual(D.stream(D.DEVELOPMENT, "wedge", 0, 0), ())
         for ask in (lambda: D.stream_episode("test", "wedge", 0, 0),
+                    lambda: D.stream("test", "wedge", 0, 0),
+                    lambda: D.direct_stream(D.DEVELOPMENT, "box", gate, 0, 0),
                     lambda: D.stream_episode(D.VALIDATION, "wedge", 0, 0, D.VALIDATION),
                     lambda: D.stream_episode(D.DEVELOPMENT, "box", 0, 0),
                     lambda: D.stream_episode(D.DEVELOPMENT, "wedge", 20, 0),

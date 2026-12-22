@@ -11,7 +11,10 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+import os
 import random
+import subprocess
+import sys
 import unittest
 from fractions import Fraction
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
@@ -425,6 +428,97 @@ class TestByHand(unittest.TestCase):
         removed = scorer.score((P.RemovePrecondition("Goto", True, Predicate("handle",
                                                                              ("place",))),))
         self.assertEqual(removed.contradictions, 0)
+
+
+class TestRecordedFixes(unittest.TestCase):
+
+    def test_a_merge_scores_as_its_document(self) -> None:
+        """`candidates` gives a removal in the place of every merge; the scorer takes both."""
+        for name in BASES:
+            doc = C.base_document(name)
+            start = S.start_model(doc)
+            evidence = S.Evidence(start, sampled_records(name, 3))
+            lineage = P.open_lineage(doc)
+            scorer = S.Scorer(start, evidence, lineage)
+            merged = 0
+            for node, _, _, cases in lists_of(doc):
+                ids = lineage.ids(node)
+                for i in range(len(ids) - 1):
+                    ops = (P.MergeCases(node, ids[i + 1], ids[i]),)
+                    try:
+                        after = P.apply(lineage, ops).document()
+                    except P.PatchRefused:
+                        continue
+                    slow = Slow(doc, after, evidence)
+                    fast = scorer.score(ops)
+                    self.assertEqual((fast.exponents(), fast.contradicted_records(), fast.weight),
+                                     (slow.exponents, tuple(slow.contradicted), slow.weight))
+                    merged += 1
+            self.assertGreater(merged, 0, name)
+
+    def test_an_undeclared_parameter(self) -> None:
+        doc = toy([([atom("soft", "x")], two("p", "up", "down")), ([], one("up"))])
+        start = S.start_model(doc)
+        lineage = P.open_lineage(doc)
+        scorer = S.Scorer(start, S.Evidence(start, []), lineage)
+        node = "Press/outcome"
+        first, last = lineage.ids(node)
+        other = Bernoulli("other", "up", "down")
+        new = P.AddParameter("other", K.NEW_PRIOR)
+        soft = LiftedLiteral(Predicate("soft", ("i",)))
+        scorer.score((new, P.SetDistribution(node, last, other)))
+        for ops in ((P.SetDistribution(node, last, other),),
+                    (P.SplitCase(node, last, soft, other),),
+                    (P.SetDistribution(node, last, Bernoulli("p", "up", "down")),
+                     P.RemoveParameter("p")),
+                    (P.NarrowCase(node, first, soft), P.RemoveParameter("p")),
+                    (P.NarrowCase(node, first, soft), P.RemoveParameter("other")),
+                    (P.AddParameter("p", K.NEW_PRIOR), P.NarrowCase(node, first, soft))):
+            with self.assertRaises(S.UnsupportedPatch):
+                scorer.score(ops)
+
+    def test_a_prior_too_small_for_a_float(self) -> None:
+        """Beta(a, 1) with a = 10^-400, which is 0 as a float: the logarithms do not decide, the
+        rationals do."""
+        tiny = "1/1" + "0" * 400
+        doc = toy([([], two("p", "up", "down"))], parameters={"p": (tiny, "1"),
+                                                              "q": ("1", "1")})
+        start = S.start_model(doc)
+        evidence = S.Evidence(start, [Episode(FIRM, (press(FIRM, True), press(FIRM, False)))])
+        lineage = P.open_lineage(doc)
+        scorer = S.Scorer(start, evidence, lineage)
+        fresh = scorer.score((P.AddParameter("n", K.NEW_PRIOR), P.SetDistribution(
+            "Press/outcome", lineage.ids("Press/outcome")[0], Bernoulli("n", "up", "down")),
+                              P.RemoveParameter("p")))
+        self.assertEqual(fresh.marginal_likelihood, Fraction(1, 12))
+        self.assertIsNone(S.float_order(fresh, scorer.current))
+        self.assertTrue(S.better(fresh, scorer.current, 19))
+        self.assertFalse(S.better(scorer.current, fresh))
+
+    def test_no_result_depends_on_the_hash_seed(self) -> None:
+        """The candidates, the records, the scores and the order between them, on G1, in fresh
+        interpreters."""
+        code = (
+            "import hashlib\n"
+            "from pomdp import candidates as K, patch as P, score as S\n"
+            "from tests import t12_corpus as C\n"
+            "from tests.test_t13_score import sampled_records\n"
+            "doc = C.base_document('G1')\n"
+            "start = S.start_model(doc)\n"
+            "evidence = S.Evidence(start, sampled_records('G1', 0))\n"
+            "lineage = P.open_lineage(doc)\n"
+            "scorer = S.Scorer(start, evidence, lineage)\n"
+            "found = list(K.candidates(lineage))\n"
+            "scores = [scorer.score(c.operations) for c in found]\n"
+            "text = [(c.key, x.contradicted, x.log_weight(), x.signatures(), S.bic_score(x),\n"
+            "         S.weight_order(x, y), S.weight_order(x, y, 19))\n"
+            "        for c, x, y in zip(found, scores, scores[1:])]\n"
+            "print(hashlib.sha256(repr(text).encode()).hexdigest())\n")
+        found = [subprocess.run([sys.executable, "-B", "-c", code], cwd=C.ROOT, text=True,
+                                env={**os.environ, "PYTHONHASHSEED": seed}, check=True,
+                                capture_output=True).stdout for seed in ("0", "1", "77")]
+        self.assertEqual(len(found[0].strip()), 64)
+        self.assertEqual(len(set(found)), 1)
 
 
 # ── the order ───────────────────────────────────────────────────────────────────────────────

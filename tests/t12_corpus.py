@@ -228,11 +228,14 @@ def generated_document(index: int, beyond: bool = False) -> Dict[str, Any]:  # n
     - `B` applies at reset and changes the state; the goal literal is absent from `init`.
 
     With `beyond` (ADR T13, decision 12) an index above 11 is accepted too, with an empty design
-    row: everything is drawn from its seed. The pinned twelve do not depend on it.
+    row: everything is drawn from its seed. The pinned twelve do not depend on it. This function
+    returns a document only and knows no data set: which indices belong to a validation or a final
+    set, and the token that opens one, are checked in `tests/t13_data.py` (`generated_model`).
     """
     if not isinstance(index, int) or isinstance(index, bool) or index < 0 \
             or (index >= len(_REQUIRED) and not beyond):
-        raise ValueError(f"no generated model G{index}; the indices are 0 to 11")
+        raise ValueError(f"no generated model G{index}; the indices are "
+                         f"{'0 and above' if beyond else '0 to 11'}")
     req = _REQUIRED[index] if index < len(_REQUIRED) else frozenset()
     rng = random.Random(seed_for(f"G{index}", "model", 0))
 

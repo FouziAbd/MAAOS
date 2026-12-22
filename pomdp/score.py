@@ -74,6 +74,7 @@ from typing import (
 from shared.skill_ir import (
     WILDCARD,
     Atom,
+    Bernoulli,
     BetaPrior,
     Deterministic,
     Distribution,
@@ -447,11 +448,14 @@ def _exact(term: Term) -> Tuple[int, int]:
 @lru_cache(maxsize=1 << 16)
 def _log(term: Term) -> Tuple[float, float]:
     """The logarithm of the term, and the sum of the sizes of the numbers it is made of (the
-    bound of its rounding error is a multiple of it)."""
+    bound of its rounding error is a multiple of it): infinite when a prior is too small for a
+    float, so that `float_order` leaves the comparison to the rationals."""
     pa, qa, u, pb, qb, v = term
     if not u + v:
         return 0.0, 0.0
     a, b = pa / qa, pb / qb
+    if not a or not b:                    # too small for a float: no logarithm, no decision
+        return 0.0, math.inf
     parts = (math.lgamma(a + u), -math.lgamma(a), math.lgamma(b + v), -math.lgamma(b),
              -math.lgamma(a + b + u + v), math.lgamma(a + b))
     return math.fsum(parts), math.fsum(abs(x) for x in parts)
@@ -674,6 +678,13 @@ def _divide(reach: int, then: int, else_: int) -> Tuple[int, int, int, int]:
             reach & then & else_)
 
 
+def _site(distribution: Bernoulli, position: Mapping[str, int]) -> int:
+    """The position of the parameter a distribution names."""
+    if not isinstance(distribution.p, str) or distribution.p not in position:
+        raise UnsupportedPatch(f"undeclared parameter: {distribution!r}")
+    return position[distribution.p]
+
+
 #: The operations of a candidate besides those on parameters.
 Change = Union[SplitCase, NarrowCase, WidenCase, MergeCases, RemoveCase, SetDistribution,
                AddEffect, RemoveEffect, RemovePrecondition]
@@ -806,8 +817,7 @@ class Scorer:
             return reach & ~gives[distribution.label], (), 0
         fail, then, else_, both = _divide(reach, gives[distribution.then_label],
                                           gives[distribution.else_label])
-        assert isinstance(distribution.p, str)                   # G3
-        return fail, ((position[distribution.p], then, else_),), both
+        return fail, ((_site(distribution, position), then, else_),), both
 
     # the parts a patch leaves as they are
     def _without(self, owner: Optional[Tuple[str, Any]]) -> _Part:
@@ -877,10 +887,14 @@ class Scorer:
         if got is None:
             names, priors = list(self.names), list(self._own_priors)
             for op in declarations:
+                assert isinstance(op, (AddParameter, RemoveParameter))
+                if isinstance(op, AddParameter) == (op.name in names):
+                    raise UnsupportedPatch(f"the parameter of {op!r} is "
+                                           f"{'declared' if op.name in names else 'undeclared'}")
                 if isinstance(op, AddParameter):
                     names.append(op.name)
                     priors.append(_prior(op.prior))
-                elif isinstance(op, RemoveParameter):
+                else:
                     names[names.index(op.name)] = ""
             got = self._declarations[declarations] = (
                 {n: i for i, n in enumerate(names) if n}, tuple(names), tuple(priors))
@@ -918,8 +932,7 @@ class Scorer:
             pieces = part.splits[then, else_] = (fail, s, f, both)
             part.splits[else_, then] = (fail, f, s, both)
         fail, s, f, both = pieces
-        assert isinstance(distribution.p, str)                   # G3
-        p = self._declared(declarations)[0][distribution.p]
+        p = _site(distribution, self._declared(declarations)[0])
         return self._finish(part, ((x.kind, fail),), ((p, s, f),), both, cost, declarations)
 
     def _relist(self, op: Union[NarrowCase, WidenCase, MergeCases, RemoveCase],

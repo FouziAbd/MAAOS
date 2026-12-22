@@ -999,6 +999,19 @@ ADR. This section states what the owner decided and refers to it.
 rule-generated Wedge injections that are not known cases. The count made afterwards is 10
 (ADR, Context). The option the owner chose is unchanged by it.
 
+## Owner decisions (2026-12-22, during T13)
+
+1. **The cost of a shared parameter.** Decided: the registered order of ADR T13, decision 3, is
+   kept, and T13 continues with it. Option not taken: an amendment that charges a structure cost
+   for setting a case to an existing parameter. Basis: the question was put to the owner before
+   the freeze with development readings (5 of 20 runs from Wedge's true model at 500 episodes
+   and c = 19 tie a case to an unrelated parameter) and with the forecast that gate item 9 may
+   be missed. A miss is reported as a miss.
+2. **Execution of the runs.** Decided: the runner executes in several processes with results
+   that do not depend on their number, the number is chosen from the available CPU and memory,
+   one process and several are benchmarked, and regenerations stay independent. The registered
+   protocol does not change.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
@@ -5308,16 +5321,57 @@ The recomputed lists differ from the ADR's Context in the removals of a static p
 Amendment 1. Seconds per 100 episodes: loop 0.35 (Wedge) and 0.29 (Jam), direct 0.12 and 0.10,
 generated 0.006 on average.
 
+**S3, the learner and the report** (2026-12-22). `pomdp/learn.py`: the search, the classes, the
+evidence report, the readings of applicability. The closing read had one blocking finding: the
+class behind "not distinguishable" missed members, so an element the evidence cannot separate
+from another was labelled "supported" alone (10 of 16 such labels in the reviewer's sample of
+generated models). Fixed as one bounded change (ADR, Amendment 2, point 3), with the reviewer's
+inputs as tests; on the same sample no supported element has an unlisted twin afterwards.
+
+**S4, the evaluation and the runs** (2026-12-22). The rest of `tests/t13_eval.py`,
+`tests/t13_runs.py`, `tests/test_t13_results.py`. The closing read had two blocking findings, both
+fixed before the freeze and pinned by tests: the test of identifiability did not try an effect on
+the skill's other outcomes (Amendment 2, point 4), and the words "not separated from the
+threshold" could be dropped by rounding when an interval ends at the threshold.
+
+Focused gate on the frozen tree of S3 and S4: guard tests 243 OK; the seven T13 modules and
+`tests.test_t12_corpus` 199 OK (101.8 s); ruff, mypy, both demos, `validate-domain` and the
+frozen paths pass. The full suite was not run.
+
+**Benchmark** (development data, 24 cores, 15 GB). One fixed workload, a fresh interpreter for
+each row, all outputs byte-identical:
+
+| Processes | Wall, s | CPU, s | Speed-up |
+|---|---|---|---|
+| 1 | 895 | 958 | 1.00 |
+| 4 | 254 | 1,035 | 3.53 |
+| 8 | 159 | 1,234 | 5.62 |
+| 12 | 126 | 1,414 | 7.08 |
+| 16 | 113 | 1,533 | 7.94 |
+| 23 | 94 | 1,789 | 9.48 |
+
+The peak of one process was at most 172 MB in this benchmark and 231 MB in any run. The automatic
+choice takes 24 processes here, limited by the CPUs.
+
+**Projected cost**, c = 19, hours of one core: validation 0.39, A 8.92, B 2.21, C 0.09, one pass
+11.60 (limit 24), three passes 34.80 (limit 72). Neither registered reduction is applied.
+
+**Development reading** (not evidence; Wedge streams 0 to 9, G0 to G39 with three seeds; c = 19 at
+100 episodes): on A and on B items 5a recall, 6, 7 and 8 are inside their thresholds; item 5a
+precision is 1.000 on A and 0.882 on B; 5b is 9 of 30 on A and 0.775 on B; item 9 is 0.100 on A
+(0.200 at 500 episodes) and 0.022 on B (0.065 at 500). Nothing was changed for these numbers.
+
 **Findings recorded (T13).**
 
 | # | Where | What | Proposed cleanup |
 |---|---|---|---|
-| F1 | `pomdp/score.py`, `Scorer.score` | a hand-written patch that names an undeclared parameter raises `KeyError` or `ValueError`, not `UnsupportedPatch`; no candidate reaches it | cleanup pass |
-| F2 | `pomdp/score.py`, `_log` | a prior below the float range (Beta(10^-400, 1)) raises `math domain error` instead of falling back to the exact order | cleanup pass |
-| F3 | `pomdp/score.py`, `Scorer._relist` | the `MergeCases` branch has no test | cleanup pass |
-| F4 | `tests/test_t13_candidates.py`, `test_the_order_is_fixed` | compares two enumerations under one hash seed; the reviewer's run under three seeds gave one digest | cleanup pass |
+| F1 | `pomdp/score.py`, `Scorer.score` | a hand-written patch that names an undeclared parameter raises `KeyError` or `ValueError`, not `UnsupportedPatch`; no candidate reaches it | closed before the freeze |
+| F2 | `pomdp/score.py`, `_log` | a prior below the float range (Beta(10^-400, 1)) raises `math domain error` instead of falling back to the exact order | closed before the freeze |
+| F3 | `pomdp/score.py`, `Scorer._relist` | the `MergeCases` branch has no test | closed before the freeze |
+| F4 | `tests/test_t13_candidates.py`, `test_the_order_is_fixed` | compares two enumerations under one hash seed; the reviewer's run under three seeds gave one digest | closed before the freeze |
 | F5 | `pomdp/__init__.py` | the docstring names `pomdp.learn` before S3 adds it | closed by S3 |
-| F6 | `tests/t12_corpus.py`, `generated_document(..., beyond=True)` | returns the document of a validation or final model without the token; the only caller that is not a test is `generated_model`, which checks first | cleanup pass: say so in the docstring |
-| F7 | `tests/t13_data.py`, `generated_training`, `generated_test` | the training seed and the size are not range-checked | S4 checks them against the protocol |
-| F8 | `tests/t13_data.py`, `stream`, `direct_stream` | with `n = 0` a closed or unknown set name passes without an error; no data leaves | cleanup pass |
-| F9 | `tests/t12_corpus.py` | the message for a negative index with `beyond` still says 0 to 11 | cleanup pass |
+| F6 | `tests/t12_corpus.py`, `generated_document(..., beyond=True)` | returns the document of a validation or final model without the token; the only caller that is not a test is `generated_model`, which checks first | closed before the freeze |
+| F7 | `tests/t13_data.py`, `generated_training`, `generated_test` | the training seed and the size are not range-checked | closed before the freeze |
+| F8 | `tests/t13_data.py`, `stream`, `direct_stream` | with `n = 0` a closed or unknown set name passes without an error; no data leaves | closed before the freeze |
+| F9 | `tests/t12_corpus.py` | the message for a negative index with `beyond` still says 0 to 11 | closed before the freeze |
+| F10 | `pomdp/learn.py`, classes | a twin is not listed when x stands alone in a case with a conditional case after it (twice on G12 to G39, both on G39) | stated as a limit (ADR, Amendment 2, point 3) |
