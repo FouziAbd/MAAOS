@@ -3865,6 +3865,17 @@ the phase ends.
   it contradicts gate items 7 and 8 on a skill with one outcome. Also recorded: the written
   form covers every list an operation addresses, gate item 8 on the new kinds, three
   corrections to Amendment 6, point 7, and smaller choices as built. No threshold changes.
+- Amendment 8 (2026-12-22, with the second part of S2b; one point for the owner's review).
+  It says how two things the accepted text names are built. The record of a committed entry
+  (decision 8): one `shared.versioning.ModelPatch` per entry, with versions that rise by one
+  per committed entry from the stamp the lineage was opened with, a target that names what
+  the operations address, and the stamp's evidence, source and version; the class is not
+  changed. And `equivalent_on_instance` (decision 5): the pairs of live cases of one list,
+  written differently, whose own conditions hold on the same evaluation points of the
+  instance and whose distributions are equal. The point for review: two cases that hold on
+  no point are reported when their distributions are equal and not when they differ, though
+  the instance tells neither pair apart; the activity reports such cases `unreached`. No
+  gate row, budget or threshold changes.
 
 **Subtasks.**
 
@@ -3876,6 +3887,7 @@ the phase ends.
 | S1b | Activity, labels, coverage and the listed parents (`pomdp/graph.py`, `tests/test_t12_labels.py`, 68 tests; `edge_kinds` in `tests/t12_corpus.py`): the activity of a case in two steps, the labels of a written dependency, the coverage check of a declared `depends_on`, the parents the graph lists for a target of the edge view; gate items 4, 11a and 11b on built examples and the base models | done 2026-12-21, commit `5efaacc`. The implementer stopped once on an undecided reading (decided, ADR Amendment 5). Two independent reads, no blocking finding in either; the code was changed twice for them (a contradiction inside the ADR on the dependencies of an unreached case, and test gaps: eight injected errors passed every test and now fail). The reviewer's own oracle agrees with the module on 3,000 random models, the 1,010 stored models and the base models. The last change was checked by the main session with that oracle and not read again by the reviewer. ADR Amendment 5. Results and limits below. Gates pass, suite 2138 |
 | S2a | The patch frame, the lineage and the nine operations on a decision list (`pomdp/patch.py`, `tests/test_t12_patch.py`, 86 tests; the generated candidates, samples and sequences in `tests/t12_corpus.py`): the written document and its `structure` digest, the origin ids, the entry id, the id map, tombstones and restoration, `apply` and `commit`, the patch log as JSON, the typed refusals; gate items 6 to 10 for the list kinds, and items 3 and 5 on the results of accepted operations | done 2026-12-22, commit `9bfa8d0`. Four independent reads; the code was changed four times for them. The first read found one blocking defect (the inverse returned for the restoration of a merged case was refused when the kept case had been narrowed since; the main session's probe found the same) and that gate items 7, 9 and 10 were tested on single operations at the origin only. The later reads found no blocking defect: one more broken inverse, on a built origin that writes an atom without its `args` key; untyped errors on malformed logs; and one regression of the third change, found by the fourth read. The last change was not re-read by the reviewer before the commit: the main session ran the reviewer's own scripts on it, and the diff goes to the reviewer with S2b. ADR Amendment 6 (the reading of gate item 8, what an origin must be, and the duplicate rule on an origin that already holds one, for the owner's review; smaller choices as built). Gates pass, suite 2225 |
 | S2b, first part | The operations on a skill and on the model and `replace_skill` (`pomdp/patch.py`; `tests/test_t12_operations.py`, 77 tests; the second model of the lineage, the candidates of the new kinds, a second set of sequences and the rule that undoes a candidate in `tests/t12_corpus.py`): thirteen operations, the `nominal` digest and whether a patch changes it, the reader of a stored T10 patch, the written form of every addressed list; gate items 6 to 10 for the new kinds, item 14 (the 13 known repairs), and items 3 and 5 on the results | done 2026-12-22, commit `4fc00b6`. Five rounds of code and three independent reads. The implementer stopped twice on a contradiction, as its brief asks: decision 7's row for `remove_outcome` against gate items 7 and 8, and a rule of round three that broke an inverse. The first read found two blocking defects with one cause: accepted patches whose returned inverse was refused (seven built cases and 18 stored answers), and 55 stored answers of T10 refused in their stored order. The closing read found them closed and one more blocking case, a `replace_skill` that restores by `ids` a case an earlier removal had retired. The confirmation read of the last round has no blocking finding; its six smaller findings are on the cleanup list of S4, below. ADR Amendment 7 (which rules hold after every operation, the identities under `replace_skill`, `remove_outcome` of a skill's only outcome, for the owner's review; smaller choices as built). Gates pass, suite 2302 |
+| S2b, second part | The adapter to `shared.versioning.ModelPatch`, `equivalent_on_instance` and gate item 11b on the results of accepted operations (`pomdp/patch.py`, `pomdp/graph.py`; `tests/test_t12_adapter.py`, 16 tests; the helper for the old side of item 11b moved from `tests/test_t12_labels.py` into `tests/t12_corpus.py`) | done 2026-12-22, commit `c13c19e`. One round of code and one independent read, under the shorter process the T12 log names below. The read has no blocking finding; its eight notes, most of them tests that a wrong function would pass, are on the cleanup list of S4. ADR Amendment 8 (the record of an entry and the equivalence report as built; one reading for the owner's review). Gates pass, suite 2318 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -4581,3 +4593,91 @@ is fixed before):
 - The default tests of T12 take about 105 seconds of the 150 allowed (operations 54, patch
   41, the others 10), measured on a busy machine. The second part of S2b and S3 have 45
   seconds left.
+
+**The adapter, the equivalence report and item 11b on the results, as measured (S2b, second
+part, commit `c13c19e`).** Small additions: 125 lines in `pomdp/patch.py` and `pomdp/graph.py`,
+nothing changed in what the earlier subtasks built. What follows was run on the committed
+tree by the main session unless it says otherwise.
+
+*What is built.* `model_patch_record` gives the `shared.versioning.ModelPatch` of a committed
+entry (Amendment 8, point 1); that class is not changed. `equivalent_cases` in the graph module
+and `equivalent_on_instance` in the patch module report the cases of one decision list that
+are written differently and are equal in meaning on an instance (Amendment 8, point 2). The
+helper that computes the minimal difference sets of the edge view and those without a listed
+parent moved from the labels tests into the harness, as functions of a model; the labels tests
+call it and none of their assertions or literals changed.
+
+*Gate item 11b on the results.* On the first 20 accepted results per base model of the list
+kinds and of the new kinds (the results the two meaning tests make, by the same seeds; 500 on
+the door models and 100 on the others in the opt-in run), every minimal difference set of
+every target of every ground action holds a parent the graph lists, on the reachable states
+of the result. The old side is computed from `pomdp.structure` and reads no graph.
+
+| | Default (6 base models) | Opt-in (14) |
+|---|---|---|
+| Results checked | 240 | 4,400 |
+| Minimal difference sets, list kinds | 6,301 | 146,250 |
+| Minimal difference sets, new kinds | 5,674 | 131,583 |
+| Sets with no listed parent | 0 | 0 |
+| Records of the adapter on the committed walks | 208 | 9,748 |
+| Pairs of `equivalent_on_instance` on the base models | 0 | 0 |
+| Pairs of `equivalent_on_instance` on the results (reported, not gated) | 0 | 16 |
+| Time of `tests.test_t12_adapter` | 11 s | 3 min 56 s with the labels tests |
+
+A negative control empties the list of one target on one result and finds its set left
+without a parent.
+
+*The main session's own checks*, not part of the suite. The equivalence report against a
+brute force written on the reference evaluator, which shares no code with the graph: on the
+fourteen base models and on 150 accepted results per base model of each of the two sets,
+4,228 models, the two give the same pairs on every model (18 pairs in all, each on a
+different model). The same probe computed the minimal difference sets of each base model by
+the path the results take and found the counts the labels tests pin. The adapter on the
+stored round patches of four runs: 265 accepted patches, each committed and then undone, 530
+records, 108 of them with several targets; every field is what Amendment 8 fixes, computed
+from the written operations, and an id of a later lineage is refused.
+
+*What the review found.* No blocking finding. The reviewer's own measurements: every field
+of the adapter equals a restatement from the log on 587 checks (a lineage of seven entries
+and two refits, and the entries of the generated walks); the equivalence report equals a
+restatement on the reference evaluator on 614 documents, with 60 pairs found, and its
+evaluation points equal those of the activity of a case on 388 lists; the results of item 11b
+are the results of the two meaning tests, the counts of minimal sets equal the pinned ones,
+and each of 14 errors injected into the listed parents or the helper fails a test. Of 41
+errors injected into the new lines, 31 fail a test and 10 pass the whole of the T12 tests
+while the functions are right on the reviewer's probes. These go on the cleanup list of S4,
+which continues from the seven points of the first part:
+
+8. The adapter: no test asserts the target of an operation on a skill, of a `replace_skill`
+   or of a `remove_parameter`, nor that a refit is not counted in the versions.
+9. `equivalent_cases`: five wrong versions pass (the earlier case's points a subset of the
+   later one's; an observation list read on the state before the step; only the first next
+   state; a point keyed by the state alone; no pair for a list of two cases). The counts of
+   pairs on the results are reported and not pinned; pinning the zeros of the default run
+   would catch two of the five.
+10. `equivalent_on_instance`: no test has pairs in two lists, so the order of the report is
+    not tested.
+11. Smaller points of the same read: `model_patch_record` refuses a first argument that is
+    not a lineage, beyond its brief; it parses the document once per list on every call; the
+    grounding of `equivalent_on_instance` is typed loosely; the count of pairs on the results
+    runs inside the subtest of item 11b.
+
+*Limits.*
+
+- Nothing calls the adapter yet, and no trace holds one of its records; that is T15's.
+- The base models hold no pair that `equivalent_on_instance` reports, so the default run
+  tests the report on built examples only; the opt-in run and the main session's probe reach
+  pairs on generated results.
+- The opt-in run of this part was made on the new module and the labels tests. The opt-in
+  runs of the patch and the operations modules were not repeated after this part's additions;
+  they run again in S4's gate run on the final tree.
+- The default tests of T12 take about 111 seconds of the 150 allowed. S3 has about
+  38 seconds.
+
+**How the subtasks are run from here** (2026-12-22, after the first part of S2b took five
+rounds). Each subtask has one round of code and one closing independent read whose questions
+are fixed before the code is written. Only a blocking finding reopens the code: a gate row
+not met, a wrong result on a shown case, a weakened or moved pin, a broken rule of the brief,
+or a touched frozen path. Every other finding goes to the cleanup list of S4 and is fixed
+there, once. The long opt-in runs are made once per subtask on the final files, and the whole
+opt-in gate run once, in S4. The gates before each commit are unchanged.

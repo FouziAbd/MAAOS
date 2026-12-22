@@ -512,7 +512,8 @@ duplicate is refused: this is a rule of T12's validator, on top of the existing 
 | Two cases of one node with equal content | two ids | the later one is `shadowed` and marked `duplicate_of` |
 | Two cases equal in meaning on the instance, written differently | two ids | reported `equivalent_on_instance` |
 
-(Amendment 7, point 2: what a `replace_skill` does to the identities.)
+(Amendment 7, point 2: what a `replace_skill` does to the identities. Amendment 8, point 2:
+`equivalent_on_instance` as built.)
 
 **What an inverse restores, and what it does not.** Four things are told apart. A rollback
 discards a provisional patch. A committed inverse is a new patch that undoes an earlier
@@ -804,6 +805,7 @@ So it is equal in meaning and not in bytes, and gate item 14 is worded according
 - An operation changes the provenance of the element it addresses and of no other.
 - An adapter produces a `shared.versioning.ModelPatch` record (target, rationale, versions)
   from a committed entry. That class is not changed, and T12 adds nothing to the trace schema.
+  (Amendment 8, point 1: the fields as built.)
 
 ### 9. Learning of applicability: what T12 provides and what it leaves to T13
 
@@ -1721,3 +1723,58 @@ operation in one patch, in both orders (purpose `mend`, the first 12 candidates 
 and kind by default, the first 400 in the opt-in run). They add to the test space of decision
 11; no row, seed or budget that existed is changed. The stored round patches of T10 and T11 are
 read as regression data (four runs by default, all six in the opt-in run).
+
+### Amendment 8 — the record of a committed entry and the equivalence report, as built (2026-12-22, with the second part of S2b)
+
+Written with the second part of S2b (the adapter of decision 8, `equivalent_on_instance` of
+decision 5, gate item 11b on the results of accepted operations). No gate row, budget or
+threshold is changed. The two points say how things the accepted text names are built; the
+second holds one choice listed for the owner's review.
+
+**1. The record of a committed entry.** Decision 8 says an adapter produces a
+`shared.versioning.ModelPatch` record "(target, rationale, versions)" from a committed entry.
+As built, `model_patch_record` gives one record per entry:
+
+- the versions rise by one per committed entry: with `k` the position of the entry in the log
+  and `r`, `label` the revision and the label of the stamp the lineage was opened with,
+  `from_version` is `r + k` and `to_version` is `r + k + 1`, both with that label. A committed
+  inverse and an empty patch are entries and count. A refit is not an entry and does not;
+- `target` names what the entry's operations address, each once, in the order of first
+  appearance, joined by "; ": `skill:<name>` for an operation on a skill or on one of its
+  decision lists, `parameter:<name>`, `hidden_prior`, and `model` for the empty patch. An entry
+  with several targets is one record;
+- `rationale` is the evidence text of the patch's stamp, or its source when the evidence is
+  empty; `applied` is true; `tags` hold the entry id, the source and the version text of the
+  stamp, and the name of each operation in order.
+
+The class is not changed and nothing is added to a trace schema. Nothing calls the adapter yet;
+where a record enters a trace is decided with the closure (T15). Two limits the independent
+read named: the stamp a lineage was opened with is not part of the log, so a log read back
+without it gives records that count from the default stamp; and the model loaded from a
+lineage's document carries the opening stamp at every head, so no loaded model carries the
+version a record names. A model is identified by its digests (decision 2); how the version of a
+bundle and the versions of these records meet is decided with the bundle's use in T15.
+
+**2. `equivalent_on_instance`.** The last row of decision 5's table of events ("two cases equal
+in meaning on the instance, written differently") is built as a report by case id: the pairs of
+live cases of one decision list with different content digests whose own written conditions
+hold on exactly the same evaluation points and whose distributions are equal as written. The
+evaluation points are those the activity of a case reads (Amendment 5): for an outcome list, a
+state of the given set with a ground action of the skill whose step is executed; for an
+observation list, a next state such a step gives with positive probability, with its action. A
+case's own condition is its atoms, not its context. The later case of a reported pair is never
+selected on the instance. Like the activity, the report is computed from the graph on demand
+and is not stored in it; the graph, its digests and its JSON are unchanged. Cases with equal
+content are `duplicate_of`'s and are not reported here.
+
+Three choices, as built. Two cases whose conditions hold on no evaluation point and whose
+distributions are equal are reported, because their conditions hold on the same, empty, set;
+two such cases with different distributions are not reported, although no step of the instance
+tells them apart either, and the activity reports each of them `unreached`. (The independent
+read built one: a case added in front of a list cut the reachable states from 19 to 2, and two
+unrelated later cases were reported as a pair.) This is the reading for the owner's review: the
+report follows the written rule, and a learner that wants every pair the instance cannot tell
+apart must read the activity as well. A list with fewer than two cases, or with no evaluation
+point, gives no pair. And which next states have positive probability is read from the graph's
+own parameter values (the declared value or the mean of the prior), where the edge view uses
+stand-in values; on every model tested the two give the same pairs.
