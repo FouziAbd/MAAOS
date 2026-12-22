@@ -333,6 +333,11 @@ The gate has no learning result: T12 runs no statistics and no LLM.
 | 15 | Imports: the new modules import only the standard library, `shared` and `pomdp`, no LLM library, and no new side imports its old side | standing | pass |
 | 16 | `/thesis-gates`; every T5 to T11 artifact and result file unchanged; V1 byte-identical; every existing canonical form, digest and document unchanged by the new field; no change to an existing file under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, `domains/` or `julia/` | standing | pass |
 
+(Item 12, added 2026-12-22: the sentence "a rewrite that keeps the meaning keep[s] validity"
+did not hold as written; the row and the verdict on it stay as written and as measured. The
+requirement approved for the phases that follow is in the section "Owner decisions (2026-12-22,
+acceptance of T12 as delivered)".)
+
 Data: `fixtures` are the two door models and BoxPush V1 (lifted, items 1 and 2 only);
 `stored` are the stored models and answers of T9 to T11 and of the T2 spikes, as the walker of
 `tests/t12_corpus.py` finds them (ADR Amendment 3); `built` are small examples written
@@ -370,7 +375,7 @@ is not moved after the code is seen.
 | T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
 | T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the supervisor's plan read after the stop (ADR T11, Amendment 3); the measurement on eight injections was run on 2026-12-20 under the owner's go (ADR T11, Amendments 4 and 5): 70 of 80 trajectories recovered, gate G-S not met at item 3; waits for the owner; pull request #49 merged by the owner on 2026-12-20, the result and the gate stay as reported** |
-| T12 | not in the plan's table | ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph derived from the IR (nodes, parent sets, children, local conditional models, provenance), typed graph patches with inverses and a patch log, the model bundle with its digests, and the IR-derived deterministic twin; no statistics, no LLM call, no runtime change | G-C | **Done 2026-12-22 on branch `thesis/t12-canonical-dbn`; waits for the owner's review. Gate G-C is not reported as passed: every item is met except one sentence of item 12, which does not hold as written (ADR Amendment 9, point 1), for the owner's decision. ADR accepted by the owner on 2026-12-21 (section "Owner decisions (2026-12-21, acceptance of ADR T12)")** |
+| T12 | not in the plan's table | ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph derived from the IR (nodes, parent sets, children, local conditional models, provenance), typed graph patches with inverses and a patch log, the model bundle with its digests, and the IR-derived deterministic twin; no statistics, no LLM call, no runtime change | G-C | **Done 2026-12-22 on branch `thesis/t12-canonical-dbn`, pull request #51; accepted as delivered by the owner on 2026-12-22 (section "Owner decisions (2026-12-22, acceptance of T12 as delivered)"). Gate G-C is not reported as passed: every item is met except one sentence of item 12, which does not hold as written (ADR Amendment 9, point 1); that verdict is kept, and the owner approved the revised requirement for the phases that follow. ADR accepted on 2026-12-21** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -819,6 +824,47 @@ none loosens a threshold.
 **State of pull request #50.** It is open and carries the ADR as proposed. The acceptance, the
 scope lines and the code of T12 are on branch `thesis/t12-canonical-dbn`, which starts from
 that pull request's branch.
+
+## Owner decisions (2026-12-22, acceptance of T12 as delivered)
+
+The project owner reviewed pull request #51 on 2026-12-22 and accepted phase T12 as delivered,
+with the limits this record lists and with Amendments 1 to 10 of ADR T12. The ADR's section
+"Acceptance of the phase as delivered" carries the same decisions.
+
+1. **Policy validity.** Decided: the conservative mechanism of Amendment 9 is accepted as
+   built. A policy is valid when the `planning` digest it was solved from equals the current
+   one. Options considered: this mechanism with the requirement reworded; a `planning` digest
+   that leaves out observation rows no step reaches. Basis: the mechanism never accepts a
+   policy solved from other planning content and can only ask for a solve that was not needed.
+2. **The verdict of gate G-C.** Decided: the original verdict and the measured results are
+   kept. The original condition of item 12 is not reported as passed, then or afterwards. The
+   results file `docs/thesis/results/t12/gate.json` and every other artifact stay unchanged.
+3. **The requirement from here on.** Decided: a rewrite that preserves the planning content
+   preserves the validity of a policy. Equality of meaning alone does not guarantee identical
+   compiled planning content.
+4. **Rules, written form and grammar.** Decided: the rules that hold after every operation of a
+   patch, the requirements on the written document and the limits of the patch grammar are
+   accepted (ADR Amendments 6, 7 and 10).
+5. **The decomposer.** Decided: its current results are accepted (168 of 294 stored
+   `replace_skill` operations rewritten with the same bytes by default, 865 of 1,153 in the
+   opt-in run). Its implementation is not extended merely to convert the whole history of
+   stored rounds.
+6. **Carried into T15.** The synchronization of the model version, and a verified association
+   of a solved policy with the planning artifact it was solved from.
+7. **Carried into T13.** Evidence coverage, the identifiability of a dependency, and candidate
+   structures that the evidence cannot tell apart.
+
+**Directions for the work.**
+
+- The implementation of T12 is not reopened unless a genuine correctness defect is found.
+- T13 is not started. The project instructions and the development workflow are reviewed and
+  updated separately before the next phase.
+- The original experimental artifacts are preserved.
+
+**What was changed on this decision.** Documents only: ADR T12 (the status line, the section
+"Acceptance of the phase as delivered", pointers at the three sentences of decision 2 and under
+the gate table), this record, the roadmap's entries for T12, T13 and T15, and the description
+of pull request #51. No code, test or result file.
 
 ## Debt (owner-scheduled, each with a named cleanup)
 
@@ -3772,8 +3818,9 @@ Canonical DBN, typed graph patches and the model bundle (ADR
 `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`, accepted 2026-12-21; gate G-C). The dated
 summary comes first; the log of the subtasks, written while the phase ran, follows it.
 
-The phase is complete on 2026-12-22 and waits for the project owner's review. Phase T13 is not
-started. The work ran in subtasks: an Opus 5.5 agent wrote the code and the tests from written
+The phase is complete on 2026-12-22. The project owner reviewed it and accepted it as delivered
+on the same day (section "Owner decisions (2026-12-22, acceptance of T12 as delivered)").
+Phase T13 is not started. The work ran in subtasks: an Opus 5.5 agent wrote the code and the tests from written
 briefs; the main session wrote the briefs, the ADR's amendments and this record, read every
 diff, re-ran the commands and recomputed the numbers; a separate reviewer agent, which was not
 given the implementer's account, read every subtask. No LLM was called and nothing in the
@@ -3784,6 +3831,12 @@ except one sentence of item 12, which does not hold as written: "a rewrite that 
 meaning keep[s] validity". The cause and the counts are in ADR Amendment 9, point 1. The ADR's
 rule is that a failed item is reported to the owner and that no threshold is moved after the
 code is seen, so the sentence stands as written and the decision is the owner's.
+
+**The owner's decision (2026-12-22).** The verdict above stays as it is: the original condition
+of item 12 is not reported as passed. The conservative validity mechanism is accepted as
+built, and the requirement for the phases that follow is that a rewrite that preserves the
+planning content preserves the validity of a policy; equality of meaning alone does not
+guarantee identical compiled planning content.
 
 ### What was built
 
@@ -3832,6 +3885,10 @@ Reported, not gated: the decomposer rewrites 168 of 294 stored `replace_skill` o
 default and 865 of 1,153 in the opt-in run with the same bytes (ADR Amendment 10, point 2).
 
 ### For the project owner
+
+Both parts below were decided on 2026-12-22 (section "Owner decisions (2026-12-22, acceptance of
+T12 as delivered)"): the mechanism is accepted with the revised requirement, and Amendments 1
+to 10 are accepted. The text is kept as it was put to the owner.
 
 *One decision.* The sentence of item 12 above, with the row "A rewrite that keeps the meaning"
 of decision 2's cost table and the rule of validity it comes from (ADR Amendment 9, point 1).

@@ -3,6 +3,8 @@
 - Status: Accepted by the project owner on 2026-12-21, with five clarifications that are
   resolved in this text (section "Acceptance" at the end). The text as proposed is the one
   pull request #50 carries; the changes made on acceptance are listed in that section.
+  Phase T12 as delivered, with Amendments 1 to 10, was accepted by the project owner on
+  2026-12-22 (section "Acceptance of the phase as delivered" at the end).
 - Date: 2026-12-20, revised 2026-12-21 after the second design read, accepted 2026-12-21
 - Scope: thesis phase T12, gate G-C (`docs/thesis/THESIS_IMPLEMENTATION.md`). The scope lines
   of the phase are in `.claude/rules/v1-scope.md`, "Thesis exception", applied on acceptance.
@@ -236,7 +238,9 @@ that wider interface and refuses any change of it. The existing `domain_digest` 
    unchanged. A change that leaves the planning content alone (a stamp, a version label, a
    rewrite that keeps the meaning) keeps it: no new solve is needed. (Amendment 9, point 1:
    a rewrite that keeps the meaning does not always leave the planning content alone; a
-   finding of S3, for the owner's decision.)
+   finding of S3. Decided by the project owner on 2026-12-22: the requirement from here on
+   is that a rewrite that preserves the planning content preserves validity; section
+   "Acceptance of the phase as delivered".)
    Today's check (`AlphaVectorPolicy.check`) compares the `model` block. It refuses more than
    the rule: a stamp-only change fails it. And it sees less: it trusts that tables with that
    block hold that content. T12 does not change it.
@@ -274,8 +278,10 @@ Rules:
 | The nominal label moves to another existing outcome | new | new | same | same | new | yes | yes |
 
 (Amendment 9, point 1: the row "A rewrite that keeps the meaning" does not hold for a rewrite
-of an observation list that changes only rows no step reaches; a finding of S3, for the
-owner's decision. Point 3: the row "The lists change" and a QMDP policy.)
+of an observation list that changes only rows no step reaches; a finding of S3. Decided by
+the project owner on 2026-12-22: the row is read from here on as "A rewrite that preserves the
+planning content"; section "Acceptance of the phase as delivered". Point 3: the row "The lists
+change" and a QMDP policy.)
 
 The last row holds because neither the compiler nor the reference evaluator reads the nominal
 label of a skill that has outcomes; only the twin does. The rows that keep `structure` under a
@@ -976,6 +982,11 @@ grounding.
 | 14 | Known repairs: each of the 13 inverse patches is written in the new operations and gives the same bytes as the stored inverse patch gives | stored | all 13 |
 | 15 | Imports: the new modules import only the standard library, `shared` and `pomdp`, no LLM library, and no new side imports its old side | standing | pass |
 | 16 | `/thesis-gates`; every T5 to T11 artifact and result file unchanged; V1 byte-identical; every existing canonical form, digest and document unchanged by the new field; no change to an existing file under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`, `domains/` or `julia/` | standing | pass |
+
+(Item 12, added 2026-12-22: the sentence "a rewrite that keeps the meaning keep[s] validity"
+did not hold as written, Amendment 9, point 1. The row and the verdict of the gate on it stay
+as written and as measured. The requirement the project owner approved for the phases that
+follow is in the section "Acceptance of the phase as delivered".)
 
 Reported, not gated: the share of the stored LLM rounds of T10 and T11 that the decomposer
 rewrites into the new operations, the operations per round, and the rest by reason; for item
@@ -1965,3 +1976,60 @@ file, and it does not depend on the number of jobs. The committed copy is
 it the format, both modes, every module with the outcome `OK`, and a set of default numbers.
 The test reads the file and runs no module: that the file regenerates is checked by running the
 command, which is opt-in.
+
+## Acceptance of the phase as delivered (project owner, 2026-12-22)
+
+The project owner reviewed pull request #51 and accepted phase T12 as delivered, with the
+limits the running record lists and with Amendments 1 to 10. The decisions:
+
+| # | Subject | Decision |
+|---|---|---|
+| 1 | The validity of a solved policy (Amendment 9, point 1) | Accepted as built: the conservative mechanism on the `planning` digest. A policy is valid when the `planning` digest it was solved from equals the current one |
+| 2 | The verdict of gate G-C | Kept as measured and recorded. The original condition of item 12 ("a rewrite that keeps the meaning keep[s] validity") is not reported as passed, then or afterwards. The measured results and the committed results file stay unchanged |
+| 3 | The requirement from here on | Revised and approved by the owner: a rewrite that preserves the planning content preserves the validity of a policy. Equality of meaning alone does not guarantee identical compiled planning content |
+| 4 | The rules that hold after every operation of a patch, the requirements on the written document, and the limits of the patch grammar (Amendments 6, 7 and 10) | Accepted |
+| 5 | The decomposer (Amendment 10, point 2) | Its current results are accepted. It is not extended merely to convert the whole history of stored rounds |
+| 6 | Carried into T15 | The synchronization of the model version, and a verified association of a solved policy with the planning artifact it was solved from |
+| 7 | Carried into T13 | Evidence coverage, the identifiability of a dependency, and candidate structures that the evidence cannot tell apart |
+| 8 | Reopening T12 | The implementation is not reopened unless a genuine correctness defect is found |
+| 9 | The next phase | T13 is not started. The project instructions and the development workflow are reviewed and updated separately before the next phase |
+
+**What decision 3 changes in this text, and what it does not.** Three sentences of decision 2
+say that a rewrite that keeps the meaning keeps the `planning` digest and so the validity of a
+policy: the rule of validity, the row "A rewrite that keeps the meaning" of the table "What a
+change costs", and the parenthesis of gate item 12. From here on each is read with "preserves
+the planning content" in place of "keeps the meaning". The row of the table then has two cases,
+both measured in S3:
+
+| Change | `nominal` | `structure` | `support` | `planning` | Twin | Policy compatible | Policy valid |
+|---|---|---|---|---|---|---|---|
+| A rewrite that preserves the planning content | same | new | same | same | same | yes | yes |
+| A rewrite that keeps the meaning and changes observation rows no step reaches | same | new | same, or new when such a row emits a symbol the tables did not list | new | same | yes, or no for an alpha-vector policy when `support` is new | no |
+
+The original sentences stay in the text as accepted on 2026-12-21, each with a pointer to this
+section. The verdict of gate G-C is not restated: on the condition as written, item 12 was not
+met on that sentence (4 of 60 results that keep the meaning by default, 137 of 1,477 in the
+opt-in run), and the record says so.
+
+**What decision 4 accepts, by amendment.** A fixed set of rules holds after every operation of
+a patch, and an operation that would break one is refused at its own index (Amendment 7). An
+origin document must be in the written form, and every addressed list is written in one form
+(Amendments 6 and 7). The written document is not a function of the IR pair, so the `structure`
+digest can differ between two documents of one model, and the document of a bundle is checked
+on loading (Amendment 10, point 1). The grammar has no operation that moves an outcome, and
+none that writes or drops an empty key without an element; `remove_outcome` and `replace_skill`
+are read as Amendment 7 says.
+
+**What is carried into later phases.**
+
+- T15, the model version: the version a patch record names is carried by no loaded model, and
+  the stamp a lineage was opened with is not part of its log (Amendment 8, point 1). How the
+  version of a bundle, the versions of the patch records and the stamp of a loaded model meet
+  is decided and built with the closure.
+- T15, a policy and its planning artifact: the `planning` digest a policy was solved from is
+  stated by whoever builds the bundle, and no stored policy file records it (a stored policy
+  carries the domain and problem digests of its `model` block). The closure makes this
+  association verified.
+- T13: for each candidate dependency, what the evidence covers; whether a dependency can be
+  identified from it; and candidate structures that the evidence cannot tell apart, reported as
+  a class.
