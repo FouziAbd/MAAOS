@@ -83,6 +83,9 @@ class TestDefaultIsNotDeclared(unittest.TestCase):
             self.assertNotIn("depends_on", _keys_anywhere(domain.canonical()), domain.name)
 
     def test_existing_digests_are_byte_identical(self) -> None:
+        _REPORT["domain digests"] = {"box_push": BOX_PUSH.digest(),
+                                     "jam": true_model("jam")[0].digest(),
+                                     "wedge": _wedge().digest()}
         self.assertEqual(BOX_PUSH.digest(), DIGEST_BOX_PUSH)
         self.assertEqual(true_model("jam")[0].digest(), DIGEST_JAM)
         self.assertEqual(_wedge().digest(), DIGEST_WEDGE)
@@ -329,6 +332,19 @@ class TestGenerationPathWithTheKey(unittest.TestCase):
         # The key survives the canonical form, in the written order.
         self.assertEqual(json.loads(json.dumps(domain.canonical()))["skills"][0]["depends_on"],
                          TWO_PATTERNS)
+
+
+#: What the module writes to `MAAOS_T12_REPORT` (S4, the results file of the gate): the counts
+#: and digests it already pins, as computed.
+_REPORT: Dict[str, Any] = {}
+
+
+def tearDownModule() -> None:
+    import os
+    path = os.environ.get("MAAOS_T12_REPORT")
+    if path and _REPORT:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(_REPORT, f, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,5385 @@
+{
+ "default": {
+  "test_t12_adapter": {
+   "outcome": "OK",
+   "report": {
+    "equivalent_on_instance pairs on the results": {
+     "list": {
+      "G0": 0,
+      "G1": 0,
+      "G2": 0,
+      "G3": 0,
+      "jam": 0,
+      "wedge": 0
+     },
+     "new": {
+      "G0": 0,
+      "G1": 0,
+      "G2": 0,
+      "G3": 0,
+      "jam": 0,
+      "wedge": 0
+     }
+    },
+    "equivalent_on_instance pairs per base": {
+     "G0": 0,
+     "G1": 0,
+     "G2": 0,
+     "G3": 0,
+     "jam": 0,
+     "wedge": 0
+    },
+    "item 11b minimal sets on the results": {
+     "list": {
+      "G0": 395,
+      "G1": 325,
+      "G2": 329,
+      "G3": 464,
+      "jam": 2298,
+      "wedge": 2490
+     },
+     "new": {
+      "G0": 402,
+      "G1": 352,
+      "G2": 308,
+      "G3": 436,
+      "jam": 1937,
+      "wedge": 2239
+     }
+    },
+    "records of the seq-all walks": 208
+   },
+   "skipped": 0,
+   "tests": 19
+  },
+  "test_t12_bundle": {
+   "outcome": "OK",
+   "report": {
+    "cost table entries left open, per base": {
+     "G0": {
+      "lists change: nominal same": 9,
+      "lists change: twin same": 9,
+      "precondition or nominal effect: planning new": 6,
+      "precondition or nominal effect: planning same": 1,
+      "precondition or nominal effect: support new": 6,
+      "precondition or nominal effect: support same": 1
+     },
+     "G1": {
+      "precondition or nominal effect: planning new": 7,
+      "precondition or nominal effect: support new": 6,
+      "precondition or nominal effect: support same": 1
+     },
+     "G2": {
+      "lists change: nominal same": 1,
+      "lists change: twin same": 1,
+      "precondition or nominal effect: planning new": 10,
+      "precondition or nominal effect: support new": 10
+     },
+     "G3": {
+      "lists change: nominal same": 1,
+      "lists change: twin same": 1,
+      "precondition or nominal effect: planning new": 6,
+      "precondition or nominal effect: planning same": 2,
+      "precondition or nominal effect: support new": 4,
+      "precondition or nominal effect: support same": 4
+     },
+     "jam": {
+      "lists change: nominal same": 5,
+      "lists change: twin same": 5,
+      "precondition or nominal effect: planning new": 9,
+      "precondition or nominal effect: support new": 5,
+      "precondition or nominal effect: support same": 4
+     },
+     "wedge": {
+      "lists change: nominal same": 9,
+      "lists change: twin same": 9,
+      "precondition or nominal effect: planning new": 8,
+      "precondition or nominal effect: support new": 5,
+      "precondition or nominal effect: support same": 3
+     }
+    },
+    "cost table on jam": {
+     "hidden prior or observation parameter": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "lists change": {
+      "compatible": "no",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "same",
+      "valid": "no"
+     },
+     "meaning changes, lists do not": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "new",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "nominal label moved": {
+      "compatible": "yes",
+      "nominal": "new",
+      "planning": "same",
+      "structure": "new",
+      "support": "same",
+      "twin": "new",
+      "valid": "yes"
+     },
+     "precondition or nominal effect": {
+      "compatible": "no",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "new",
+      "valid": "no"
+     },
+     "refit": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "reward or discount": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "rewrite keeping the meaning": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "same",
+      "structure": "new",
+      "support": "same",
+      "twin": "same",
+      "valid": "yes"
+     },
+     "stamp": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "same",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "yes"
+     }
+    },
+    "cost table on jam, row 6 on an observation list": {
+     "compatible": "yes",
+     "nominal": "same",
+     "planning": "new",
+     "structure": "new",
+     "support": "same",
+     "twin": "same",
+     "valid": "no"
+    },
+    "cost table on jam, row 6 on an observation list: differing Z rows": 20,
+    "cost table on jam, row 8": {
+     "a negative precondition": {
+      "compatible": "no",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "new",
+      "valid": "no"
+     },
+     "a nominal effect": {
+      "compatible": "no",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "new",
+      "valid": "no"
+     },
+     "a precondition": {
+      "compatible": "yes",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "same",
+      "twin": "new",
+      "valid": "no"
+     }
+    },
+    "cost table rows on results, per base": {
+     "G0": {
+      "lists change": 9,
+      "meaning changes, lists do not": 8,
+      "no change": 3,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 7,
+      "rewrite keeping the meaning": 11,
+      "row 6, unreached rows": 1
+     },
+     "G1": {
+      "meaning changes, lists do not": 17,
+      "no change": 4,
+      "precondition or nominal effect": 7,
+      "rewrite keeping the meaning": 11,
+      "row 6, unreached rows": 1
+     },
+     "G2": {
+      "lists change": 1,
+      "meaning changes, lists do not": 15,
+      "no change": 3,
+      "precondition or nominal effect": 10,
+      "rewrite keeping the meaning": 10,
+      "row 6, unreached rows": 1
+     },
+     "G3": {
+      "lists change": 1,
+      "meaning changes, lists do not": 18,
+      "no change": 5,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 8,
+      "rewrite keeping the meaning": 7
+     },
+     "jam": {
+      "lists change": 5,
+      "meaning changes, lists do not": 9,
+      "no change": 6,
+      "precondition or nominal effect": 9,
+      "rewrite keeping the meaning": 10,
+      "row 6, unreached rows": 1
+     },
+     "wedge": {
+      "lists change": 9,
+      "meaning changes, lists do not": 11,
+      "no change": 3,
+      "nominal label moved": 2,
+      "precondition or nominal effect": 8,
+      "rewrite keeping the meaning": 7
+     }
+    },
+    "document member: documents checked, per base": {
+     "G0": 75,
+     "G1": 75,
+     "G2": 77,
+     "G3": 78,
+     "jam": 90,
+     "wedge": 94
+    },
+    "document member: empty keys one side lacks, by key, kind and side": {
+     "negative_preconditions (list, document)": 14,
+     "outcomes (list, document)": 2
+    },
+    "document member: not the written form of their pair, per base": {
+     "G0": 2,
+     "G1": 0,
+     "G2": 2,
+     "G3": 2,
+     "jam": 5,
+     "wedge": 5
+    },
+    "item 13: base models that tell each wrong twin apart": {
+     "a hidden effect kept": [],
+     "a negative precondition ignored": [
+      "G0",
+      "G2",
+      "G3",
+      "jam",
+      "wedge"
+     ],
+     "adds before deletes": [
+      "G0",
+      "G1",
+      "G2",
+      "jam",
+      "wedge"
+     ],
+     "an outcome case read": [
+      "G0",
+      "G1",
+      "G2",
+      "G3",
+      "jam",
+      "wedge"
+     ],
+     "the first listed outcome": [
+      "G1",
+      "G2",
+      "G3"
+     ]
+    },
+    "item 13: hand-written twin pairs": {
+     "jam": 266,
+     "wedge": 320
+    },
+    "item 13: per base model": {
+     "G0": {
+      "moved nominal": 34,
+      "pairs": 2854,
+      "results": 54
+     },
+     "G1": {
+      "moved nominal": 34,
+      "pairs": 11832,
+      "results": 54
+     },
+     "G2": {
+      "moved nominal": 40,
+      "pairs": 8640,
+      "results": 56
+     },
+     "G3": {
+      "moved nominal": 39,
+      "pairs": 7234,
+      "results": 57
+     },
+     "jam": {
+      "moved nominal": 47,
+      "pairs": 17744,
+      "results": 69
+     },
+     "wedge": {
+      "moved nominal": 51,
+      "pairs": 24334,
+      "results": 73
+     }
+    },
+    "item 13: witnesses on the patched results (pairs)": {
+     "G0": {
+      "a hidden effect kept": 54,
+      "a negative precondition ignored": 534,
+      "adds before deletes": 1282,
+      "an outcome case read": 641,
+      "the first listed outcome": 57
+     },
+     "G1": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 276,
+      "adds before deletes": 3852,
+      "an outcome case read": 554,
+      "the first listed outcome": 2228
+     },
+     "G2": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 1031,
+      "adds before deletes": 2149,
+      "an outcome case read": 536,
+      "the first listed outcome": 1163
+     },
+     "G3": {
+      "a hidden effect kept": 56,
+      "a negative precondition ignored": 1148,
+      "adds before deletes": 112,
+      "an outcome case read": 239,
+      "the first listed outcome": 1154
+     },
+     "jam": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 3617,
+      "adds before deletes": 2913,
+      "an outcome case read": 480,
+      "the first listed outcome": 38
+     },
+     "wedge": {
+      "a hidden effect kept": 3,
+      "a negative precondition ignored": 6644,
+      "adds before deletes": 3377,
+      "an outcome case read": 627,
+      "the first listed outcome": 78
+     }
+    },
+    "item 13: witnesses per base model (pairs)": {
+     "G0": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 11,
+      "adds before deletes": 30,
+      "an outcome case read": 15,
+      "the first listed outcome": 0
+     },
+     "G1": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 0,
+      "adds before deletes": 80,
+      "an outcome case read": 10,
+      "the first listed outcome": 44
+     },
+     "G2": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 20,
+      "adds before deletes": 48,
+      "an outcome case read": 12,
+      "the first listed outcome": 28
+     },
+     "G3": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 24,
+      "adds before deletes": 0,
+      "an outcome case read": 4,
+      "the first listed outcome": 24
+     },
+     "jam": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 56,
+      "adds before deletes": 44,
+      "an outcome case read": 6,
+      "the first listed outcome": 0
+     },
+     "wedge": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 88,
+      "adds before deletes": 44,
+      "an outcome case read": 7,
+      "the first listed outcome": 0
+     }
+    },
+    "lists change, a QMDP policy still compatible (observations only), per base": {
+     "jam": 1,
+     "wedge": 2
+    },
+    "mdp_policy.json against tables.json": "the policy's observations differ from the tables'",
+    "row 6, unreached rows: of them with support new, per base": {
+     "G0": 0,
+     "G1": 0,
+     "G2": 0,
+     "G3": 0,
+     "jam": 0,
+     "wedge": 0
+    },
+    "row 6, unreached rows: results per base": {
+     "G0": 1,
+     "G1": 1,
+     "G2": 1,
+     "G3": 0,
+     "jam": 1,
+     "wedge": 0
+    },
+    "untrained_pomdp_policy.json on tables.json": "compatible, not valid"
+   },
+   "skipped": 0,
+   "tests": 57
+  },
+  "test_t12_corpus": {
+   "outcome": "OK",
+   "report": {
+    "generated documents sha256": {
+     "G0": "0b5b1f4d2cfe1291c6a2287e56d513f475491de1fad49ab93cab55aedda7cb3f",
+     "G1": "dba1b47b37e4027d6cbc0c293c493a928da4e72c05b17b01f21bd03685f1187d",
+     "G10": "e92512b8150f132d4bfa28fa912ee3249d301da394151d8b6e9cad7303058e6b",
+     "G11": "847ecdb2ca261eace9b25b1c02ba75260375279d6642386613e3c64420bb4167",
+     "G2": "01c7edf51694f25dda27172bd6fd4579cc4a8e4bc9d1269a0af9bd928b1352a9",
+     "G3": "f58cb3d31f5cf1aa75309e3d5392a6d02ea632519b03407a99404b406f813053",
+     "G4": "3b1bb3bb395c639e38fc15b9eddeec47efa933f7d42d5ea196ea94419cf142f8",
+     "G5": "9fb74086ff863dceaa422c1816cbaf9d1c80aeec6b7db42dca254a22c0f411dc",
+     "G6": "e530e3e79f7658594f2b520b83e97b6c0c533903193fd04d3533ec09a141e2f1",
+     "G7": "33d6041e34266c8a21116bb4f5f370f8a39f3c4458ef855ba578a6e4b20d06df",
+     "G8": "c0f53544b10ec18f111a7d1a01e57352a7fd406dbec5dabc07111acc79d14d2e",
+     "G9": "0e784c07909183a2e4797cb517a2a64a98f2cd364860a7bd9ac0d5152e97fe77"
+    },
+    "stored documents": {
+     "count": 1010,
+     "split": {
+      "object": 291,
+      "scan": 422,
+      "string": 297
+     }
+    }
+   },
+   "skipped": 0,
+   "tests": 34
+  },
+  "test_t12_decompose": {
+   "outcome": "OK",
+   "report": {
+    "decomposer on the stored round patches": {
+     "t10dev1": {
+      "kinds": {
+       "add_case": 4,
+       "add_effect": 15,
+       "add_outcome": 4,
+       "remove_case": 58,
+       "remove_effect": 2,
+       "remove_precondition": 10,
+       "set_distribution": 1
+      },
+      "operations per rewritten": {
+       "max": 4,
+       "median": 2,
+       "min": 1
+      },
+      "replace_skill": 82,
+      "rest": {
+       "empty_key": 29,
+       "sequence_refused/unknown_name": 5
+      },
+      "rewritten": 48,
+      "rounds": 53
+     },
+     "t10dev2": {
+      "kinds": {
+       "add_case": 2,
+       "add_effect": 13,
+       "add_outcome": 4,
+       "narrow_case": 6,
+       "remove_case": 44,
+       "remove_effect": 2,
+       "remove_precondition": 4
+      },
+      "operations per rewritten": {
+       "max": 4,
+       "median": 2,
+       "min": 1
+      },
+      "replace_skill": 64,
+      "rest": {
+       "empty_key": 18,
+       "sequence_refused/unknown_name": 10
+      },
+      "rewritten": 36,
+      "rounds": 64
+     },
+     "t11dev1": {
+      "kinds": {
+       "add_case": 1,
+       "set_distribution": 1
+      },
+      "operations per rewritten": {
+       "max": 2,
+       "median": 2,
+       "min": 2
+      },
+      "replace_skill": 10,
+      "rest": {
+       "empty_key": 9
+      },
+      "rewritten": 1,
+      "rounds": 10
+     },
+     "t11test1": {
+      "kinds": {
+       "add_case": 25,
+       "add_effect": 15,
+       "narrow_case": 1,
+       "remove_case": 82,
+       "remove_outcome": 8,
+       "set_distribution": 15
+      },
+      "operations per rewritten": {
+       "max": 4,
+       "median": 2,
+       "min": 1
+      },
+      "replace_skill": 138,
+      "rest": {
+       "empty_key": 55
+      },
+      "rewritten": 83,
+      "rounds": 138
+     }
+    },
+    "decomposer totals": {
+     "replace_skill": 294,
+     "rewritten": 168,
+     "rounds": 265
+    }
+   },
+   "skipped": 0,
+   "tests": 5
+  },
+  "test_t12_depends_on": {
+   "outcome": "OK",
+   "report": {
+    "domain digests": {
+     "box_push": "b41503536b3bcbe1be236be839bc6374bf00d97bfa1782aa86f0baa7250aff3e",
+     "jam": "d84deacd5964f07580de365ffc768644e450068ad6ca103f75a8a29ed77eb3fa",
+     "wedge": "1722a483b2c0a122124f530d47747eeaf1a21b671076a44f5ca520d2cc7ed4b2"
+    }
+   },
+   "skipped": 0,
+   "tests": 33
+  },
+  "test_t12_graph": {
+   "outcome": "OK",
+   "report": {
+    "box_push_v1 current and static nodes": [
+     4,
+     3
+    ],
+    "node kinds": 11
+   },
+   "skipped": 0,
+   "tests": 41
+  },
+  "test_t12_labels": {
+   "outcome": "OK",
+   "report": {
+    "active cases per base": {
+     "G0": 7,
+     "G1": 6,
+     "G2": 7,
+     "G3": 6,
+     "jam": 15,
+     "wedge": 17
+    },
+    "dependencies per base": {
+     "G0": 7,
+     "G1": 6,
+     "G2": 5,
+     "G3": 8,
+     "jam": 22,
+     "wedge": 25
+    },
+    "edge kinds per base (written, implicit, confounded)": {
+     "G0": [
+      17,
+      4,
+      0
+     ],
+     "G1": [
+      11,
+      6,
+      0
+     ],
+     "G2": [
+      8,
+      8,
+      0
+     ],
+     "G3": [
+      20,
+      4,
+      0
+     ],
+     "jam": [
+      93,
+      6,
+      38
+     ],
+     "wedge": [
+      106,
+      7,
+      38
+     ]
+    },
+    "minimal difference sets per base": {
+     "G0": 21,
+     "G1": 17,
+     "G2": 16,
+     "G3": 24,
+     "jam": 115,
+     "wedge": 127
+    }
+   },
+   "skipped": 0,
+   "tests": 69
+  },
+  "test_t12_operations": {
+   "outcome": "OK",
+   "report": {
+    "element largest compiled table states": 80,
+    "element meaning pairs per base": {
+     "G0": 1168,
+     "G1": 4656,
+     "G2": 3144,
+     "G3": 2636,
+     "jam": 4802,
+     "wedge": 6368
+    },
+    "element refusals T10 refuses too": {
+     "added_and_deleted": 2,
+     "existing_check": 1,
+     "hidden_precondition": 4,
+     "outcome_in_use": 13,
+     "parameter_in_use": 12,
+     "static_effect": 13,
+     "unknown_name": 9,
+     "wildcard": 38
+    },
+    "element refusals by T12 alone": {
+     "duplicate": 5
+    },
+    "element refusals on a declaring document": {
+     "undeclared_dependency": 24
+    },
+    "element refusals per kind and reason": {
+     "add_effect added_and_deleted": 2,
+     "add_effect duplicate": 1,
+     "add_effect static_effect": 8,
+     "add_effect wildcard": 13,
+     "add_outcome existing_check": 1,
+     "add_outcome static_effect": 5,
+     "add_outcome unknown_name": 9,
+     "add_outcome wildcard": 9,
+     "add_precondition duplicate": 4,
+     "add_precondition hidden_precondition": 4,
+     "add_precondition wildcard": 16,
+     "declare_dependency undeclared_dependency": 24,
+     "remove_effect drop_keys": 9,
+     "remove_outcome drop_keys": 11,
+     "remove_outcome outcome_in_use": 13,
+     "remove_parameter drop_keys": 12,
+     "remove_parameter parameter_in_use": 12,
+     "remove_precondition drop_keys": 13
+    },
+    "element refusals with no document": {
+     "drop_keys": 45
+    },
+    "element samples per base: candidates, looked, accepted, refused": {
+     "G0": [
+      118,
+      16,
+      12,
+      4,
+      4,
+      4,
+      3,
+      1,
+      316,
+      25,
+      12,
+      4,
+      4,
+      4,
+      0,
+      4,
+      282,
+      25,
+      12,
+      4,
+      6,
+      6,
+      4,
+      2,
+      3,
+      3,
+      3,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      4,
+      3,
+      3,
+      3,
+      0,
+      41,
+      41,
+      2,
+      4,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G1": [
+      63,
+      26,
+      12,
+      4,
+      2,
+      2,
+      1,
+      1,
+      190,
+      40,
+      12,
+      4,
+      4,
+      4,
+      0,
+      4,
+      162,
+      32,
+      12,
+      4,
+      7,
+      7,
+      5,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      4,
+      6,
+      6,
+      6,
+      0,
+      27,
+      27,
+      9,
+      4,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G2": [
+      115,
+      16,
+      12,
+      4,
+      2,
+      2,
+      2,
+      0,
+      330,
+      39,
+      12,
+      4,
+      4,
+      4,
+      0,
+      4,
+      340,
+      23,
+      12,
+      4,
+      9,
+      9,
+      6,
+      3,
+      4,
+      4,
+      4,
+      0,
+      6,
+      6,
+      6,
+      0,
+      4,
+      4,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0,
+      50,
+      37,
+      12,
+      4,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G3": [
+      230,
+      26,
+      12,
+      4,
+      8,
+      8,
+      5,
+      3,
+      450,
+      41,
+      12,
+      4,
+      4,
+      4,
+      0,
+      4,
+      380,
+      29,
+      12,
+      4,
+      6,
+      6,
+      4,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      4,
+      3,
+      3,
+      3,
+      0,
+      70,
+      70,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0
+     ],
+     "jam": [
+      525,
+      16,
+      12,
+      4,
+      20,
+      17,
+      12,
+      4,
+      1310,
+      20,
+      12,
+      4,
+      14,
+      14,
+      2,
+      4,
+      754,
+      22,
+      12,
+      4,
+      6,
+      6,
+      6,
+      0,
+      7,
+      7,
+      7,
+      0,
+      10,
+      10,
+      10,
+      0,
+      8,
+      8,
+      0,
+      4,
+      4,
+      4,
+      4,
+      0,
+      110,
+      110,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wedge": [
+      691,
+      25,
+      12,
+      4,
+      24,
+      18,
+      12,
+      4,
+      1800,
+      21,
+      12,
+      4,
+      18,
+      18,
+      4,
+      4,
+      1082,
+      24,
+      12,
+      4,
+      8,
+      8,
+      8,
+      0,
+      9,
+      9,
+      9,
+      0,
+      12,
+      12,
+      12,
+      0,
+      10,
+      10,
+      0,
+      4,
+      10,
+      10,
+      10,
+      0,
+      144,
+      144,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "elements per list": {
+     "effects": 1351,
+     "hidden_prior": 1046,
+     "negative_preconditions": 4544,
+     "outcomes": 5907,
+     "parameters": 4084,
+     "preconditions": 4577
+    },
+    "item 14: equals the true document": {
+     "J1": true,
+     "J2": true,
+     "P1": true,
+     "P2": true,
+     "W1": true,
+     "W2": true,
+     "W3": true,
+     "W4": true,
+     "W5": true,
+     "W6": true,
+     "W7": true,
+     "W8": true,
+     "W9": false
+    },
+    "list-kind samples, changes_nominal false": 452,
+    "log fuzz of the new kinds": {
+     "log_mismatch": 2057,
+     "logs": 2231,
+     "read": 115,
+     "unknown_format": 20,
+     "unknown_operation": 39
+    },
+    "replace mixed with one operation": {
+     "accepted": 435,
+     "duplicate": 24,
+     "hidden_precondition": 22,
+     "missing_address": 72,
+     "outcome_in_use": 21,
+     "static_effect": 56,
+     "undeclared_dependency": 67,
+     "unknown_name": 45,
+     "wildcard": 86
+    },
+    "replace with ids on tombstones": {
+     "bad": 18,
+     "good accepted": 53,
+     "lineages": 53
+    },
+    "sampled accepted element operations": 422,
+    "seq-all as one patch": {
+     "atomicity insertions": 268,
+     "one-patch sequences": 60
+    },
+    "seq-all steps per kind": {
+     "add_case": 13,
+     "add_effect": 19,
+     "add_outcome": 15,
+     "add_parameter": 10,
+     "add_precondition": 11,
+     "declare_dependency": 8,
+     "merge_cases": 10,
+     "move_case": 11,
+     "narrow_case": 16,
+     "remove_case": 19,
+     "remove_effect": 11,
+     "remove_outcome": 2,
+     "remove_precondition": 5,
+     "restore_case": 1,
+     "set_distribution": 11,
+     "set_hidden_prior": 8,
+     "set_nominal_outcome": 8,
+     "split_case": 19,
+     "undeclare_dependency": 1,
+     "widen_case": 10
+    },
+    "seq-all walk": {
+     "equal-document pairs": 21,
+     "sequences": 60,
+     "sequences with a declare_dependency": 6,
+     "steps": 208
+    },
+    "shuffled patches": {
+     "accepted": 57,
+     "missing_address": 3
+    },
+    "stored round patches per run": {
+     "t10dev1": [
+      54,
+      53,
+      53,
+      1,
+      53
+     ],
+     "t10dev2": [
+      64,
+      64,
+      64,
+      1,
+      64
+     ],
+     "t11dev1": [
+      10,
+      10,
+      10,
+      6,
+      10
+     ],
+     "t11test1": [
+      140,
+      138,
+      138,
+      3,
+      138
+     ]
+    }
+   },
+   "skipped": 0,
+   "tests": 83
+  },
+  "test_t12_patch": {
+   "outcome": "OK",
+   "report": {
+    "built documents with depends_on": 5,
+    "equal-content pairs across the sequences of a base": 52,
+    "equal-content pairs within a walk": 23,
+    "existing_check refusals made by accept": 0,
+    "largest compiled table states": 80,
+    "log fuzz": {
+     "log_mismatch": 1944,
+     "read": 97,
+     "unknown_format": 20,
+     "unknown_operation": 27
+    },
+    "meaning pairs per base": {
+     "G0": 1232,
+     "G1": 4800,
+     "G2": 3832,
+     "G3": 2868,
+     "jam": 5502,
+     "wedge": 6640
+    },
+    "one patch": {
+     "atomicity insertions": 266,
+     "one-patch sequences": 60,
+     "sample merge accepted in context": 5,
+     "sample merge refused in context": 261
+    },
+    "per base and kind": [
+     [
+      "jam",
+      "split_case",
+      16978,
+      21,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "jam",
+      "merge_cases",
+      16,
+      16,
+      6,
+      4,
+      {
+       "merge_condition": 4
+      }
+     ],
+     [
+      "jam",
+      "narrow_case",
+      1658,
+      30,
+      12,
+      4,
+      {
+       "existing_check": 1,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "jam",
+      "widen_case",
+      13,
+      13,
+      12,
+      0,
+      {}
+     ],
+     [
+      "jam",
+      "set_distribution",
+      286,
+      200,
+      12,
+      0,
+      {}
+     ],
+     [
+      "jam",
+      "add_case",
+      1851193,
+      49,
+      12,
+      4,
+      {
+       "existing_check": 2,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "jam",
+      "remove_case",
+      38,
+      38,
+      10,
+      4,
+      {
+       "drop_keys": 2,
+       "existing_check": 1,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "jam",
+      "restore_case",
+      15,
+      15,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "jam",
+      "move_case",
+      31,
+      21,
+      12,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "wedge",
+      "split_case",
+      27384,
+      19,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "wedge",
+      "merge_cases",
+      20,
+      20,
+      6,
+      4,
+      {
+       "merge_condition": 4
+      }
+     ],
+     [
+      "wedge",
+      "narrow_case",
+      1962,
+      39,
+      12,
+      4,
+      {
+       "duplicate": 1,
+       "existing_check": 1,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "wedge",
+      "widen_case",
+      14,
+      14,
+      12,
+      0,
+      {}
+     ],
+     [
+      "wedge",
+      "set_distribution",
+      435,
+      200,
+      12,
+      0,
+      {}
+     ],
+     [
+      "wedge",
+      "add_case",
+      3273532,
+      53,
+      12,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "wedge",
+      "remove_case",
+      43,
+      38,
+      12,
+      4,
+      {
+       "drop_keys": 2,
+       "existing_check": 1,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "wedge",
+      "restore_case",
+      17,
+      17,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "wedge",
+      "move_case",
+      37,
+      23,
+      12,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "G0",
+      "split_case",
+      2176,
+      23,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "G0",
+      "merge_cases",
+      10,
+      10,
+      3,
+      4,
+      {
+       "merge_condition": 4
+      }
+     ],
+     [
+      "G0",
+      "narrow_case",
+      462,
+      21,
+      12,
+      4,
+      {
+       "existing_check": 3,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "G0",
+      "widen_case",
+      5,
+      5,
+      5,
+      0,
+      {}
+     ],
+     [
+      "G0",
+      "set_distribution",
+      56,
+      56,
+      12,
+      0,
+      {}
+     ],
+     [
+      "G0",
+      "add_case",
+      123440,
+      54,
+      12,
+      4,
+      {
+       "existing_check": 3,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "G0",
+      "remove_case",
+      18,
+      18,
+      4,
+      4,
+      {
+       "drop_keys": 2,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G0",
+      "restore_case",
+      7,
+      7,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "G0",
+      "move_case",
+      17,
+      17,
+      9,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "G1",
+      "split_case",
+      864,
+      21,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "G1",
+      "merge_cases",
+      12,
+      12,
+      2,
+      4,
+      {
+       "merge_condition": 4
+      }
+     ],
+     [
+      "G1",
+      "narrow_case",
+      198,
+      28,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "G1",
+      "widen_case",
+      5,
+      5,
+      5,
+      0,
+      {}
+     ],
+     [
+      "G1",
+      "set_distribution",
+      48,
+      48,
+      12,
+      0,
+      {}
+     ],
+     [
+      "G1",
+      "add_case",
+      26000,
+      38,
+      12,
+      4,
+      {
+       "existing_check": 1,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G1",
+      "remove_case",
+      15,
+      15,
+      4,
+      4,
+      {
+       "drop_keys": 3,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "G1",
+      "restore_case",
+      6,
+      6,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "G1",
+      "move_case",
+      18,
+      18,
+      10,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "G2",
+      "split_case",
+      1380,
+      22,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "G2",
+      "merge_cases",
+      10,
+      10,
+      3,
+      4,
+      {
+       "merge_condition": 4
+      }
+     ],
+     [
+      "G2",
+      "narrow_case",
+      360,
+      28,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "G2",
+      "widen_case",
+      4,
+      4,
+      4,
+      0,
+      {}
+     ],
+     [
+      "G2",
+      "set_distribution",
+      42,
+      42,
+      12,
+      0,
+      {}
+     ],
+     [
+      "G2",
+      "add_case",
+      72066,
+      45,
+      12,
+      4,
+      {
+       "existing_check": 2,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G2",
+      "remove_case",
+      18,
+      18,
+      4,
+      4,
+      {
+       "drop_keys": 3,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "G2",
+      "restore_case",
+      7,
+      7,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "G2",
+      "move_case",
+      17,
+      17,
+      9,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "G3",
+      "split_case",
+      2400,
+      18,
+      12,
+      4,
+      {
+       "existing_check": 4
+      }
+     ],
+     [
+      "G3",
+      "merge_cases",
+      12,
+      12,
+      2,
+      4,
+      {
+       "merge_condition": 4
+      }
+     ],
+     [
+      "G3",
+      "narrow_case",
+      500,
+      27,
+      12,
+      4,
+      {
+       "existing_check": 1,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G3",
+      "widen_case",
+      4,
+      4,
+      4,
+      0,
+      {}
+     ],
+     [
+      "G3",
+      "set_distribution",
+      48,
+      48,
+      12,
+      0,
+      {}
+     ],
+     [
+      "G3",
+      "add_case",
+      192080,
+      75,
+      12,
+      4,
+      {
+       "existing_check": 2,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G3",
+      "remove_case",
+      15,
+      15,
+      4,
+      4,
+      {
+       "drop_keys": 4
+      }
+     ],
+     [
+      "G3",
+      "restore_case",
+      6,
+      6,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "G3",
+      "move_case",
+      18,
+      18,
+      10,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ]
+    ],
+    "refusals per reason": {
+     "drop_keys": 16,
+     "duplicate": 1,
+     "existing_check": 50,
+     "last_case_conditional": 53,
+     "merge_condition": 24,
+     "not_retired": 24
+    },
+    "refused by T12 alone": {
+     "duplicate": 1
+    },
+    "refused with no document": {
+     "drop_keys": 16,
+     "merge_condition": 24,
+     "not_retired": 24
+    },
+    "restores after a removal": 38,
+    "sequence walk": {
+     "equal-document pairs": 23,
+     "inverses": 206,
+     "restores": 6,
+     "restores of a merged case": 3,
+     "sequences": 60,
+     "steps": 206
+    },
+    "sequences": 60,
+    "statuses of touched nodes": {
+     "activity:active": 267,
+     "activity:contradictory": 1,
+     "activity:shadowed": 17,
+     "activity:unreached": 26,
+     "contradictory": 1,
+     "possible": 293,
+     "shadowed": 17
+    }
+   },
+   "skipped": 0,
+   "tests": 86
+  }
+ },
+ "format": "maaos-t12-gate/1",
+ "full": {
+  "test_t12_adapter": {
+   "outcome": "OK",
+   "report": {
+    "equivalent_on_instance pairs on the results": {
+     "list": {
+      "G0": 1,
+      "G1": 1,
+      "G10": 1,
+      "G11": 0,
+      "G2": 0,
+      "G3": 1,
+      "G4": 0,
+      "G5": 0,
+      "G6": 0,
+      "G7": 1,
+      "G8": 0,
+      "G9": 2,
+      "jam": 3,
+      "wedge": 2
+     },
+     "new": {
+      "G0": 0,
+      "G1": 0,
+      "G10": 0,
+      "G11": 0,
+      "G2": 0,
+      "G3": 0,
+      "G4": 0,
+      "G5": 0,
+      "G6": 0,
+      "G7": 0,
+      "G8": 0,
+      "G9": 0,
+      "jam": 2,
+      "wedge": 2
+     }
+    },
+    "equivalent_on_instance pairs per base": {
+     "G0": 0,
+     "G1": 0,
+     "G10": 0,
+     "G11": 0,
+     "G2": 0,
+     "G3": 0,
+     "G4": 0,
+     "G5": 0,
+     "G6": 0,
+     "G7": 0,
+     "G8": 0,
+     "G9": 0,
+     "jam": 0,
+     "wedge": 0
+    },
+    "item 11b minimal sets on the results": {
+     "list": {
+      "G0": 2085,
+      "G1": 1696,
+      "G10": 2215,
+      "G11": 1714,
+      "G2": 1651,
+      "G3": 2391,
+      "G4": 1992,
+      "G5": 2505,
+      "G6": 1956,
+      "G7": 1602,
+      "G8": 1290,
+      "G9": 2967,
+      "jam": 57901,
+      "wedge": 64285
+     },
+     "new": {
+      "G0": 1954,
+      "G1": 1728,
+      "G10": 2173,
+      "G11": 1635,
+      "G2": 1690,
+      "G3": 2257,
+      "G4": 2003,
+      "G5": 2458,
+      "G6": 1989,
+      "G7": 1542,
+      "G8": 1271,
+      "G9": 2934,
+      "jam": 50275,
+      "wedge": 57674
+     }
+    },
+    "records of the seq-all walks": 9748
+   },
+   "skipped": 0,
+   "tests": 19
+  },
+  "test_t12_bundle": {
+   "outcome": "OK",
+   "report": {
+    "cost table entries left open, per base": {
+     "G0": {
+      "lists change: nominal same": 20,
+      "lists change: twin same": 20,
+      "precondition or nominal effect: planning new": 38,
+      "precondition or nominal effect: planning same": 9,
+      "precondition or nominal effect: support new": 37,
+      "precondition or nominal effect: support same": 10
+     },
+     "G1": {
+      "lists change: nominal same": 2,
+      "lists change: twin same": 2,
+      "precondition or nominal effect: planning new": 42,
+      "precondition or nominal effect: planning same": 4,
+      "precondition or nominal effect: support new": 29,
+      "precondition or nominal effect: support same": 17
+     },
+     "G10": {
+      "lists change: nominal same": 7,
+      "lists change: twin same": 7,
+      "precondition or nominal effect: planning new": 27,
+      "precondition or nominal effect: planning same": 8,
+      "precondition or nominal effect: support new": 24,
+      "precondition or nominal effect: support same": 11
+     },
+     "G11": {
+      "lists change: nominal same": 4,
+      "lists change: twin same": 4,
+      "precondition or nominal effect: planning new": 32,
+      "precondition or nominal effect: planning same": 6,
+      "precondition or nominal effect: support new": 18,
+      "precondition or nominal effect: support same": 20
+     },
+     "G2": {
+      "lists change: nominal same": 8,
+      "lists change: twin same": 8,
+      "precondition or nominal effect: planning new": 42,
+      "precondition or nominal effect: planning same": 2,
+      "precondition or nominal effect: support new": 38,
+      "precondition or nominal effect: support same": 6
+     },
+     "G3": {
+      "lists change: nominal same": 4,
+      "lists change: twin same": 4,
+      "precondition or nominal effect: planning new": 42,
+      "precondition or nominal effect: planning same": 7,
+      "precondition or nominal effect: support new": 30,
+      "precondition or nominal effect: support same": 19
+     },
+     "G4": {
+      "lists change: nominal same": 19,
+      "lists change: twin same": 19,
+      "precondition or nominal effect: planning new": 47,
+      "precondition or nominal effect: planning same": 11,
+      "precondition or nominal effect: support new": 42,
+      "precondition or nominal effect: support same": 16
+     },
+     "G5": {
+      "precondition or nominal effect: planning new": 40,
+      "precondition or nominal effect: planning same": 10,
+      "precondition or nominal effect: support new": 24,
+      "precondition or nominal effect: support same": 26
+     },
+     "G6": {
+      "lists change: nominal same": 9,
+      "lists change: twin same": 9,
+      "precondition or nominal effect: planning new": 33,
+      "precondition or nominal effect: planning same": 11,
+      "precondition or nominal effect: support new": 15,
+      "precondition or nominal effect: support same": 29
+     },
+     "G7": {
+      "lists change: nominal same": 2,
+      "lists change: twin same": 2,
+      "precondition or nominal effect: planning new": 41,
+      "precondition or nominal effect: planning same": 8,
+      "precondition or nominal effect: support new": 34,
+      "precondition or nominal effect: support same": 15
+     },
+     "G8": {
+      "lists change: nominal same": 7,
+      "lists change: twin same": 7,
+      "precondition or nominal effect: planning new": 38,
+      "precondition or nominal effect: planning same": 1,
+      "precondition or nominal effect: support new": 26,
+      "precondition or nominal effect: support same": 13
+     },
+     "G9": {
+      "lists change: nominal same": 5,
+      "lists change: twin same": 5,
+      "precondition or nominal effect: planning new": 37,
+      "precondition or nominal effect: planning same": 4,
+      "precondition or nominal effect: support new": 22,
+      "precondition or nominal effect: support same": 19
+     },
+     "jam": {
+      "lists change: nominal same": 142,
+      "lists change: twin same": 142,
+      "precondition or nominal effect: planning new": 228,
+      "precondition or nominal effect: planning same": 44,
+      "precondition or nominal effect: support new": 163,
+      "precondition or nominal effect: support same": 109
+     },
+     "wedge": {
+      "lists change: nominal same": 148,
+      "lists change: twin same": 148,
+      "precondition or nominal effect: planning new": 204,
+      "precondition or nominal effect: planning same": 50,
+      "precondition or nominal effect: support new": 143,
+      "precondition or nominal effect: support same": 111
+     }
+    },
+    "cost table on jam": {
+     "hidden prior or observation parameter": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "lists change": {
+      "compatible": "no",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "same",
+      "valid": "no"
+     },
+     "meaning changes, lists do not": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "new",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "nominal label moved": {
+      "compatible": "yes",
+      "nominal": "new",
+      "planning": "same",
+      "structure": "new",
+      "support": "same",
+      "twin": "new",
+      "valid": "yes"
+     },
+     "precondition or nominal effect": {
+      "compatible": "no",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "new",
+      "valid": "no"
+     },
+     "refit": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "reward or discount": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "new",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "no"
+     },
+     "rewrite keeping the meaning": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "same",
+      "structure": "new",
+      "support": "same",
+      "twin": "same",
+      "valid": "yes"
+     },
+     "stamp": {
+      "compatible": "yes",
+      "nominal": "same",
+      "planning": "same",
+      "structure": "same",
+      "support": "same",
+      "twin": "same",
+      "valid": "yes"
+     }
+    },
+    "cost table on jam, row 6 on an observation list": {
+     "compatible": "yes",
+     "nominal": "same",
+     "planning": "new",
+     "structure": "new",
+     "support": "same",
+     "twin": "same",
+     "valid": "no"
+    },
+    "cost table on jam, row 6 on an observation list: differing Z rows": 20,
+    "cost table on jam, row 8": {
+     "a negative precondition": {
+      "compatible": "no",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "new",
+      "valid": "no"
+     },
+     "a nominal effect": {
+      "compatible": "no",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "new",
+      "twin": "new",
+      "valid": "no"
+     },
+     "a precondition": {
+      "compatible": "yes",
+      "nominal": "new",
+      "planning": "new",
+      "structure": "new",
+      "support": "same",
+      "twin": "new",
+      "valid": "no"
+     }
+    },
+    "cost table rows on results, per base": {
+     "G0": {
+      "lists change": 20,
+      "meaning changes, lists do not": 55,
+      "no change": 13,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 47,
+      "rewrite keeping the meaning": 60,
+      "row 6, unreached rows": 4
+     },
+     "G1": {
+      "lists change": 2,
+      "meaning changes, lists do not": 64,
+      "no change": 12,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 46,
+      "rewrite keeping the meaning": 63,
+      "row 6, unreached rows": 12
+     },
+     "G10": {
+      "lists change": 7,
+      "meaning changes, lists do not": 60,
+      "no change": 10,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 35,
+      "rewrite keeping the meaning": 83,
+      "row 6, unreached rows": 4
+     },
+     "G11": {
+      "lists change": 4,
+      "meaning changes, lists do not": 79,
+      "no change": 13,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 38,
+      "rewrite keeping the meaning": 58,
+      "row 6, unreached rows": 7
+     },
+     "G2": {
+      "lists change": 8,
+      "meaning changes, lists do not": 64,
+      "no change": 13,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 44,
+      "rewrite keeping the meaning": 64,
+      "row 6, unreached rows": 6
+     },
+     "G3": {
+      "lists change": 4,
+      "meaning changes, lists do not": 77,
+      "no change": 13,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 49,
+      "rewrite keeping the meaning": 51,
+      "row 6, unreached rows": 5
+     },
+     "G4": {
+      "lists change": 19,
+      "meaning changes, lists do not": 54,
+      "no change": 12,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 58,
+      "rewrite keeping the meaning": 51,
+      "row 6, unreached rows": 5
+     },
+     "G5": {
+      "meaning changes, lists do not": 74,
+      "no change": 13,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 50,
+      "rewrite keeping the meaning": 55,
+      "row 6, unreached rows": 7
+     },
+     "G6": {
+      "lists change": 9,
+      "meaning changes, lists do not": 85,
+      "no change": 14,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 44,
+      "rewrite keeping the meaning": 44,
+      "row 6, unreached rows": 3
+     },
+     "G7": {
+      "lists change": 2,
+      "meaning changes, lists do not": 74,
+      "no change": 13,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 49,
+      "rewrite keeping the meaning": 56,
+      "row 6, unreached rows": 5
+     },
+     "G8": {
+      "lists change": 7,
+      "meaning changes, lists do not": 84,
+      "no change": 10,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 39,
+      "rewrite keeping the meaning": 59
+     },
+     "G9": {
+      "lists change": 5,
+      "meaning changes, lists do not": 62,
+      "no change": 12,
+      "nominal label moved": 1,
+      "precondition or nominal effect": 41,
+      "rewrite keeping the meaning": 73,
+      "row 6, unreached rows": 6
+     },
+     "jam": {
+      "lists change": 142,
+      "meaning changes, lists do not": 207,
+      "no change": 25,
+      "nominal label moved": 3,
+      "precondition or nominal effect": 272,
+      "rewrite keeping the meaning": 310,
+      "row 6, unreached rows": 41
+     },
+     "wedge": {
+      "lists change": 148,
+      "meaning changes, lists do not": 222,
+      "no change": 27,
+      "nominal label moved": 4,
+      "precondition or nominal effect": 254,
+      "rewrite keeping the meaning": 313,
+      "row 6, unreached rows": 32
+     }
+    },
+    "document member: documents checked, per base": {
+     "G0": 446,
+     "G1": 308,
+     "G10": 459,
+     "G11": 452,
+     "G2": 472,
+     "G3": 471,
+     "G4": 471,
+     "G5": 284,
+     "G6": 487,
+     "G7": 460,
+     "G8": 370,
+     "G9": 478,
+     "jam": 1775,
+     "wedge": 1834
+    },
+    "document member: empty keys one side lacks, by key, kind and side": {
+     "effects (list, written form)": 6,
+     "negative_preconditions (list, document)": 30,
+     "observation_cases (object, document)": 3,
+     "outcomes (list, document)": 3
+    },
+    "document member: not the written form of their pair, per base": {
+     "G0": 2,
+     "G1": 0,
+     "G10": 2,
+     "G11": 2,
+     "G2": 2,
+     "G3": 2,
+     "G4": 2,
+     "G5": 4,
+     "G6": 0,
+     "G7": 0,
+     "G8": 2,
+     "G9": 2,
+     "jam": 10,
+     "wedge": 12
+    },
+    "item 13: base models that tell each wrong twin apart": {
+     "a hidden effect kept": [],
+     "a negative precondition ignored": [
+      "G0",
+      "G10",
+      "G2",
+      "G3",
+      "G4",
+      "G5",
+      "G9",
+      "jam",
+      "wedge"
+     ],
+     "adds before deletes": [
+      "G0",
+      "G1",
+      "G10",
+      "G2",
+      "G4",
+      "G6",
+      "G7",
+      "G9",
+      "jam",
+      "wedge"
+     ],
+     "an outcome case read": [
+      "G0",
+      "G1",
+      "G11",
+      "G2",
+      "G3",
+      "G4",
+      "G5",
+      "G6",
+      "G7",
+      "jam",
+      "wedge"
+     ],
+     "the first listed outcome": [
+      "G1",
+      "G11",
+      "G2",
+      "G3",
+      "G5",
+      "G6",
+      "G8",
+      "G9"
+     ]
+    },
+    "item 13: hand-written twin pairs": {
+     "jam": 266,
+     "wedge": 320
+    },
+    "item 13: per base model": {
+     "G0": {
+      "moved nominal": 231,
+      "pairs": 18016,
+      "results": 345
+     },
+     "G1": {
+      "moved nominal": 134,
+      "pairs": 45552,
+      "results": 207
+     },
+     "G10": {
+      "moved nominal": 244,
+      "pairs": 49228,
+      "results": 358
+     },
+     "G11": {
+      "moved nominal": 198,
+      "pairs": 90228,
+      "results": 351
+     },
+     "G2": {
+      "moved nominal": 280,
+      "pairs": 60750,
+      "results": 371
+     },
+     "G3": {
+      "moved nominal": 270,
+      "pairs": 43152,
+      "results": 370
+     },
+     "G4": {
+      "moved nominal": 308,
+      "pairs": 43340,
+      "results": 370
+     },
+     "G5": {
+      "moved nominal": 118,
+      "pairs": 20400,
+      "results": 183
+     },
+     "G6": {
+      "moved nominal": 255,
+      "pairs": 128576,
+      "results": 386
+     },
+     "G7": {
+      "moved nominal": 256,
+      "pairs": 35392,
+      "results": 359
+     },
+     "G8": {
+      "moved nominal": 158,
+      "pairs": 44448,
+      "results": 269
+     },
+     "G9": {
+      "moved nominal": 259,
+      "pairs": 64016,
+      "results": 377
+     },
+     "jam": {
+      "moved nominal": 914,
+      "pairs": 325124,
+      "results": 1274
+     },
+     "wedge": {
+      "moved nominal": 913,
+      "pairs": 416816,
+      "results": 1333
+     }
+    },
+    "item 13: witnesses on the patched results (pairs)": {
+     "G0": {
+      "a hidden effect kept": 230,
+      "a negative precondition ignored": 3576,
+      "adds before deletes": 8664,
+      "an outcome case read": 4170,
+      "the first listed outcome": 141
+     },
+     "G1": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 888,
+      "adds before deletes": 14880,
+      "an outcome case read": 2020,
+      "the first listed outcome": 8716
+     },
+     "G10": {
+      "a hidden effect kept": 292,
+      "a negative precondition ignored": 9962,
+      "adds before deletes": 7544,
+      "an outcome case read": 32,
+      "the first listed outcome": 168
+     },
+     "G11": {
+      "a hidden effect kept": 1228,
+      "a negative precondition ignored": 1340,
+      "adds before deletes": 1696,
+      "an outcome case read": 4759,
+      "the first listed outcome": 20745
+     },
+     "G2": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 7483,
+      "adds before deletes": 15721,
+      "an outcome case read": 3685,
+      "the first listed outcome": 8296
+     },
+     "G3": {
+      "a hidden effect kept": 196,
+      "a negative precondition ignored": 7598,
+      "adds before deletes": 908,
+      "an outcome case read": 1159,
+      "the first listed outcome": 7100
+     },
+     "G4": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 7082,
+      "adds before deletes": 11174,
+      "an outcome case read": 4129,
+      "the first listed outcome": 119
+     },
+     "G5": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 4296,
+      "adds before deletes": 416,
+      "an outcome case read": 688,
+      "the first listed outcome": 2492
+     },
+     "G6": {
+      "a hidden effect kept": 2344,
+      "a negative precondition ignored": 2484,
+      "adds before deletes": 61724,
+      "an outcome case read": 4227,
+      "the first listed outcome": 16790
+     },
+     "G7": {
+      "a hidden effect kept": 208,
+      "a negative precondition ignored": 458,
+      "adds before deletes": 11446,
+      "an outcome case read": 3490,
+      "the first listed outcome": 334
+     },
+     "G8": {
+      "a hidden effect kept": 272,
+      "a negative precondition ignored": 1148,
+      "adds before deletes": 1008,
+      "an outcome case read": 96,
+      "the first listed outcome": 10626
+     },
+     "G9": {
+      "a hidden effect kept": 320,
+      "a negative precondition ignored": 11550,
+      "adds before deletes": 16332,
+      "an outcome case read": 32,
+      "the first listed outcome": 5156
+     },
+     "jam": {
+      "a hidden effect kept": 170,
+      "a negative precondition ignored": 68641,
+      "adds before deletes": 52952,
+      "an outcome case read": 8600,
+      "the first listed outcome": 1038
+     },
+     "wedge": {
+      "a hidden effect kept": 502,
+      "a negative precondition ignored": 114397,
+      "adds before deletes": 56727,
+      "an outcome case read": 10420,
+      "the first listed outcome": 718
+     }
+    },
+    "item 13: witnesses per base model (pairs)": {
+     "G0": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 11,
+      "adds before deletes": 30,
+      "an outcome case read": 15,
+      "the first listed outcome": 0
+     },
+     "G1": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 0,
+      "adds before deletes": 80,
+      "an outcome case read": 10,
+      "the first listed outcome": 44
+     },
+     "G10": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 32,
+      "adds before deletes": 24,
+      "an outcome case read": 0,
+      "the first listed outcome": 0
+     },
+     "G11": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 0,
+      "adds before deletes": 0,
+      "an outcome case read": 14,
+      "the first listed outcome": 68
+     },
+     "G2": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 20,
+      "adds before deletes": 48,
+      "an outcome case read": 12,
+      "the first listed outcome": 28
+     },
+     "G3": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 24,
+      "adds before deletes": 0,
+      "an outcome case read": 4,
+      "the first listed outcome": 24
+     },
+     "G4": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 20,
+      "adds before deletes": 34,
+      "an outcome case read": 14,
+      "the first listed outcome": 0
+     },
+     "G5": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 24,
+      "adds before deletes": 0,
+      "an outcome case read": 4,
+      "the first listed outcome": 16
+     },
+     "G6": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 0,
+      "adds before deletes": 192,
+      "an outcome case read": 12,
+      "the first listed outcome": 48
+     },
+     "G7": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 0,
+      "adds before deletes": 40,
+      "an outcome case read": 11,
+      "the first listed outcome": 0
+     },
+     "G8": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 0,
+      "adds before deletes": 0,
+      "an outcome case read": 0,
+      "the first listed outcome": 48
+     },
+     "G9": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 32,
+      "adds before deletes": 48,
+      "an outcome case read": 0,
+      "the first listed outcome": 16
+     },
+     "jam": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 56,
+      "adds before deletes": 44,
+      "an outcome case read": 6,
+      "the first listed outcome": 0
+     },
+     "wedge": {
+      "a hidden effect kept": 0,
+      "a negative precondition ignored": 88,
+      "adds before deletes": 44,
+      "an outcome case read": 7,
+      "the first listed outcome": 0
+     }
+    },
+    "lists change, a QMDP policy still compatible (observations only), per base": {
+     "G10": 5,
+     "G11": 2,
+     "G9": 2,
+     "jam": 62,
+     "wedge": 37
+    },
+    "mdp_policy.json against tables.json": "the policy's observations differ from the tables'",
+    "row 6, unreached rows: of them with support new, per base": {
+     "G0": 0,
+     "G1": 1,
+     "G10": 0,
+     "G11": 0,
+     "G2": 0,
+     "G3": 0,
+     "G4": 0,
+     "G5": 0,
+     "G6": 0,
+     "G7": 0,
+     "G8": 0,
+     "G9": 0,
+     "jam": 8,
+     "wedge": 6
+    },
+    "row 6, unreached rows: results per base": {
+     "G0": 4,
+     "G1": 12,
+     "G10": 4,
+     "G11": 7,
+     "G2": 6,
+     "G3": 5,
+     "G4": 5,
+     "G5": 7,
+     "G6": 3,
+     "G7": 5,
+     "G8": 0,
+     "G9": 6,
+     "jam": 41,
+     "wedge": 32
+    },
+    "untrained_pomdp_policy.json on tables.json": "compatible, not valid"
+   },
+   "skipped": 0,
+   "tests": 57
+  },
+  "test_t12_corpus": {
+   "outcome": "OK",
+   "report": {
+    "generated documents sha256": {
+     "G0": "0b5b1f4d2cfe1291c6a2287e56d513f475491de1fad49ab93cab55aedda7cb3f",
+     "G1": "dba1b47b37e4027d6cbc0c293c493a928da4e72c05b17b01f21bd03685f1187d",
+     "G10": "e92512b8150f132d4bfa28fa912ee3249d301da394151d8b6e9cad7303058e6b",
+     "G11": "847ecdb2ca261eace9b25b1c02ba75260375279d6642386613e3c64420bb4167",
+     "G2": "01c7edf51694f25dda27172bd6fd4579cc4a8e4bc9d1269a0af9bd928b1352a9",
+     "G3": "f58cb3d31f5cf1aa75309e3d5392a6d02ea632519b03407a99404b406f813053",
+     "G4": "3b1bb3bb395c639e38fc15b9eddeec47efa933f7d42d5ea196ea94419cf142f8",
+     "G5": "9fb74086ff863dceaa422c1816cbaf9d1c80aeec6b7db42dca254a22c0f411dc",
+     "G6": "e530e3e79f7658594f2b520b83e97b6c0c533903193fd04d3533ec09a141e2f1",
+     "G7": "33d6041e34266c8a21116bb4f5f370f8a39f3c4458ef855ba578a6e4b20d06df",
+     "G8": "c0f53544b10ec18f111a7d1a01e57352a7fd406dbec5dabc07111acc79d14d2e",
+     "G9": "0e784c07909183a2e4797cb517a2a64a98f2cd364860a7bd9ac0d5152e97fe77"
+    },
+    "stored documents": {
+     "count": 1010,
+     "split": {
+      "object": 291,
+      "scan": 422,
+      "string": 297
+     }
+    }
+   },
+   "skipped": 0,
+   "tests": 34
+  },
+  "test_t12_decompose": {
+   "outcome": "OK",
+   "report": {
+    "decomposer on the stored round patches": {
+     "t10dev1": {
+      "kinds": {
+       "add_case": 4,
+       "add_effect": 15,
+       "add_outcome": 4,
+       "remove_case": 58,
+       "remove_effect": 2,
+       "remove_precondition": 10,
+       "set_distribution": 1
+      },
+      "operations per rewritten": {
+       "max": 4,
+       "median": 2,
+       "min": 1
+      },
+      "replace_skill": 82,
+      "rest": {
+       "empty_key": 29,
+       "sequence_refused/unknown_name": 5
+      },
+      "rewritten": 48,
+      "rounds": 53
+     },
+     "t10dev2": {
+      "kinds": {
+       "add_case": 2,
+       "add_effect": 13,
+       "add_outcome": 4,
+       "narrow_case": 6,
+       "remove_case": 44,
+       "remove_effect": 2,
+       "remove_precondition": 4
+      },
+      "operations per rewritten": {
+       "max": 4,
+       "median": 2,
+       "min": 1
+      },
+      "replace_skill": 64,
+      "rest": {
+       "empty_key": 18,
+       "sequence_refused/unknown_name": 10
+      },
+      "rewritten": 36,
+      "rounds": 64
+     },
+     "t10test1": {
+      "kinds": {
+       "add_case": 266,
+       "add_effect": 123,
+       "add_outcome": 118,
+       "add_precondition": 9,
+       "narrow_case": 20,
+       "remove_case": 86,
+       "remove_effect": 2,
+       "remove_outcome": 12,
+       "remove_precondition": 65,
+       "set_distribution": 127,
+       "set_nominal_outcome": 11
+      },
+      "operations per rewritten": {
+       "max": 11,
+       "median": 1,
+       "min": 0
+      },
+      "replace_skill": 626,
+      "rest": {
+       "empty_key": 162
+      },
+      "rewritten": 464,
+      "rounds": 589
+     },
+     "t10test2": {
+      "kinds": {
+       "add_case": 150,
+       "add_effect": 62,
+       "add_outcome": 48,
+       "narrow_case": 13,
+       "remove_case": 44,
+       "remove_outcome": 4,
+       "remove_precondition": 40,
+       "set_distribution": 67,
+       "set_nominal_outcome": 4
+      },
+      "operations per rewritten": {
+       "max": 11,
+       "median": 2,
+       "min": 0
+      },
+      "replace_skill": 233,
+      "rest": {},
+      "rewritten": 233,
+      "rounds": 218
+     },
+     "t11dev1": {
+      "kinds": {
+       "add_case": 1,
+       "set_distribution": 1
+      },
+      "operations per rewritten": {
+       "max": 2,
+       "median": 2,
+       "min": 2
+      },
+      "replace_skill": 10,
+      "rest": {
+       "empty_key": 9
+      },
+      "rewritten": 1,
+      "rounds": 10
+     },
+     "t11test1": {
+      "kinds": {
+       "add_case": 25,
+       "add_effect": 15,
+       "narrow_case": 1,
+       "remove_case": 82,
+       "remove_outcome": 8,
+       "set_distribution": 15
+      },
+      "operations per rewritten": {
+       "max": 4,
+       "median": 2,
+       "min": 1
+      },
+      "replace_skill": 138,
+      "rest": {
+       "empty_key": 55
+      },
+      "rewritten": 83,
+      "rounds": 138
+     }
+    },
+    "decomposer totals": {
+     "replace_skill": 1153,
+     "rewritten": 865,
+     "rounds": 1072
+    }
+   },
+   "skipped": 0,
+   "tests": 5
+  },
+  "test_t12_depends_on": {
+   "outcome": "OK",
+   "report": {
+    "domain digests": {
+     "box_push": "b41503536b3bcbe1be236be839bc6374bf00d97bfa1782aa86f0baa7250aff3e",
+     "jam": "d84deacd5964f07580de365ffc768644e450068ad6ca103f75a8a29ed77eb3fa",
+     "wedge": "1722a483b2c0a122124f530d47747eeaf1a21b671076a44f5ca520d2cc7ed4b2"
+    }
+   },
+   "skipped": 0,
+   "tests": 33
+  },
+  "test_t12_graph": {
+   "outcome": "OK",
+   "report": {
+    "box_push_v1 current and static nodes": [
+     4,
+     3
+    ],
+    "node kinds": 11
+   },
+   "skipped": 0,
+   "tests": 41
+  },
+  "test_t12_labels": {
+   "outcome": "OK",
+   "report": {
+    "active cases per base": {
+     "G0": 7,
+     "G1": 6,
+     "G10": 3,
+     "G11": 5,
+     "G2": 7,
+     "G3": 6,
+     "G4": 6,
+     "G5": 7,
+     "G6": 6,
+     "G7": 8,
+     "G8": 4,
+     "G9": 5,
+     "jam": 15,
+     "wedge": 17
+    },
+    "dependencies per base": {
+     "G0": 7,
+     "G1": 6,
+     "G10": 3,
+     "G11": 5,
+     "G2": 5,
+     "G3": 8,
+     "G4": 7,
+     "G5": 7,
+     "G6": 7,
+     "G7": 8,
+     "G8": 3,
+     "G9": 5,
+     "jam": 22,
+     "wedge": 25
+    },
+    "edge kinds per base (written, implicit, confounded)": {
+     "G0": [
+      17,
+      4,
+      0
+     ],
+     "G1": [
+      11,
+      6,
+      0
+     ],
+     "G10": [
+      15,
+      7,
+      0
+     ],
+     "G11": [
+      12,
+      4,
+      0
+     ],
+     "G2": [
+      8,
+      8,
+      0
+     ],
+     "G3": [
+      20,
+      4,
+      0
+     ],
+     "G4": [
+      12,
+      8,
+      0
+     ],
+     "G5": [
+      23,
+      2,
+      0
+     ],
+     "G6": [
+      9,
+      10,
+      0
+     ],
+     "G7": [
+      10,
+      6,
+      0
+     ],
+     "G8": [
+      8,
+      4,
+      0
+     ],
+     "G9": [
+      22,
+      8,
+      0
+     ],
+     "jam": [
+      93,
+      6,
+      38
+     ],
+     "wedge": [
+      106,
+      7,
+      38
+     ]
+    },
+    "minimal difference sets per base": {
+     "G0": 21,
+     "G1": 17,
+     "G10": 22,
+     "G11": 16,
+     "G2": 16,
+     "G3": 24,
+     "G4": 20,
+     "G5": 25,
+     "G6": 19,
+     "G7": 16,
+     "G8": 12,
+     "G9": 30,
+     "jam": 115,
+     "wedge": 127
+    }
+   },
+   "skipped": 0,
+   "tests": 69
+  },
+  "test_t12_operations": {
+   "outcome": "OK",
+   "report": {
+    "element largest compiled table states": 96,
+    "element meaning pairs per base": {
+     "G0": 5280,
+     "G1": 22656,
+     "G10": 15333,
+     "G11": 27180,
+     "G2": 17405,
+     "G3": 12704,
+     "G4": 12198,
+     "G5": 11316,
+     "G6": 35176,
+     "G7": 10454,
+     "G8": 17064,
+     "G9": 18072,
+     "jam": 127454,
+     "wedge": 159314
+    },
+    "element refusals T10 refuses too": {
+     "added_and_deleted": 38,
+     "existing_check": 23,
+     "hidden_precondition": 134,
+     "outcome_in_use": 37,
+     "parameter_in_use": 42,
+     "static_effect": 352,
+     "unknown_name": 173,
+     "wildcard": 831
+    },
+    "element refusals by T12 alone": {
+     "duplicate": 103
+    },
+    "element refusals on a declaring document": {
+     "undeclared_dependency": 480
+    },
+    "element refusals per kind and reason": {
+     "add_effect added_and_deleted": 38,
+     "add_effect duplicate": 50,
+     "add_effect static_effect": 199,
+     "add_effect wildcard": 273,
+     "add_outcome existing_check": 23,
+     "add_outcome static_effect": 153,
+     "add_outcome unknown_name": 173,
+     "add_outcome wildcard": 211,
+     "add_precondition duplicate": 53,
+     "add_precondition hidden_precondition": 134,
+     "add_precondition wildcard": 347,
+     "declare_dependency undeclared_dependency": 480,
+     "remove_effect drop_keys": 20,
+     "remove_outcome drop_keys": 37,
+     "remove_outcome outcome_in_use": 37,
+     "remove_parameter drop_keys": 42,
+     "remove_parameter parameter_in_use": 42,
+     "remove_precondition drop_keys": 33
+    },
+    "element refusals with no document": {
+     "drop_keys": 132
+    },
+    "element samples per base: candidates, looked, accepted, refused": {
+     "G0": [
+      118,
+      118,
+      78,
+      40,
+      4,
+      4,
+      3,
+      1,
+      316,
+      316,
+      132,
+      40,
+      4,
+      4,
+      0,
+      4,
+      282,
+      282,
+      157,
+      40,
+      6,
+      6,
+      4,
+      2,
+      3,
+      3,
+      3,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      3,
+      3,
+      3,
+      0,
+      41,
+      41,
+      2,
+      39,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G1": [
+      63,
+      63,
+      32,
+      31,
+      2,
+      2,
+      1,
+      1,
+      190,
+      190,
+      66,
+      40,
+      4,
+      4,
+      0,
+      4,
+      162,
+      162,
+      65,
+      40,
+      7,
+      7,
+      5,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      6,
+      6,
+      6,
+      0,
+      27,
+      27,
+      9,
+      18,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G10": [
+      190,
+      190,
+      124,
+      40,
+      4,
+      4,
+      3,
+      1,
+      450,
+      450,
+      102,
+      40,
+      4,
+      4,
+      0,
+      4,
+      380,
+      380,
+      123,
+      40,
+      6,
+      6,
+      4,
+      2,
+      4,
+      4,
+      4,
+      0,
+      6,
+      6,
+      6,
+      0,
+      4,
+      4,
+      0,
+      4,
+      2,
+      2,
+      2,
+      0,
+      70,
+      70,
+      21,
+      40,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G11": [
+      128,
+      128,
+      60,
+      40,
+      4,
+      4,
+      2,
+      2,
+      330,
+      330,
+      156,
+      40,
+      4,
+      4,
+      0,
+      4,
+      256,
+      256,
+      180,
+      40,
+      5,
+      5,
+      5,
+      0,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      6,
+      6,
+      6,
+      0,
+      48,
+      48,
+      16,
+      32,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G2": [
+      115,
+      115,
+      91,
+      24,
+      2,
+      2,
+      2,
+      0,
+      330,
+      330,
+      114,
+      40,
+      4,
+      4,
+      0,
+      4,
+      340,
+      340,
+      168,
+      40,
+      9,
+      9,
+      6,
+      3,
+      4,
+      4,
+      4,
+      0,
+      6,
+      6,
+      6,
+      0,
+      4,
+      4,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0,
+      50,
+      50,
+      17,
+      33,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G3": [
+      230,
+      230,
+      134,
+      40,
+      8,
+      8,
+      5,
+      3,
+      450,
+      450,
+      102,
+      40,
+      4,
+      4,
+      0,
+      4,
+      380,
+      380,
+      123,
+      40,
+      6,
+      6,
+      4,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      3,
+      3,
+      3,
+      0,
+      70,
+      70,
+      0,
+      40,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G4": [
+      165,
+      165,
+      113,
+      40,
+      8,
+      8,
+      5,
+      3,
+      330,
+      330,
+      114,
+      40,
+      4,
+      4,
+      0,
+      4,
+      280,
+      280,
+      144,
+      40,
+      7,
+      7,
+      4,
+      3,
+      4,
+      4,
+      4,
+      0,
+      6,
+      6,
+      6,
+      0,
+      4,
+      4,
+      0,
+      4,
+      0,
+      0,
+      0,
+      0,
+      50,
+      50,
+      4,
+      40,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G5": [
+      72,
+      72,
+      26,
+      40,
+      6,
+      6,
+      4,
+      2,
+      170,
+      170,
+      54,
+      40,
+      4,
+      4,
+      0,
+      4,
+      128,
+      128,
+      44,
+      40,
+      5,
+      5,
+      5,
+      0,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      3,
+      3,
+      3,
+      0,
+      24,
+      24,
+      2,
+      22,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G6": [
+      170,
+      170,
+      94,
+      40,
+      4,
+      4,
+      2,
+      2,
+      430,
+      430,
+      156,
+      40,
+      4,
+      4,
+      0,
+      4,
+      310,
+      310,
+      183,
+      40,
+      5,
+      5,
+      3,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      6,
+      6,
+      6,
+      0,
+      65,
+      65,
+      0,
+      40,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G7": [
+      190,
+      190,
+      114,
+      40,
+      4,
+      4,
+      2,
+      2,
+      450,
+      450,
+      102,
+      40,
+      4,
+      4,
+      0,
+      4,
+      420,
+      420,
+      134,
+      40,
+      7,
+      7,
+      5,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      3,
+      3,
+      3,
+      0,
+      70,
+      70,
+      2,
+      40,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G8": [
+      85,
+      85,
+      46,
+      39,
+      2,
+      2,
+      1,
+      1,
+      246,
+      246,
+      102,
+      40,
+      4,
+      4,
+      0,
+      4,
+      170,
+      170,
+      114,
+      40,
+      4,
+      4,
+      4,
+      0,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      3,
+      3,
+      3,
+      0,
+      37,
+      37,
+      17,
+      20,
+      0,
+      0,
+      0,
+      0
+     ],
+     "G9": [
+      152,
+      152,
+      103,
+      40,
+      4,
+      4,
+      3,
+      1,
+      386,
+      386,
+      132,
+      40,
+      4,
+      4,
+      0,
+      4,
+      312,
+      312,
+      163,
+      40,
+      6,
+      6,
+      4,
+      2,
+      4,
+      4,
+      4,
+      0,
+      8,
+      8,
+      8,
+      0,
+      6,
+      6,
+      0,
+      6,
+      3,
+      3,
+      3,
+      0,
+      58,
+      58,
+      22,
+      36,
+      0,
+      0,
+      0,
+      0
+     ],
+     "jam": [
+      525,
+      525,
+      347,
+      40,
+      20,
+      20,
+      14,
+      6,
+      1310,
+      715,
+      400,
+      40,
+      14,
+      14,
+      2,
+      12,
+      754,
+      639,
+      400,
+      40,
+      6,
+      6,
+      6,
+      0,
+      7,
+      7,
+      7,
+      0,
+      10,
+      10,
+      10,
+      0,
+      8,
+      8,
+      0,
+      8,
+      4,
+      4,
+      4,
+      0,
+      110,
+      110,
+      0,
+      40,
+      0,
+      0,
+      0,
+      0
+     ],
+     "wedge": [
+      691,
+      662,
+      400,
+      40,
+      24,
+      24,
+      16,
+      8,
+      1800,
+      783,
+      400,
+      40,
+      18,
+      18,
+      4,
+      14,
+      1082,
+      627,
+      400,
+      40,
+      8,
+      8,
+      8,
+      0,
+      9,
+      9,
+      9,
+      0,
+      12,
+      12,
+      12,
+      0,
+      10,
+      10,
+      0,
+      10,
+      10,
+      10,
+      10,
+      0,
+      144,
+      144,
+      0,
+      40,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "elements per list": {
+     "effects": 1351,
+     "hidden_prior": 1046,
+     "negative_preconditions": 4544,
+     "outcomes": 5907,
+     "parameters": 4084,
+     "preconditions": 4577
+    },
+    "item 14: equals the true document": {
+     "J1": true,
+     "J2": true,
+     "P1": true,
+     "P2": true,
+     "W1": true,
+     "W2": true,
+     "W3": true,
+     "W4": true,
+     "W5": true,
+     "W6": true,
+     "W7": true,
+     "W8": true,
+     "W9": false
+    },
+    "list-kind samples, changes_nominal false": 14891,
+    "log fuzz of the new kinds": {
+     "log_mismatch": 2057,
+     "logs": 2231,
+     "read": 115,
+     "unknown_format": 20,
+     "unknown_operation": 39
+    },
+    "replace mixed with one operation": {
+     "accepted": 11406,
+     "added_and_deleted": 272,
+     "duplicate": 526,
+     "hidden_precondition": 500,
+     "missing_address": 864,
+     "outcome_in_use": 37,
+     "static_effect": 3544,
+     "undeclared_dependency": 752,
+     "unknown_name": 1891,
+     "wildcard": 5160
+    },
+    "replace with ids on tombstones": {
+     "bad": 32,
+     "good accepted": 96,
+     "lineages": 96
+    },
+    "sampled accepted element operations": 6767,
+    "seq-all as one patch": {
+     "atomicity insertions": 12548,
+     "one-patch sequences": 2800
+    },
+    "seq-all steps per kind": {
+     "add_case": 591,
+     "add_effect": 599,
+     "add_outcome": 549,
+     "add_parameter": 568,
+     "add_precondition": 565,
+     "declare_dependency": 439,
+     "merge_cases": 588,
+     "move_case": 597,
+     "narrow_case": 537,
+     "remove_case": 550,
+     "remove_effect": 541,
+     "remove_outcome": 106,
+     "remove_parameter": 71,
+     "remove_precondition": 562,
+     "restore_case": 70,
+     "set_distribution": 539,
+     "set_hidden_prior": 500,
+     "set_nominal_outcome": 592,
+     "split_case": 555,
+     "undeclare_dependency": 29,
+     "widen_case": 600
+    },
+    "seq-all walk": {
+     "equal-document pairs": 1264,
+     "sequences": 2800,
+     "sequences with a declare_dependency": 400,
+     "steps": 9748
+    },
+    "shuffled patches": {
+     "accepted": 2475,
+     "drop_keys": 13,
+     "duplicate": 2,
+     "last_case_conditional": 19,
+     "merge_condition": 19,
+     "missing_address": 201,
+     "not_retired": 36,
+     "parameter_in_use": 20,
+     "unknown_name": 15
+    },
+    "stored round patches per run": {
+     "t10dev1": [
+      54,
+      53,
+      53,
+      1,
+      53
+     ],
+     "t10dev2": [
+      64,
+      64,
+      64,
+      1,
+      64
+     ],
+     "t10test1": [
+      609,
+      589,
+      589,
+      64,
+      589
+     ],
+     "t10test2": [
+      226,
+      218,
+      218,
+      20,
+      218
+     ],
+     "t11dev1": [
+      10,
+      10,
+      10,
+      6,
+      10
+     ],
+     "t11test1": [
+      140,
+      138,
+      138,
+      3,
+      138
+     ]
+    }
+   },
+   "skipped": 0,
+   "tests": 83
+  },
+  "test_t12_patch": {
+   "outcome": "OK",
+   "report": {
+    "built documents with depends_on": 5,
+    "equal-content pairs across the sequences of a base": 8150,
+    "equal-content pairs within a walk": 1335,
+    "existing_check refusals made by accept": 0,
+    "largest compiled table states": 96,
+    "log fuzz": {
+     "log_mismatch": 1944,
+     "read": 97,
+     "unknown_format": 20,
+     "unknown_operation": 27
+    },
+    "meaning pairs per base": {
+     "G0": 6052,
+     "G1": 23916,
+     "G10": 16688,
+     "G11": 28800,
+     "G2": 18992,
+     "G3": 14376,
+     "G4": 13760,
+     "G5": 12000,
+     "G6": 38400,
+     "G7": 12000,
+     "G8": 19044,
+     "G9": 19104,
+     "jam": 135114,
+     "wedge": 165152
+    },
+    "one patch": {
+     "atomicity insertions": 12526,
+     "one-patch sequences": 2800,
+     "sample merge accepted in context": 172,
+     "sample merge refused in context": 12354
+    },
+    "per base and kind": [
+     [
+      "jam",
+      "split_case",
+      16978,
+      685,
+      400,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 39
+      }
+     ],
+     [
+      "jam",
+      "merge_cases",
+      16,
+      16,
+      6,
+      10,
+      {
+       "merge_condition": 10
+      }
+     ],
+     [
+      "jam",
+      "narrow_case",
+      1658,
+      934,
+      400,
+      40,
+      {
+       "duplicate": 3,
+       "existing_check": 19,
+       "last_case_conditional": 18
+      }
+     ],
+     [
+      "jam",
+      "widen_case",
+      13,
+      13,
+      13,
+      0,
+      {}
+     ],
+     [
+      "jam",
+      "set_distribution",
+      286,
+      286,
+      286,
+      0,
+      {}
+     ],
+     [
+      "jam",
+      "add_case",
+      1851193,
+      1686,
+      400,
+      40,
+      {
+       "existing_check": 18,
+       "last_case_conditional": 22
+      }
+     ],
+     [
+      "jam",
+      "remove_case",
+      38,
+      38,
+      10,
+      28,
+      {
+       "drop_keys": 20,
+       "existing_check": 2,
+       "last_case_conditional": 6
+      }
+     ],
+     [
+      "jam",
+      "restore_case",
+      15,
+      15,
+      0,
+      15,
+      {
+       "not_retired": 15
+      }
+     ],
+     [
+      "jam",
+      "move_case",
+      31,
+      31,
+      17,
+      14,
+      {
+       "last_case_conditional": 14
+      }
+     ],
+     [
+      "wedge",
+      "split_case",
+      27384,
+      661,
+      400,
+      40,
+      {
+       "duplicate": 3,
+       "existing_check": 37
+      }
+     ],
+     [
+      "wedge",
+      "merge_cases",
+      20,
+      20,
+      6,
+      14,
+      {
+       "merge_condition": 14
+      }
+     ],
+     [
+      "wedge",
+      "narrow_case",
+      1962,
+      958,
+      400,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 16,
+       "last_case_conditional": 23
+      }
+     ],
+     [
+      "wedge",
+      "widen_case",
+      14,
+      14,
+      14,
+      0,
+      {}
+     ],
+     [
+      "wedge",
+      "set_distribution",
+      435,
+      435,
+      400,
+      0,
+      {}
+     ],
+     [
+      "wedge",
+      "add_case",
+      3273532,
+      2050,
+      400,
+      40,
+      {
+       "existing_check": 15,
+       "last_case_conditional": 25
+      }
+     ],
+     [
+      "wedge",
+      "remove_case",
+      43,
+      43,
+      13,
+      30,
+      {
+       "drop_keys": 21,
+       "existing_check": 3,
+       "last_case_conditional": 6
+      }
+     ],
+     [
+      "wedge",
+      "restore_case",
+      17,
+      17,
+      0,
+      17,
+      {
+       "not_retired": 17
+      }
+     ],
+     [
+      "wedge",
+      "move_case",
+      37,
+      37,
+      21,
+      16,
+      {
+       "last_case_conditional": 16
+      }
+     ],
+     [
+      "G0",
+      "split_case",
+      2176,
+      700,
+      400,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 39
+      }
+     ],
+     [
+      "G0",
+      "merge_cases",
+      10,
+      10,
+      3,
+      7,
+      {
+       "merge_condition": 7
+      }
+     ],
+     [
+      "G0",
+      "narrow_case",
+      462,
+      462,
+      187,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 19,
+       "last_case_conditional": 20
+      }
+     ],
+     [
+      "G0",
+      "widen_case",
+      5,
+      5,
+      5,
+      0,
+      {}
+     ],
+     [
+      "G0",
+      "set_distribution",
+      56,
+      56,
+      56,
+      0,
+      {}
+     ],
+     [
+      "G0",
+      "add_case",
+      123440,
+      1757,
+      400,
+      40,
+      {
+       "existing_check": 23,
+       "last_case_conditional": 17
+      }
+     ],
+     [
+      "G0",
+      "remove_case",
+      18,
+      18,
+      4,
+      14,
+      {
+       "drop_keys": 11,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G0",
+      "restore_case",
+      7,
+      7,
+      0,
+      7,
+      {
+       "not_retired": 7
+      }
+     ],
+     [
+      "G0",
+      "move_case",
+      17,
+      17,
+      9,
+      8,
+      {
+       "last_case_conditional": 8
+      }
+     ],
+     [
+      "G1",
+      "split_case",
+      864,
+      641,
+      400,
+      40,
+      {
+       "duplicate": 4,
+       "existing_check": 36
+      }
+     ],
+     [
+      "G1",
+      "merge_cases",
+      12,
+      12,
+      2,
+      10,
+      {
+       "merge_condition": 10
+      }
+     ],
+     [
+      "G1",
+      "narrow_case",
+      198,
+      198,
+      99,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 19,
+       "last_case_conditional": 20
+      }
+     ],
+     [
+      "G1",
+      "widen_case",
+      5,
+      5,
+      5,
+      0,
+      {}
+     ],
+     [
+      "G1",
+      "set_distribution",
+      48,
+      48,
+      48,
+      0,
+      {}
+     ],
+     [
+      "G1",
+      "add_case",
+      26000,
+      1470,
+      400,
+      40,
+      {
+       "existing_check": 16,
+       "last_case_conditional": 24
+      }
+     ],
+     [
+      "G1",
+      "remove_case",
+      15,
+      15,
+      4,
+      11,
+      {
+       "drop_keys": 9,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G1",
+      "restore_case",
+      6,
+      6,
+      0,
+      6,
+      {
+       "not_retired": 6
+      }
+     ],
+     [
+      "G1",
+      "move_case",
+      18,
+      18,
+      10,
+      8,
+      {
+       "last_case_conditional": 8
+      }
+     ],
+     [
+      "G2",
+      "split_case",
+      1380,
+      763,
+      400,
+      40,
+      {
+       "existing_check": 40
+      }
+     ],
+     [
+      "G2",
+      "merge_cases",
+      10,
+      10,
+      3,
+      7,
+      {
+       "merge_condition": 7
+      }
+     ],
+     [
+      "G2",
+      "narrow_case",
+      360,
+      360,
+      136,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 25,
+       "last_case_conditional": 14
+      }
+     ],
+     [
+      "G2",
+      "widen_case",
+      4,
+      4,
+      4,
+      0,
+      {}
+     ],
+     [
+      "G2",
+      "set_distribution",
+      42,
+      42,
+      42,
+      0,
+      {}
+     ],
+     [
+      "G2",
+      "add_case",
+      72066,
+      1938,
+      400,
+      40,
+      {
+       "existing_check": 18,
+       "last_case_conditional": 22
+      }
+     ],
+     [
+      "G2",
+      "remove_case",
+      18,
+      18,
+      4,
+      14,
+      {
+       "drop_keys": 11,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G2",
+      "restore_case",
+      7,
+      7,
+      0,
+      7,
+      {
+       "not_retired": 7
+      }
+     ],
+     [
+      "G2",
+      "move_case",
+      17,
+      17,
+      9,
+      8,
+      {
+       "last_case_conditional": 8
+      }
+     ],
+     [
+      "G3",
+      "split_case",
+      2400,
+      839,
+      400,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 38
+      }
+     ],
+     [
+      "G3",
+      "merge_cases",
+      12,
+      12,
+      2,
+      10,
+      {
+       "merge_condition": 10
+      }
+     ],
+     [
+      "G3",
+      "narrow_case",
+      500,
+      500,
+      194,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 26,
+       "last_case_conditional": 13
+      }
+     ],
+     [
+      "G3",
+      "widen_case",
+      4,
+      4,
+      4,
+      0,
+      {}
+     ],
+     [
+      "G3",
+      "set_distribution",
+      48,
+      48,
+      48,
+      0,
+      {}
+     ],
+     [
+      "G3",
+      "add_case",
+      192080,
+      2380,
+      400,
+      40,
+      {
+       "existing_check": 16,
+       "last_case_conditional": 24
+      }
+     ],
+     [
+      "G3",
+      "remove_case",
+      15,
+      15,
+      4,
+      11,
+      {
+       "drop_keys": 9,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G3",
+      "restore_case",
+      6,
+      6,
+      0,
+      6,
+      {
+       "not_retired": 6
+      }
+     ],
+     [
+      "G3",
+      "move_case",
+      18,
+      18,
+      10,
+      8,
+      {
+       "last_case_conditional": 8
+      }
+     ],
+     [
+      "G4",
+      "split_case",
+      1200,
+      732,
+      400,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 39
+      }
+     ],
+     [
+      "G4",
+      "merge_cases",
+      6,
+      6,
+      3,
+      3,
+      {
+       "merge_condition": 3
+      }
+     ],
+     [
+      "G4",
+      "narrow_case",
+      300,
+      300,
+      108,
+      40,
+      {
+       "existing_check": 18,
+       "last_case_conditional": 22
+      }
+     ],
+     [
+      "G4",
+      "widen_case",
+      3,
+      3,
+      3,
+      0,
+      {}
+     ],
+     [
+      "G4",
+      "set_distribution",
+      36,
+      36,
+      36,
+      0,
+      {}
+     ],
+     [
+      "G4",
+      "add_case",
+      66660,
+      2062,
+      400,
+      40,
+      {
+       "existing_check": 16,
+       "last_case_conditional": 24
+      }
+     ],
+     [
+      "G4",
+      "remove_case",
+      16,
+      16,
+      3,
+      13,
+      {
+       "drop_keys": 10,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G4",
+      "restore_case",
+      6,
+      6,
+      0,
+      6,
+      {
+       "not_retired": 6
+      }
+     ],
+     [
+      "G4",
+      "move_case",
+      12,
+      12,
+      6,
+      6,
+      {
+       "last_case_conditional": 6
+      }
+     ],
+     [
+      "G5",
+      "split_case",
+      896,
+      896,
+      304,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 39
+      }
+     ],
+     [
+      "G5",
+      "merge_cases",
+      10,
+      10,
+      3,
+      7,
+      {
+       "merge_condition": 7
+      }
+     ],
+     [
+      "G5",
+      "narrow_case",
+      176,
+      176,
+      40,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 21,
+       "last_case_conditional": 18
+      }
+     ],
+     [
+      "G5",
+      "widen_case",
+      4,
+      4,
+      4,
+      0,
+      {}
+     ],
+     [
+      "G5",
+      "set_distribution",
+      56,
+      56,
+      56,
+      0,
+      {}
+     ],
+     [
+      "G5",
+      "add_case",
+      22616,
+      4390,
+      400,
+      40,
+      {
+       "existing_check": 25,
+       "last_case_conditional": 15
+      }
+     ],
+     [
+      "G5",
+      "remove_case",
+      18,
+      18,
+      4,
+      14,
+      {
+       "drop_keys": 11,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G5",
+      "restore_case",
+      7,
+      7,
+      0,
+      7,
+      {
+       "not_retired": 7
+      }
+     ],
+     [
+      "G5",
+      "move_case",
+      17,
+      17,
+      9,
+      8,
+      {
+       "last_case_conditional": 8
+      }
+     ],
+     [
+      "G6",
+      "split_case",
+      2160,
+      678,
+      400,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 38
+      }
+     ],
+     [
+      "G6",
+      "merge_cases",
+      12,
+      12,
+      2,
+      10,
+      {
+       "merge_condition": 10
+      }
+     ],
+     [
+      "G6",
+      "narrow_case",
+      490,
+      490,
+      236,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 22,
+       "last_case_conditional": 16
+      }
+     ],
+     [
+      "G6",
+      "widen_case",
+      5,
+      5,
+      5,
+      0,
+      {}
+     ],
+     [
+      "G6",
+      "set_distribution",
+      48,
+      48,
+      48,
+      0,
+      {}
+     ],
+     [
+      "G6",
+      "add_case",
+      156880,
+      1708,
+      400,
+      40,
+      {
+       "existing_check": 18,
+       "last_case_conditional": 22
+      }
+     ],
+     [
+      "G6",
+      "remove_case",
+      15,
+      15,
+      4,
+      11,
+      {
+       "drop_keys": 9,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G6",
+      "restore_case",
+      6,
+      6,
+      0,
+      6,
+      {
+       "not_retired": 6
+      }
+     ],
+     [
+      "G6",
+      "move_case",
+      18,
+      18,
+      10,
+      8,
+      {
+       "last_case_conditional": 8
+      }
+     ],
+     [
+      "G7",
+      "split_case",
+      3040,
+      845,
+      400,
+      40,
+      {
+       "existing_check": 40
+      }
+     ],
+     [
+      "G7",
+      "merge_cases",
+      14,
+      14,
+      3,
+      11,
+      {
+       "merge_condition": 11
+      }
+     ],
+     [
+      "G7",
+      "narrow_case",
+      660,
+      660,
+      245,
+      40,
+      {
+       "existing_check": 30,
+       "last_case_conditional": 10
+      }
+     ],
+     [
+      "G7",
+      "widen_case",
+      6,
+      6,
+      6,
+      0,
+      {}
+     ],
+     [
+      "G7",
+      "set_distribution",
+      64,
+      64,
+      64,
+      0,
+      {}
+     ],
+     [
+      "G7",
+      "add_case",
+      217696,
+      2454,
+      400,
+      40,
+      {
+       "existing_check": 28,
+       "last_case_conditional": 12
+      }
+     ],
+     [
+      "G7",
+      "remove_case",
+      21,
+      21,
+      5,
+      16,
+      {
+       "drop_keys": 13,
+       "last_case_conditional": 3
+      }
+     ],
+     [
+      "G7",
+      "restore_case",
+      8,
+      8,
+      0,
+      8,
+      {
+       "not_retired": 8
+      }
+     ],
+     [
+      "G7",
+      "move_case",
+      22,
+      22,
+      12,
+      10,
+      {
+       "last_case_conditional": 10
+      }
+     ],
+     [
+      "G8",
+      "split_case",
+      704,
+      704,
+      304,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 38
+      }
+     ],
+     [
+      "G8",
+      "merge_cases",
+      4,
+      4,
+      2,
+      2,
+      {
+       "merge_condition": 2
+      }
+     ],
+     [
+      "G8",
+      "narrow_case",
+      132,
+      132,
+      36,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 21,
+       "last_case_conditional": 17
+      }
+     ],
+     [
+      "G8",
+      "widen_case",
+      2,
+      2,
+      2,
+      0,
+      {}
+     ],
+     [
+      "G8",
+      "set_distribution",
+      32,
+      32,
+      32,
+      0,
+      {}
+     ],
+     [
+      "G8",
+      "add_case",
+      34368,
+      4186,
+      400,
+      40,
+      {
+       "existing_check": 16,
+       "last_case_conditional": 24
+      }
+     ],
+     [
+      "G8",
+      "remove_case",
+      10,
+      10,
+      2,
+      8,
+      {
+       "drop_keys": 6,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G8",
+      "restore_case",
+      4,
+      4,
+      0,
+      4,
+      {
+       "not_retired": 4
+      }
+     ],
+     [
+      "G8",
+      "move_case",
+      8,
+      8,
+      4,
+      4,
+      {
+       "last_case_conditional": 4
+      }
+     ],
+     [
+      "G9",
+      "split_case",
+      1440,
+      727,
+      400,
+      40,
+      {
+       "duplicate": 3,
+       "existing_check": 37
+      }
+     ],
+     [
+      "G9",
+      "merge_cases",
+      8,
+      8,
+      2,
+      6,
+      {
+       "merge_condition": 6
+      }
+     ],
+     [
+      "G9",
+      "narrow_case",
+      288,
+      288,
+      114,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 19,
+       "last_case_conditional": 20
+      }
+     ],
+     [
+      "G9",
+      "widen_case",
+      3,
+      3,
+      3,
+      0,
+      {}
+     ],
+     [
+      "G9",
+      "set_distribution",
+      40,
+      40,
+      40,
+      0,
+      {}
+     ],
+     [
+      "G9",
+      "add_case",
+      98504,
+      2392,
+      400,
+      40,
+      {
+       "existing_check": 14,
+       "last_case_conditional": 26
+      }
+     ],
+     [
+      "G9",
+      "remove_case",
+      13,
+      13,
+      3,
+      10,
+      {
+       "drop_keys": 8,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G9",
+      "restore_case",
+      5,
+      5,
+      0,
+      5,
+      {
+       "not_retired": 5
+      }
+     ],
+     [
+      "G9",
+      "move_case",
+      13,
+      13,
+      7,
+      6,
+      {
+       "last_case_conditional": 6
+      }
+     ],
+     [
+      "G10",
+      "split_case",
+      960,
+      810,
+      400,
+      40,
+      {
+       "duplicate": 1,
+       "existing_check": 39
+      }
+     ],
+     [
+      "G10",
+      "merge_cases",
+      2,
+      2,
+      1,
+      1,
+      {
+       "merge_condition": 1
+      }
+     ],
+     [
+      "G10",
+      "narrow_case",
+      220,
+      220,
+      62,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 9,
+       "last_case_conditional": 29
+      }
+     ],
+     [
+      "G10",
+      "widen_case",
+      1,
+      1,
+      1,
+      0,
+      {}
+     ],
+     [
+      "G10",
+      "set_distribution",
+      18,
+      18,
+      18,
+      0,
+      {}
+     ],
+     [
+      "G10",
+      "add_case",
+      103242,
+      3040,
+      400,
+      40,
+      {
+       "existing_check": 18,
+       "last_case_conditional": 22
+      }
+     ],
+     [
+      "G10",
+      "remove_case",
+      8,
+      8,
+      1,
+      7,
+      {
+       "drop_keys": 4,
+       "existing_check": 2,
+       "last_case_conditional": 1
+      }
+     ],
+     [
+      "G10",
+      "restore_case",
+      3,
+      3,
+      0,
+      3,
+      {
+       "not_retired": 3
+      }
+     ],
+     [
+      "G10",
+      "move_case",
+      5,
+      5,
+      3,
+      2,
+      {
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G11",
+      "split_case",
+      1280,
+      755,
+      400,
+      40,
+      {
+       "duplicate": 4,
+       "existing_check": 36
+      }
+     ],
+     [
+      "G11",
+      "merge_cases",
+      8,
+      8,
+      2,
+      6,
+      {
+       "merge_condition": 6
+      }
+     ],
+     [
+      "G11",
+      "narrow_case",
+      256,
+      256,
+      102,
+      40,
+      {
+       "duplicate": 2,
+       "existing_check": 23,
+       "last_case_conditional": 15
+      }
+     ],
+     [
+      "G11",
+      "widen_case",
+      3,
+      3,
+      3,
+      0,
+      {}
+     ],
+     [
+      "G11",
+      "set_distribution",
+      40,
+      40,
+      40,
+      0,
+      {}
+     ],
+     [
+      "G11",
+      "add_case",
+      73800,
+      2176,
+      400,
+      40,
+      {
+       "existing_check": 21,
+       "last_case_conditional": 19
+      }
+     ],
+     [
+      "G11",
+      "remove_case",
+      12,
+      12,
+      3,
+      9,
+      {
+       "drop_keys": 7,
+       "last_case_conditional": 2
+      }
+     ],
+     [
+      "G11",
+      "restore_case",
+      5,
+      5,
+      0,
+      5,
+      {
+       "not_retired": 5
+      }
+     ],
+     [
+      "G11",
+      "move_case",
+      13,
+      13,
+      7,
+      6,
+      {
+       "last_case_conditional": 6
+      }
+     ]
+    ],
+    "refusals per reason": {
+     "drop_keys": 149,
+     "duplicate": 43,
+     "existing_check": 1091,
+     "last_case_conditional": 705,
+     "merge_condition": 104,
+     "not_retired": 102
+    },
+    "refused by T12 alone": {
+     "duplicate": 43
+    },
+    "refused with no document": {
+     "drop_keys": 149,
+     "merge_condition": 104,
+     "not_retired": 102
+    },
+    "restores after a removal": 64,
+    "sequence walk": {
+     "equal-document pairs": 1335,
+     "inverses": 9726,
+     "restores": 342,
+     "restores of a merged case": 180,
+     "sequences": 2800,
+     "steps": 9726
+    },
+    "sequences": 2800,
+    "statuses of touched nodes": {
+     "activity:active": 5068,
+     "activity:contradictory": 74,
+     "activity:shadowed": 123,
+     "activity:unreached": 692,
+     "contradictory": 74,
+     "possible": 5760,
+     "shadowed": 123
+    }
+   },
+   "skipped": 0,
+   "tests": 86
+  }
+ }
+}

@@ -10,17 +10,23 @@ Pure functions on immutable values; nothing here writes a file (a manifest is a 
   property of one decision: a function of the policy, the tables, a belief and the allowed
   calls), `validity` and `quality`. `AlphaVectorPolicy.check` is not called to decide any of
   them.
-- `Bundle`, `check_bundle` (raises `BundleRefused` naming the stale member and the two digests
-  that differ), `manifest` and `check_manifest`.
+- `Bundle`, `check_bundle` (first checks that the document loads to the bundle's IR pair: the
+  domain part by the `structure` digest of the two written forms, which holds no stamp and no
+  parameter value, and the problem by `pomdp.compile.problem_digest`; raises `BundleRefused`
+  naming the stale member and the two digests that differ), `manifest` and `check_manifest`.
 - The derived twin: `observable_state`, `derived_applicable`, `derived_successor`, derived from
   the canonical graph (the `applicable` node's local model, and the `next` nodes of the
   observable fluent predicates with `executed` true and the outcome fixed at the nominal label
   the `outcome` node carries), evaluated with `pomdp.graph.node_value`. No outcome case, no
   observation case, no goal, no belief and no hidden literal is read.
 
-Imports: the standard library, `shared`, `pomdp.ground`, `pomdp.graph`, `pomdp.patch`,
-`pomdp.compile` (`Tables` and `compile_tables`, to decide whether stored tables are current;
-not a side of an equality; `problem_digest` and `Number`), `pomdp.policy` and `pomdp.qmdp`. Not `pomdp.reference` (the old side of gate item 13), `pomdp.repair`,
+Imports: the standard library, `shared`, `pomdp.ground`, `pomdp.graph`, `pomdp.patch` (with
+`LOAD_STAMP` and `pomdp.generation`'s `accept`, which `check_bundle` loads the document with; it
+is taken through `pomdp.patch`, which imports it, so the module imports no other `pomdp` module),
+`pomdp.compile` (`Tables` and `compile_tables`, to decide whether stored tables are current,
+which is not a side of an equality; `problem_digest`, which the manifest records as the
+artifacts record it, and `Number`, the type of a belief's entries), `pomdp.policy` and
+`pomdp.qmdp`. Not `pomdp.reference` (the old side of gate item 13), `pomdp.repair`,
 `pomdp.structure`, `pomdp.dbn` or `pomdp.fit`.
 """
 from __future__ import annotations
@@ -56,7 +62,7 @@ from pomdp.graph import (
     node_value,
 )
 from pomdp.ground import GroundAction, Grounding, State
-from pomdp.patch import nominal_digest, structure_digest, written_document
+from pomdp.patch import LOAD_STAMP, accept, nominal_digest, structure_digest, written_document
 from pomdp.policy import AlphaVectorPolicy
 from pomdp.qmdp import QmdpPolicy
 
@@ -80,7 +86,9 @@ NOT_VALID = "not valid"
 UNKNOWN = "unknown"
 
 #: The members `check_bundle` checks, in the order it checks them.
-MEMBERS = ("tables", "twin", "policy")
+MEMBERS = ("document", "tables", "twin", "policy")
+#: The `stated` side of a refused `document` member that does not load.
+NOT_LOADABLE = "not loadable"
 
 
 def _canonical(data: Any) -> str:
@@ -285,7 +293,10 @@ class PolicyMember:
 class Bundle:
     """The members built from one IR pair (decision 2). `document` is the written document as
     its canonical JSON text; `twin_nominal` the `nominal` digest a hand-written twin was checked
-    against (None: no hand-written twin)."""
+    against (None: no hand-written twin). The `structure` digest the report and the manifest give
+    is the given document's own: the given document can differ from the written form of its
+    loaded pair by a key that holds an empty list or an empty object on one side and is absent
+    on the other."""
     domain: DomainIR
     problem: ProblemIR
     document: str
@@ -331,6 +342,7 @@ class BundleReport:
     properties: Optional[PolicyProperties]
     experiment: Optional[str]
     consistent: bool
+    document: str = CURRENT
 
 
 def _experiment(experiment: Optional[str]) -> Optional[str]:
@@ -346,8 +358,28 @@ def check_bundle(bundle: Bundle, experiment: Optional[str] = None) -> BundleRepo
     `BundleRefused` on the first stale one. A compatible policy that is not valid (or whose
     validity is unknown) is accepted only when `experiment` names the designated experiment
     (a non-empty text); it is then reported `stale_policy` with that purpose. `experiment`
-    never accepts stale tables, a stale twin or an incompatible policy."""
+    never accepts a document that does not load to the IR pair, stale tables, a stale twin or an
+    incompatible policy. The `document` member: the bundle's document, loaded afresh with
+    `accept` (no interface), must give a pair whose domain part is the bundle's, compared by the
+    `structure` digest of the two written forms (no stamp, no parameter value), and whose
+    problem is the bundle's, compared by `problem_digest` (the whole canonical form of the
+    problem). The given document can differ from the written form of its loaded pair by a key
+    that holds an empty list or an empty object on one side and is absent on the other."""
     purpose = _experiment(experiment)
+    want = structure_digest(written_document(bundle.domain, bundle.problem))
+    try:
+        loaded = accept(json.loads(bundle.document), LOAD_STAMP)
+    except Exception as error:
+        raise BundleRefused("document", NOT_LOADABLE, want,
+                            f"{type(error).__name__}: {error}") from None
+    got = structure_digest(written_document(*loaded))
+    if got != want:
+        raise BundleRefused("document", got, want,
+                            "the document does not load to the bundle's IR pair")
+    if problem_digest(loaded[1]) != problem_digest(bundle.problem):
+        raise BundleRefused("document", problem_digest(loaded[1]),
+                            problem_digest(bundle.problem),
+                            "the document's problem is not the bundle's")
     fresh = compile_tables(bundle.domain, bundle.problem)
     stored, current = planning_digest(bundle.tables), planning_digest(fresh)
     if stored != current:
@@ -547,8 +579,8 @@ def derived_successor(graph: Graph, grounding: Grounding, state: State,
 
 
 __all__ = [
-    "ABSENT", "CURRENT", "MANIFEST_FORMAT", "MEMBERS", "NOT_VALID", "PLANNING_KEYS",
-    "STALE_POLICY", "UNKNOWN", "VALID", "VALID_POLICY",
+    "ABSENT", "CURRENT", "MANIFEST_FORMAT", "MEMBERS", "NOT_LOADABLE", "NOT_VALID",
+    "PLANNING_KEYS", "STALE_POLICY", "UNKNOWN", "VALID", "VALID_POLICY",
     "Bundle", "BundleRefused", "BundleReport", "Compatibility", "Digests", "Executability",
     "ManifestRefused", "PolicyMember", "PolicyProperties", "Quality", "TwinError", "Validity",
     "check_bundle", "check_manifest", "compatibility", "declarations_digest", "derived_applicable",

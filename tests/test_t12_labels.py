@@ -400,6 +400,7 @@ class TestActivity(unittest.TestCase):
                         values = case_activity(graph, g, node.id, states)
                         self.assertEqual(len(values), len(m.cases))
                         found += values
+                _REPORT.setdefault("active cases per base", {})[name] = len(found)
                 self.assertEqual(len(found), ACTIVE_CASES[name])
                 self.assertEqual(set(found), {"active"})
 
@@ -410,6 +411,7 @@ class TestActivity(unittest.TestCase):
                 found = [d for node in graph.nodes
                          if node.kind in ("applicable", "outcome", "observation")
                          for d in dependencies(graph, node.id)]
+                _REPORT.setdefault("dependencies per base", {})[name] = len(found)
                 self.assertEqual(len(found), DEPENDENCIES[name])
                 self.assertTrue(all(d.effective and d.inactive is None for d in found))
 
@@ -689,6 +691,7 @@ class TestListedParents(unittest.TestCase):
         for name in BASES:
             with self.subTest(model=name):
                 count = sum(len(sets) for sets in _minimal(name).values())
+                _REPORT.setdefault("minimal difference sets per base", {})[name] = count
                 self.assertEqual(count, MINIMAL_SETS[name])
                 self.assertEqual(_unexplained(name), [])
 
@@ -1087,8 +1090,24 @@ class TestEdgeKinds(unittest.TestCase):
             with self.subTest(model=name):
                 domain, problem = _model(name)
                 kinds = corpus.edge_kinds(domain, problem, list(_states(name)))
-                self.assertEqual((len(kinds["written"]), len(kinds["implicit"]),
-                                  len(kinds["confounded"])), EDGE_KINDS[name])
+                found = [len(kinds["written"]), len(kinds["implicit"]),
+                         len(kinds["confounded"])]
+                _REPORT.setdefault("edge kinds per base (written, implicit, confounded)",
+                                   {})[name] = found
+                self.assertEqual(tuple(found), EDGE_KINDS[name])
+
+
+#: What the module writes to `MAAOS_T12_REPORT` (S4, the results file of the gate): the counts
+#: and digests it already pins, as computed.
+_REPORT: Dict[str, Any] = {}
+
+
+def tearDownModule() -> None:
+    import os
+    path = os.environ.get("MAAOS_T12_REPORT")
+    if path and _REPORT:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(_REPORT, f, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":

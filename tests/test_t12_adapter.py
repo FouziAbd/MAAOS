@@ -29,6 +29,7 @@ from shared.skill_ir import (
     Deterministic,
     HiddenPrior,
     LiftedLiteral,
+    ParameterEquals,
     Predicate,
 )
 from shared.versioning import ModelPatch, ModelVersion
@@ -173,6 +174,34 @@ class TestModelPatchRecord(unittest.TestCase):
             self.assertEqual(records, WALK_RECORDS)
 
 
+    def test_targets_and_a_refit(self) -> None:
+        """Cleanup point 8: the target of an operation on a skill, of a `replace_skill` and of
+        a `remove_parameter`, each on a built entry; a refit recorded between two entries moves
+        no version."""
+        lineage = P.open_lineage(C.base_document("G8"))
+        one = BetaPrior(Fraction(1), Fraction(1))
+        peek = {k: v for k, v in C.skill_named(lineage.document(), "Peek").items()
+                if k in P.WRITTEN_FIELDS}
+        peek["preconditions"] = []
+        patches = ((P.AddPrecondition("Swap", True, Predicate("tusk", ("w",))),),
+                   (P.ReplaceSkill("Peek", peek),),
+                   (P.AddParameter("spare", one),),
+                   (P.RemoveParameter("spare"),))
+        for k, ops in enumerate(patches):
+            lineage = P.commit(lineage, P.apply(lineage, ops), P.PatchStamp(f"v{k}", "built"))
+            if k == 1:                                 # a refit between the second and third
+                lineage = P.record_refit(lineage, P.PatchStamp("refit", "fitter"))
+        self.assertEqual(len(lineage.refits), 1)
+        records = [P.model_patch_record(lineage, e.id) for e in lineage.entries]
+        self.assertEqual([r.target for r in records],
+                         ["skill:Swap", "skill:Peek", "parameter:spare", "parameter:spare"])
+        self.assertEqual([(r.from_version.revision, r.to_version.revision) for r in records],
+                         [(0, 1), (1, 2), (2, 3), (3, 4)])
+        self.assertEqual([r.tags[-1] for r in records],
+                         ["op:add_precondition", "op:replace_skill", "op:add_parameter",
+                          "op:remove_parameter"])
+
+
 #: The committed entries of the default `seq-all` walks (`WALK_COUNTS["steps"]` of
 #: `tests/test_t12_operations.py`): one record each.
 WALK_RECORDS = 208
@@ -280,6 +309,66 @@ class TestEquivalentOnInstance(unittest.TestCase):
         lineage = P.commit(lineage, res, C.harness_stamp("t12-adapter"))
         self.assertEqual(_equivalent(lineage), ((INDICATOR + "#0", res.id_map.created[0]),))
 
+    def test_five_wrong_versions(self) -> None:
+        """Cleanup point 9: one built row per wrong version of `equivalent_cases` the read
+        named, each a literal that the wrong version does not give: (1) the earlier case's
+        points a subset of the later one's; (2) an observation list read on the state before
+        the step; (3) only the first next state of a step; (4) a point keyed by the state alone;
+        (5) no pair for a list of exactly two cases."""
+        ok, refused = Deterministic("ok"), Deterministic("refused")
+        status = COOPERATE_STATUS
+        free = _lit("jammed", "door", positive=False)
+        rows = {
+            # (1) `jammed, wedged` holds on a strict subset of the points of `jammed`
+            "subset": (COOPERATE, ((COOPERATE, (JAMMED, _lit("wedged", "door")), WEDGE, 0),),
+                       ()),
+            # (2) `open, wedged` holds on no next state, `open` on some; before the step
+            # (CooperateOpen requires the door closed) neither holds
+            "before the step": (status, ((status, (_lit("open", "door"), _lit("wedged", "door")),
+                                          ok, 1),), ()),
+            # (3) on a free door the step has two next states; `not jammed` holds on both,
+            # `not jammed, open` on the opened one only
+            "first next state": (status, ((status, (free,), ok, 0),
+                                          (status, (free, _lit("open", "door")), ok, 1)),
+                                 ((1, 2),)),
+            # (4) `agent = A` and `place = handle_left` differ by action, on the same states
+            "keyed by the state": ("Goto/outcome", (
+                ("Goto/outcome", (ParameterEquals("agent", "A"),), refused, 0),
+                ("Goto/outcome", (ParameterEquals("place", "handle_left"),), refused, 1)),
+                ((2, 3),)),
+            # (5) Enter requires `open(door)` and keeps it: a list of exactly two cases
+            "two cases": ("Enter/observation/status",
+                          (("Enter/observation/status", (_lit("open", "door"),), ok, 0),),
+                          ((0, 1),)),
+        }
+        for name, (node, adds, want) in rows.items():
+            with self.subTest(row=name):
+                lineage = P.open_lineage(C.base_document("wedge"))
+                res = P.apply(lineage, tuple(P.AddCase(n, atoms, d, at)
+                                             for n, atoms, d, at in adds))
+                lineage = P.commit(lineage, res, C.harness_stamp("t12-adapter"))
+                graph, g, states = _instance(lineage)
+                self.assertEqual(equivalent_cases(graph, g, node, states), want)
+
+    def test_pairs_in_two_lists(self) -> None:
+        """Cleanup point 10: pairs in three lists of the wedge model, two of them in one list;
+        the report is in node order (Goto, Enter, CooperateOpen, ClearJam, Inspect), then in
+        list order."""
+        lineage = P.open_lineage(C.base_document("wedge"))
+        res = P.apply(lineage, (
+            P.AddCase(INDICATOR, (JAMMED, _lit("open", "door", positive=False)),
+                      Bernoulli("inspect_accuracy", "shows_jam", "shows_free"), 1),
+            P.AddCase(COOPERATE, (JAMMED, AT_LEFT), WEDGE, 1),
+            P.AddCase(COOPERATE, (JAMMED, _lit("at", "partner", "handle_right")), WEDGE, 2),
+            P.AddCase("Enter/observation/status", (_lit("open", "door"),),
+                      Deterministic("ok"), 0)))
+        lineage = P.commit(lineage, res, C.harness_stamp("t12-adapter"))
+        indicator, n1, n2, enter = res.id_map.created
+        self.assertEqual(_equivalent(lineage), (
+            (enter, "Enter/observation/status#0"),
+            (COOPERATE + "#0", n1), (COOPERATE + "#0", n2), (n1, n2),
+            (INDICATOR + "#0", indicator)))
+
     def test_counts_on_the_base_models(self) -> None:
         found = {}
         for base in C.bases():
@@ -296,6 +385,12 @@ class TestEquivalentOnInstance(unittest.TestCase):
 RESULT_SETS = {
     "list": {"jam": 2298, "wedge": 2490, "G0": 395, "G1": 325, "G2": 329, "G3": 464},
     "new": {"jam": 1937, "wedge": 2239, "G0": 402, "G1": 352, "G2": 308, "G3": 436},
+}
+#: Per default base model and set of results: the pairs `equivalent_on_instance` reports on the
+#: results, summed (reported, not gated; pinned so that a wrong version shows, cleanup point 9).
+RESULT_PAIRS = {
+    "list": {"jam": 0, "wedge": 0, "G0": 0, "G1": 0, "G2": 0, "G3": 0},
+    "new": {"jam": 0, "wedge": 0, "G0": 0, "G1": 0, "G2": 0, "G3": 0},
 }
 #: The two sets of results: (kinds, seed purpose), as the two meaning tests make them.
 RESULT_KINDS = {"list": (C.LIST_KINDS, "meaning"), "new": (C.ELEMENT_KINDS, "meaning-ops")}
@@ -332,12 +427,16 @@ class TestListedParentsOnResults(unittest.TestCase):
                         domain, problem, minimal = _sets_of(res.document())
                         sets[which][base] += sum(len(s) for s in minimal.values())
                         self.assertEqual(C.unexplained_sets(domain, problem, minimal), [])
+                    # the count of `equivalent_on_instance` pairs is not part of item 11b: its
+                    # own subtest (cleanup point 11)
+                    with self.subTest(base=base, which=which, op=op, part="pairs"):
                         after = P.commit(origin, res, C.harness_stamp("t12-adapter"))
                         pairs[which][base] += len(_equivalent(after))
         _REPORT["item 11b minimal sets on the results"] = sets
         _REPORT["equivalent_on_instance pairs on the results"] = pairs
         if not C.full_run():
             self.assertEqual(sets, RESULT_SETS)
+            self.assertEqual(pairs, RESULT_PAIRS)
 
     def test_negative_control(self) -> None:
         # The first list-kind result of the wedge model: with the list of one target emptied

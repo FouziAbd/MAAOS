@@ -445,8 +445,9 @@ class TestDeterminismAndFreeze(unittest.TestCase):
         self.assertEqual(len(keys), 12)
 
     def test_the_freeze(self) -> None:
-        self.assertEqual(tuple(_sha(corpus.generated_document(i)) for i in INDICES),
-                         FROZEN_SHA256)
+        found = tuple(_sha(corpus.generated_document(i)) for i in INDICES)
+        _REPORT["generated documents sha256"] = {f"G{i}": found[i] for i in INDICES}
+        self.assertEqual(found, FROZEN_SHA256)
 
 
 class TestValidity(unittest.TestCase):
@@ -631,6 +632,7 @@ class TestStoredDocuments(unittest.TestCase):
         split: Dict[str, int] = {}
         for _, _, kind in corpus._stored():
             split[kind] = split.get(kind, 0) + 1
+        _REPORT["stored documents"] = {"count": len(corpus.stored_documents()), "split": split}
         self.assertEqual(split, STORED_SPLIT)
 
     def test_closed_list_of_roots(self) -> None:
@@ -677,6 +679,19 @@ class TestStoredDocuments(unittest.TestCase):
         key = canonical_key(document)
         document["domain"].clear()
         self.assertEqual(canonical_key(corpus.stored_documents()[0][1]), key)
+
+
+#: What the module writes to `MAAOS_T12_REPORT` (S4, the results file of the gate): the counts
+#: and digests it already pins, as computed.
+_REPORT: Dict[str, Any] = {}
+
+
+def tearDownModule() -> None:
+    import os
+    path = os.environ.get("MAAOS_T12_REPORT")
+    if path and _REPORT:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(_REPORT, f, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":

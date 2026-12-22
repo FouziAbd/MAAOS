@@ -636,12 +636,22 @@ T10_FORMS: Dict[str, Tuple[str, ...]] = {
 def operations_from_t10(patch: Any) -> Tuple[Operation, ...]:
     """A stored T10 patch (a list of T10's four operations in their stored JSON: an
     `add_parameter` without `at` and `note`, a `remove_parameter` without `drop_keys`, a
-    `set_hidden_prior` whose value is a list) as T12 operations in the normal order, which
-    keeps the rules J of every intermediate document: first, in their stored order, every
-    `add_parameter` and every parameter operation whose name another parameter operation of
-    the patch also names; then the `replace_skill` operations; then the `set_hidden_prior`
-    operations; then the other `remove_parameter` operations (each group in its stored order).
-    Anything that is not a list of the four forms raises `ValueError` (only).
+    `set_hidden_prior` whose value is a list) as T12 operations in the normal order: first, in
+    their stored order, every `add_parameter` and every parameter operation whose name another
+    parameter operation of the patch also names; then the `replace_skill` operations; then the
+    `set_hidden_prior` operations; then the other `remove_parameter` operations (each group in
+    its stored order). For a patch that names each parameter at most once, this order keeps the
+    rules J of every intermediate document (a parameter is declared before it is named and
+    removed after its last use). For a patch that names one parameter in two operations it does
+    not: the two stay beside the additions, so a removal of a parameter in use can come before
+    the `replace_skill` or `set_hidden_prior` that stops naming it, and an addition and a
+    removal can come before the `replace_skill` that names the parameter in between; such a
+    patch can be refused where its stored order, or another order, is accepted (no stored
+    patch of T10 or T11 has this shape).
+    Anything that is not a list of the four forms raises `ValueError` (only): the patch is a
+    `list` (not a tuple or another sequence), a parameter name and a skill name are non-empty
+    texts, and no value of an operation holds a number that is not finite (a NaN or an
+    infinity, which JSON does not write).
 
     The bytes: a prior and a hidden prior entry are read by their parse, so where T10's
     document writes one outside the written form, T12's document is the written form of T10's
@@ -652,17 +662,22 @@ def operations_from_t10(patch: Any) -> Tuple[Operation, ...]:
     whose earlier operation is superseded (a skill replaced twice, the hidden prior set twice)
     is refused when the superseded operation breaks a rule, and a parameter in use that is
     removed and added again is refused `parameter_in_use`."""
-    if not isinstance(patch, (list, tuple)):
-        raise ValueError(f"not a patch: {patch!r}")
+    if not isinstance(patch, list):
+        raise ValueError(f"not a patch (a list of operations): {patch!r}")
     read: List[Tuple[str, Operation]] = []
     for n, j in enumerate(patch):
         kind = j.get("op") if isinstance(j, Mapping) else None
         if not isinstance(kind, str) or kind not in T10_FORMS \
                 or set(j) != {"op", *T10_FORMS[kind]}:
             raise ValueError(f"operation {n}: not one of T10's four forms: {j!r}")
+        if not _finite(j):
+            raise ValueError(f"operation {n}: a number that is not finite: {j!r}")
         op: Operation
-        if kind in ("add_parameter", "remove_parameter") and not _text(j["name"]):
-            raise ValueError(f"operation {n}: a parameter name is a text")
+        if kind in ("add_parameter", "remove_parameter") and not (_text(j["name"])
+                                                                  and j["name"]):
+            raise ValueError(f"operation {n}: a parameter name is a non-empty text")
+        if kind == "replace_skill" and not (_text(j["skill"]) and j["skill"]):
+            raise ValueError(f"operation {n}: a skill name is a non-empty text")
         if kind == "add_parameter":
             op = AddParameter(j["name"], _prior_from_json(j["prior"]))
         elif kind == "remove_parameter":
@@ -678,6 +693,17 @@ def operations_from_t10(patch: Any) -> Tuple[Operation, ...]:
     rest = [op for _, op in read if not any(op is x for x in first)]
     order = ("replace_skill", "set_hidden_prior", "remove_parameter")
     return tuple(first + sorted(rest, key=lambda op: order.index(op.NAME)))  # type: ignore
+
+
+def _finite(value: Any) -> bool:
+    """No float inside `value` (dicts and lists walked) is a NaN or an infinity."""
+    if isinstance(value, float):
+        return value == value and value not in (float("inf"), float("-inf"))
+    if isinstance(value, Mapping):
+        return all(_finite(v) for v in value.values())
+    if isinstance(value, list):
+        return all(_finite(v) for v in value)
+    return True
 
 
 def _tuple(value: Any) -> Any:
@@ -1798,6 +1824,19 @@ def _skill_not_written(skill: Mapping[str, Any]) -> str:
     return ""
 
 
+def _ids_name_a_retired_list(i: int, node: str, ids: Sequence[str],
+                             retired: Mapping[str, Tombstone]) -> None:
+    """R1: the ids of a node name a list as it was retired (each tombstone followed by the next
+    named id, the last by none), so that the inverse retires them with the same followers and
+    every earlier tombstone keeps its node, content and follower."""
+    for m, case in enumerate(ids):
+        want = ids[m + 1] if m + 1 < len(ids) else None
+        if retired[case].followed_by != want:
+            raise PatchRefused(MISSING_ADDRESS, i, f"{node}: the ids do not name a list as it "
+                                                   f"was retired: {case} was followed by "
+                                                   f"{retired[case].followed_by}")
+
+
 def _replace_step(w: _Work, i: int, op: ReplaceSkill) -> None:
     """T10's rewrite of the skill; the lineage as Addendum 3 of the S2b brief reads decision 5:
     the skill's live cases retired, the new body's cases created (or restored by `ids`)."""
@@ -1848,16 +1887,7 @@ def _replace_step(w: _Work, i: int, op: ReplaceSkill) -> None:
                     raise PatchRefused(MISSING_ADDRESS, i, f"{case} is a case of {stone.node}")
                 if stone.content != canonical_key(content):
                     raise PatchRefused(MISSING_ADDRESS, i, f"{case} had another content")
-            # R1: the ids name a list as it was retired (each tombstone followed by the next
-            # named id, the last by none), so that the inverse retires them with the same
-            # followers and every earlier tombstone keeps its node, content and follower
-            for m, case in enumerate(ids):
-                want = ids[m + 1] if m + 1 < len(ids) else None
-                if w.retired[case].followed_by != want:
-                    raise PatchRefused(MISSING_ADDRESS, i, f"{node}: the ids do not name a "
-                                                           f"list as it was retired: {case} "
-                                                           f"was followed by "
-                                                           f"{w.retired[case].followed_by}")
+            _ids_name_a_retired_list(i, node, ids, w.retired)
             restore[node] = ids
     before = {node: list(w.live[node]) for node, _ in nodes}
     old_addresses = _skill_addresses(old)
@@ -2499,6 +2529,284 @@ def equivalent_on_instance(lineage: Lineage, grounding: Any,
     return tuple(out)
 
 
+# ── the decomposer of `replace_skill` (decision 7; reported, not gated; S4) ───────────────────
+NOT_A_REPLACE = "not_a_replace"        # the operation is not a `ReplaceSkill`
+HAS_IDS = "has_ids"                    # a `ReplaceSkill` with `ids` (an inverse), not decomposed
+REPLACE_REFUSED = "replace_refused"    # `apply` refuses the `replace_skill` itself
+OUTCOME_ORDER = "outcome_order"        # the outcomes both bodies declare stand in another order
+EMPTY_KEY = "empty_key"                # an empty list (or object) on one side, no key on the other
+SEQUENCE_REFUSED = "sequence_refused"  # `apply` refuses the built sequence
+OTHER_BYTES = "other_bytes"            # the built sequence gives other bytes
+#: The first word of every `ValueError` `decompose` raises.
+DECOMPOSE_REASONS = (NOT_A_REPLACE, HAS_IDS, REPLACE_REFUSED, OUTCOME_ORDER, EMPTY_KEY,
+                     SEQUENCE_REFUSED, OTHER_BYTES)
+
+
+def _common(old: Sequence[Any], new: Sequence[Any]) -> List[Tuple[int, int]]:
+    """A longest common subsequence of two lists of JSON values (compared by canonical JSON), as
+    pairs of indices; among equal lengths, the one the backtrack from the end finds first."""
+    a, b = [canonical_key(x) for x in old], [canonical_key(x) for x in new]
+    size = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    for i in range(len(a) - 1, -1, -1):
+        for j in range(len(b) - 1, -1, -1):
+            size[i][j] = (size[i + 1][j + 1] + 1 if a[i] == b[j]
+                          else max(size[i + 1][j], size[i][j + 1]))
+    pairs, i, j = [], 0, 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif size[i + 1][j] >= size[i][j + 1]:
+            i += 1
+        else:
+            j += 1
+    return pairs
+
+
+def _edit(old: Sequence[Any], new: Sequence[Any]) -> Tuple[List[int], List[int]]:
+    """The indices of `old` to remove and of `new` to add (in increasing order) so that the
+    common subsequence `_common` is kept."""
+    pairs = _common(old, new)
+    kept_old, kept_new = {i for i, _ in pairs}, {j for _, j in pairs}
+    return ([i for i in range(len(old)) if i not in kept_old],
+            [j for j in range(len(new)) if j not in kept_new])
+
+
+def _one_atom(old: Sequence[Any], new: Sequence[Any]) -> Optional[Tuple[str, int]]:
+    """(`narrow`, p) when `new` is `old` with one atom, not already in `old`, inserted at p;
+    (`widen`, p) when `new` is `old` without its atom at p, which `old` holds once; else None."""
+    keys_old, keys_new = [canonical_key(x) for x in old], [canonical_key(x) for x in new]
+    if len(keys_new) == len(keys_old) + 1:
+        for p in range(len(keys_new)):
+            if keys_new[:p] + keys_new[p + 1:] == keys_old and keys_new[p] not in keys_old:
+                return ("narrow", p)
+    if len(keys_old) == len(keys_new) + 1:
+        for p in range(len(keys_old)):
+            if keys_old[:p] + keys_old[p + 1:] == keys_new and keys_old.count(keys_old[p]) == 1:
+                return ("widen", p)
+    return None
+
+
+def _list_steps(node: str, ids: Sequence[str], old: Sequence[Any], new: Sequence[Any],
+                drop: Tuple[str, ...]) -> List[Operation]:
+    """The operations that take one decision list from `old` (its cases, with `ids`) to `new`:
+    the matching, then per matched case its change, then the removals (`drop` on the one that
+    empties the list), the moves and the additions."""
+    match: Dict[int, int] = {}                   # new index -> old index
+    free = list(range(len(old)))
+
+    def take(j: int, fits: Any) -> None:
+        for i in free:
+            if fits(old[i], new[j]):
+                match[j] = i
+                free.remove(i)
+                return
+    for fits in (lambda o, n: canonical_key(o) == canonical_key(n),
+                 lambda o, n: canonical_key(o["when"]) == canonical_key(n["when"]),
+                 lambda o, n: canonical_key(o["distribution"]) == canonical_key(n["distribution"])
+                 and _one_atom(o["when"], n["when"]) is not None):
+        for j in range(len(new)):
+            if j not in match:
+                take(j, fits)
+    ops: List[Operation] = []
+    for j in sorted(match):
+        o, n, case = old[match[j]], new[j], ids[match[j]]
+        if canonical_key(o["distribution"]) != canonical_key(n["distribution"]):
+            ops.append(SetDistribution(node, case, distribution_from_json(n["distribution"])))
+        change = _one_atom(o["when"], n["when"])
+        if change is not None and change[0] == "narrow":
+            ops.append(NarrowCase(node, case, atom_from_json(n["when"][change[1]]), change[1]))
+        elif change is not None:
+            ops.append(WidenCase(node, case, atom_from_json(o["when"][change[1]])))
+    gone = [i for i in range(len(old)) if i not in match.values()]
+    for m, i in enumerate(gone):
+        last = m == len(gone) - 1 and not match
+        ops.append(RemoveCase(node, ids[i], drop if last else ()))
+    current = [ids[i] for i in sorted(match.values())]
+    for t, j in enumerate(sorted(match)):
+        case = ids[match[j]]
+        if current.index(case) != t:
+            ops.append(MoveCase(node, case, t))
+            current.remove(case)
+            current.insert(t, case)
+    for j in range(len(new)):
+        if j not in match:
+            ops.append(AddCase(node, tuple(atom_from_json(a) for a in new[j]["when"]),
+                               distribution_from_json(new[j]["distribution"]), j))
+    return ops
+
+
+def _empty_keys(old: Mapping[str, Any], new: Mapping[str, Any]) -> List[str]:
+    """The optional keys that are empty on one side and absent on the other: no operation
+    writes or drops an empty key without an element."""
+    pairs = [(k, old.get(k), new.get(k)) for k in ("negative_preconditions", "effects",
+                                                   "outcomes", "outcome_cases",
+                                                   "observation_cases")]
+    obs_old, obs_new = old.get("observation_cases") or {}, new.get("observation_cases") or {}
+    pairs += [(f"observation_cases.{ch}", obs_old.get(ch), obs_new.get(ch))
+              for ch in sorted(set(obs_old) | set(obs_new))]
+    return [k for k, a, b in pairs
+            if (a is not None and not a and b is None) or (a is None and b is not None and not b)]
+
+
+def _decomposition(doc: Mapping[str, Any], lineage: Lineage, old: Mapping[str, Any],
+                   new: Mapping[str, Any]) -> Tuple[Operation, ...]:
+    name = old["name"]
+    empty = _empty_keys(old, new)
+    if empty:
+        raise ValueError(f"{EMPTY_KEY}: {name}: {', '.join(empty)}")
+    old_labels = [o["label"] for o in old.get("outcomes") or []]
+    new_outcomes = {o["label"]: o for o in new.get("outcomes") or []}
+    new_labels = list(new_outcomes)
+    if [x for x in old_labels if x in new_outcomes] != [x for x in new_labels if x in old_labels]:
+        raise ValueError(f"{OUTCOME_ORDER}: {name}: {old_labels} and {new_labels}")
+    ops: List[Operation] = []
+
+    def literal(p: Any) -> Predicate:
+        return _predicate_from_json(p)
+
+    def effect_steps(group: str, old_list: Sequence[Any], new_list: Sequence[Any],
+                     removals: bool, additions: bool, drop: Tuple[str, ...]) -> None:
+        gone, come = _edit(old_list, new_list)
+        if removals:
+            for m, i in enumerate(gone):
+                e = old_list[i]
+                last = m == len(gone) - 1 and len(gone) == len(old_list)
+                ops.append(RemoveEffect(name, group, e["positive"], literal(e["predicate"]),
+                                        drop if last else ()))
+        if additions:
+            for j in come:
+                e = new_list[j]
+                ops.append(AddEffect(name, group, e["positive"], literal(e["predicate"]), j))
+    # 0. removals from the plain effect list, while the skill's nominal label addresses it
+    plain_old, plain_new = old.get("effects") or [], new.get("effects") or []
+    effect_steps(old["outcome_label"], plain_old, plain_new, True, False,
+                 ("effects",) if "effects" not in new else ())
+    # 1. the outcomes to add, each at its place among the outcomes the list holds
+    order = [x for x in new_labels if x not in old_labels]
+    if not old_labels and old["outcome_label"] in order:   # J4: the first is the nominal one
+        order.remove(old["outcome_label"])
+        order.insert(0, old["outcome_label"])
+    current = list(old_labels)
+    for label in order:
+        before = [m for m, x in enumerate(current)
+                  if x in new_outcomes and new_labels.index(x) < new_labels.index(label)]
+        at = before[-1] + 1 if before else 0
+        ops.append(AddOutcome(name, label, tuple(_effect_from_json(e) for e in
+                                                 new_outcomes[label]["effects"]), at))
+        current.insert(at, label)
+    # 2. the nominal label
+    if new["outcome_label"] != old["outcome_label"]:
+        ops.append(SetNominalOutcome(name, new["outcome_label"]))
+    # 3. the decision lists, node by node (the outcome node, then the channels in order)
+    obs_old, obs_new = old.get("observation_cases") or {}, new.get("observation_cases") or {}
+    left = {ch for ch, cases in obs_old.items() if cases}
+    for node, _, channel in [n for n in _list_nodes(doc) if n[0].split("/")[0] == name]:
+        if channel is None:
+            old_cases, new_cases = old.get("outcome_cases") or [], new.get("outcome_cases") or []
+            drop: Tuple[str, ...] = () if "outcome_cases" in new else ("outcome_cases",)
+        else:
+            old_cases, new_cases = obs_old.get(channel) or [], obs_new.get(channel) or []
+            drop = ()
+            if old_cases and not new_cases and channel not in obs_new:
+                left.discard(channel)
+                drop = (f"observation_cases.{channel}",)
+                if not left and "observation_cases" not in new:
+                    drop += ("observation_cases",)
+        ops += _list_steps(node, lineage.ids(node), old_cases, new_cases, drop)
+    # 4. the outcomes to remove, the nominal one last
+    gone = [x for x in old_labels if x not in new_outcomes]
+    gone.sort(key=lambda x: x == new["outcome_label"])
+    for m, label in enumerate(gone):
+        last = m == len(gone) - 1 and not new_labels and "outcomes" not in new
+        ops.append(RemoveOutcome(name, label, ("outcomes",) if last else ()))
+    # 5. the effects of every outcome both declare, then additions to the plain list
+    old_outcomes = {o["label"]: o for o in old.get("outcomes") or []}
+    for label in new_labels:
+        if label in old_outcomes:
+            effect_steps(label, old_outcomes[label]["effects"], new_outcomes[label]["effects"],
+                         True, True, ())
+    effect_steps(new["outcome_label"], plain_old, plain_new, False, True, ())
+    # 6. the preconditions, then the negative preconditions
+    for key, positive in (("preconditions", True), ("negative_preconditions", False)):
+        old_list, new_list = old.get(key) or [], new.get(key) or []
+        gone_at, come = _edit(old_list, new_list)
+        for m, i in enumerate(gone_at):
+            last = (m == len(gone_at) - 1 and len(gone_at) == len(old_list) and not positive
+                    and key not in new)
+            ops.append(RemovePrecondition(name, positive, literal(old_list[i]),
+                                          (key,) if last else ()))
+        for j in come:
+            ops.append(AddPrecondition(name, positive, literal(new_list[j]), j))
+    return tuple(ops)
+
+
+def decompose(lineage: Lineage, operation: Operation) -> Tuple[Operation, ...]:
+    """A `replace_skill` without `ids` that `apply` accepts on `lineage`, rewritten as a sequence
+    of the other operations by one fixed rule (decision 7; reported, not gated): `apply(lineage,
+    result)` is accepted and gives the same bytes as `apply(lineage, (operation,))`. The
+    sequence is applied and its bytes compared before it is returned; a skill whose body is
+    unchanged gives the empty tuple. It is one rule and not a search, so the share of the
+    `replace_skill` operations it rewrites is a lower bound of those a sequence exists for.
+
+    The rule compares the skill as it stands (`old`) with the skill the replace writes (`new`),
+    part by part, and writes in this order:
+
+    0. the removals from the plain effect list, addressed by the old nominal label (the list is
+       addressable only while the skill declares no outcome);
+    1. the outcomes `new` declares and `old` does not, each `add_outcome` with its effects, in
+       the order of `new` (when `old` declares none, its nominal label first: rule J4), each at
+       the place after the last outcome the list holds that comes before it in `new`;
+    2. `set_nominal_outcome` when the nominal label differs;
+    3. per decision-list node of the skill (the outcome node, then the channels in declaration
+       order), the cases matched in three passes, each new case in order taking the first old
+       case left that has (a) equal content, (b) equal atoms, or (c) an equal distribution and
+       atoms that differ by one atom (one inserted that the case does not hold, or one removed
+       that it holds once); then per matched case `set_distribution` when the distribution
+       differs and `narrow_case` (at the atom's place) or `widen_case` for the atom; then
+       `remove_case` of every old case not matched; then `move_case` of the matched cases into
+       the order of `new`; then `add_case` of every new case not matched, at its place. The
+       matched cases keep their ids;
+    4. the outcomes `old` declares and `new` does not, in the order of `old`, the one that is
+       then the nominal label last;
+    5. per outcome both declare, the effects: a longest common subsequence of the two lists is
+       kept, the others removed (in order) and added (at their places); then the additions to
+       the plain effect list, addressed by the new nominal label;
+    6. the preconditions, then the negative preconditions, the same way.
+
+    A key the new body does not hold is dropped with the removal that empties it. `depends_on`
+    is not a written field, so a body cannot change it and no step is needed. If the sequence
+    is refused, no other order is tried.
+
+    Raises `ValueError` whose first word is one of `DECOMPOSE_REASONS`: `not_a_replace`,
+    `has_ids`, `replace_refused` (with the typed reason), `outcome_order` (the outcomes both
+    declare stand in another order: no operation moves an outcome), `empty_key` (an empty list
+    or object on one side where the other has no key: no operation writes or drops one without
+    an element), `sequence_refused` (with the typed reason and the index), `other_bytes`."""
+    if not isinstance(operation, ReplaceSkill):
+        raise ValueError(f"{NOT_A_REPLACE}: {type(operation).__name__}")
+    if operation.ids is not None:
+        raise ValueError(f"{HAS_IDS}: a replace_skill with ids is not decomposed")
+    try:
+        target = apply(lineage, (operation,))
+    except PatchRefused as refused:
+        raise ValueError(f"{REPLACE_REFUSED} {refused.reason}: {refused.message}") from None
+    doc = lineage.document()
+    names = [s["name"] for s in doc["domain"]["skills"]]
+    k = names.index(operation.skill)
+    ops = _decomposition(doc, lineage, doc["domain"]["skills"][k],
+                         target.document()["domain"]["skills"][k])
+    try:
+        found = apply(lineage, ops)
+    except PatchRefused as refused:
+        raise ValueError(f"{SEQUENCE_REFUSED} {refused.reason} (operation {refused.index}): "
+                         f"{refused.message}") from None
+    if found.text != target.text:
+        raise ValueError(f"{OTHER_BYTES}: the sequence of {len(ops)} operations gives other "
+                         f"bytes")
+    return ops
+
+
 # ── the adapter to `shared.versioning.ModelPatch` (decision 8, last bullet) ──────────────────
 def _target_of(op: Operation, skill_of_node: Mapping[str, str]) -> str:
     if isinstance(op, (AddParameter, RemoveParameter)):
@@ -2530,8 +2838,8 @@ def model_patch_record(lineage: Lineage, entry: str) -> ModelPatch:
         raise ValueError(f"{entry!r} is not a committed entry of this lineage")
     k = found[0]
     e = lineage.entries[k]
-    skill_of_node = {node: lineage.document()["domain"]["skills"][i]["name"]
-                     for node, i, _ in _list_nodes(lineage.document())}
+    doc = lineage.document()
+    skill_of_node = {node: doc["domain"]["skills"][i]["name"] for node, i, _ in _list_nodes(doc)}
     targets: List[str] = []
     for op in e.operations:
         t = _target_of(op, skill_of_node)
@@ -2684,7 +2992,7 @@ __all__ = [
     "WRITTEN_FIELDS", "element_address", "nominal_digest",
     "apply", "atom_from_json", "case_at", "case_digest", "commit", "distribution_from_json",
     "duplicate_of", "entry_id", "free_parameters", "lineage_from_json", "lineage_to_json",
-    "equivalent_on_instance", "model_patch_record",
+    "equivalent_on_instance", "model_patch_record", "decompose", "DECOMPOSE_REASONS",
     "open_lineage", "operation_from_json", "operation_to_json", "record_refit", "site_of",
     "structure_digest", "written_document", "written_size",
 ]

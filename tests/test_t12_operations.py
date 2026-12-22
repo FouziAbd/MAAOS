@@ -168,8 +168,12 @@ def _js(ops: Sequence[Any]) -> List[Dict[str, Any]]:
 def tombstones_kept(case: unittest.TestCase, before: P.Lineage, after: P.Lineage) -> None:
     """R1, the rule on the lineage: after an operation and its committed inverse, every
     tombstone of `before` is still there with the same node, content and follower (its `entry`
-    may differ; `merged_into` and `dropped` are not compared: no operation's result reads
-    them)."""
+    may differ; `merged_into` and `dropped` are not compared). `merged_into` is read: a
+    `restore_case` reads it to choose the inverse it returns (a merge or a removal), and a
+    `replace_skill` with `ids` and its inverse lose it (ADR T12 Amendment 7, point 1); the bytes
+    and the ids of a later restoration are the same either way
+    (`TestIdsNameARetiredList.test_a_merge_tombstone_through_a_replace`). `dropped` is read by
+    no operation."""
     now = {t.id: t for t in after.retired}
     for t in before.retired:
         case.assertIn(t.id, now)
@@ -1910,6 +1914,41 @@ def _stored_round_patches(runs: Sequence[str]) -> List[Tuple[str, Dict[str, Any]
     return out
 
 
+def stored_runs() -> Tuple[str, ...]:
+    """The stored runs read: the first four by default, all six in the opt-in run (R5: all six
+    made the module's default run 75 s, over the 60 s of its brief)."""
+    return (("t10dev1", "t10dev2", "t11dev1", "t11test1", "t10test1", "t10test2")
+            if C.full_run() else ("t10dev1", "t10dev2", "t11dev1", "t11test1"))
+
+
+_ENTERED: Dict[Tuple[str, ...], List[Tuple[Any, ...]]] = {}
+
+
+def entered_round_patches(runs: Tuple[str, ...]) -> List[Tuple[Any, ...]]:
+    """The stored round patches of `runs` (`_stored_round_patches`), each read and entered once
+    per process and kept (the stored rounds test and the decomposer's report share them):
+    (run, the current document, the stored patch, the interface, the lineage opened on the
+    current document, the operations `operations_from_t10` gives or the `ValueError` it raises,
+    the `Applied` of `apply` or the `PatchRefused` it raises; the last is None when the reader
+    refused)."""
+    if runs not in _ENTERED:
+        out: List[Tuple[Any, ...]] = []
+        for run, current, patch, interface in _stored_round_patches(runs):
+            lineage = P.open_lineage(current)
+            try:
+                ops: Any = P.operations_from_t10(patch)
+            except ValueError as error:
+                out.append((run, current, patch, interface, lineage, error, None))
+                continue
+            try:
+                res: Any = P.apply(lineage, ops)
+            except P.PatchRefused as refused:
+                res = refused
+            out.append((run, current, patch, interface, lineage, ops, res))
+        _ENTERED[runs] = out
+    return _ENTERED[runs]
+
+
 #: Per run: patches, accepted by T10, accepted by T12, entered in another order than stored,
 #: inverses checked (all 1,103 in the opt-in run; the default run reads the first four, R5).
 STORED_COUNTS = {"t10dev1": [54, 53, 53, 1, 53], "t10dev2": [64, 64, 64, 1, 64],
@@ -1926,10 +1965,9 @@ class TestStoredRoundPatches(unittest.TestCase):
         from pomdp.generation import check_document
         # R5: all six runs made the module's default run 75 s (over the 60 s of the brief), so
         # the default reads the first four and the opt-in run all six
-        runs = (("t10dev1", "t10dev2", "t11dev1", "t11test1", "t10test1", "t10test2")
-                if C.full_run() else ("t10dev1", "t10dev2", "t11dev1", "t11test1"))
+        runs = stored_runs()
         counts = {run: [0, 0, 0, 0, 0] for run in runs}
-        for run, current, patch, interface in _stored_round_patches(runs):
+        for run, current, patch, interface, lineage, ops, res in entered_round_patches(runs):
             with self.subTest(run=run, patch=[j.get("op") for j in patch]):
                 n = counts[run]
                 n[0] += 1
@@ -1939,16 +1977,11 @@ class TestStoredRoundPatches(unittest.TestCase):
                 if t10_ok:
                     t10_ok = C.t10_accepts(patched, interface)
                 n[1] += t10_ok
-                lineage = P.open_lineage(current)
-                try:
-                    ops = P.operations_from_t10(patch)
-                except ValueError:
+                if isinstance(ops, ValueError):
                     self.assertFalse(t10_ok)
                     continue
-                try:
-                    res = P.apply(lineage, ops)
-                except P.PatchRefused as e:
-                    self.assertFalse(t10_ok, e.message)
+                if isinstance(res, P.PatchRefused):
+                    self.assertFalse(t10_ok, res.message)
                     continue
                 self.assertTrue(t10_ok)
                 assert patched is not None
@@ -2222,6 +2255,71 @@ class TestIdsNameARetiredList(Checks):
                 tombstones_kept(self, one, three)
                 self.assertEqual(P.apply(three, restore).text, before)
 
+    def test_a_replace_keeps_tombstones_a_removal_made(self) -> None:
+        """Cleanup point 5: the row above on cases removals retired (the list emptied and its
+        keys dropped, so that its last case is followed by none)."""
+        g1 = _origin("G1")
+        node = "Peek/observation/chime"
+        p0, p1, p2 = dict(g1.live)[node]
+        self.assertEqual(list(_skill(g1.document(), "Peek")["observation_cases"]), ["chime"])
+        body = _body(g1.document(), "Peek")
+        one = P.commit(g1, P.apply(g1, (
+            P.RemoveCase(node, p0), P.RemoveCase(node, p1),
+            P.RemoveCase(node, p2, ("observation_cases.chime", "observation_cases")))), STAMP)
+        self.assertEqual([(t.id, t.followed_by) for t in one.retired],
+                         [(p0, p1), (p1, p2), (p2, None)])
+        restore = (P.RestoreCase(node, p2), P.RestoreCase(node, p1), P.RestoreCase(node, p0))
+        before = P.apply(one, restore).text
+        self.assertEqual(before, g1.text)
+        swapped = copy.deepcopy(body)
+        c = swapped["observation_cases"]["chime"]
+        swapped["observation_cases"]["chime"] = [c[1], c[0], c[2]]
+        self.refused_chain(one, (P.ReplaceSkill("Peek", swapped, {node: (p1, p0, p2)}),), 0)
+        for ops in ((P.ReplaceSkill("Peek", body),),
+                    (P.ReplaceSkill("Peek", body, {node: (p0, p1, p2)}),)):
+            with self.subTest(ids=ops[0].ids):
+                res = P.apply(one, ops)
+                two = P.commit(one, res, STAMP)
+                three = P.commit(two, P.apply(two, res.inverse), STAMP)
+                self.assertEqual((three.text, three.live), (one.text, one.live))
+                tombstones_kept(self, one, three)
+                self.assertEqual(P.apply(three, restore).text, before)
+
+    def test_a_merge_tombstone_through_a_replace(self) -> None:
+        """Cleanup point 3 (ADR T12 Amendment 7, point 1): a `replace_skill` with `ids` that
+        restores a case a merge retired, and its inverse, lose the tombstone's record of the
+        merge; a later restoration of that case then returns a removal as its inverse, where
+        it returns a merge without the round trip; the bytes and the ids are the same."""
+        g8 = _origin()
+        out, chime = "Nudge/outcome", "Nudge/observation/chime"
+        o0, o1 = g8.ids(out)
+        merged = P.commit(g8, P.apply(g8, (P.MergeCases(out, o1, o0),)), STAMP)
+        stone = merged.tombstone(o0)
+        assert stone is not None
+        self.assertEqual((stone.followed_by, stone.merged_into), (o1, o1))
+        body = _body(merged.document(), "Nudge")
+        gone = P.commit(merged, P.apply(merged, (P.ReplaceSkill("Nudge", body),)), STAMP)
+        only = {out: (o1,), chime: g8.ids(chime)}
+        # without the round trip: o1 back by ids, then o0 restored: its inverse is the merge
+        plain = P.commit(gone, P.apply(gone, (P.ReplaceSkill("Nudge", body, only),)), STAMP)
+        first = P.apply(plain, (P.RestoreCase(out, o0),))
+        self.assertEqual(first.inverse, (P.MergeCases(out, o1, o0),))
+        # with the round trip through the merge tombstone
+        trip = P.apply(gone, (P.ReplaceSkill("Nudge", _body(g8.document(), "Nudge"),
+                                             {out: (o0, o1), chime: g8.ids(chime)}),))
+        self.assertEqual(trip.id_map.restored, (o0, o1) + g8.ids(chime))
+        back = P.commit(gone, trip, STAMP)
+        back = P.commit(back, P.apply(back, trip.inverse), STAMP)
+        self.assertEqual((back.text, back.live), (gone.text, gone.live))
+        stone = back.tombstone(o0)
+        assert stone is not None
+        self.assertEqual((stone.followed_by, stone.merged_into), (o1, None))
+        later = P.commit(back, P.apply(back, (P.ReplaceSkill("Nudge", body, only),)), STAMP)
+        second = P.apply(later, (P.RestoreCase(out, o0),))
+        self.assertEqual(second.inverse, (P.RemoveCase(out, o0, ()),))
+        self.assertEqual(second.text, first.text)
+        self.assertEqual(P.commit(later, second, STAMP).live, P.commit(plain, first, STAMP).live)
+
 
 class TestTranslatorShapes(unittest.TestCase):
     """R2: the order rule for a parameter two operations name, a `null` hidden prior, and the
@@ -2273,6 +2371,84 @@ class TestTranslatorShapes(unittest.TestCase):
                          ["add_parameter", "remove_parameter", "add_parameter", "replace_skill",
                           "remove_parameter"])
         self.both_sides(g8, patch)
+
+    def test_the_reader_order_for_a_parameter_named_twice(self) -> None:
+        """Cleanup point 1, no behavior change: three shapes of a patch that names one
+        parameter in two operations. The reader's order is refused (the reason and index it
+        has today); the stored order is accepted with T10's bytes."""
+        from pomdp import repair as rp
+        g8 = C.base_document("G8")
+        lineage = P.open_lineage(g8)
+
+        def nudge(parameter: str) -> Dict[str, Any]:
+            body = _body(g8, "Nudge")
+            body["outcome_cases"][0]["distribution"]["bernoulli"]["p"] = {"parameter": parameter}
+            return body
+        rows = {
+            # the replace stops naming kappa and names sigma; kappa removed and added again
+            "replace": ([{"op": "replace_skill", "skill": "Nudge", "body": nudge("sigma")},
+                         {"op": "remove_parameter", "name": "kappa"},
+                         {"op": "add_parameter", "name": "kappa", "prior": self.ONE}],
+                        ["remove_parameter", "add_parameter", "replace_skill"],
+                        (P.PARAMETER_IN_USE, 0)),
+            # the hidden prior stops naming zeta and names sigma; zeta removed and added again
+            "hidden prior": ([{"op": "set_hidden_prior", "hidden_prior": [
+                {"literal": {"name": "rask", "args": ["zel1"]}, "p": {"parameter": "sigma"}}]},
+                              {"op": "remove_parameter", "name": "zeta"},
+                              {"op": "add_parameter", "name": "zeta", "prior": self.ONE}],
+                             ["remove_parameter", "add_parameter", "set_hidden_prior"],
+                             (P.PARAMETER_IN_USE, 0)),
+            # x added, named by a replace, no longer named by a second, removed
+            "two replaces": ([{"op": "add_parameter", "name": "x", "prior": self.ONE},
+                              {"op": "replace_skill", "skill": "Nudge", "body": nudge("x")},
+                              {"op": "replace_skill", "skill": "Nudge",
+                               "body": _body(g8, "Nudge")},
+                              {"op": "remove_parameter", "name": "x"}],
+                             ["add_parameter", "remove_parameter", "replace_skill",
+                              "replace_skill"],
+                             (P.UNKNOWN_NAME, 2)),
+        }
+        for name, (patch, order, refusal) in rows.items():
+            with self.subTest(row=name):
+                ops = P.operations_from_t10(patch)
+                self.assertEqual([op.NAME for op in ops], order)
+                with self.assertRaises(P.PatchRefused) as caught:
+                    P.apply(lineage, ops)
+                self.assertEqual((caught.exception.reason, caught.exception.index), refusal)
+                stored = tuple(P.operations_from_t10([j])[0] for j in patch)
+                self.assertEqual([op.NAME for op in stored], [j["op"] for j in patch])
+                patched, errs = rp.apply_patch(copy.deepcopy(g8),
+                                               {"diagnosis": [], "patch": patch})
+                self.assertIsNotNone(patched, errs)
+                self.assertEqual(P.apply(lineage, stored).text, C.json_key(patched))
+
+    def test_malformed_input(self) -> None:
+        """Cleanup point 6, a behavior change of the reader on malformed input only: an empty
+        parameter or skill name, a body that holds a NaN (or an infinity) and a tuple where a
+        list is asked are refused with `ValueError`."""
+        body = {"preconditions": [], "effects": [], "outcome_label": "looked"}
+        for name, bad in (
+                ("empty add_parameter name", [{"op": "add_parameter", "name": "",
+                                               "prior": self.ONE}]),
+                ("empty remove_parameter name", [{"op": "remove_parameter", "name": ""}]),
+                ("empty skill name", [{"op": "replace_skill", "skill": "", "body": body}]),
+                ("a NaN in a body", [{"op": "replace_skill", "skill": "Peek",
+                                      "body": {**body, "effects": [float("nan")]}}]),
+                ("an infinity in a body", [{"op": "replace_skill", "skill": "Peek",
+                                            "body": {**body, "preconditions": [
+                                                {"name": "tusk", "args": [float("inf")]}]}}]),
+                ("a negative infinity in a body", [{"op": "replace_skill", "skill": "Peek",
+                                                    "body": {**body, "effects": [
+                                                        float("-inf")]}}]),
+                ("a tuple for the patch", ({"op": "remove_parameter", "name": "x"},)),
+        ):
+            with self.subTest(input=name):
+                with self.assertRaises(ValueError) as caught:
+                    P.operations_from_t10(bad)
+                self.assertNotIsInstance(caught.exception, P.PatchRefused)
+        # the same forms, well formed, are read
+        self.assertEqual(len(P.operations_from_t10(
+            [{"op": "replace_skill", "skill": "Peek", "body": body}])), 1)
 
     def test_a_null_hidden_prior(self) -> None:
         with self.assertRaises(ValueError):
@@ -2326,6 +2502,39 @@ class TestRoundFiveRows(Checks):
         with self.assertRaises(ValueError):            # 7.
             P.operations_from_t10([{"op": "remove_parameter", "name": ["x"]}])
 
+    def test_cleanup_point_7(self) -> None:
+        """The three injected errors of the closing read that no test caught, one row each."""
+        g8 = _origin()
+        vey = _pred("vey", "w", "zel1")
+        # (a) a literal both added and deleted: the same literal with both signs clashes; a
+        # delete with a wildcard beside a ground add of the same predicate is the move pattern
+        # and clashes with nothing, in either order
+        self.refused(g8, (P.AddEffect("Nudge", "took", True, vey),
+                          P.AddEffect("Nudge", "took", False, vey)), P.ADDED_AND_DELETED, 1)
+        for ops in ((P.AddEffect("Nudge", "took", True, vey),
+                     P.AddEffect("Nudge", "took", False, _pred("vey", "w", "*"))),
+                    (P.AddEffect("Nudge", "took", False, _pred("vey", "w", "*")),
+                     P.AddEffect("Nudge", "took", True, vey))):
+            with self.subTest(ops=ops):
+                self.accepted(g8, ops)
+        # (b) which text of a body is rewritten: the text of a JSON object, to its canonical
+        # text; any other text is left as it is
+        for text, want in ((' {"b": [1, 2]} ', '{"b":[1,2]}'), ('[1, 2]', '[1, 2]'),
+                           ('"x"', '"x"'), ('{"b": 1', '{"b": 1')):
+            with self.subTest(text=text):
+                self.assertEqual(P.ReplaceSkill("Peek", text).body, want)
+        # (c) the declared labels of a skill without outcomes: its nominal label. Peek declares
+        # none: a case naming `looked` is accepted at its operation, and so is the removal of
+        # the only outcome while a case still names it
+        self.accepted(g8, (P.AddCase("Peek/outcome", (), Deterministic("looked")),
+                           P.RemoveCase("Peek/outcome", "new:0", ("outcome_cases",))))
+        self.refused(g8, (P.AddCase("Peek/outcome", (), Deterministic("seen")),),
+                     P.UNKNOWN_NAME, 0)
+        self.accepted(g8, (P.AddOutcome("Peek", "looked", ()),
+                           P.AddCase("Peek/outcome", (), Deterministic("looked")),
+                           P.RemoveOutcome("Peek", "looked", ("outcomes",)),
+                           P.RemoveCase("Peek/outcome", "new:1", ("outcome_cases",))))
+
 
 #: R4's default counts: accepted, and refused per reason.
 MEND_COUNTS = {"accepted": 435, "duplicate": 24, "hidden_precondition": 22,
@@ -2358,23 +2567,41 @@ class TestReplaceMixed(unittest.TestCase):
                         continue
                     taken += 1
                     name = j["skill"]
-                    for ops in ((P.ReplaceSkill(name, _body(want, name)), u),
-                                (c, P.ReplaceSkill(name, _body(doc, name)))):
+                    for shape, ops in (("replace first", (P.ReplaceSkill(name, _body(want, name)),
+                                                          u)),
+                                       ("candidate first", (c, P.ReplaceSkill(name,
+                                                                              _body(doc, name))))):
                         with self.subTest(base=base, ops=ops):
-                            counts[self.one(origin, ops)] += 1
+                            counts[self.one(origin, ops, shape)] += 1
         _REPORT["replace mixed with one operation"] = dict(counts)
         self.assertGreater(counts["accepted"], 0)
         if not C.full_run():
             self.assertEqual(dict(counts), MEND_COUNTS)
 
-    def one(self, origin: P.Lineage, ops: Tuple[Any, ...]) -> str:
+    def one(self, origin: P.Lineage, ops: Tuple[Any, ...], shape: str) -> str:
+        """Cleanup point 4: the index of a refusal is the one its rule names. With the replace
+        first, the replace holds the body to the rules J (index 0); the duplicate rule is not
+        applied to a body, so the operation after it meets a duplicate the body holds, and it
+        names what a body cannot carry (`depends_on`) as missing (index 1). With the candidate
+        first, the candidate's own refusal (index 0), except the coverage of declared
+        dependencies, which names the last operation on the skill, the replace (index 1). An
+        accepted pair ends at the origin's bytes, except a `declare_dependency` with the
+        replace after it, which a body cannot undo: it ends at the candidate's bytes."""
         frozen = copy.deepcopy(origin)
         try:
             res = P.apply(origin, ops)
         except P.PatchRefused as e:
             self.assertEqual(origin, frozen)
             self.assertIn(e.reason, P.REASONS)
+            late = ((P.DUPLICATE, P.MISSING_ADDRESS) if shape == "replace first"
+                    else (P.UNDECLARED_DEPENDENCY,))
+            self.assertEqual(e.index, 1 if e.reason in late else 0, e.message)
             return e.reason
+        if shape == "candidate first" and isinstance(ops[0], P.DeclareDependency):
+            self.assertEqual(res.text, P.apply(origin, ops[:1]).text)
+            self.assertNotEqual(res.text, origin.text)
+        else:
+            self.assertEqual(res.text, origin.text)
         one = P.commit(origin, res, STAMP)
         undo = P.apply(one, res.inverse)
         two = P.commit(one, undo, STAMP)
@@ -2386,6 +2613,116 @@ class TestReplaceMixed(unittest.TestCase):
         data = json.loads(json.dumps(P.lineage_to_json(three)))
         self.assertEqual(P.lineage_from_json(origin.origin(), data), three)
         return "accepted"
+
+
+def _with_list(body: Dict[str, Any], node: str, cases: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """`body` (the written fields of the node's skill) with the node's list set to `cases`."""
+    out = copy.deepcopy(body)
+    rest = node.partition("/")[2]
+    if rest == "outcome":
+        out["outcome_cases"] = copy.deepcopy(cases)
+    else:
+        out["observation_cases"][rest.split("/")[1]] = copy.deepcopy(cases)
+    return out
+
+
+def tombstones_tail(base: str) -> List[Tuple[str, P.Lineage, Any, Any]]:
+    """Cleanup point 2, by rule on the origin of `base` (no seed): for every decision-list node
+    with two or more cases `x_0 .. x_n`, every case `x_m` but the last, and each way of
+    retiring it (`remove_case`; `merge_cases` into `x_{m+1}` when the atoms of `x_{m+1}` are
+    among those of `x_m`): the lineage after two committed patches, (1) `x_m` retired and (2) a
+    `replace_skill` of the skill with its body as it stands and no `ids` (so that every list of
+    the skill is retired); then `good`, a `replace_skill` with `ids` whose body holds the node's
+    list from `x_m` to the end (a list as it was retired: `x_m` by (1), the others by (2)) and
+    every other list of the skill as (2) retired it; and, for `m >= 1`, `bad`, the origin's
+    body with the origin's ids, which names `x_{m-1}` followed by `x_m` where (2) retired it
+    followed by `x_{m+1}` (None for `m = 0`, where the origin's ids are a list as it was
+    retired). Returns (where, lineage, good, bad)."""
+    origin = P.open_lineage(C.base_document(base))
+    odoc = origin.document()
+    out: List[Tuple[str, P.Lineage, Any, Any]] = []
+    for node in origin.nodes():
+        ids = origin.ids(node)
+        if len(ids) < 2:
+            continue
+        skill = node.partition("/")[0]
+        cases = _cases(odoc, node)
+        named = {n: origin.ids(n) for n in origin.nodes()
+                 if n.partition("/")[0] == skill and origin.ids(n)}
+        for m in range(len(ids) - 1):
+            ways: List[Tuple[str, Any]] = [("remove", P.RemoveCase(node, ids[m]))]
+            if all(a in cases[m].get("when", []) for a in cases[m + 1].get("when", [])):
+                ways.append(("merge", P.MergeCases(node, ids[m + 1], ids[m])))
+            for way, op in ways:
+                one = P.commit(origin, P.apply(origin, (op,)), STAMP)
+                two = P.commit(one, P.apply(one, (P.ReplaceSkill(
+                    skill, _body(one.document(), skill)),)), STAMP)
+                good = P.ReplaceSkill(skill, _with_list(_body(odoc, skill), node, cases[m:]),
+                                      {**named, node: ids[m:]})
+                bad = P.ReplaceSkill(skill, _body(odoc, skill), named) if m else None
+                out.append((f"{base} {node} x{m} {way}", two, good, bad))
+    return out
+
+
+#: The default counts of `TestReplaceIdsOnTombstones`: the lineages built, the `good` replaces
+#: accepted, and the `bad` replaces (each refused by R1; each, with R1 switched off, accepted
+#: with the bytes and the live ids back and a tombstone whose follower moved).
+TAIL_COUNTS = {"lineages": 53, "good accepted": 53, "bad": 18}
+
+
+class TestReplaceIdsOnTombstones(Checks):
+    """Cleanup point 2: generated `replace_skill` operations with `ids` on lineages that already
+    hold tombstones from removals, merges and a replace (`tombstones_tail`). The assertion on
+    the tombstones (`tombstones_kept`) is the one that fails when R1 is switched off, and it
+    fails on the follower alone."""
+
+    def test_generated(self) -> None:
+        counts = {"lineages": 0, "good accepted": 0, "bad": 0}
+        for base in C.bases():
+            for where, lineage, good, bad in tombstones_tail(base):
+                counts["lineages"] += 1
+                with self.subTest(where=where, ids="good"):
+                    res = P.apply(lineage, (good,))
+                    self.assertEqual(res.id_map.restored, tuple(
+                        c for n in lineage.nodes() for c in dict(good.ids).get(n, ())))
+                    two = P.commit(lineage, res, STAMP)
+                    three = P.commit(two, P.apply(two, res.inverse), STAMP)
+                    self.assertEqual((three.text, three.live), (lineage.text, lineage.live))
+                    tombstones_kept(self, lineage, three)
+                    four = P.commit(three, P.apply(three, P.apply(two, res.inverse).inverse),
+                                    STAMP)
+                    self.assertEqual((four.text, four.live), (two.text, two.live))
+                    tombstones_kept(self, two, four)
+                    data = json.loads(json.dumps(P.lineage_to_json(four)))
+                    self.assertEqual(P.lineage_from_json(lineage.origin(), data), four)
+                    counts["good accepted"] += 1
+                if bad is None:
+                    continue
+                with self.subTest(where=where, ids="bad"):
+                    self.refused(lineage, (bad,), P.MISSING_ADDRESS, 0)
+                    self.undo_row(lineage, bad)
+                    counts["bad"] += 1
+        _REPORT["replace with ids on tombstones"] = counts
+        self.assertGreater(counts["bad"], 0)
+        if not C.full_run():
+            self.assertEqual(counts, TAIL_COUNTS)
+
+    def undo_row(self, lineage: P.Lineage, bad: Any) -> None:
+        """R1 switched off in memory: the replace is accepted and its committed inverse gives
+        the bytes and the live ids back, so only `tombstones_kept` fails, and it fails on the
+        follower: the same comparison without the follower passes."""
+        from unittest import mock
+        with mock.patch.object(P, "_ids_name_a_retired_list", lambda *args: None):
+            res = P.apply(lineage, (bad,))
+            two = P.commit(lineage, res, STAMP)
+            three = P.commit(two, P.apply(two, res.inverse), STAMP)
+        self.assertEqual((three.text, three.live), (lineage.text, lineage.live))
+        with self.assertRaises(AssertionError):
+            tombstones_kept(self, lineage, three)
+        now = {t.id: t for t in three.retired}
+        self.assertEqual({t.id: (now[t.id].node, now[t.id].content) for t in lineage.retired},
+                         {t.id: (t.node, t.content) for t in lineage.retired})
+        self.assertTrue(any(now[t.id].followed_by != t.followed_by for t in lineage.retired))
 
 
 class TestImports(unittest.TestCase):

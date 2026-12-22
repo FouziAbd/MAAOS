@@ -28,7 +28,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from pomdp import bundle as B
 from pomdp import patch as P
 from pomdp.belief import initial_belief
-from pomdp.compile import Tables, compile_tables, fully_observable
+from pomdp.compile import Tables, compile_tables, fully_observable, problem_digest
 from pomdp.generation import Stamp, accept
 from pomdp.graph import build_graph, node_id
 from pomdp.ground import GroundAction, Grounding, State, resolve, state_text
@@ -136,6 +136,20 @@ def lit(name: str, *args: str, positive: bool = True) -> LiftedLiteral:
     return LiftedLiteral(pred(name, *args), positive)
 
 
+_TABLES: Dict[Tuple[str, str], Tables] = {}
+
+
+def fresh_tables(domain: DomainIR, problem: ProblemIR) -> Tables:
+    """`compile_tables(domain, problem)`, kept per pair (keyed by the canonical JSON of both,
+    which is all a compilation reads) so that the classes that compile one result's pair share
+    one compilation (cleanup point 12 added a check of every result)."""
+    key = (json.dumps(domain.canonical(), sort_keys=True),
+           json.dumps(problem.canonical(), sort_keys=True))
+    if key not in _TABLES:
+        _TABLES[key] = compile_tables(domain, problem)
+    return _TABLES[key]
+
+
 @dataclasses.dataclass(frozen=True)
 class Model:
     """One model of a cost-table comparison: its IR pair, written document and fresh tables."""
@@ -148,7 +162,7 @@ class Model:
     def of(cls, domain: DomainIR, problem: ProblemIR,
            document: Optional[Mapping[str, Any]] = None) -> "Model":
         doc = P.written_document(domain, problem) if document is None else dict(document)
-        return cls(domain, problem, doc, compile_tables(domain, problem))
+        return cls(domain, problem, doc, fresh_tables(domain, problem))
 
 
 def columns(before: Model, after: Model, policy: Any) -> Dict[str, str]:
@@ -688,6 +702,22 @@ class TestCostTableOnResults(unittest.TestCase):
             self.assertNotEqual(after.tables.observations, before.tables.observations)
             self.assertEqual(found["compatible"], "no")
 
+    def test_row6_with_support_new(self) -> None:
+        """Cleanup point 13: one built case of "row 6, unreached rows" with `support` new (the
+        review's, on the jam model), through the assertions of the generated class: a case
+        added in front of ClearJam's status list whose symbol, `fail`, no step emits (ClearJam
+        requires `at(agent, place)`)."""
+        op = P.AddCase("ClearJam/observation/status", (lit("at", "agent", "place",
+                                                           positive=False),),
+                       Deterministic("fail"), 0)
+        res = P.apply(P.open_lineage(Jam.document), (op,))
+        before = Model.of(Jam.domain, Jam.problem, Jam.document)
+        after = Model.of(*loaded(res.document(), Jam.values), res.document())
+        self.assertEqual(classify(op, res, before, after), ROW6_UNREACHED_ROW)
+        found = columns(before, after, lists_record(before.tables))
+        self.assertEqual(found["support"], "new")
+        self.assert_unreached(found, before, after)
+
     def test_value_rows_on_every_base(self) -> None:
         for base in C.bases():
             domain, problem = C.base_model(base)
@@ -700,9 +730,12 @@ class TestCostTableOnResults(unittest.TestCase):
                 assert_row(self, "refit", columns(before, Model.of(
                     valued(domain, {**values_of(domain), first: Fraction(2, 3)}), problem,
                     before.document), policy), base)
+                # the document given is the pair's own: the base document with its problem
+                # part replaced by the changed problem (the domain part untouched)
+                halved = dataclasses.replace(problem, discount=Fraction(1, 2))
                 assert_row(self, "reward or discount", columns(before, Model.of(
-                    domain, dataclasses.replace(problem, discount=Fraction(1, 2)),
-                    before.document), policy), base)
+                    domain, halved, {**copy_of(before.document),
+                                     "problem": halved.canonical()}), policy), base)
 
 
 # ── item 12: the check, member by member ─────────────────────────────────────────────────────
@@ -768,6 +801,27 @@ class TestCheck(unittest.TestCase):
                 self.assertIn("not compatible", e.message)
                 self.refused(bundle, "policy", EXPERIMENT)
 
+    def test_cleanup_point_13(self) -> None:
+        """Rows a wrong function would pass: an unknown policy type is not compatible and the
+        check refuses it as the member `policy`; the refusal of an incompatible policy states
+        the policy's lists digest and then the tables' (restated here)."""
+        found = B.compatibility(object(), Jam.before.tables)
+        self.assertFalse(found.compatible)
+        e = self.refused(jam_bundle(policy=B.PolicyMember(object(),  # type: ignore[arg-type]
+                                                          B.planning_digest(Jam.before.tables))),
+                         "policy")
+        self.assertIn("not compatible", e.message)
+        wedge = stored_policy("wedge")
+
+        def lists(x: Any) -> str:
+            return hashlib.sha256(json.dumps(
+                {"states": list(x.states), "actions": list(x.actions),
+                 "observations": list(x.observations)},
+                sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        e = self.refused(jam_bundle(policy=B.PolicyMember(wedge, B.planning_digest(
+            Jam.before.tables))), "policy")
+        self.assertEqual((e.stated, e.current), (lists(wedge), lists(Jam.before.tables)))
+
     def test_policy_not_valid(self) -> None:
         other = B.planning_digest(compile_tables(
             valued(Jam.domain, {**Jam.values, "pull_success": Fraction(4, 5)}), Jam.problem))
@@ -790,6 +844,195 @@ class TestCheck(unittest.TestCase):
                 self.assertIsNone(report.properties.quality.value_b0)
         with self.assertRaises(TypeError):
             B.check_bundle(jam_bundle(), 7)  # type: ignore[arg-type]
+
+
+# ── cleanup point 12: the member `document` (the decision of 2026-12-22, rows a to e) ─────────
+#: Per default base model: the results of the three lists (`meaning`, `meaning-ops`,
+#: `nominal`) and the origin whose document is not the written form of its own loaded pair
+#: (the origins: none; each of the 16 differs by an empty list where the written form has no key).
+DOCUMENT_NOT_WRITTEN_FORM = {"jam": 5, "wedge": 5, "G0": 2, "G1": 0, "G2": 2, "G3": 2}
+
+
+def _written_structure(domain: DomainIR, problem: ProblemIR) -> str:
+    return P.structure_digest(P.written_document(domain, problem))
+
+
+def _empty_value_keys(a: Any, b: Any, path: str = "") -> Optional[List[Tuple[str, str]]]:
+    """The keys (path, side) where one side holds an empty list or an empty object and the other
+    no key, `side` naming the side that holds it (`document` for `a`, `written form` for `b`),
+    when that is the only difference of `a` and `b`; None when they differ otherwise. Other
+    values are compared by canonical JSON text (`[true]` is not `[1]`)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out: List[Tuple[str, str]] = []
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                side, value = ("document", a[k]) if k in a else ("written form", b[k])
+                if not (isinstance(value, (list, dict)) and not value):
+                    return None
+                out.append((f"{path}/{k}", side))
+                continue
+            sub = _empty_value_keys(a[k], b[k], f"{path}/{k}")
+            if sub is None:
+                return None
+            out += sub
+        return out
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            sub = _empty_value_keys(x, y, f"{path}/{i}")
+            if sub is None:
+                return None
+            out += sub
+        return out
+    return [] if C.json_key(a) == C.json_key(b) else None
+
+
+class TestDocumentMember(unittest.TestCase):
+
+    def refused(self, bundle: B.Bundle, experiment: Optional[str] = None) -> B.BundleRefused:
+        with self.assertRaises(B.BundleRefused) as caught:
+            B.check_bundle(bundle, experiment)
+        self.assertEqual(caught.exception.member, "document")
+        return caught.exception
+
+    def test_members(self) -> None:
+        self.assertEqual(B.MEMBERS, ("document", "tables", "twin", "policy"))
+
+    def test_a_another_models_document(self) -> None:
+        domain, problem = true_pair("wedge")
+        bundle = B.Bundle.of(domain, problem, stored_tables("wedge"), document=Jam.document)
+        for experiment in (None, EXPERIMENT):
+            e = self.refused(bundle, experiment)
+            self.assertEqual((e.stated, e.current),
+                             (P.structure_digest(Jam.document),
+                              _written_structure(domain, problem)))
+
+    def test_b_no_document_given(self) -> None:
+        for base in C.bases():
+            domain, problem = C.base_model(base)
+            with self.subTest(base=base):
+                report = B.check_bundle(B.Bundle.of(domain, problem,
+                                                    compile_tables(domain, problem)))
+                self.assertEqual((report.document, report.consistent), (B.CURRENT, True))
+
+    def test_c_origins_and_results(self) -> None:
+        found: Dict[str, int] = {}
+        seen: Dict[str, int] = {}
+        kinds: Dict[str, int] = {}
+        for base in C.bases():
+            domain, problem = C.base_model(base)
+            values = values_of(domain)
+            documents = [P.open_lineage(C.base_document(base)).document()]
+            documents += [res.document() for which in ("meaning", "meaning-ops", "nominal")
+                          for _, res in results(base, which)]
+            found[base] = seen[base] = 0
+            checked = set()
+            for document in documents:
+                pair = loaded(document, values)
+                seen[base] += 1
+                with self.subTest(base=base, n=seen[base]):
+                    text = json.dumps(document, sort_keys=True)
+                    if text not in checked:            # equal documents are checked once
+                        checked.add(text)
+                        report = B.check_bundle(B.Bundle.of(*pair, fresh_tables(*pair),
+                                                            document=document))
+                        self.assertEqual(report.document, B.CURRENT)
+                        self.assertEqual(report.digests.structure,
+                                         P.structure_digest(document))
+                    written = P.written_document(*pair)
+                    if P.structure_digest(written) != P.structure_digest(document):
+                        found[base] += 1
+                        plain = json.loads(json.dumps(document))
+                        keys = _empty_value_keys(plain, written)
+                        self.assertTrue(keys, keys)
+                        for path, side in keys or ():
+                            value: Any = plain if side == "document" else written
+                            for part in path.strip("/").split("/"):
+                                value = value[int(part)] if isinstance(value, list) else value[part]
+                            kind = "list" if isinstance(value, list) else "object"
+                            name = f"{path.rsplit('/', 1)[1]} ({kind}, {side})"
+                            kinds[name] = kinds.get(name, 0) + 1
+        _REPORT["document member: documents checked, per base"] = seen
+        _REPORT["document member: not the written form of their pair, per base"] = found
+        _REPORT["document member: empty keys one side lacks, by key, kind and side"] = kinds
+        if not C.full_run():
+            self.assertEqual(found, DOCUMENT_NOT_WRITTEN_FORM)
+
+    def test_the_helper(self) -> None:
+        """Rows of the helper of test (c): values equal in Python and different in JSON differ;
+        an empty value on either side is named with its side."""
+        self.assertIsNone(_empty_value_keys({"pre": [True], "neg": []}, {"pre": [1]}))
+        self.assertEqual(_empty_value_keys({"pre": [1], "neg": []}, {"pre": [1]}),
+                         [("/neg", "document")])
+        self.assertEqual(_empty_value_keys({"pre": [1]}, {"pre": [1], "obs": {}}),
+                         [("/obs", "written form")])
+        self.assertIsNone(_empty_value_keys({"pre": [1], "neg": [2]}, {"pre": [1]}))
+        self.assertEqual(_empty_value_keys({"pre": [1]}, {"pre": [1]}), [])
+
+    def test_checked_first(self) -> None:
+        """The member `document` is checked before the tables: the wedge pair with the jam
+        tables and the jam document is refused naming `document`, not `tables`."""
+        domain, problem = true_pair("wedge")
+        self.refused(B.Bundle.of(domain, problem, Jam.before.tables, document=Jam.document))
+
+    def test_f_the_problem(self) -> None:
+        """The problem of the document is compared by `problem_digest`: another discount, a
+        shortened goal, one init literal removed and another problem name, each alone, on every
+        default base model whose problem has the part."""
+        done: Dict[str, List[str]] = {}
+        for base in C.bases():
+            domain, problem = C.base_model(base)
+            tables = fresh_tables(domain, problem)
+            origin = P.written_document(domain, problem)
+            self.assertEqual(B.check_bundle(B.Bundle.of(domain, problem, tables,
+                                                        document=origin)).document, B.CURRENT)
+            rows: Dict[str, Any] = {
+                "discount": lambda q: q.update(
+                    discount="1/2" if q["discount"] != "1/2" else "1/3"),
+                "name": lambda q: q.update(name=q["name"] + "-other"),
+            }
+            if len(origin["problem"]["goal"]) > 1:
+                rows["goal"] = lambda q: q.update(goal=q["goal"][:-1])
+            if origin["problem"].get("init"):
+                rows["init"] = lambda q: q.update(init=q["init"][1:])
+            done[base] = sorted(rows)
+            for part, edit in rows.items():
+                document = copy_of(origin)
+                edit(document["problem"])
+                stated = problem_digest(accept(copy_of(document), STAMP)[1])
+                with self.subTest(base=base, part=part):
+                    self.assertNotEqual(stated, problem_digest(problem))
+                    for experiment in (None, EXPERIMENT):
+                        e = self.refused(B.Bundle.of(domain, problem, tables, document=document),
+                                         experiment)
+                        self.assertEqual((e.stated, e.current), (stated, problem_digest(problem)))
+        self.assertIn("goal", done["jam"])
+        self.assertIn("init", done["jam"])
+
+    def test_d_a_result_with_the_base_pair(self) -> None:
+        for base in C.bases():
+            domain, problem = C.base_model(base)
+            want = _written_structure(domain, problem)
+            tables = compile_tables(domain, problem)
+            for op, res in results(base, "meaning"):
+                got = _written_structure(*loaded(res.document(), values_of(domain)))
+                if got != want:
+                    break
+            else:
+                self.fail(f"{base}: no result changes the written form's structure digest")
+            with self.subTest(base=base, op=op):
+                e = self.refused(B.Bundle.of(domain, problem, tables, document=res.document()))
+                self.assertEqual((e.stated, e.current), (got, want))
+
+    def test_e_a_document_that_does_not_load(self) -> None:
+        document = copy_of(Jam.document)
+        document["domain"]["skills"][0]["preconditions"].append(
+            {"name": "no_such_predicate", "args": []})
+        for experiment in (None, EXPERIMENT):
+            e = self.refused(jam_bundle(document=document), experiment)
+            self.assertEqual((e.stated, e.current),
+                             (B.NOT_LOADABLE, _written_structure(Jam.domain, Jam.problem)))
+        self.assertTrue(e.message)
 
 
 # ── item 12: the four properties ─────────────────────────────────────────────────────────────
@@ -969,6 +1212,23 @@ class TestManifest(unittest.TestCase):
                 with self.assertRaises(B.ManifestRefused) as caught:
                     B.check_manifest(data, other)
                 self.assertEqual(caught.exception.key, name)
+
+    def test_cleanup_point_13(self) -> None:
+        """A manifest with a wrong format tag and another wrong key is refused naming
+        `format`; a manifest with an extra key is refused naming that key."""
+        data = B.manifest(jam_bundle())
+        with self.assertRaises(B.ManifestRefused) as caught:
+            B.check_manifest({**data, "format": "maaos-t12-bundle-manifest/2", "version": None},
+                             jam_bundle())
+        self.assertEqual(caught.exception.key, "format")
+        # a wrong key that sorts before `format`: only the format check up front names `format`
+        with self.assertRaises(B.ManifestRefused) as caught:
+            B.check_manifest({**data, "format": "maaos-t12-bundle-manifest/2", "digests": None},
+                             jam_bundle())
+        self.assertEqual(caught.exception.key, "format")
+        with self.assertRaises(B.ManifestRefused) as caught:
+            B.check_manifest({**data, "extra": 1}, jam_bundle())
+        self.assertEqual(caught.exception.key, "extra")
 
     def test_unknown_format(self) -> None:
         data = B.manifest(jam_bundle())
@@ -1177,7 +1437,8 @@ class TestAgainstTheReference(unittest.TestCase):
         table: Dict[str, Dict[str, int]] = {}
         for base in C.bases():
             witnesses = {name: 0 for name in WITNESS_NAMES}
-            compare_twin(*C.base_model(base), witnesses)
+            # cleanup point 14: at least one pair compared on every base model, in either run
+            self.assertGreater(compare_twin(*C.base_model(base), witnesses), 0, base)
             table[base] = witnesses
         _REPORT["item 13: witnesses per base model (pairs)"] = table
         told = {name: sorted(b for b in table if table[b][name]) for name in WITNESS_NAMES}
@@ -1201,7 +1462,7 @@ class TestAgainstTheReference(unittest.TestCase):
                     row["pairs"] += compare_twin(after_d, after_p, witnesses)
                     moved = P.nominal_digest(after_d, after_p) != nominal
                     self.assertEqual(moved, res.changes_nominal)
-                    bundle = B.Bundle.of(after_d, after_p, compile_tables(after_d, after_p),
+                    bundle = B.Bundle.of(after_d, after_p, fresh_tables(after_d, after_p),
                                          document=res.document(), twin_nominal=nominal)
                     if moved:
                         with self.assertRaises(B.BundleRefused) as caught:
@@ -1236,6 +1497,9 @@ class TestAgainstTheReference(unittest.TestCase):
             graph = build_graph(*C.base_model(base))
             hidden = {node_id("state", "current", p.name) for p in graph.predicates
                       if not p.observable}
+            # cleanup point 14: nor a static node of a hidden predicate
+            hidden |= {node_id("state", "static", p.name) for p in graph.predicates
+                       if not p.observable}
             for skill in graph.skills:
                 supplied = B.derived_parents(graph, skill.name)
                 restated = {e.parent for e in graph.parents(node_id(skill.name, "applicable"))}
@@ -1260,6 +1524,10 @@ class TestAgainstTheReference(unittest.TestCase):
         other = Grounding(*true_pair("wedge"))
         with self.assertRaises(B.TwinError):
             B.derived_applicable(graph, other, start, enter)
+        # cleanup point 13: a graph built without a problem
+        for twin in (B.derived_applicable, B.derived_successor):
+            with self.assertRaises(B.TwinError):
+                twin(build_graph(domain), g, start, enter)
         self.assertEqual(B.observable_state(graph, frozenset({("jammed", ("door",)),
                                                               ("open", ("door",))})),
                          frozenset({("open", ("door",))}))

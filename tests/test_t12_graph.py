@@ -211,6 +211,9 @@ class TestMapping(unittest.TestCase):
             outcome = graph.node(f"{s}/outcome").model
             self.assertEqual((outcome.nominal, outcome.cases), (skill.outcome_label, ()))
         # Seven predicates: four fluents with current and next nodes, three observable statics.
+        _REPORT["box_push_v1 current and static nodes"] = [
+            sum(n.kind == "current" for n in graph.nodes),
+            sum(n.kind == "static" for n in graph.nodes)]
         self.assertEqual(sum(n.kind == "current" for n in graph.nodes), 4)
         self.assertEqual(sum(n.kind == "static" for n in graph.nodes), 3)
         jam = Grounding(*_model("jam"))
@@ -433,6 +436,7 @@ class TestWrittenViews(unittest.TestCase):
                 Edge("Goto/next/at", "Goto/command"),)))
         with self.assertRaisesRegex(GraphError, "duration"):
             dataclasses.replace(graph.nodes[0], kind="duration")
+        _REPORT["node kinds"] = len(NODE_KINDS)
         self.assertEqual(len(NODE_KINDS), 11)
 
 
@@ -1001,6 +1005,19 @@ class TestImports(unittest.TestCase):
             with self.subTest(module=name):
                 self.assertTrue(name in allowed or name == "__future__"
                                 or name.split(".")[0] in sys.stdlib_module_names, name)
+
+
+#: What the module writes to `MAAOS_T12_REPORT` (S4, the results file of the gate): the counts
+#: and digests it already pins, as computed.
+_REPORT: Dict[str, Any] = {}
+
+
+def tearDownModule() -> None:
+    import os
+    path = os.environ.get("MAAOS_T12_REPORT")
+    if path and _REPORT:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(_REPORT, f, indent=1, sort_keys=True)
 
 
 if __name__ == "__main__":
