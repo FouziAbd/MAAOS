@@ -7,10 +7,8 @@ paths:
 
 # Legacy / Research Reference Rules
 
-These paths contain pre-V1 research/reference implementations.
-
-They are not an alternative supported Symbolic-Twin runtime and must not be
-used as architectural precedent.
+These paths contain pre-V1 research/reference implementations. Their status, the import ban
+and the rule against moving or deleting the tree are in `legacy-packages.md`.
 
 Useful algorithms, backend semantics, prompts, and experiments may be inspected
 for evidence, but classify them before reuse as one of:
@@ -22,8 +20,4 @@ for evidence, but classify them before reuse as one of:
 - unsupported/deprecated runtime path.
 
 Do not migrate legacy behavior into the current runtime merely because it
-exists.
-
-The legacy trees were moved under `legacy/` on 2026-09-18. Do not move or
-delete them again without an explicit owner request (see
-`legacy-packages.md`).
+exists, and do not use it as architectural precedent.

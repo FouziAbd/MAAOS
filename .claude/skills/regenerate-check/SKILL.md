@@ -8,7 +8,7 @@ argument-hint: "[--runs N] COMMITTED_FILE -- COMMAND with {WORK}"
 
 The rule this serves: a result file must regenerate byte for byte from the committed inputs,
 and it is regenerated a second time independently before it is reported
-(`.claude/skills/thesis-phase/SKILL.md`, section 5).
+(`.claude/rules/research-integrity.md`, rule 6).
 
 This is a verification workflow. It changes no file in the repository. Do not fix anything
 from inside it: report the table and stop.

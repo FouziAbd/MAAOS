@@ -6,6 +6,15 @@ Disabled unless `.claude/ENABLE_COMPLETION_TEST_HOOK` exists.
 
 Reads `.claude/test-command.txt` and blocks task completion (exit 2)
 when the configured command fails.
+
+The command runs every time a task is marked completed, and a hook without a `timeout` is
+cancelled after 600 seconds with its result discarded. The full offline suite takes about
+that long, so it is the wrong command here. The guard mode of the standing gates takes
+seconds:
+
+    bash .claude/skills/thesis-gates/gates.sh --no-suite
+
+The full suite belongs to the integration checkpoints (`CLAUDE.md`, "Verification").
 """
 
 from __future__ import annotations

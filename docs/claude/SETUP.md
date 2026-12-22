@@ -1,6 +1,6 @@
 # Claude Code Setup for MAAOS P0-P4
 
-> **Retired.** This describes the P0-P4 implementation setup. The current Claude Code harness for the R0-R6 refactor is documented in `CLAUDE.md`; start with `/refactor-preflight`, then `/refactor-phase R0`.
+> **Retired.** This describes the setup pack of the P0-P4 implementation and is kept as history. The skills and the example files it names (`/handoff-audit`, `/implement-phase`, `/acceptance-test`, `/final-audit`, `/implementation-doc`, `.claude/test-command.example.txt`, `.claude/settings.hooks.example.json`) no longer exist. The current instructions are `CLAUDE.md`, `.claude/rules/`, `.claude/agents/` and `.claude/skills/`.
 
 ## 1. Start from the correct code
 

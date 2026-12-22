@@ -56,3 +56,12 @@ not scheduled debt.
 Policies must remain pure transformations of immutable context into typed
 decisions. Illegal decision states stay unrepresentable through the typed
 decision variants (`shared/contracts/policy.py`).
+
+## Thesis seams
+
+A runtime seam for a thesis domain (a belief-holding track, the observation path, the
+belief-aware policy; later the closure path of roadmap T15) is opt-in: no V1 domain takes it,
+and the V1 demos and traces stay byte-identical. A new seam needs the accepted ADR of its phase
+to name it (`v1-scope.md`, envelope line 6). It keeps everything above: the policy decides and
+does not execute, the three evidence channels stay separate, and a model revision is never
+applied from inside the executor.

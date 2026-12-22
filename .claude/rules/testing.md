@@ -17,6 +17,16 @@ Ollama, Claude, OpenAI, another live LM, or network access.
 
 Never weaken/delete an existing test merely to make a refactor pass.
 
+## When to run what
+
+The moments are in `CLAUDE.md`, "Verification": the modules of the change while working, the
+focused gates before a commit, the full gates at an integration checkpoint. A skipped check
+is reported as skipped.
+
+A new test names the behavior it protects and fails when that behavior is broken. A slow test
+of a thesis phase goes behind that phase's opt-in variable (`MAAOS_T<n>_FULL=1`) with a bounded
+part in the default suite; the phase's ADR gives the ceiling.
+
 ## Permanent V1 regression properties
 
 Continue to protect:
