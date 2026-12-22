@@ -54,7 +54,9 @@ partial-observation belief reconciliation and calibrated uncertainty is lifted *
 
 - (a) the in-place extension of `shared/skill_ir.py` (named outcomes with probability
   expressions, per-outcome observations, named parameters, a domain-supplied type universe
-  and signature source), under the byte-identity gate: every V1 domain loads unchanged as the
+  and signature source; and, project owner, 2026-12-21, ADR
+  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the optional `depends_on` of a declared
+  skill, written only when present), under the byte-identity gate: every V1 domain loads unchanged as the
   single-outcome case, the golden domain digest, the V1 demos, the acceptance traces and the
   PDDL artifacts stay byte-identical;
 - (b) the new thesis packages: `pomdp/` (DBN view, table compiler, reference evaluator, belief
@@ -67,7 +69,12 @@ partial-observation belief reconciliation and calibrated uncertainty is lifted *
   evidence renderings and the held-out acceptance, with no LLM library; and, project owner,
   2026-12-20, ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view, that is the
   edge set of a model read from its meaning, its scores against a reference model and the
-  selection among candidate models, with no LLM library; stdlib + `shared` only),
+  selection among candidate models, with no LLM library; and, project owner, 2026-12-21, ADR
+  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph with its local models
+  and dependency labels, the typed graph patches with their inverses, their log and the
+  lineage of identities, and the model bundle with its digests and the derivation of the
+  twin's applicability and nominal successor, with no LLM library and no import of `kit`,
+  `runtime`, `app` or a domain package; stdlib + `shared` only),
   `julia/` (the pinned Julia project and the opt-in juliacall bridge, outside the guarded
   packages like the dspy live seam), `tests/t9_live.py` (the generator's opt-in DSPy binding,
   `MAAOS_LIVE_LM=1`, lazy import, outside the guarded packages; project owner, 2026-12-16),

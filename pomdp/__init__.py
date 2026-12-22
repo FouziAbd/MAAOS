@@ -24,12 +24,50 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
 - `pomdp.structure`  the structure view: the edge set of a model from its meaning, its scores
                      against the true model, the selection among an injection's repairs, and
                      the written view (the DBN view's parent sets as edges) beside it (T11).
+- `pomdp.graph`      the canonical graph: nodes, edges and local models, a function of the IR
+                     pair alone, its written projections, its evaluation by nodes, the
+                     activity of a case, the cases equal in meaning on an instance, the
+                     coverage of `depends_on` and the parents it lists for a target of the edge
+                     view (T12;
+                     its record types `Edge`, `Node`, `Case`, `Dependency`, `Coverage`, ... and
+                     the functions `dependencies` and `coverage` are imported from the module,
+                     `pomdp.Edge` would be read as `pomdp.structure.Edge`).
+- `pomdp.patch`      the patch frame: the written document and its `structure` digest, the
+                     lineage of case ids with its log, `apply` with validation and typed
+                     refusals, the nine operations on a decision list, the operations on a
+                     skill and on the model, `replace_skill`, the `nominal` digest, the cases
+                     equal in meaning on an instance and the `ModelPatch` record of an entry (T12;
+                     `apply`, `commit` and `entry_id` are imported from the module).
+- `pomdp.bundle`     the model bundle: the `declarations`, `support` and `planning` digests, the
+                     bundle record, its check and its manifest, the four properties of a policy,
+                     and the derived twin's applicability and nominal successor (T12; `digests`,
+                     `manifest`, `compatibility`, `executability`, `validity` and `quality` are
+                     imported from the module).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
 """
 from pomdp.belief import ObservationOutsideModel, initial_belief, observation_likelihood, update
 from pomdp.binding import ObservationEncoder, TableBinding
+from pomdp.bundle import (
+    Bundle,
+    BundleRefused,
+    BundleReport,
+    Digests,
+    ManifestRefused,
+    PolicyMember,
+    PolicyProperties,
+    TwinError,
+    check_bundle,
+    check_manifest,
+    declarations_digest,
+    derived_applicable,
+    derived_successor,
+    observable_state,
+    planning_digest,
+    policy_properties,
+    support_digest,
+)
 from pomdp.compile import Tables, compile_tables, fully_observable, problem_digest
 from pomdp.dbn import SkillDBN, check_dbn, dbn_view
 from pomdp.fit import (
@@ -68,6 +106,28 @@ from pomdp.generation import (
     stamp_for,
     write_request,
 )
+from pomdp.graph import (
+    CARRIED,
+    MAPPED,
+    NODE_KINDS,
+    Evaluation,
+    Graph,
+    GraphError,
+    build_graph,
+    case_activity,
+    case_status,
+    check_coverage,
+    check_graph,
+    equivalent_cases,
+    evaluate,
+    initial,
+    listed_parents,
+    node_value,
+    same_structure,
+    selected_case,
+    written_edge_triples,
+    written_view,
+)
 from pomdp.ground import GroundAction, Grounding
 from pomdp.repair import (
     REPAIR_INSTRUCTIONS,
@@ -89,6 +149,45 @@ from pomdp.repair import (
     repair_prompt_hash,
     repaired,
     split_scores,
+)
+from pomdp.patch import (
+    AddCase,
+    AddEffect,
+    AddOutcome,
+    AddParameter,
+    AddPrecondition,
+    Applied,
+    DeclareDependency,
+    Lineage,
+    MergeCases,
+    MoveCase,
+    NarrowCase,
+    PatchRefused,
+    PatchStamp,
+    RemoveCase,
+    RemoveEffect,
+    RemoveOutcome,
+    RemoveParameter,
+    RemovePrecondition,
+    ReplaceSkill,
+    RestoreCase,
+    SetDistribution,
+    SetHiddenPrior,
+    SetNominalOutcome,
+    SplitCase,
+    UndeclareDependency,
+    WidenCase,
+    decompose,
+    equivalent_on_instance,
+    lineage_from_json,
+    lineage_to_json,
+    model_patch_record,
+    nominal_digest,
+    operations_from_t10,
+    open_lineage,
+    record_refit,
+    structure_digest,
+    written_document,
 )
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
 from pomdp.qmdp import QmdpPolicy, q_values
@@ -120,6 +219,22 @@ __all__ = [
     "check_answer", "check_document", "extract", "feedback_text", "generate",
     "generation_problems", "interface_of", "interface_problems", "messages_of", "model_slug",
     "rule_problems", "stamp_for", "write_request",
+    "CARRIED", "MAPPED", "NODE_KINDS", "Evaluation", "Graph", "GraphError", "build_graph",
+    "check_graph", "evaluate", "initial", "node_value", "same_structure", "selected_case",
+    "written_edge_triples", "written_view", "case_activity", "case_status", "check_coverage",
+    "listed_parents", "equivalent_cases",
+    "AddCase", "Applied", "Lineage", "MergeCases", "MoveCase", "NarrowCase", "PatchRefused",
+    "PatchStamp", "RemoveCase", "RestoreCase", "SetDistribution", "SplitCase", "WidenCase",
+    "lineage_from_json", "lineage_to_json", "open_lineage", "record_refit", "structure_digest",
+    "written_document",
+    "AddEffect", "AddOutcome", "AddParameter", "AddPrecondition", "DeclareDependency",
+    "RemoveEffect", "RemoveOutcome", "RemoveParameter", "RemovePrecondition", "ReplaceSkill",
+    "SetHiddenPrior", "SetNominalOutcome", "UndeclareDependency", "nominal_digest",
+    "operations_from_t10", "equivalent_on_instance", "model_patch_record", "decompose",
+    "Bundle", "BundleRefused", "BundleReport", "Digests", "ManifestRefused", "PolicyMember",
+    "PolicyProperties", "TwinError", "check_bundle", "check_manifest", "declarations_digest",
+    "derived_applicable", "derived_successor", "observable_state", "planning_digest",
+    "policy_properties", "support_digest",
     "GroundAction", "Grounding",
     "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
     "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",

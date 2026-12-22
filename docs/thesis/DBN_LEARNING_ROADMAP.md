@@ -9,7 +9,9 @@
   supervisor's document" below; section numbers are its own).
 - Companion documents: the checked findings and the requirement matrix are in
   `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`; phase T12 is specified in
-  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md` (Proposed).
+  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md` (accepted 2026-12-21; the phase was built
+  by 2026-12-22 and accepted as delivered by the owner on that day, see
+  `docs/thesis/THESIS_IMPLEMENTATION.md`).
 
 ## 1. Why this roadmap exists
 
@@ -90,6 +92,11 @@ which model artifact derives from which part of the IR, so that a learned change
 stale copy in use. No statistics, no LLM call, no change to the runtime. Details, decisions and
 gate G-C: the ADR.
 
+State (2026-12-22): built and accepted as delivered by the project owner. The verdict of gate
+G-C is kept as measured: one sentence of item 12 did not hold as written. The requirement
+approved for the phases that follow: a rewrite that preserves the planning content preserves
+the validity of a policy. T12 is not reopened unless a genuine correctness defect is found.
+
 ### T13: statistical structure learning, evidence coverage, identifiability
 
 Objective: a structure learner that proposes and revises parent sets with no LLM, under the
@@ -130,6 +137,11 @@ Constraints fixed now, before its plan:
 Open decisions for its plan: the score; the search (greedy over single operations, its depth);
 whether a controlled exploration needs a runtime path that V1 domains do not take.
 
+Carried from T12 by the owner's decision of 2026-12-22: evidence coverage, the
+identifiability of a dependency, and candidate structures that the evidence cannot tell apart
+are this phase's to treat. T13 is not started before the project instructions and the
+development workflow have been reviewed and updated.
+
 ### T14: hybrid proposals and statistical selection
 
 Objective: both proposers, the LLM (`ModelHypothesisGenerator`, sec. 6) and the statistical
@@ -163,6 +175,12 @@ authoritative only after validation (sec. 11).
 Open decisions for its plan: the new runtime seam, opt-in and not taken by V1 domains; the
 replacement of a whole bundle with T12's check; a failed revision leaving the committed bundle
 and the running episode intact; where evidence is kept between episodes.
+
+Carried from T12 by the owner's decision of 2026-12-22: the synchronization of the model
+version (the version a patch record names is carried by no loaded model, ADR T12 Amendment 8);
+and a verified association of a solved policy with the planning artifact it was solved from
+(T12 takes the `planning` digest a policy was solved from as stated, and no stored policy file
+records it).
 
 Planning inside the phase: the pure-Python QMDP planner (`pomdp/qmdp.py`) is acceptable for
 fast offline tests of integration and of model replacement. It does not replace belief-space

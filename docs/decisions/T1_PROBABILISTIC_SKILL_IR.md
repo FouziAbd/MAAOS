@@ -473,3 +473,17 @@ Against the backend, r2 agrees in all 54 executed (state, call) pairs (`tests/te
 **Consequence for the G0 study.** The rubric check "corridor refusals modelled" accepted the r1
 form. G0 results are unaffected, since no generated model was scored against r2.
 
+
+## Amendment 3 — the DBN view becomes one projection of the canonical graph (owner, 2026-12-21, phase T12)
+
+ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`, decision 1, accepted by the project owner on
+2026-12-21.
+
+The first sentence of decision 5's paragraph on the derived DBN view stays: the view is a function of
+the IR and is never stored. Its three rules (the parents of a skill's outcome, its children, its
+observation parents) stop being the definition of the DBN view. They become the definition of one
+projection of it, the written view `pomdp.dbn.dbn_view`, whose code and results do not change. The
+derived view the supervisor's `canonical_dbn` names is the canonical graph of ADR T12
+(`pomdp/graph.py`), and gate G-C holds `dbn_view` equal to its projection.
+
+The rule on structural support in decision 5 is unchanged.
