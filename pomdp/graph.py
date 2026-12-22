@@ -23,6 +23,8 @@ do not call each other.
 - `same_structure`: equal node ids and equal content digests, node by node.
 - `node_value`: the value of one node from the values of its parents only.
 - `evaluate`, `selected_case`, `initial`: the meaning on an instance, by evaluating nodes.
+- `equivalent_cases`: the cases of one decision list written differently and equal in meaning
+  on an instance and a set of states (S2b).
 """
 from __future__ import annotations
 
@@ -1419,6 +1421,52 @@ def case_activity(graph: Graph, grounding: Grounding, node_id_: str,
                  for i, s in enumerate(status))
 
 
+def equivalent_cases(graph: Graph, grounding: Grounding, node_id_: str,
+                     states: Iterable[State]) -> Tuple[Tuple[int, int], ...]:
+    """The pairs of positions `(i, j)`, `i < j`, of cases of an `outcome` or `observation`
+    node that are written differently (different content digests), whose written conditions
+    (their own atoms, not their contexts) hold on exactly the same evaluation points, and whose
+    distributions are equal in the written form (decision 5, `equivalent_on_instance`).
+
+    The evaluation points are those `case_activity` reads: for an `outcome` node, a state of
+    `states` with a ground action of the skill whose step is executed; for an `observation`
+    node, a next state such a step gives with positive probability, with its action. No point,
+    or fewer than two cases in the graph's list: no pair. Another kind of node or an unknown
+    node: the error `case_activity` gives for it. Reads the graph; stores nothing in it."""
+    states = tuple(states)
+    _declared(graph, grounding)
+    node = graph.node(node_id_)
+    m = node.model
+    if not isinstance(m, (OutcomeModel, ObservationModel)):
+        raise GraphError(f"node {node_id_} has no decision list")
+    cases = m.cases
+    if len(cases) < 2:
+        return ()
+    slice_ = "current" if isinstance(m, OutcomeModel) else "next"
+    points: Dict[Tuple[State, str], Tuple[Dict[str, NodeValue], Dict[str, str]]] = {}
+    for action in grounding.actions:
+        if action.skill != node.scope:
+            continue
+        _, binding = _command(graph, grounding, action)
+        for state in states:
+            found = evaluate(graph, grounding, state, action)
+            if not found.executed:
+                continue
+            read = [state] if slice_ == "current" else [
+                post for (post, _), p in found.joint.items() if p > 0]
+            for s in read:
+                points.setdefault((s, action.name), (
+                    _inputs(graph, grounding, s, slice_, node.scope), dict(binding)))
+    if not points:
+        return ()
+    held = [frozenset(k for k in points if all(
+        _atom_holds(a, points[k][1], m.sources, points[k][0], node_id_)
+        for a in c.context.own)) for c in cases]
+    return tuple((i, j) for i in range(len(cases)) for j in range(i + 1, len(cases))
+                 if cases[i].digest != cases[j].digest and held[i] == held[j]
+                 and cases[i].distribution.canonical() == cases[j].distribution.canonical())
+
+
 # ── S1b: the dependency labels (decision 6) ──────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Dependency:
@@ -1695,4 +1743,6 @@ __all__ = [
     "APPLICABLE", "CHANGE", "Coverage", "Dependency", "MAX_ATOMS", "OBSERVATION",
     "case_activity", "case_status", "check_coverage", "coverage", "covers", "dependencies",
     "listed_parents",
+    # S2b
+    "equivalent_cases",
 ]

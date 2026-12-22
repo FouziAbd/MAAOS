@@ -1,7 +1,8 @@
 """The patch frame of ADR T12 (decisions 1, 2, 5, 7 and 8): the written document and its
 `structure` digest, the lineage of case identities with its log, `apply` with validation, typed
 refusals and atomicity, and the nine operations on a decision list (S2a); the operations on a
-skill and on the model, T10's `replace_skill`, the `nominal` digest and `changes_nominal` (S2b).
+skill and on the model, T10's `replace_skill`, the `nominal` digest and `changes_nominal` (S2b,
+first part); `equivalent_on_instance` and the adapter `model_patch_record` (S2b, second part).
 
 Everything here is a pure function on values: a document is copied on the way in and on the way
 out, so a refused or uncommitted patch leaves no trace. A patch is a tuple of operations; it is
@@ -30,6 +31,7 @@ from typing import (
     ClassVar,
     Dict,
     FrozenSet,
+    Iterable,
     List,
     Mapping,
     Optional,
@@ -56,7 +58,7 @@ from shared.skill_ir import (
     PredicateName,
     ProblemIR,
 )
-from shared.versioning import ModelVersion
+from shared.versioning import ModelPatch, ModelVersion
 
 from pomdp.fit import Site
 from pomdp.generation import (
@@ -77,6 +79,7 @@ from pomdp.graph import (
     case_digest as graph_case_digest,
     check_coverage,
     covers,
+    equivalent_cases,
     node_id,
     written_edge_triples,
 )
@@ -2477,6 +2480,73 @@ def duplicate_of(lineage: Lineage) -> Dict[str, str]:
     return out
 
 
+def equivalent_on_instance(lineage: Lineage, grounding: Any,
+                           states: Iterable[Any]) -> Tuple[Tuple[str, str], ...]:
+    """Decision 5, the last row of the table of events: the pairs of live cases of one node that
+    are written differently and are equal in meaning on the instance (`grounding`, a
+    `pomdp.ground.Grounding` of the lineage's document, and `states`), as
+    `pomdp.graph.equivalent_cases` finds them, given as case ids, the earlier case first, in
+    node order and then list order. Two cases with equal content are `duplicate_of`'s and are
+    not here. The graph is built from the lineage's document (`accept` with the lineage's
+    stamp); the lineage is read and not changed."""
+    states = tuple(states)
+    doc = lineage.document()
+    graph = build_graph(*accept(doc, lineage.stamp))
+    out: List[Tuple[str, str]] = []
+    for node, _, _ in _list_nodes(doc):
+        ids = lineage.ids(node)
+        out += [(ids[i], ids[j]) for i, j in equivalent_cases(graph, grounding, node, states)]
+    return tuple(out)
+
+
+# ── the adapter to `shared.versioning.ModelPatch` (decision 8, last bullet) ──────────────────
+def _target_of(op: Operation, skill_of_node: Mapping[str, str]) -> str:
+    if isinstance(op, (AddParameter, RemoveParameter)):
+        return f"parameter:{op.name}"
+    if isinstance(op, SetHiddenPrior):
+        return "hidden_prior"
+    if isinstance(op, LIST_OPERATIONS):
+        return f"skill:{skill_of_node[op.node]}"
+    return f"skill:{op.skill}"                   # type: ignore[union-attr]
+
+
+def model_patch_record(lineage: Lineage, entry: str) -> ModelPatch:
+    """The `shared.versioning.ModelPatch` record of the committed entry `entry` of the
+    lineage's log (decision 8, last bullet; the class is not changed). With `k` the position of
+    the entry in `lineage.entries` and `r`, `label` the revision and label of the lineage's own
+    stamp: `from_version` is `ModelVersion(r + k, label)`, `to_version` `ModelVersion(r + k + 1,
+    label)`, so the versions rise by one per committed entry, an inverse and an empty patch
+    included; refits are not entries and are not counted. `target`: per operation, in order of
+    first appearance and each once, `skill:<name>` (an operation on a skill or on one of its
+    decision lists, `replace_skill` included), `parameter:<name>`, or `hidden_prior`, joined by
+    "; "; `model` for an entry with no operation. `rationale`: the stamp's evidence when not
+    empty, else its source. `applied` is True. `tags`: `entry:<id>`, `source:<source>`,
+    `version:<stamp version>`, then `op:<name>` per operation in order. An id that is not a
+    committed entry of this lineage raises `ValueError`. Reads the lineage, changes nothing."""
+    if not isinstance(lineage, Lineage):
+        raise TypeError(f"model_patch_record takes a Lineage, not {type(lineage).__name__}")
+    found = [k for k, e in enumerate(lineage.entries) if e.id == entry]
+    if not found:
+        raise ValueError(f"{entry!r} is not a committed entry of this lineage")
+    k = found[0]
+    e = lineage.entries[k]
+    skill_of_node = {node: lineage.document()["domain"]["skills"][i]["name"]
+                     for node, i, _ in _list_nodes(lineage.document())}
+    targets: List[str] = []
+    for op in e.operations:
+        t = _target_of(op, skill_of_node)
+        if t not in targets:
+            targets.append(t)
+    r, label = lineage.stamp.version.revision, lineage.stamp.version.label
+    return ModelPatch(
+        target="; ".join(targets) if targets else "model",
+        rationale=e.stamp.evidence if e.stamp.evidence else e.stamp.source,
+        from_version=ModelVersion(r + k, label), to_version=ModelVersion(r + k + 1, label),
+        applied=True,
+        tags=(f"entry:{e.id}", f"source:{e.stamp.source}", f"version:{e.stamp.version}")
+        + tuple(f"op:{op.NAME}" for op in e.operations))
+
+
 # ── serialization ────────────────────────────────────────────────────────────────────────────
 def lineage_to_json(lineage: Lineage) -> Dict[str, Any]:
     """The log: the format tag, the origin's `structure` digest, the entries in order and the
@@ -2614,6 +2684,7 @@ __all__ = [
     "WRITTEN_FIELDS", "element_address", "nominal_digest",
     "apply", "atom_from_json", "case_at", "case_digest", "commit", "distribution_from_json",
     "duplicate_of", "entry_id", "free_parameters", "lineage_from_json", "lineage_to_json",
+    "equivalent_on_instance", "model_patch_record",
     "open_lineage", "operation_from_json", "operation_to_json", "record_refit", "site_of",
     "structure_digest", "written_document", "written_size",
 ]

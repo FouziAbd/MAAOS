@@ -17,6 +17,8 @@ Standard library and the repository only. Not a test file. One generator and one
                                      tests; one load per document, kept for the process)
     edge_kinds(domain, problem, states)  the edges of `pomdp.structure.edge_set` classified as
                                      written, implicit or confounded (ADR T12 decision 6's report)
+    minimal_difference_sets(...),    gate item 11b on one model: the minimal difference sets of
+    unexplained_sets(...)            the edge view, and those that hold no listed parent
 
 The twelve generated documents are frozen: their sha256 are pinned in
 `tests/test_t12_corpus.py`. A later change of the generator is a recorded deviation.
@@ -717,6 +719,47 @@ def edge_kinds(domain: DomainIR, problem: ProblemIR,
             out["implicit"].append(edge)
         else:
             out["confounded"].append(edge)
+    return out
+
+
+# ── item 11b: the listed parents against the edge view (moved from `tests/test_t12_labels.py`) ─
+def minimal_difference_sets(domain: DomainIR, problem: ProblemIR, states: List[Any]
+                            ) -> Dict[Tuple[str, str], Tuple[FrozenSet[str], ...]]:
+    """Per (ground action name, target): the minimal difference sets of the edge view, as
+    `pomdp.structure.edge_set` computes them (`_View` values, `minimal_sets`), on `states`,
+    each set as literal texts. The old side of gate item 11b; reads no `pomdp.graph`."""
+    from pomdp.ground import literal_text
+    from pomdp.structure import _View, minimal_sets
+    view = _View(domain, problem)
+    texts = [frozenset(literal_text(lit) for lit in s) for s in states]
+    out: Dict[Tuple[str, str], Tuple[FrozenSet[str], ...]] = {}
+    for a in view.g.actions:
+        rows = [view.values(s, a.name) for s in states]
+        for target in view.targets():
+            values = [r[target] for r in rows]
+            differences = {texts[i] ^ texts[j] for i in range(len(values))
+                           for j in range(i + 1, len(values)) if values[i] != values[j]}
+            out[(a.name, target)] = tuple(minimal_sets(differences))
+    return out
+
+
+def unexplained_sets(domain: DomainIR, problem: ProblemIR,
+                     minimal: Dict[Tuple[str, str], Tuple[FrozenSet[str], ...]],
+                     empty: Optional[Tuple[str, str]] = None) -> List[Tuple[str, str]]:
+    """The (ground action name, target) of every minimal set of `minimal` that holds no parent
+    `pomdp.graph.listed_parents` lists for the target, one entry per such set; with `empty`,
+    the list of that one key is taken as empty (the negative control)."""
+    from pomdp.graph import build_graph, listed_parents
+    from pomdp.ground import Grounding, literal_text
+    graph = build_graph(domain, problem)
+    g = Grounding(domain, problem)
+    actions = {a.name: a for a in g.actions}
+    out: List[Tuple[str, str]] = []
+    for (action, target), sets in minimal.items():
+        listed = (frozenset() if (action, target) == empty
+                  else frozenset(literal_text(lit) for lit in
+                                 listed_parents(graph, g, actions[action], target)))
+        out += [(action, target) for s in sets if not s & listed]
     return out
 
 

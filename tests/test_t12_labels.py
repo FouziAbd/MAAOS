@@ -6,8 +6,8 @@ Data: items 4 and 11a are `built`: small documents written in this file and load
 (the frozen base models have no contradictory, shadowed or redundant case). Item 11b runs on
 the base models of `tests.t12_corpus.bases()` (the door models and `G0` to `G3` by default,
 `G0` to `G11` with `MAAOS_T12_FULL=1`). The old side of item 11b is `pomdp.structure` (`_View`,
-`minimal_sets`, `edge_set`) on the states the reference evaluator reaches; `pomdp.graph`
-imports neither.
+`minimal_sets`, `edge_set`) on the states the reference evaluator reaches, through
+`tests.t12_corpus.minimal_difference_sets` and `unexplained_sets`; `pomdp.graph` imports neither.
 
 Every expected value below is a literal of this file or a value computed by the other side.
 """
@@ -44,9 +44,9 @@ from pomdp.graph import (
     written_edge_triples,
     written_view,
 )
-from pomdp.ground import GroundAction, GroundLiteral, Grounding, State, literal_text
+from pomdp.ground import GroundLiteral, Grounding, State, literal_text
 from pomdp.reference import ReferenceModel
-from pomdp.structure import CHANGE, _View, edge_set, minimal_sets, stand_in_domain
+from pomdp.structure import CHANGE, edge_set, stand_in_domain
 from shared.skill_ir import DomainIR, ParameterEquals, Predicate, ProblemIR
 from shared.versioning import ModelVersion
 from tests import t12_corpus as corpus
@@ -674,35 +674,13 @@ def _texts(literals: FrozenSet[GroundLiteral]) -> FrozenSet[str]:
 @lru_cache(maxsize=None)
 def _minimal(name: str) -> Dict[Tuple[str, str], Tuple[FrozenSet[str], ...]]:
     """Per (ground action name, target): the minimal difference sets of the edge view, as
-    `pomdp.structure.edge_set` computes them, on the reachable states."""
-    view = _View(*_model(name))
-    states = _states(name)
-    texts = [frozenset(literal_text(lit) for lit in s) for s in states]
-    out: Dict[Tuple[str, str], Tuple[FrozenSet[str], ...]] = {}
-    for a in view.g.actions:
-        rows = [view.values(s, a.name) for s in states]
-        for target in view.targets():
-            values = [r[target] for r in rows]
-            differences = {texts[i] ^ texts[j] for i in range(len(values))
-                           for j in range(i + 1, len(values)) if values[i] != values[j]}
-            out[(a.name, target)] = tuple(minimal_sets(differences))
-    return out
-
-
-def _actions(name: str) -> Dict[str, GroundAction]:
-    return {a.name: a for a in Grounding(*_model(name)).actions}
+    `pomdp.structure.edge_set` computes them, on the reachable states
+    (`tests.t12_corpus.minimal_difference_sets`)."""
+    return corpus.minimal_difference_sets(*_model(name), list(_states(name)))
 
 
 def _unexplained(name: str, empty: Optional[Tuple[str, str]] = None) -> List[Tuple[str, str]]:
-    graph = _graph(name)
-    g = Grounding(*_model(name))
-    actions = _actions(name)
-    out = []
-    for (action, target), sets in _minimal(name).items():
-        listed = (frozenset() if (action, target) == empty
-                  else _texts(listed_parents(graph, g, actions[action], target)))
-        out += [(action, target) for s in sets if not s & listed]
-    return out
+    return corpus.unexplained_sets(*_model(name), _minimal(name), empty)
 
 
 class TestListedParents(unittest.TestCase):

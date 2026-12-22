@@ -26,15 +26,17 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
                      the written view (the DBN view's parent sets as edges) beside it (T11).
 - `pomdp.graph`      the canonical graph: nodes, edges and local models, a function of the IR
                      pair alone, its written projections, its evaluation by nodes, the
-                     activity of a case, the coverage of `depends_on` and the parents it lists
-                     for a target of the edge view (T12;
+                     activity of a case, the cases equal in meaning on an instance, the
+                     coverage of `depends_on` and the parents it lists for a target of the edge
+                     view (T12;
                      its record types `Edge`, `Node`, `Case`, `Dependency`, `Coverage`, ... and
                      the functions `dependencies` and `coverage` are imported from the module,
                      `pomdp.Edge` would be read as `pomdp.structure.Edge`).
 - `pomdp.patch`      the patch frame: the written document and its `structure` digest, the
                      lineage of case ids with its log, `apply` with validation and typed
                      refusals, the nine operations on a decision list, the operations on a
-                     skill and on the model, `replace_skill` and the `nominal` digest (T12;
+                     skill and on the model, `replace_skill`, the `nominal` digest, the cases
+                     equal in meaning on an instance and the `ModelPatch` record of an entry (T12;
                      `apply`, `commit` and `entry_id` are imported from the module).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
@@ -92,6 +94,7 @@ from pomdp.graph import (
     case_status,
     check_coverage,
     check_graph,
+    equivalent_cases,
     evaluate,
     initial,
     listed_parents,
@@ -150,8 +153,10 @@ from pomdp.patch import (
     SplitCase,
     UndeclareDependency,
     WidenCase,
+    equivalent_on_instance,
     lineage_from_json,
     lineage_to_json,
+    model_patch_record,
     nominal_digest,
     operations_from_t10,
     open_lineage,
@@ -192,7 +197,7 @@ __all__ = [
     "CARRIED", "MAPPED", "NODE_KINDS", "Evaluation", "Graph", "GraphError", "build_graph",
     "check_graph", "evaluate", "initial", "node_value", "same_structure", "selected_case",
     "written_edge_triples", "written_view", "case_activity", "case_status", "check_coverage",
-    "listed_parents",
+    "listed_parents", "equivalent_cases",
     "AddCase", "Applied", "Lineage", "MergeCases", "MoveCase", "NarrowCase", "PatchRefused",
     "PatchStamp", "RemoveCase", "RestoreCase", "SetDistribution", "SplitCase", "WidenCase",
     "lineage_from_json", "lineage_to_json", "open_lineage", "record_refit", "structure_digest",
@@ -200,7 +205,7 @@ __all__ = [
     "AddEffect", "AddOutcome", "AddParameter", "AddPrecondition", "DeclareDependency",
     "RemoveEffect", "RemoveOutcome", "RemoveParameter", "RemovePrecondition", "ReplaceSkill",
     "SetHiddenPrior", "SetNominalOutcome", "UndeclareDependency", "nominal_digest",
-    "operations_from_t10",
+    "operations_from_t10", "equivalent_on_instance", "model_patch_record",
     "GroundAction", "Grounding",
     "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
     "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",
