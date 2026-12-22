@@ -9,7 +9,8 @@
   supervisor's document" below; section numbers are its own).
 - Companion documents: the checked findings and the requirement matrix are in
   `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`; phase T12 is specified in
-  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md` (Proposed).
+  `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md` (accepted 2026-12-21; the phase was built
+  by 2026-12-22 and waits for the owner's review, see `docs/thesis/THESIS_IMPLEMENTATION.md`).
 
 ## 1. Why this roadmap exists
 

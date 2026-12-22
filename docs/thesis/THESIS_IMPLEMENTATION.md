@@ -370,7 +370,7 @@ is not moved after the code is seen.
 | T10 | 10 (out of the buffer weeks) | ADR `docs/decisions/T10_REPAIR.md`: the repair core `pomdp/repair.py` (typed patches, three evidence renderings, held-out acceptance with commit and rollback), `ModelHypothesisGenerator` in `tests/t9_live.py`, the incomplete descriptions, one test run on CoopGrid-Wedge-PO, the alarm measured in the harness; after it, by owner decision (ADR Amendment 6), the precondition guard and a second test run on new samples | G2 | **done 2026-12-19; first test run: G2 not passed on gemma4:31b, items 5 and 6 missed through one accepted patch that removed a precondition (typed evidence repairs 14 of 20, the public log 0); second test run on 20 new samples: G2 passed (typed 18 of 20, the public log 0), and the guard refused no typed answer. Both verdicts stand. Closed by owner decision 2026-12-19 with both runs reported** |
 
 | T11 | 12-13 | ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`: the structure view `pomdp/structure.py` (the edge set of a model from its meaning, its scores against the true model, the selection among an injection's repairs by penalised held-out likelihood), the injections and their rule, the harnesses `tests/t11_structure.py` and `tests/t11_runs.py` on T10's frozen repair loop, a development run on CoopGrid-Jam-PO and one test run on CoopGrid-Wedge-PO; with it, two T10 debts (ADR T10, Amendment 7) | G-S | **planned 2026-12-20; stopped 2026-12-20 at the first stop rule (3 gated injections, the gate asks for 4), before any call; the supervisor's plan read after the stop (ADR T11, Amendment 3); the measurement on eight injections was run on 2026-12-20 under the owner's go (ADR T11, Amendments 4 and 5): 70 of 80 trajectories recovered, gate G-S not met at item 3; waits for the owner; pull request #49 merged by the owner on 2026-12-20, the result and the gate stay as reported** |
-| T12 | not in the plan's table | ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph derived from the IR (nodes, parent sets, children, local conditional models, provenance), typed graph patches with inverses and a patch log, the model bundle with its digests, and the IR-derived deterministic twin; no statistics, no LLM call, no runtime change | G-C | **ADR accepted by the owner on 2026-12-21 (pull request #50 carries the proposal; section "Owner decisions (2026-12-21, acceptance of ADR T12)"); implementation in progress on branch `thesis/t12-canonical-dbn`** |
+| T12 | not in the plan's table | ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`: the canonical graph derived from the IR (nodes, parent sets, children, local conditional models, provenance), typed graph patches with inverses and a patch log, the model bundle with its digests, and the IR-derived deterministic twin; no statistics, no LLM call, no runtime change | G-C | **Done 2026-12-22 on branch `thesis/t12-canonical-dbn`; waits for the owner's review. Gate G-C is not reported as passed: every item is met except one sentence of item 12, which does not hold as written (ADR Amendment 9, point 1), for the owner's decision. ADR accepted by the owner on 2026-12-21 (section "Owner decisions (2026-12-21, acceptance of ADR T12)")** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -3766,12 +3766,122 @@ the owner sends. The points left open by T11 (above) are unchanged.
 
 **Next:** ADR T12 was accepted on 2026-12-21 (section "Owner decisions (2026-12-21, acceptance of ADR T12)"); T12 is implemented on branch `thesis/t12-canonical-dbn`.
 
-## Phase T12 — in progress (branch `thesis/t12-canonical-dbn`)
+## Phase T12 — done 2026-12-22 (branch `thesis/t12-canonical-dbn`)
 
 Canonical DBN, typed graph patches and the model bundle (ADR
-`docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`, accepted 2026-12-21; gate G-C). This section
-is the log of the subtasks while the phase runs; the dated summary replaces its heading when
-the phase ends.
+`docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`, accepted 2026-12-21; gate G-C). The dated
+summary comes first; the log of the subtasks, written while the phase ran, follows it.
+
+The phase is complete on 2026-12-22 and waits for the project owner's review. Phase T13 is not
+started. The work ran in subtasks: an Opus 5.5 agent wrote the code and the tests from written
+briefs; the main session wrote the briefs, the ADR's amendments and this record, read every
+diff, re-ran the commands and recomputed the numbers; a separate reviewer agent, which was not
+given the implementer's account, read every subtask. No LLM was called and nothing in the
+runtime, the kit, the domain packages or `julia/` was changed.
+
+**Gate G-C is not reported as passed.** Every item is met on the default and on the opt-in run,
+except one sentence of item 12, which does not hold as written: "a rewrite that keeps the
+meaning keep[s] validity". The cause and the counts are in ADR Amendment 9, point 1. The ADR's
+rule is that a failed item is reported to the owner and that no threshold is moved after the
+code is seen, so the sentence stands as written and the decision is the owner's.
+
+### What was built
+
+| Where | What |
+|---|---|
+| `shared/skill_ir.py` | The optional `depends_on` of a declared skill: three values (not declared; declared, none; declared patterns), form checks only, written only when present. Every existing canonical form and digest is unchanged |
+| `pomdp/graph.py` (new) | The canonical graph of a model, a function of the IR alone: nodes of eleven kinds, an edge for every dependency with its written atoms, a typed local model on every node, the persistence edges, the evaluation node by node; the activity of a case (active, contradictory, shadowed, unreached); the labels of a dependency (written, effective, inactive, declared); the coverage of a declared `depends_on`; the parents listed for a target of the edge view; the cases that are equal in meaning on an instance |
+| `pomdp/patch.py` (new) | The written document and the digests `structure` and `nominal`; the lineage (origin ids, entry ids, tombstones, restoration, the history of every element); 22 operations, nine on a decision list and thirteen on a skill or the model, each with its validity, its inverse and its declared change; `apply`, `commit`, rollback; the patch log as JSON; the reader of a stored T10 patch; the record of an entry as a `shared.versioning.ModelPatch`; the decomposer of `replace_skill` |
+| `pomdp/bundle.py` (new) | The digests `declarations`, `support` and `planning`; the four properties of a policy, reported separately; the bundle with its check, which refuses a stale member by name, and its manifest; the derived applicability and nominal successor of the twin, evaluated from the graph |
+| `tests/t12_corpus.py`, `tests/t12_gate.py` | The harness: twelve generated base models frozen by their sha256 beside the two door models, the walker of 1,010 stored documents, the candidates, samples and sequences of the generated test space; the command that writes the results file |
+| `tests/test_t12_*.py` | Ten modules, 430 tests, about 128 seconds together in the default run (ceiling 150). The opt-in run (`MAAOS_T12_FULL=1`) takes about a quarter of an hour with four jobs |
+| `docs/thesis/results/t12/gate.json` | The results of every module in both modes, made twice with equal bytes |
+| `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md` | Accepted 2026-12-21; ten amendments since, listed below |
+
+Nothing changed under `runtime/`, `kit/`, `app/`, `maaos/`, `domain/`, `symbolic/`, `nl/`,
+`domains/`, `julia/`, `functional_layer/`, the baseline transcripts, or the result files and
+artifacts of T5 to T11 (`git diff` against `origin/main` is empty on these paths). Nothing in a
+composition or in the runtime uses the new modules yet; that is T15.
+
+### Gate G-C, item by item
+
+Each row was run in the default mode and in the opt-in mode; the numbers are read from
+`docs/thesis/results/t12/gate.json` and written as default / opt-in.
+
+| # | Item | Verdict | Measured on |
+|---|---|---|---|
+| 1 | Mapping | met | the base models (6 / 14), the 1,010 stored documents, BoxPush V1 as a registry domain (lifted fragment only) |
+| 2 | The graph exposes nodes, edges and local models; it reproduces `dbn_view` and `written_edges` | met | the same models |
+| 3 | First match equals the reference evaluator's | met | every reachable state and ground action of the base models and of the results of accepted operations |
+| 4 | Activity of a case | met | built examples; on touched nodes of the generated results 1 / 74 contradictory, 17 / 123 shadowed and 26 / 692 unreached cases reported |
+| 5 | Meaning: the joint read node by node equals the reference evaluator's, and the compiled tables | met | 24,874 / 523,398 pairs on the results of the list kinds and 22,774 / 491,606 on those of the new kinds, beside the base models |
+| 6 | Identity in the lineage layer | met | generated |
+| 7 | Patches: valid result, declared change, bytes at the addressed element, rollback, committed inverse | met, with the reading of Amendments 6 and 7 | every accepted operation of the samples; 60 / 2,800 sequences of each of the two sets; 268 / 1,103 stored round patches, of which T10 and T12 accept the same 265 / 1,072 |
+| 8 | Refusals, each with its typed reason; T12 refuses whenever T10 does | met | 168 / 2,194 refusals of the list kinds and 166 / 2,345 of the new kinds; where T12 refuses alone the reason is its duplicate rule (1 / 43 and 5 / 103) or a class Amendments 6 and 7 name |
+| 9 | Atomicity | met | 266 / 12,526 insertions of a failing operation |
+| 10 | Provenance in the lineage layer | met | generated |
+| 11a | Dependency labels | met | built |
+| 11b | Every minimal difference set holds a parent the graph lists | met | 320 / 480 sets on the base models; 11,975 / 277,833 on the results; none without |
+| 12 | Bundle | **met except one sentence, which does not hold** | a stale member is refused by name, one test per member; the four properties are separate; no committed artifact changes. "A rewrite that keeps the meaning keeps validity": 56 of 60 / 1,340 of 1,477 such results; the other 4 / 137 change only observation rows no step reaches |
+| 13 | Derived twin | met | 266 and 320 pairs against the two hand-written twins; 363 / 6,553 patched models, 72,638 / 1,385,038 pairs against the reference evaluator; no hidden literal read |
+| 14 | The 13 known repairs in the new operations, same bytes | met | all 13 (12 of them equal the true document; W9 does not, as expected) |
+| 15 | Imports | met | the three modules import the standard library, `shared` and `pomdp`; no LLM library |
+| 16 | Standing gates; T5 to T11 unchanged; V1 byte-identical; no change in the named packages | pass | `/thesis-gates` on the final tree, 2392 tests |
+
+Reported, not gated: the decomposer rewrites 168 of 294 stored `replace_skill` operations by
+default and 865 of 1,153 in the opt-in run with the same bytes (ADR Amendment 10, point 2).
+
+### For the project owner
+
+*One decision.* The sentence of item 12 above, with the row "A rewrite that keeps the meaning"
+of decision 2's cost table and the rule of validity it comes from (ADR Amendment 9, point 1).
+As built, a policy is valid when the `planning` digest it was solved from equals the current
+one. That is sufficient and not necessary: after a rewrite of an observation list that changes
+only rows no step reaches, the check asks for a solve that was not needed, and it never accepts
+a policy solved from other content. The amendment proposes to read the three sentences as "a
+rewrite that keeps the planning content keeps validity" and changes nothing. The other way, a
+`planning` digest that leaves out unreached rows, is not proposed: it would need the reachable
+set inside the digest.
+
+*For review: where the accepted text was read or narrowed while building.* Each is an amendment
+of the ADR, written when it was found.
+
+- Amendments 1 to 3: wording (state predicate; the form checks of `depends_on`; the corpus).
+- Amendment 4: the graph as built.
+- Amendment 5: the dependencies of an unreached case.
+- Amendment 6: four points on the patch frame.
+- Amendment 7: a fixed set of rules holds after every operation of a patch, which narrows "only
+  the final document must be valid"; 95 of the 1,072 stored round patches T10 accepts are
+  entered in another order than stored; `remove_outcome` of a skill's only outcome; what
+  `replace_skill` does to the identities.
+- Amendment 8: two cases that hold on no point of an instance are reported as equal in meaning
+  when their distributions are equal; the version a patch record names is carried by no loaded
+  model, which is left to T15.
+- Amendment 9: the decision above; and a QMDP policy stays compatible when only the observation
+  list changes.
+- Amendment 10: the written document is not a function of the IR pair, so the `structure`
+  digest can differ between two documents of one model; the decomposer and its share.
+
+### Deviations and limits
+
+- The independent read did not come before every commit: S1b's fourth round and S2a's fifth
+  were read afterwards (nothing blocking), and the changes made after the closing reads of S3
+  and S4 were read by the main session only.
+- The first part of S2b took five rounds of code. From its second part on, a subtask is one
+  round of code and one closing read with questions fixed in advance; only a blocking finding
+  reopens the code.
+- The base models are designed, not sampled: two door models and twelve generated ones. Some
+  operations have no valid place on some base models, and one witness exists on one generated
+  model only. The limits are listed with the corpus below.
+- The opt-in run is the full budget of decision 11. The default run is the bounded one; four
+  tests of the operations module go beyond the budget rows and take about 34 of the 128
+  seconds.
+- The reviewer agent runs on the same model family as the main session.
+- The decomposer is one rule and is not gated.
+
+### The log of the subtasks
+
+What follows was written while the phase ran, one entry per subtask.
 
 **Amendments of the ADR after acceptance.**
 
@@ -3889,6 +3999,17 @@ the phase ends.
   nothing; gate item 12 is not reported as met on that sentence until the owner has decided.
   The rest says how the `planning` digest, the bundle check, the four properties of a policy
   and the derived twin are built. No gate row, budget or threshold changes.
+- Amendment 10 (2026-12-22, with S4; as built, and one correction of Amendment 9). The check of
+  the document of a bundle that Amendment 9 announced was first written on bytes, and the
+  tests showed that the written document is not a function of the IR pair: a key that holds
+  an empty list or object on one side and is absent on the other gives other bytes and the
+  same model (16 of 489 documents by default, 42 of 8,767 in the opt-in run). The member
+  `document` is therefore checked on loading, the domain part by the `structure` digest of
+  the written forms and the problem by its digest. The amendment also says how the
+  decomposer of decision 7 is built and what it rewrites of the stored rounds (168 of 294
+  whole-skill replaces by default, 865 of 1,153 in the opt-in run; reported, not gated), what
+  the reader of a stored T10 patch now refuses, and what the results file of the gate holds.
+  No gate row, budget or threshold changes.
 
 **Subtasks.**
 
@@ -3902,6 +4023,8 @@ the phase ends.
 | S2b, first part | The operations on a skill and on the model and `replace_skill` (`pomdp/patch.py`; `tests/test_t12_operations.py`, 77 tests; the second model of the lineage, the candidates of the new kinds, a second set of sequences and the rule that undoes a candidate in `tests/t12_corpus.py`): thirteen operations, the `nominal` digest and whether a patch changes it, the reader of a stored T10 patch, the written form of every addressed list; gate items 6 to 10 for the new kinds, item 14 (the 13 known repairs), and items 3 and 5 on the results | done 2026-12-22, commit `4fc00b6`. Five rounds of code and three independent reads. The implementer stopped twice on a contradiction, as its brief asks: decision 7's row for `remove_outcome` against gate items 7 and 8, and a rule of round three that broke an inverse. The first read found two blocking defects with one cause: accepted patches whose returned inverse was refused (seven built cases and 18 stored answers), and 55 stored answers of T10 refused in their stored order. The closing read found them closed and one more blocking case, a `replace_skill` that restores by `ids` a case an earlier removal had retired. The confirmation read of the last round has no blocking finding; its six smaller findings are on the cleanup list of S4, below. ADR Amendment 7 (which rules hold after every operation, the identities under `replace_skill`, `remove_outcome` of a skill's only outcome, for the owner's review; smaller choices as built). Gates pass, suite 2302 |
 | S2b, second part | The adapter to `shared.versioning.ModelPatch`, `equivalent_on_instance` and gate item 11b on the results of accepted operations (`pomdp/patch.py`, `pomdp/graph.py`; `tests/test_t12_adapter.py`, 16 tests; the helper for the old side of item 11b moved from `tests/test_t12_labels.py` into `tests/t12_corpus.py`) | done 2026-12-22, commit `c13c19e`. One round of code and one independent read, under the shorter process the T12 log names below. The read has no blocking finding; its eight notes, most of them tests that a wrong function would pass, are on the cleanup list of S4. ADR Amendment 8 (the record of an entry and the equivalence report as built; one reading for the owner's review). Gates pass, suite 2318 |
 | S3 | The model bundle and the derived twin (`pomdp/bundle.py`, new; `tests/test_t12_bundle.py`, 45 tests): the digests `declarations`, `support` and `planning`; the four properties of a policy, reported separately; the bundle with its check, which refuses a stale member by name, and its manifest; the derived applicability and nominal successor, evaluated from the canonical graph; gate items 12, 13 and 15 | done 2026-12-22, commit `9808225`. One round of code, stopped by the implementer on a finding, as its brief asks: a row of decision 2's cost table does not hold (ADR Amendment 9, for the owner's decision). One bounded change to the tests followed, by the main session's decision: they state what is measured and check its cause. The independent read has no blocking finding; it rebuilt the finding and its cause on its own classification, and its notes are on the cleanup list of S4. Gate item 13 holds on every pair. Gates pass, suite 2363 |
+| S4 | The cleanup list (points 1 to 14 of this log), the decomposer of `replace_skill` with its report (`pomdp/patch.py`; `tests/test_t12_decompose.py`, 5 tests), the member `document` of a bundle (`pomdp/bundle.py`), and the results file of the gate (`tests/t12_gate.py`, `tests/test_t12_results.py`, `docs/thesis/results/t12/gate.json`) | done 2026-12-22, commit `280914e`. One round of code and four bounded changes, each for a stop the implementer made, as its brief asks, or for a note of the independent read: cleanup point 12 was worded wrongly by the main session, twice (ADR Amendment 10, point 1). One independent read, no blocking finding; the changes made after it were read by the main session only. The opt-in run of every T12 module passes; the results file was made twice with equal bytes. Gates pass, suite 2392 |
+| S5 | The gate verdict item by item, the dated summary of the phase, the pull request | done 2026-12-22. Gate G-C is not reported as passed: one sentence of item 12 does not hold as written (ADR Amendment 9, point 1), for the owner's decision. Gates pass on the final tree, suite 2392 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -4817,3 +4940,118 @@ fail a test, four are equal in behavior, and six survive. These go on the cleanu
   digests alone.
 - Nothing calls the bundle check or the derived twin outside the tests.
 - The default tests of T12 take about 127 seconds of the 150 allowed (this module 16).
+
+**The cleanup list, the decomposer and the results file, as measured (S4, commit `280914e`).**
+Production code changes in two files: `pomdp/patch.py` (the decomposer, about 280 lines; the
+reader's refusals; one rule moved into a function of its own, with no change of behavior) and
+`pomdp/bundle.py` (the member `document`). What follows was run on the committed tree by the
+main session unless it says otherwise.
+
+*The cleanup list.* Thirteen of the fourteen points are closed as this log lists them, each by
+a test that fails on the wrong version the point names (the independent read injected 34 wrong
+versions for 13 of the points; 31 fail a test, and the three that pass are named below). Two
+points change behavior, and only on input that was wrong before. Point 6: the reader of a
+stored T10 patch refuses a patch that is not a list, a number that is not finite, an empty
+parameter name and an empty skill name. Point 12: the bundle check gains the member `document`.
+The counts of the stored rounds and every pinned literal of the earlier modules are as they
+were.
+
+*Point 12, and what it showed.* The point was to make `check_bundle` refuse a bundle whose
+document is not its model's. The main session's brief worded the check on bytes (equal
+`structure` digests of the given document and of the written form of the pair). The
+implementer's first test failed on the code as it was, and it stopped: 16 of the 483 results
+the bundle tests use hold a document that is not the written form of its own loaded pair. The
+main session rebuilt it with its own script (16 of 483, each by an empty list where the written
+form has no key, each loading to the same pair) and decided the check on loading. Two more
+shapes came out of the opt-in run, both of the same class (an empty object; a key the written
+form writes empty and the document lacks), and the independent read showed that the `structure`
+digest alone does not read the problem, so the problem is compared by its own digest. One
+existing test gave a model with another discount the base document; under the rule that
+document is stale, and the fixture now gives the model its own document, with no assertion or
+expected column changed.
+
+| Documents the bundle tests read | Default (6 base models) | Opt-in (14) |
+|---|---|---|
+| All (origins and results of accepted operations) | 489 | 8,767 |
+| Not the written form of their loaded pair | 16 | 42 |
+| by `negative_preconditions`: an empty list in the document, no key in the written form | 14 | 30 |
+| by `outcomes`: the same | 2 | 3 |
+| by `observation_cases`: an empty object in the document, no key in the written form | 0 | 3 |
+| by `effects`: no key in the document, an empty list in the written form | 0 | 6 |
+
+Every one of them is accepted with its own pair and refused with another model's pair. A
+document with another discount, a shortened goal, an initial literal removed or another problem
+name is refused naming `document`, on every default base model; so is one that does not load.
+
+*The decomposer* (reported, not gated; ADR Amendment 10, point 2). One fixed rule, not a
+search; it returns a sequence only after applying it and comparing the bytes with the
+replace's.
+
+| On the stored round patches T12 accepts | Default (four runs) | Opt-in (six runs) |
+|---|---|---|
+| Round patches | 265 | 1,072 |
+| `replace_skill` operations | 294 | 1,153 |
+| Rewritten with the same bytes | 168 | 865 |
+| of them, an unchanged body (no operation) | 0 | 53 |
+| Not rewritten: an empty key | 111 | 273 |
+| Not rewritten: the sequence is refused | 15 | 15 |
+
+Per run (replaces, rewritten): `t10dev1` 82, 48; `t10dev2` 64, 36; `t11dev1` 10, 1; `t11test1`
+138, 83; `t10test1` 626, 464; `t10test2` 233, 233. A rewritten replace takes one to four
+operations in the default runs (median two) and up to eleven in the opt-in runs. No sequence
+the rule built gave other bytes: not on the stored rounds, not on 400 replaces the main session
+built from walks of one to four accepted operations (all 400 rewritten), and not on 12,158
+accepted replaces of the independent read's own generation (7,906 rewritten). The rest is two
+shapes. All 111 default cases of "an empty key" are a stored skill that holds `"effects": []`
+where the replace writes outcomes and no `effects` key; no operation drops an empty key. The 15
+refused sequences are a skill without outcomes that gains outcomes under another nominal label.
+The main session's probe, which is not a test: with the empty-key check switched off in the
+probe's process, the rule's sequence loads to the same model as the replace in 83 of the 111
+and is refused in 28. So by the bytes, which is what decision 7 asks, the rule rewrites 57
+percent of the default replaces and 75 percent of the opt-in ones; by the loaded model it would
+be 251 of 294 by default. The second number is a probe's and is not pinned.
+
+*The results file.* `python -B -m tests.t12_gate --regenerate WORK --full` was run twice, each
+run on its own, on the committed tree: the two files are equal byte for byte, sha256
+`5f8e168b23f032dcc59cbf3f6975fd6ee74bd0ad0bc1b64e1a7adc86a25eccb6`. Every module ends `OK` in
+both modes: adapter 19 tests, bundle 57, corpus 34, decompose 5, depends_on 33, graph 41,
+labels 69, operations 83, patch 86 (427 per mode). The committed copy is
+`docs/thesis/results/t12/gate.json`; `tests/test_t12_results.py` (3 tests) pins its sha256 and
+reads the format, the modes, the modules, the outcomes and a set of default numbers from it. A
+first pair of opt-in runs, before the last changes, also gave two equal files and showed the
+three opt-in failures of the document test that the second shape above explains.
+
+*What the review found.* No blocking finding. Its own measurements: 13 of the 14 points re-
+injected, as above; the decomposer on 26,436 generated bodies, with no returned sequence
+refused, holding a `replace_skill` or giving other bytes, 18,208 kept cases all keeping their
+id, and every refusal inside the closed set of reasons; the report on the stored rounds
+recounted with its own loop, equal to the pinned literals; the results command run twice with 1
+and with 4 jobs, equal files, no time, path or host name in them, exit code 1 and the file
+written when a module fails; no pinned literal of an existing module moved and the suite pin
+moved by the number of new tests. Of 50 errors injected into the new production lines 33 fail a
+test. Its notes, and what was done with each:
+
+- Closed in S4 after the read: the problem part of the document check; the order of the check
+  (asserted only through a literal); a manifest row that could not fail; negative infinity in
+  the reader's refusals; a helper that read `true` and `1` as equal.
+- Left, as limits: 15 of 28 errors injected into the decomposer pass its tests. None can return
+  a wrong sequence, since the result is applied and compared first; seven change which replaces
+  are rewritten or the reason given. The reason "other bytes" is reached by no real input and
+  is tested through a stand-in. The report counts an unchanged body as rewritten (53 in the
+  opt-in run, shown above).
+- Left, stated: the bundle module takes `accept` through `pomdp.patch`, which the existing
+  imports test does not see. The results test pins the opt-in numbers through the sha256 only.
+  The exception in the mixed test of point 4 (a `declare_dependency` followed by a replace ends
+  at the candidate's bytes, 5 of 435 accepted pairs).
+
+*Limits.*
+
+- The changes made after the independent read (the problem part of the document check, the
+  corrected fixture, five test rows, the two-sided helper) were read by the main session only.
+- The decomposer is one rule. What it does not rewrite may still have a sequence; the share is
+  a lower bound.
+- The results file is pinned by its sha256. That it regenerates is checked by running the
+  command, which takes about a quarter of an hour with four jobs and is opt-in; a later change
+  to a T12 test changes what the command writes and not the committed file.
+- The default tests of T12 take about 128 seconds of the 150 allowed. The brief allowed S4 15
+  seconds; it took about 2.

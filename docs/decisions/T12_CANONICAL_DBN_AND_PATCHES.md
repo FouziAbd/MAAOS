@@ -712,6 +712,8 @@ operation of a patch.)
 `replace_skill` stays valid for the stored T10 and T11 answers (Amendment 7, point 1: through
 `operations_from_t10`, which orders the operations of a stored patch). A decomposer rewrites a
 `replace_skill` as a sequence of the operations above when one exists with the same bytes.
+(Amendment 10, point 2: as built, one fixed rule and not a search; what it rewrites is a lower
+bound.)
 
 **The seven kinds of sec. 3's `model_patch`, and where each stands:**
 
@@ -1855,7 +1857,7 @@ other door. Quality is reported as recorded only for a valid policy. Compatibili
 policy is on states and actions (decision 2, property 1), so the row "the lists change" of the
 cost table, which says not compatible, holds for an alpha-vector policy and not for a QMDP
 policy when only the observation list changed. `check_bundle` does not compare the written
-document it is given with the IR pair; that check is added in S4. Validity and quality are
+document it is given with the IR pair; that check is added in S4 (Amendment 10, point 1: the check is on loading, not on the bytes). Validity and quality are
 computed from the digests alone and do not look at compatibility; the bundle check refuses a
 policy that is not compatible before it reads them. The manifest is a new JSON value with its
 own format tag; it is written into no existing artifact, it records and does not check, and it
@@ -1872,3 +1874,94 @@ hidden value. An action that is not applicable has no successor: it is refused b
 twin answers for the call it is given and does not check that the call is a ground action of
 the instance (an object of another type in a parameter is not refused); validation of a call
 stays with the domain's own code, as decision 3 says, and with T15.
+
+### Amendment 10 — the document of a bundle, the decomposer, the reader of a stored patch and the results file, as built (2026-12-22, with S4)
+
+Written with S4 (the cleanup list of the T12 log, the decomposer of decision 7, the results
+file of the gate). Point 1 corrects a sentence of Amendment 9. Points 2 to 4 say how things are
+built. No gate row, budget or threshold changes.
+
+**1. The document of a bundle.** Amendment 9, point 3, said that `check_bundle` does not
+compare the written document it is given with the IR pair and that the check is added in S4.
+The check first written for it (equal `structure` digests of the given document and of the
+written form of the pair) is wrong, and the tests showed it before any code was kept: the
+written document is not a function of the IR pair. A key that holds an empty list or an empty
+object on one side and is absent on the other gives different bytes (decision 7) and the same
+loaded pair. Of the 489 documents the bundle tests read on the six default base models (the six
+origins and 483 results of accepted operations), 16 results hold such a document: a removal
+without `drop_keys` that empties `negative_preconditions` (14) or `outcomes` (2). In the opt-in
+run it is 42 of 8,767 documents on the fourteen base models: `negative_preconditions` 30,
+`outcomes` 3, an empty `observation_cases` object 3, and 6 where a removal dropped the key
+`effects` and the written form writes `"effects": []`. No other difference occurs, and every
+origin document is the written form of its pair. So the member `document` is checked on
+loading: the document, loaded afresh, must give the bundle's pair. The domain part is compared
+by the `structure` digest of the two written forms (no stamp, no parameter value), and the
+problem by its digest (the independent read showed that the `structure` digest alone would
+accept a document with another goal, discount, initial state or problem name). The member is
+checked first, a document that does not load is refused the same way, and a named experiment
+does not open this door. The `structure` digest that the report and the manifest give stays the
+given document's own. It follows that `structure`, which decision 2 defines on the written
+document, can differ between two documents of one model: equal `structure` digests show the
+same written model, and different ones do not show different models. The bundle module loads a
+document with the loader `pomdp.patch` uses (`pomdp.generation.accept`, taken through
+`pomdp.patch`, which does not list it among its exports), so the `pomdp` modules its import
+statements name are those S3 listed; the independent read notes that this passes the existing
+imports test without being seen by it.
+
+**2. The decomposer** (decision 7, "A decomposer rewrites a `replace_skill` as a sequence of
+the operations above when one exists with the same bytes"; decision 11, "Reported, not gated").
+`pomdp.patch.decompose(lineage, operation)` is one fixed rule and not a search: it compares the
+skill as it stands with the skill the replace writes, part by part (the plain effects, the
+outcomes, the nominal label, each decision list with its cases matched by content, then by
+atoms, then by one atom of difference, the effects of each outcome, the preconditions), writes
+the operations in one fixed order, applies them, and returns them only when the bytes equal the
+replace's. Cases that are matched keep their ids. Otherwise it raises with one of seven
+reasons: not a replace; a replace with `ids`; the replace itself is refused; the outcomes both
+bodies declare stand in another order (no operation moves an outcome); an empty list on one
+side where the other has no key (no operation writes or drops an empty key without an element);
+the sequence is refused; the sequence gives other bytes. So the share it rewrites is a lower
+bound of the share a sequence exists for. On the stored round patches that T12 accepts:
+
+| | Default (four runs) | Opt-in (six runs) |
+|---|---|---|
+| Round patches T12 accepts | 265 | 1,072 |
+| `replace_skill` operations in them | 294 | 1,153 |
+| Rewritten with the same bytes | 168 | 865 |
+| of them, a body that is unchanged (no operation) | 0 | 53 |
+| Operations written, in all | 317 | 1,588 |
+| Not rewritten: an empty key | 111 | 273 |
+| Not rewritten: the sequence is refused | 15 | 15 |
+
+No sequence the rule built gave other bytes, on the stored rounds, in the main session's probe
+(400 replaces built from walks of one to four accepted operations, all rewritten) or in the
+independent read's (12,158 accepted replaces of its own generation, 7,906 rewritten, no
+problem). Two shapes make up the rest. An empty key: a stored skill holds `"effects": []` and
+the replace writes outcomes and no `effects` key (every one of the 111 default cases is this
+key). A new nominal label: a skill without outcomes gains outcomes under another nominal label,
+the rule adds the old label first to keep rule J4 of Amendment 7, and the next step is refused.
+The main session's own probe, which is not a test: with the empty-key check switched off in the
+probe's process, the rule's sequence is accepted and loads to the same model as the replace in
+83 of the 111 default cases, with other bytes, and is refused in 28. Read on the loaded model,
+the rule then rewrites 251 of the 294 default replaces; read on the bytes, as decision 7 asks,
+168. What this says about the grammar is for T14, whose answers are written in these
+operations: a whole-skill answer of the stored runs often has no equal-byte form in them, and
+mostly for a reason that does not touch the model.
+
+**3. The reader of a stored T10 patch** (`operations_from_t10`; Amendment 7, point 1). Two
+statements of its docstring are corrected, with rows that pin them: for a patch that names one
+parameter in two operations the normal order does not keep the rules of every intermediate
+document, so such a patch can be refused where its stored order is accepted (no stored patch
+has this shape). And the reader now refuses, with `ValueError` as for every other malformed
+input, a patch that is not a list, a number that is not finite anywhere in an operation, an
+empty parameter name and an empty skill name of a `replace_skill`; before, these were read and
+refused later, or raised another error. The counts of the stored rounds are unchanged.
+
+**4. The results file of the gate.** `python -B -m tests.t12_gate --regenerate WORK --full
+[--jobs N]` runs each T12 test module alone in a subprocess, in the default mode and with
+`MAAOS_T12_FULL=1`, and writes `WORK/gate.json`: per mode and module the number of tests, the
+number skipped, the outcome and the module's own report. No time, path or host name is in the
+file, and it does not depend on the number of jobs. The committed copy is
+`docs/thesis/results/t12/gate.json`; `tests/test_t12_results.py` pins its sha256 and reads from
+it the format, both modes, every module with the outcome `OK`, and a set of default numbers.
+The test reads the file and runs no module: that the file regenerates is checked by running the
+command, which is opt-in.
