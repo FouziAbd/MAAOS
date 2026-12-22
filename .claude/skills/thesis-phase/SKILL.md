@@ -114,8 +114,9 @@ finding, and reads the code a finding or a gate row points to. A subtask with no
 
 **Findings.**
 
-- `blocking`: a gate row not met; a wrong result on a shown input; a weakened or deleted
-  test; a result pin or a threshold loosened or moved to fit the code (the suite-count pin
+- `blocking`: a row of the standing gates (`gates.sh`) not met; a wrong result on a shown
+  input; code that does not implement the registered experiment (another measure, data set,
+  arm or protocol than the ADR's); a weakened or deleted test; a result pin or a threshold loosened or moved to fit the code (the suite-count pin
   moving with added tests is expected); a broken rule of the brief, of the Scope, of
   `research-integrity.md` or of a fixed decision; a touched frozen path. It goes back to the
   same implementer as one bounded written change.
@@ -125,6 +126,17 @@ finding, and reads the code a finding or a gate row points to. A subtask with no
 
 When the implementer stops on a real finding, the answer is one bounded written decision, not
 a new round.
+
+**A missed acceptance criterion is a result, not a finding.** An item of the phase's gate
+(the ADR's Gate section) that a correctly implemented experiment does not meet is reported as
+missed, first in the summary (`research-integrity.md`, rules 7 and 8). It is not blocking and
+it reopens nothing: the code, the measure, the threshold, the data, the arms and the budget
+stay as registered, and the run is not repeated until it passes. Code is reopened only for an
+implementation defect shown independently of which way the result went: a wrong result on a
+shown input, or a departure from the registered protocol. A result that passes is checked for
+such a defect with the same care as one that misses. If the defect is found after a run on
+final-evaluation data, that run stays in the record with its reason, and a corrected run is a
+further run (section 6): the owner's decision, under an amendment committed before it.
 
 **Commit.** After the closing read has no blocking finding and the focused gate passes. The
 suite-count pin moves in the same commit as the tests.
@@ -169,10 +181,12 @@ record and nothing of the record into the ADR.
 
 1. One cleanup pass over the findings list: fix what is small and inside the phase's own
    files; enter the rest in the debt list with a named cleanup.
-2. The full gates on the final tree, the phase's opt-in re-checks, `/regenerate-check` on any
-   result file not yet checked on its final bytes, and `numbers-auditor` on the summary and on
-   the pull request text.
-3. Commit the record, push the branch, open the pull request (`/open-pr`). Do not merge.
+2. The full gates on the final tree of code, tests and results, the phase's opt-in
+   re-checks, `/regenerate-check` on any result file not yet checked on its final bytes, and
+   `numbers-auditor` on the summary and on the pull request text.
+3. Commit the record, push the branch, open the pull request (`/open-pr`). Do not merge. The
+   record is a document: its commit does not repeat the full gates. Run `gates.sh --no-suite`
+   on it and quote the full table with the commit it ran on (`CLAUDE.md`, "Verification").
 4. Give the dated summary in chat: the gate verdict first, then the limits and the points
    that need the owner.
 5. Stop. The acceptance of the phase as delivered and the merge are the owner's, and they are

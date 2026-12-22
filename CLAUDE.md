@@ -151,7 +151,8 @@ These must remain true at all times:
 ## Verification
 
 Each check has one moment. Run it then, once, and report what ran; a skipped check is stated
-as skipped, never as passed.
+as skipped, never as passed. The focused gate, the two checkpoints and CI are each mandatory:
+the cadence removes repetition, not a check.
 
 - **While working:** the test modules of the code being changed.
 - **Before a commit:** `bash .claude/skills/thesis-gates/gates.sh --focused <test modules>`:
@@ -165,8 +166,11 @@ as skipped, never as passed.
   the one definition of them: (1) before the commit of a change to shared code, that is
   `shared/`, `runtime/`, `app/`, `kit/`, `domains/`, `maaos/`, a frozen path, or a `pomdp/`
   module of an earlier phase (an added export line aside); (2) once on the final tree of a
-  branch, before its pull request is opened. A run on a commit is not repeated on the same
-  commit.
+  branch, before its pull request is opened. A full run is not repeated on the same commit,
+  nor because documents alone were committed after it (the running record, an ADR, the
+  roadmap, instruction text): that commit gets `gates.sh --no-suite`, whose guard tests hold
+  the document, count and CI pins, or `--focused` with a test module that reads the changed
+  document. A result file, an artifact or a test is not a document here.
 - **CI** runs the suite, ruff and mypy in a clean locked environment on every pull request to
   `main` and on `main`.
 

@@ -21,7 +21,9 @@ bash .claude/skills/thesis-gates/gates.sh $ARGUMENTS
 | `--focused M ...` | the guard tests and the named test modules (`tests.test_t13_x` or `tests/test_t13_x.py`) | before any other commit |
 | `--no-suite` | the guard tests only | for a quick look, and for a change with no test of its own |
 
-`--base REF` compares the frozen paths with another branch than `origin/main`.
+`--base REF` compares the frozen paths with another branch than `origin/main`. When no merge
+base with that branch is found the frozen paths row fails: the comparison was not made
+(`git fetch origin`, or name the base).
 
 The guard tests are ten fast modules (a few seconds together): the backend-import guard, the
 composition root and the probe, the legacy boundary, the CI and lock pins, the golden domain
@@ -34,7 +36,8 @@ The guard tests do not check the import bound of `pomdp/` (the standard library,
 them with `--focused`.
 
 One run per moment is enough. The main session runs the focused mode once before a commit and
-the full mode at the checkpoints; a run on a commit is not repeated on the same commit. The
+the full mode at the checkpoints. A full run is not repeated on the same commit, nor because
+documents alone were committed after it (`CLAUDE.md`, "Verification"): `--no-suite` then. The
 implementer runs its own test modules while it works, and the independent reviewer runs
 neither the gate nor the suite. CI runs the suite, ruff and mypy in a clean locked environment
 on every pull request to `main`.

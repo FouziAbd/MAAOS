@@ -25,7 +25,9 @@ of the open one).
 
 - Behavior-sensitive change: the full `/thesis-gates` on the final tree. A pull request is an
   integration checkpoint; a focused run is not enough here. If the full gates already ran on
-  this head commit (the end of a phase), quote that table and do not run them again.
+  this head commit, or on a tree that differs from it only by documents committed afterwards
+  (the end of a phase), quote that table with its commit, run `/thesis-gates --no-suite` on
+  the head, and do not run the full gates again.
 - Configuration or documentation only: `/thesis-gates --no-suite` at least (the guard tests
   pin `CLAUDE.md`, the rules and the CI workflow). Say which checks were run and which were
   not, and why. A skipped check is stated as skipped.

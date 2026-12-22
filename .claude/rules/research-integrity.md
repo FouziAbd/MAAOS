@@ -14,9 +14,16 @@ decision that names the rule.
 - The final-evaluation set comes from fresh seeds and is drawn once, after the method is
   frozen: code, prompt, options and thresholds committed. It is evaluated once. Nothing is
   chosen, tuned or stopped from it.
-- Data that has been inspected is development data from then on. The 13 inverse patches, the
-  injections W1 to W9, J1 and J2 and the streams 0 to 19 are regression data: never an unseen
-  test and never evidence of generality.
+- Validation data may be inspected and used for the purpose the ADR registers for it: the
+  choice among the methods, options and thresholds it names. A number measured on it has been
+  selected on. It is reported as a validation number and is never presented as independent
+  final-evaluation evidence, nor counted toward a gate item registered on final-evaluation
+  data.
+- Any other data that has been inspected is development data from then on: final-evaluation
+  data that was looked at before the method was frozen, or that anything was chosen from, is
+  no longer final-evaluation data. The 13 inverse patches, the injections W1 to W9, J1 and J2
+  and the streams 0 to 19 are regression data: never an unseen test and never evidence of
+  generality.
 - Acceptance criteria use generated or property-based cases, including refusals of invalid
   input, and not the known cases alone.
 - Every reported number says which set it comes from.

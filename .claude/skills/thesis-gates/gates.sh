@@ -14,6 +14,7 @@
 #   --base REF          the branch the frozen paths are compared with (default: origin/main)
 #
 # Exit status: 0 when no gate failed, 1 when one failed, 2 on a usage error.
+# A gate that cannot be evaluated fails: with no merge base the frozen paths are not compared.
 # Not covered (opt-in, run them by their own commands): MAAOS_T*_FULL re-checks, the Julia
 # regeneration of result files, anything that calls a live LLM.
 
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do
       done
       [ ${#FOCUS[@]} -gt 0 ] || { echo "--focused needs at least one test module"; exit 2; } ;;
     --base) shift; BASE_REF="${1:?--base needs a ref}" ;;
-    -h|--help) sed -n 2,18p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,19p "$0"; exit 0 ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
   shift
@@ -138,7 +139,9 @@ base="$(git merge-base HEAD "$BASE_REF" 2>/dev/null)"
 if [ ! -f "$LIST" ]; then
   row "Frozen paths" FAIL ".claude/hooks/frozen_paths.txt is missing"
 elif [ -z "$base" ]; then
-  row "Frozen paths" SKIPPED "no merge base with $BASE_REF (run git fetch, or pass --base)"
+  # Fail closed: a comparison that was not made is not a pass and not a skip.
+  row "Frozen paths" FAIL "no merge base with $BASE_REF: the frozen paths were NOT compared"
+  NOTES+=("Frozen paths: 'git merge-base HEAD $BASE_REF' found no commit, so nothing was compared. Run 'git fetch origin', or name the base with --base REF.")
 else
   code=(); evidence=(); section=""
   while IFS= read -r line; do

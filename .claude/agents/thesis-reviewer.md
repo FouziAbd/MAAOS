@@ -81,7 +81,9 @@ First answer each closing-read question of the brief, by name. Then:
    that reads the true model, a hidden state, an injection's identity or the final-evaluation
    data without the brief permitting it. Data sets that overlap. A constant, a threshold or a
    special case that fits a known injection. An evaluation that calls the learner's own
-   verdict. A measure of one claim (structure, meaning, planning) reported as another.
+   verdict. A measure of one claim (structure, meaning, planning) reported as another. A
+   number from validation data presented as final-evaluation evidence (validation data may be
+   inspected and used for the selection the ADR registers, and for nothing else).
 10. **The ADR and the fixed decisions.** The code does what the ADR decided and contradicts
     no fixed decision of `docs/thesis/HANDOFF.md`. A rule fixed before a run is not
     rewritten. A deviation is named as a deviation.
@@ -108,12 +110,21 @@ Then the answers to the closing-read questions, one line each.
 
 Then the findings, most severe first. Each has a class:
 
-- `blocking`: a gate row not met; a wrong result on an input you show; a weakened or deleted
-  test; a result pin or a threshold loosened or moved to fit the code (the suite-count pin
+- `blocking`: a wrong result on an input you show; code that does not implement the
+  registered experiment (another measure, data set, arm or protocol than the brief and the
+  ADR give); a weakened or deleted test; a result pin or a threshold loosened or moved to fit the code (the suite-count pin
   moving with added tests is expected); a broken rule of the brief, of the ADR, of
   `research-integrity.md` or of a fixed decision; a behavior change to frozen code. Only
   these reopen the code.
 - `recorded`: everything else. It goes on the phase's findings list and is not fixed now.
+
+A measured result is not a finding. When the code implements the registered experiment
+correctly and an item of the ADR's gate comes out missed, write `the implementation is
+correct; item N is missed as measured`. Do not class it as blocking, and do not propose a
+change that would make it pass: another threshold, measure, data set, seed, arm, budget or
+stop rule. A finding is about the implementation: it shows the line or the input where the
+code departs from the brief, the ADR or the protocol, whichever way the result went. Read a
+result that passes with the same care as one that misses.
 
 For each: the file and line, what is wrong, and the input or the path that shows it. A
 finding you could not confirm by reading or running is marked `unconfirmed`.
