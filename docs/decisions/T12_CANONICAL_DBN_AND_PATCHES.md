@@ -480,7 +480,9 @@ duplicate is refused: this is a rule of T12's validator, on top of the existing 
   comparable.
 - *Origin rule.* The cases of an origin document get the ids `<node id>#<k>`, with `k` the
   position in the written list, from 0. Every existing artifact is an origin document, and no
-  artifact needs to change.
+  artifact needs to change. (Amendment 6, point 3: an origin must pass the final checks and
+  be in the written form; the sentence holds for the written document of every model the IR
+  loads.)
 - *Entry id.* The log's head starts as the origin's `structure` digest. The id of a patch is
   the sha256 of the head it is applied to and the canonical JSON of **its operations only**.
   The stamp, the status, the validation numbers and the id map are stored beside the
@@ -490,7 +492,7 @@ duplicate is refused: this is a rule of T12's validator, on top of the existing 
   operation `i`. So the hashed operations never contain the id being computed.
 - *Created case.* The case created by operation `i` of a patch has the id `<entry id>.<i>`.
   The id map (kept, created, retired) is computed by replaying the operations; a stored copy
-  is checked against the replay.
+  is checked against the replay. (Amendment 6, point 6: the map has a fourth list, restored.)
 - *Provisional patches.* A patch has its id as soon as it is stated against a head, before any
   decision. `apply` returns the id map with those ids. If the patch is rolled back, it does
   not enter the log. The same operations stated again at the same head are the same proposal
@@ -693,7 +695,9 @@ leaves "declared, none" unless the operation carries `drop_keys`.
 
 Because the IR asks for a case list exactly when a skill has two or more outcomes, a patch
 that takes a skill from one outcome to two holds both operations: the `add_outcome` and the
-`add_case` of the unconditional case. Only the final document must be valid.
+`add_case` of the unconditional case. Only the final document must be valid. (Amendment 6,
+point 2: this is read on the rules of a document; an operand that is not well formed is
+refused at its operation.)
 
 `replace_skill` stays valid for the stored T10 and T11 answers. A decomposer rewrites a
 `replace_skill` as a sequence of the operations above when one exists with the same bytes.
@@ -749,7 +753,8 @@ forbids it; a hidden predicate in a precondition; an effect on a static predicat
 both added and deleted; a duplicate precondition, effect or atom; a state atom outside a
 declared `depends_on`; a list whose last case is conditional; a `merge_cases` whose condition
 does not hold; a `restore_case` of an id that is not retired; an unknown operation name; any
-change of the interface.
+change of the interface. (The reasons as built, with those added for the log and for an
+origin: Amendment 6, point 7.)
 
 **Inactive results.** An operation whose result contains a contradictory, shadowed or unreached
 case is valid IR. T12 applies it and reports the activity. Whether a learner may propose such a
@@ -1381,3 +1386,170 @@ of the base models has 7 and the largest of the 1,010 stored models has 13.
 it cannot hold (a literal required and forbidden), every precondition of the skill is labelled
 inactive with the reason `contradictory`, the unrelated ones included. The label then says
 that the conjunction cannot hold, not that this atom is part of the clash.
+
+### Amendment 6 — the patch frame as built: what gate item 8 is read on, what an origin must be, duplicates the origin holds, and smaller choices (2026-12-22, with S2a)
+
+Found while S2a (the patch frame, the lineage and the nine operations on a decision list) was
+built and reviewed. No gate row and no threshold is changed. Points 1 to 4 are readings or
+narrowings of the accepted text and are listed for the owner's review, the first one first.
+Points 5 to 11 say how smaller things are built.
+
+**1. Gate item 8 is read on the candidates that have a document.** The item says: "on every
+candidate without `depends_on`, T12's validator refuses whenever the validation of T10 refuses
+[...], and when T12's refuses alone the reason is its duplicate rule". Decision 7 also says
+that each operation must find its address, and its list of typed classes holds classes that
+are neither T10's nor the duplicate rule: a missing address, a `merge_cases` whose condition
+does not hold, a `restore_case` of an id that is not retired. Such an operation is not defined
+on the document, so it gives no document for T10's validation to read. To the letter the
+item's second half is then false: in the opt-in sample 355 of the 2,194 refused single
+operations have no document (104 merges without their condition, 149 removals that name a key
+they do not empty, 102 restorations of an id that is not retired).
+
+The reading built and tested: the comparison with T10 is made on every candidate whose
+operation is defined, that is on the document the operation gives by decision 7's table,
+computed by the test's own code. On those, T12 refuses whenever T10 refuses, and when T12
+refuses alone the reason is `duplicate`. A candidate whose operation is not defined is refused
+with one of decision 7's own classes and counted apart. This narrows the population of the
+item as it was written, so it is the owner's to confirm. What the item protects is kept: no
+document that T10 accepts is closed to T12 except for the duplicate rule. A merge without its
+condition gives, read loosely, the document of a `remove_case`, which is accepted as that; a
+removal that names keys it does not empty gives a document that removals without the keys
+reach.
+
+Two limits of the measurement. The generated candidates are single operations. And on patches
+of several operations T12 can refuse alone for another reason than a duplicate: point 2.
+
+**2. An operand that is not well formed is refused at its operation.** An atom of the wrong
+type or arity, or an unknown name, is refused where it is given, also inside a patch that
+would remove it again before the end. Decision 7's sentence "Only the final document must be
+valid" is read on the rules of a document: the last case of a list, the case list a skill
+with two outcomes needs, the coverage of the declared dependencies, the existing checks. The
+duplicate rule is read at the operation too (decision 5: "An operation that would create a
+duplicate is refused"). The independent review measured it on its own sample: 19 of 12,537
+patches of several operations are refused by T12 alone for a wrong atom or an unknown name
+that a later operation of the same patch removes. No such patch is useful, and none is in the
+generated test space.
+
+**3. What an origin must be.** Decision 5 says "Every existing artifact is an origin
+document". Two things narrow it.
+
+*It must pass the checks.* As first built, a lineage opened on any document the IR loads, and
+on 27 of the 1,010 stored documents every patch was then refused, the empty one too: 24 write
+`problem.rewards` in another text than the interface gives, 2 are canonical artifacts with
+keys the written form does not have, 1 holds a parameter value. None is a result of T10 or
+T11. The rule now: an origin must pass the final checks of decision 7 against its own
+interface, and `open_lineage` refuses it by name otherwise. So every lineage that opens
+accepts the empty patch.
+
+*Its cases must be in the written form.* The operations write an atom and a distribution in the
+canonical JSON of the IR and compare what is written with it. The IR also loads an atom of a
+predicate without arguments that is written without the `args` key. On a built origin with
+such an atom the returned inverses did not give the bytes back, a returned merge was refused,
+and a narrowing created a duplicate (found by the independent review in its closing read; the
+first two versions had it). The rule now: `open_lineage` refuses, with the reason
+`not_canonical`, a document with a top-level key other than `domain` and `problem`, or a case
+with a key other than `when` and `distribution`, or an atom or a distribution that is not the
+canonical JSON of its own parse. All 14,657 cases of the 1,010 stored and 14 base documents
+are in that form, so no document is refused for this reason.
+
+The written projection of the loaded model (`written_document(*accept(document))`) opens in
+both situations (measured on all 27, and on the built origin). So decision 5's sentence holds
+for the written document of every model the IR loads, and not for every stored text.
+
+**4. A case that holds an atom twice at the origin.** Decision 5 allows it in an origin and
+refuses an operation that would create one. No stored and no base document holds one (0 of
+1,024). Two things were left open, and the first version got both wrong on a built origin
+(found by the independent review and by the main session's probe):
+
+- the duplicate rule reads the atom an operation adds. `narrow_case` and `split_case` are
+  refused exactly when the atom they add is already in the addressed case, and `add_case` when
+  its own list repeats an atom. A duplicate that the origin already holds does not refuse
+  them; a split copies it into the new case, which is inherited and not created;
+- `widen_case` of an atom that the case holds more than once is refused, with the reason
+  `duplicate`: its inverse would have to create a duplicate, and the operation carries no
+  occurrence number. Such a case can still be removed, restored, moved, split, narrowed with
+  another atom and given another distribution.
+
+**5. The inverse of `restore_case`.** Decision 7's table gives "`remove_case`, or
+`merge_cases`". Built: `merge_cases` when the tombstone records a merge and the merge
+condition holds in the document after the restoration (the kept case directly after, its
+atoms among the restored case's); `remove_case` otherwise. The first version returned the
+merge without the second half of the condition, and that inverse was refused when the kept
+case had been narrowed since (the blocking finding of the review). The property that is
+tested on every step of every sequence: an inverse that `apply` returns is accepted at the
+head its patch's commit gives, and gives the bytes and the live ids back.
+
+**6. The id map has four lists.** Decision 5 names three (kept, created, retired). A restored
+id is none of them, so the map has a fourth, `restored`. The map is stored with the entry and
+checked against the replay, as decided.
+
+**7. Typed reasons as built.** Beside decision 7's classes: `drop_keys` (a `remove_case` that
+names a key the removal does not empty, or a key twice); a `restore_case` whose following case
+is retired, reported as `missing_address`; `existing_check` for whatever steps 1 and 3 of the
+validation refuse without a class of their own; `bad_dependency_form`; `not_canonical` (point
+3); and three for the log: `stale_head`, `log_mismatch`, `unknown_format`. The set is closed
+and listed in the module. Every field of every operation is checked to have its declared type
+before the entry id is computed, and a text that does not encode in UTF-8 is not a text of the
+module, so a patch is refused with a reason and never by an error of the encoder. A document
+the IR loads and the graph refuses by name (Amendment 4) is `existing_check`. A stored log that
+is not one this module wrote is refused with `log_mismatch`, whatever is wrong in it: a missing
+or unknown key, an operation that is not in the written form, a stamp of another shape, a
+replay that is refused. An operation name that is a text and not one of the known names is
+`unknown_operation`. The loader raises nothing else; this rests on the typed checks and is
+tested by spoiling a valid log at each of its paths. Three inputs that only Python code can
+give are outside this: a position with thousands of digits, a first argument that is not a
+lineage, and a stamp that is not a stamp (refused as a `TypeError` at the call).
+
+**8. Where two digests live.** The head of a log starts as the origin's `structure` digest, so
+`structure_digest` is in `pomdp/patch.py`, and `nominal_digest` joins it in S2b, where
+`apply` must say which of the two a patch changes. `pomdp/bundle.py` adds the other three. The
+`structure` digest leaves out a parameter value when a document has one (decision 2: "No
+parameter value"), and an absent parameter list stays absent in it. The content digest of a
+case is the graph's (`pomdp.graph.case_digest`); the patch module has no second one.
+
+**9. Free parameters.** `apply` returns the change in the number of parameters that some
+probability of the document names. The rule of T10 and the score of T11 count the declared
+parameters. The two differ only for a parameter that is declared and named nowhere. Which
+count a score uses is T13's decision; T12 reports the one above and the declared list is in
+the document.
+
+**10. History as built.** A local change, a removal and a restoration add their entry to the
+history of the addressed case; a split to the new case, which records `split_from`; a merge to
+the dropped case, whose tombstone records `merged_into`. The general case of a split and the
+kept case of a merge keep their content and get no entry: the event is found from them
+through `split_from` and `merged_into`. The history is rebuilt from the log and is not hashed,
+so a later phase can read it differently without changing an id.
+
+**11. Smaller choices.** An empty patch is accepted and committed like any other: the document
+is the same and the head moves. `commit` runs the operations again and takes the entry and the
+next state from that run, so a record that is stale or not from `apply` cannot enter the log.
+The operations and the stamp copy what they are given, so a committed entry cannot be changed
+through a list the caller still holds. A stamp checks itself when it is made (texts, one of
+decision 8's three statuses, pairs of texts), an entry is stored as `committed`, and a refit is
+recorded as `provisional` or `committed`: a rolled-back attempt belongs to the run's record
+and not to the log (decision 8). So every lineage the functions build loads again from its
+JSON. A restored lineage is loaded with one fixed load stamp, since the origin's stamp is not
+in the log.
+
+**The generated test space as built** (decision 11). Three things differ from its wording, and
+none moves a budget:
+
+- a sequence draws an operation kind first and then takes the first accepted candidate of that
+  kind in a seeded order, where decision 11 says "one operation drawn from the accepted single
+  operations". Listing every accepted single operation at every step would validate every
+  candidate at every step. The kinds are so drawn evenly, and the operations are not;
+- the seeds inside a sequence are drawn from the sequence's own `random.Random`, which is the
+  one of the seed rule. No other source of randomness is used;
+- each sequence is also stated as one patch at the origin, with the ids the walk created
+  written as `new:<i>`. This is how patches of several operations are in the generated data
+  for items 7 and 9, with no new budget row.
+
+`restore_case` has no accepted candidate at an origin, where nothing is retired. It is tested
+after committed removals, inside the sequences and on built examples. The sequences of two to
+five steps do not reach the situation of point 5: of the 180 restorations of a merged case in
+the opt-in sequences, none has a removal as its inverse. It is covered by built examples in
+the suite and by the independent review's own longer walks (749 such restorations, 8 with a
+removal as inverse, none refused).
+
+**Not built in S2a:** the last row of decision 5's table (`equivalent_on_instance`) and which
+of `nominal` a patch changes; both are in S2b.

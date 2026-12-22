@@ -3825,6 +3825,25 @@ the phase ends.
   computed from the graph and are not stored in a node. The amendment also states what the
   first step of the activity assumes, the bound of 16 distinct atoms in a node, and that the
   preconditions of a skill are treated as one case. No threshold changes.
+- Amendment 6 (2026-12-22, with S2a; four points for the owner's review). First: gate item 8's
+  sentence "when T12's refuses alone the reason is its duplicate rule" is read on the
+  candidates whose operation is defined on the document; an operation with no document (a
+  merge without its condition, a removal that names a key it does not empty, a restoration of
+  an id that is not retired) is refused under decision 7's own classes and counted apart (355
+  of the 2,194 refused single operations of the opt-in sample). This narrows the population
+  of the item as written. Second: an operand that is not well formed is refused at its
+  operation, also inside a patch that would remove it again; "Only the final document must be
+  valid" is read on the rules of a document. Third: an origin must pass the final checks
+  against its own interface and its cases must be in the written form, so decision 5's "Every
+  existing artifact is an origin document" holds for the written document of every model the
+  IR loads and not for every stored text (27 of the 1,010 stored documents are refused at
+  open; each opens as its written projection). Fourth: on an origin that already holds an atom
+  twice in a case, the duplicate rule reads the atom an operation adds, and a widening of the
+  doubled atom is refused. The rest says how smaller things are built: which inverse a
+  restoration gets, the fourth list of the id map, the typed reasons, where two digests live,
+  which parameters count as free, the history, the empty patch, the stamps, and three
+  differences of the generated test space from its wording. No gate row, budget or threshold
+  changes.
 
 **Subtasks.**
 
@@ -3834,6 +3853,7 @@ the phase ends.
 | S1-corpus | The base models and the stored models of gate G-C (`tests/t12_corpus.py`, `tests/test_t12_corpus.py`, 34 tests): the seed rule, the twelve generated models frozen by their sha256, the stand-in values, the default and opt-in base lists, and the walker of the stored models (1,010 written documents). Harness only; no file under `pomdp/` | done 2026-12-21, commit `ae29e50`. Three independent reads; the generator was changed twice before the freeze for the review's findings (models too thin; no model could tell the next slice from the current one at an observation node), and the third read has no blocking finding. The twelve sha256 recomputed by the main session and by the reviewer. ADR Amendment 3. The limits of the corpus are listed below. Gates pass, suite 2029 |
 | S1a | The canonical graph (`pomdp/graph.py`, `tests/test_t12_graph.py`, 41 tests): nodes of the eleven kinds, an edge for every dependency with its written atoms, a typed local model on every node, the two written projections, the evaluation by nodes; gate items 1, 2, 3, 5 and 15 on the base models | done 2026-12-21, commit `3178d2f`. Three independent reads; the code was changed three times for them (one blocking defect: an effect of a registry skill on a static predicate was dropped without a word, now refused by name; and test gaps). The last read has no blocking finding, and its last open point was closed with its own mutations re-run by the main session. The equalities recomputed by the main session with its own script: 2,822 (state, action) pairs, 1,010 stored models, BoxPush V1, 0 mismatches. ADR Amendment 4. Results and limits below. Gates pass, suite 2070 |
 | S1b | Activity, labels, coverage and the listed parents (`pomdp/graph.py`, `tests/test_t12_labels.py`, 68 tests; `edge_kinds` in `tests/t12_corpus.py`): the activity of a case in two steps, the labels of a written dependency, the coverage check of a declared `depends_on`, the parents the graph lists for a target of the edge view; gate items 4, 11a and 11b on built examples and the base models | done 2026-12-21, commit `5efaacc`. The implementer stopped once on an undecided reading (decided, ADR Amendment 5). Two independent reads, no blocking finding in either; the code was changed twice for them (a contradiction inside the ADR on the dependencies of an unreached case, and test gaps: eight injected errors passed every test and now fail). The reviewer's own oracle agrees with the module on 3,000 random models, the 1,010 stored models and the base models. The last change was checked by the main session with that oracle and not read again by the reviewer. ADR Amendment 5. Results and limits below. Gates pass, suite 2138 |
+| S2a | The patch frame, the lineage and the nine operations on a decision list (`pomdp/patch.py`, `tests/test_t12_patch.py`, 86 tests; the generated candidates, samples and sequences in `tests/t12_corpus.py`): the written document and its `structure` digest, the origin ids, the entry id, the id map, tombstones and restoration, `apply` and `commit`, the patch log as JSON, the typed refusals; gate items 6 to 10 for the list kinds, and items 3 and 5 on the results of accepted operations | done 2026-12-22, commit `9bfa8d0`. Four independent reads; the code was changed four times for them. The first read found one blocking defect (the inverse returned for the restoration of a merged case was refused when the kept case had been narrowed since; the main session's probe found the same) and that gate items 7, 9 and 10 were tested on single operations at the origin only. The later reads found no blocking defect: one more broken inverse, on a built origin that writes an atom without its `args` key; untyped errors on malformed logs; and one regression of the third change, found by the fourth read. The last change was not re-read by the reviewer before the commit: the main session ran the reviewer's own scripts on it, and the diff goes to the reviewer with S2b. ADR Amendment 6 (the reading of gate item 8, what an origin must be, and the duplicate rule on an origin that already holds one, for the owner's review; smaller choices as built). Gates pass, suite 2225 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -4218,3 +4238,142 @@ implementer's 64 rows (all fail); and nine rows of its own (all fail).
   example only.
 - Item 11b shows that a list can explain every difference. It does not show that each listed
   parent is needed (decision 6 says so, with the measure of the earlier read-only run).
+
+**The patch frame and the list operations, as measured (S2a, commit `9bfa8d0`).**
+`pomdp/patch.py` is new; `pomdp/repair.py` and the stored answers are not touched. What follows
+was run on the committed tree by the main session; the independent review's own measurements
+are named as such.
+
+*What is built.* A lineage holds an origin document as canonical JSON, the log of committed
+entries and what the log gives by replay: the ids of the live cases, the tombstones, the
+`split_from` records and the history of each id. `apply(lineage, operations)` is pure: it
+returns the new document, the entry id, the inverse patch, the id map, the written parents
+added and removed, the change in free parameters and in written size, whether the `structure`
+digest moves, and the status of the cases of the touched nodes; or it raises `PatchRefused`
+with one of a closed set of reasons and the index of the operation. `commit` runs the
+operations again and appends the entry. The nine operations are those of decision 7's table
+for a decision list. Which of `nominal` a patch changes, the operations on a skill and on the
+model, `replace_skill` and the adapter to `shared.versioning.ModelPatch` are S2b.
+
+*Gate items on the generated data* (default run on six base models; opt-in run,
+`MAAOS_T12_FULL=1`, on fourteen; both pass):
+
+| | Default | Opt-in |
+|---|---|---|
+| Candidates of the nine kinds at the origins | 5,596,016 | 6,384,674 |
+| Looked at, in the seeded order | 1,644 | 52,132 |
+| Accepted single operations | 452 | 14,891 |
+| Refused single operations | 168 | 2,194 |
+| Sequences (two to five steps) | 60 | 2,800 |
+| Steps, each with its inverse committed on a branch | 206 | 9,726 |
+| Restorations in the sequences; of them, of a merged case | 6; 3 | 342; 180 |
+| Points of equal content and different heads: inside a walk; across the walks of a base | 23; 52 | 1,335; 8,150 |
+| Sequences stated as one patch | 60 | 2,800 |
+| A refused operation inserted at a position of such a patch | 266 | 12,526 |
+| (state, action) pairs compared on the results, items 3 and 5 | 24,874 | 523,398 |
+| Time of `tests.test_t12_patch` | 36 s | 9 min 30 s |
+
+- Item 6 (identity). At every step of every sequence the ids of the live cases, the created,
+  retired and restored ids, the tombstones, `split_from`, the history and the head equal those
+  of a second model of the lineage that the test module holds (written from decision 5's table
+  on JSON; it calls nothing of `pomdp/patch.py`). Zero differences. The log gives an equal
+  lineage after a round trip through JSON. No two points of equal content, inside a walk or
+  across the walks of a base, have equal heads.
+- Item 7 (patches). At every step: the bytes equal the second model's edit; T10's validation
+  accepts the result; the written parents, the size and `changes_structure` equal a recount on
+  the two documents; no other list changes; the lineage given to `apply` equals its copy; and
+  the returned inverse, committed, gives back the bytes, the graph and the live ids, with a log
+  two entries longer and another head. No returned inverse was refused.
+- Item 8 (refusals). Every reason has a built example that leaves the lineage unchanged. On
+  the sampled candidates T12 refuses whenever T10's validation refuses, and where T12 refuses
+  alone the reason is `duplicate` (1 by default, 43 in the opt-in run). Refused with no
+  document: 64 by default, 355 in the opt-in run (Amendment 6, point 1). Refusals per reason in
+  the opt-in run: `existing_check` 1,091, `last_case_conditional` 705, `drop_keys` 149,
+  `merge_condition` 104, `not_retired` 102, `duplicate` 43. No refusal came from the `accept`
+  step: for a list operation `check_document` refuses first.
+- Item 9 (atomicity). With an operation that no context makes valid inserted at each position
+  of each sequence stated as one patch, the patch is refused at that index and the lineage
+  equals its copy. A sampled refused merge inserted the same way is refused in 261 of 266
+  places by default (12,354 of 12,526 in the opt-in run) and accepted in the others, where the
+  operations before it make it valid; the lineage is unchanged in both outcomes.
+- Item 10 (history). The history of every id equals the second model's at every step; after a
+  committed inverse both entries are in the history of what the step touched; a restored id is
+  live again and its history holds the removal and then the restoration.
+- Items 3 and 5 on the results: on the first 20 accepted results per base model (500 or 100 in
+  the opt-in run) the graph's evaluation equals the reference evaluator on every reachable
+  state and action, and the compiled tables equal the graph on the first 3 (50 or 10).
+
+*Stored documents.* Of the 1,010 stored documents 983 open as an origin and accept the empty
+patch; 27 are refused at open as `existing_check` (24 for the text of the rewards, 2 canonical
+artifacts, 1 with a parameter value), and each opens as the written projection of its loaded
+model. The 27 are 3 replies of a diagnostic run of T9, 22 files of the early spikes and the
+two committed true models; none is a result of T10 or T11. All 14,657 cases of the stored and base
+documents are in the written form, and none holds an atom twice. The thirteen injected
+documents of the known repairs open (item 14 is S2b).
+
+*Malformed input.* The test spoils a valid log of three entries and two refits at each of its
+paths with six wrong values: 2,088 logs, of which 1,910 are refused `log_mismatch`, 27
+`unknown_operation`, 20 `unknown_format`, and 131 are read as a lineage (a stamp's text
+replaced by another text, or a spoil that changes nothing). No other exception. The
+reviewer's own fuzz, run by the main session on the committed module: 0 of 8,530 logs, and 0
+of 2,162 logs with its extra values, raise anything else (264 and 64 did in earlier versions).
+
+*What the reviews found and what changed.* First read: the inverse of a restoration was a
+merge whose atom condition was not checked (blocking); a case holding an atom twice at the
+origin made a returned inverse fail; the operations kept the caller's lists, so a committed
+entry could be rewritten from outside; a lineage opened on documents no patch could then be
+applied to; malformed logs raised untyped errors; and the sequences were walked by one test
+that replayed the module against itself. Second read: an atom written without `args` broke the
+inverses on a built origin; untyped errors still left the loader on 264 of the review's 9,034
+spoiled logs; the `structure` digest wrote a parameter list a document did not have; and
+counts stood where gate item 6 asks for an assertion. Third read: a stamp that the functions
+accepted could give a log that the loader refused; an operand that JSON cannot write raised at
+the entry id; and a catch-all in the loader hid from the fuzz test any typed check lost later.
+The catch-all was removed. Fourth read: without it, a text with a lone surrogate raised an
+untyped error in the loader, a regression of the third change. All are fixed and tested, and
+Amendment 6 records the decisions. The last change was not re-read by the reviewer before the
+commit: the main session read it, ran the reviewer's probes and fuzz on it, and gives the diff
+to the reviewer with the review of S2b.
+
+*Injected errors.* On the committed module the main session injected fourteen errors of its
+own, in memory (the restoration's inverse without its condition, the duplicate rule off, the
+inverse not reversed, a forged record committed, the written form not checked, the history not
+recorded, a restored id that keeps its tombstone, and seven more): each fails at least one
+test. The reviewer's tables, counted by the main session from the reviewer's files: 96
+injected errors on the first version (46 fail, 50 survive), 175 on the second (154 fail, 21
+survive), 219 on the third (198 fail, 20 survive, one did not load), and on the fourth those
+20 survivors and 41 new rows (40 fail, 17 survive, 4 name code that is gone). The reviewer
+judges 16 of the 17 equivalent; the last one, a loader that accepts a rolled-back refit, got
+its test in the last change. The reviewer's tables were not run again on the final files.
+
+*Limits.*
+
+- The generated candidates are single operations, and the sequences have two to five steps.
+  Patches of several operations are in the generated data only as a sequence stated as one
+  patch. The situation of the blocking defect (a restoration of a merged case after a change
+  of the kept case) is not reached by the generated sequences: none of the 180 restorations of
+  a merged case in the opt-in sequences has a removal as its inverse. It is covered by three
+  built examples and by the review's own longer walks (749 such restorations, 8 with a removal
+  as inverse, none refused).
+- `restore_case` has no accepted candidate at an origin; it is tested after committed
+  removals (38 by default, 64 in the opt-in run), in the sequences and on built examples.
+- `widen_case` and `set_distribution` have no refused candidate by the candidate rule: every
+  candidate of theirs names an atom the case holds or a declared distribution. Their refusals
+  are built examples.
+- The coverage step of the validation is tested on five built documents: no base and no
+  stored model declares `depends_on`.
+- `interface_change` and `bad_dependency_form` cannot be reached by a list operation; they are
+  tested through a lineage altered in the test, and by real operations in S2b.
+- The written-form rule and the report of duplicates at the origin read the decision lists.
+  The precondition and effect lists get the same rule with the operations that address them
+  (S2b).
+- A document with a present, empty case list on a skill with fewer than two outcomes is
+  accepted by T10 and is reached only by a patch of two operations (the review's finding);
+  no stored or base document has one.
+- An empty patch is accepted and moves the head.
+- Three inputs that only Python code can give still raise an untyped error: a position with
+  thousands of digits, a first argument of `apply` that is not a lineage, and a lineage opened
+  with another load stamp reads back equal only with that stamp.
+- The last row of decision 5's table (`equivalent_on_instance`) is not built yet (S2b).
+- The default tests of T12 take about 46 seconds of the 150 allowed (corpus 4.0, graph 5.0,
+  labels 1.0, patch 35.7).
