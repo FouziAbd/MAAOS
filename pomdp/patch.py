@@ -1,6 +1,7 @@
 """The patch frame of ADR T12 (decisions 1, 2, 5, 7 and 8): the written document and its
 `structure` digest, the lineage of case identities with its log, `apply` with validation, typed
-refusals and atomicity, and the nine operations on a decision list.
+refusals and atomicity, and the nine operations on a decision list (S2a); the operations on a
+skill and on the model, T10's `replace_skill`, the `nominal` digest and `changes_nominal` (S2b).
 
 Everything here is a pure function on values: a document is copied on the way in and on the way
 out, so a refused or uncommitted patch leaves no trace. A patch is a tuple of operations; it is
@@ -42,10 +43,14 @@ from shared.skill_ir import (
     WILDCARD,
     Atom,
     Bernoulli,
+    BetaPrior,
     Deterministic,
     Distribution,
     DomainIR,
+    Effect,
+    HiddenPrior,
     LiftedLiteral,
+    ParameterDecl,
     ParameterEquals,
     Predicate,
     PredicateName,
@@ -65,6 +70,7 @@ from pomdp.generation import (
     interface_problems,
 )
 from pomdp.graph import (
+    RESERVED_SCOPES,
     GraphError,
     build_graph,
     case_status,
@@ -112,10 +118,18 @@ STALE_HEAD = "stale_head"                      # `commit` of a patch stated at a
 LOG_MISMATCH = "log_mismatch"                  # a stored log that its replay does not give
 UNKNOWN_FORMAT = "unknown_format"
 NOT_CANONICAL = "not_canonical"                # an origin not in the written form
+# S2b: the operations on a skill and on the model
+WILDCARD_PLACE = "wildcard"                    # a wildcard where the IR forbids it
+HIDDEN_PRECONDITION = "hidden_precondition"    # a hidden predicate in a precondition
+STATIC_EFFECT = "static_effect"                # an effect on a static predicate
+ADDED_AND_DELETED = "added_and_deleted"        # a literal both added and deleted in one group
+OUTCOME_IN_USE = "outcome_in_use"              # the nominal label, or a label a case names
+PARAMETER_IN_USE = "parameter_in_use"          # a parameter a probability names
 REASONS = (MISSING_ADDRESS, BAD_ATOM, UNKNOWN_NAME, DUPLICATE, UNDECLARED_DEPENDENCY,
            LAST_CASE_CONDITIONAL, MERGE_CONDITION, NOT_RETIRED, DROP_KEYS, UNKNOWN_OPERATION,
            INTERFACE_CHANGE, BAD_DEPENDENCY_FORM, EXISTING_CHECK, STALE_HEAD, LOG_MISMATCH,
-           UNKNOWN_FORMAT, NOT_CANONICAL)
+           UNKNOWN_FORMAT, NOT_CANONICAL, WILDCARD_PLACE, HIDDEN_PRECONDITION, STATIC_EFFECT,
+           ADDED_AND_DELETED, OUTCOME_IN_USE, PARAMETER_IN_USE)
 
 
 class PatchRefused(ValueError):
@@ -168,6 +182,64 @@ def structure_digest(document: Mapping[str, Any]) -> str:
                                 if isinstance(q, dict) else q for q in domain["parameters"]]
     return _sha(canonical_key({"domain": domain,
                                "hidden_prior": document["problem"].get("hidden_prior")}))
+
+
+def _sorted(items: Sequence[Any]) -> List[Any]:
+    return sorted(items, key=canonical_key)
+
+
+def nominal_digest(domain: DomainIR, problem: ProblemIR) -> str:
+    """The `nominal` digest (decision 2): the sha256 of the canonical JSON of the declarations
+    (types, constants, predicates with their observable and fluent flags, channels and symbols,
+    the skills' names, parameters and parameter types, the problem's objects); per skill its
+    preconditions and negative preconditions, its nominal outcome label and that outcome's
+    effects on observable predicates, each list sorted; the problem's observable `init` and its
+    goal, each sorted. Nothing else: no case, distribution, parameter, prior, hidden effect,
+    other outcome, stamp or reward."""
+    observable = {str(p.name): p.observable for p in domain.predicates}
+    skills = []
+    for s in domain.skills:
+        effects = s.effects
+        for o in s.outcomes:
+            if o.label == s.outcome_label:
+                effects = o.effects
+        skills.append({
+            "name": str(s.name), "parameters": list(s.parameters),
+            "parameter_types": list(s.parameter_types),
+            "preconditions": _sorted([p.canonical() for p in s.preconditions]),
+            "negative_preconditions": _sorted([p.canonical()
+                                               for p in s.negative_preconditions]),
+            "nominal": s.outcome_label,
+            "effects": _sorted([e.canonical() for e in effects
+                                if observable[str(e.predicate.name)]])})
+    data = {
+        "declarations": {
+            "types": list(domain.types),
+            "constants": [c.canonical() for c in domain.constants],
+            "predicates": [{"name": str(p.name), "param_types": list(p.param_types),
+                            "fluent": p.fluent, "observable": p.observable}
+                           for p in domain.predicates],
+            "channels": [ch.canonical() for ch in domain.observation_channels],
+            "objects": [o.canonical() for o in problem.objects]},
+        "skills": skills,
+        "init": _sorted([lit.canonical() for lit in problem.init
+                         if observable.get(str(lit.name), True)]),
+        "goal": _sorted([lit.canonical() for lit in problem.goal])}
+    return _sha(canonical_key(data))
+
+
+_NOMINAL_SEEN: Dict[str, str] = {}
+
+
+def _nominal_of_text(text: str) -> str:
+    """The `nominal` digest of a lineage's document (its canonical JSON text); every such
+    document passed `accept`, and the stamp does not enter the digest. Remembered by text (a
+    value of a pure function; at most 512 texts are kept)."""
+    if text not in _NOMINAL_SEEN:
+        if len(_NOMINAL_SEEN) >= 512:
+            _NOMINAL_SEEN.clear()
+        _NOMINAL_SEEN[text] = nominal_digest(*accept(_loads(text), LOAD_STAMP))
+    return _NOMINAL_SEEN[text]
 
 
 def case_digest(case: Mapping[str, Any]) -> str:
@@ -229,6 +301,33 @@ def distribution_from_json(data: Any) -> Distribution:
                                       else _ir(lambda: Fraction(p["value"])))
         return _ir(lambda: Bernoulli(prob, b["then"], b["else"]))  # type: ignore[no-any-return]
     raise ValueError(f"bad distribution {data!r}")
+
+
+def _effect_from_json(data: Any) -> Effect:
+    """An effect from its JSON; anything else raises `ValueError` (only)."""
+    if not isinstance(data, dict) or set(data) != {"predicate", "positive"} \
+            or not isinstance(data["positive"], bool):
+        raise ValueError(f"bad effect {data!r}")
+    predicate = _ir(lambda: _predicate_from_json(data["predicate"]))
+    return Effect(predicate, data["positive"])
+
+
+def _prior_from_json(data: Any) -> BetaPrior:
+    """A Beta prior from `{"beta": [a, b]}` with two texts; anything else raises `ValueError`."""
+    if not isinstance(data, dict) or set(data) != {"beta"} or not isinstance(data["beta"], list) \
+            or len(data["beta"]) != 2 or not all(isinstance(x, str) for x in data["beta"]):
+        raise ValueError(f"bad prior {data!r}")
+    a, b = data["beta"]
+    return _ir(lambda: BetaPrior(Fraction(a), Fraction(b)))  # type: ignore[no-any-return]
+
+
+def _hidden_from_json(data: Any) -> HiddenPrior:
+    """A hidden prior entry from its JSON; anything else raises `ValueError` (only)."""
+    if not isinstance(data, dict) or set(data) != {"literal", "p"}:
+        raise ValueError(f"bad hidden prior {data!r}")
+    literal = _ir(lambda: _predicate_from_json(data["literal"]))
+    p = _probability_form(data["p"])
+    return _ir(lambda: HiddenPrior(literal, p))  # type: ignore[no-any-return]
 
 
 # ── 3. the nine operations on a decision list (decision 7) ───────────────────────────────────
@@ -324,10 +423,282 @@ class MoveCase:
     NAME: ClassVar[str] = "move_case"
 
 
+#: The nine operations on a decision list (S2a).
+LIST_OPERATIONS: Tuple[Type[Any], ...] = (SplitCase, MergeCases, NarrowCase, WidenCase,
+                                          SetDistribution, AddCase, RemoveCase, RestoreCase,
+                                          MoveCase)
+
+
+# ── 3b. the operations on a skill and on the model (decision 7; S2b) ────────────────────────
+# A precondition, an effect, an outcome, a parameter and a declared pattern have no lineage id:
+# each is addressed by its content (decision 5, "Named and atomic elements"), and its history
+# is kept under that address (`element_address`).
+@dataclass(frozen=True)
+class AddPrecondition:
+    """Add `literal` to the preconditions (`positive`) or the negative preconditions, at `at`
+    (the end when None); into an absent `negative_preconditions` it creates the key."""
+    skill: str
+    positive: bool
+    literal: Predicate
+    at: Optional[int] = None
+    NAME: ClassVar[str] = "add_precondition"
+
+
+@dataclass(frozen=True)
+class RemovePrecondition:
+    """Remove `literal` from the preconditions (`positive`) or the negative preconditions;
+    `drop_keys` may name `negative_preconditions` when the removal empties it."""
+    skill: str
+    positive: bool
+    literal: Predicate
+    drop_keys: Tuple[str, ...] = ()
+    NAME: ClassVar[str] = "remove_precondition"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "drop_keys", _tuple(self.drop_keys))
+
+
+@dataclass(frozen=True)
+class AddOutcome:
+    """Declare the outcome `label` with `effects`, at `at` of the outcomes (the end when None);
+    into an absent `outcomes` it creates the key."""
+    skill: str
+    label: str
+    effects: Tuple[Effect, ...]
+    at: Optional[int] = None
+    NAME: ClassVar[str] = "add_outcome"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "effects", _tuple(self.effects))
+
+
+@dataclass(frozen=True)
+class RemoveOutcome:
+    """Remove the outcome `label`; valid only when no case names it and it is not the nominal
+    one. `drop_keys` may name `outcomes` when the removal empties it."""
+    skill: str
+    label: str
+    drop_keys: Tuple[str, ...] = ()
+    NAME: ClassVar[str] = "remove_outcome"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "drop_keys", _tuple(self.drop_keys))
+
+
+@dataclass(frozen=True)
+class AddEffect:
+    """Add an effect to the outcome `outcome`, or, on a skill without outcomes, to the plain
+    effect list, addressed by the nominal label; into an absent `effects` it creates the key."""
+    skill: str
+    outcome: str
+    positive: bool
+    literal: Predicate
+    at: Optional[int] = None
+    NAME: ClassVar[str] = "add_effect"
+
+
+@dataclass(frozen=True)
+class RemoveEffect:
+    """Remove an effect, addressed as `AddEffect` addresses it; `drop_keys` may name `effects`
+    when the removal empties the plain effect list."""
+    skill: str
+    outcome: str
+    positive: bool
+    literal: Predicate
+    drop_keys: Tuple[str, ...] = ()
+    NAME: ClassVar[str] = "remove_effect"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "drop_keys", _tuple(self.drop_keys))
+
+
+@dataclass(frozen=True)
+class SetNominalOutcome:
+    """Move the nominal label (`outcome_label`) to a declared outcome."""
+    skill: str
+    label: str
+    NAME: ClassVar[str] = "set_nominal_outcome"
+
+
+@dataclass(frozen=True)
+class AddParameter:
+    """Declare the parameter `name` with its prior, at `at` of the parameters (the end when
+    None); into an absent `parameters` it creates the key. `note` is written when not empty
+    (as `ParameterDecl.canonical` writes it), so a removal's inverse gives the bytes back."""
+    name: str
+    prior: BetaPrior
+    at: Optional[int] = None
+    note: str = ""
+    NAME: ClassVar[str] = "add_parameter"
+
+
+@dataclass(frozen=True)
+class RemoveParameter:
+    """Remove the parameter `name`; valid only when no probability names it. `drop_keys` may
+    name `parameters` when the removal empties it."""
+    name: str
+    drop_keys: Tuple[str, ...] = ()
+    NAME: ClassVar[str] = "remove_parameter"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "drop_keys", _tuple(self.drop_keys))
+
+
+@dataclass(frozen=True)
+class SetHiddenPrior:
+    """Replace the problem's hidden prior with `hidden_prior` (T10's operation); None removes
+    the key, so the inverse of a setting on a document without the key gives it back."""
+    hidden_prior: Optional[Tuple[HiddenPrior, ...]]
+    NAME: ClassVar[str] = "set_hidden_prior"
+
+    def __post_init__(self) -> None:
+        if self.hidden_prior is not None:
+            object.__setattr__(self, "hidden_prior", _tuple(self.hidden_prior))
+
+
+@dataclass(frozen=True)
+class DeclareDependency:
+    """Add `pattern` to the skill's `depends_on`, at `at` (the end when None); into an absent
+    field it creates it (decision 6)."""
+    skill: str
+    pattern: Predicate
+    at: Optional[int] = None
+    NAME: ClassVar[str] = "declare_dependency"
+
+
+@dataclass(frozen=True)
+class UndeclareDependency:
+    """Remove `pattern` from `depends_on`; the last one leaves "declared, none" (`[]`) unless
+    `drop_keys` names `depends_on`."""
+    skill: str
+    pattern: Predicate
+    drop_keys: Tuple[str, ...] = ()
+    NAME: ClassVar[str] = "undeclare_dependency"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "drop_keys", _tuple(self.drop_keys))
+
+
+#: A replaced skill's written fields, in the order a replaced skill writes them (T10's
+#: `pomdp.repair.WRITTEN_FIELDS`, restated: this module does not import `pomdp.repair`).
+WRITTEN_FIELDS = ("preconditions", "negative_preconditions", "effects", "outcomes",
+                  "outcome_label", "outcome_cases", "observation_cases")
+#: The skill fields the interface fixes (T10's `FIXED_SKILL_FIELDS`, restated).
+FIXED_SKILL_FIELDS = ("name", "parameters", "parameter_types")
+
+
+@dataclass(frozen=True)
+class ReplaceSkill:
+    """T10's `replace_skill`: the written fields of `body` replace the skill's (keys that stay
+    keep their order, omitted written fields go, new ones are appended in `WRITTEN_FIELDS`
+    order). `body` is held as its canonical JSON text (a mapping given is written so).
+
+    Identities (ADR T12 S2b, Addendum 3): every live case of the skill's decision-list nodes is
+    retired with a tombstone, and the cases of the new body get the ids `<entry id>.<i>.<k>`
+    (`k` over the skill's nodes in node order, each list in written order), or, with `ids`
+    (per node, the ids its cases take, in order), their old ids back as restorations."""
+    skill: str
+    body: str
+    ids: Optional[Tuple[Tuple[str, Tuple[str, ...]], ...]] = None
+    NAME: ClassVar[str] = "replace_skill"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.body, Mapping) and _json_shaped(dict(self.body)):
+            object.__setattr__(self, "body", canonical_key(dict(self.body)))
+        elif isinstance(self.body, str) and _text(self.body):
+            parsed = _parsed(self.body)          # C5: a text is written as the canonical text
+            if isinstance(parsed, dict) and _json_shaped(parsed):   # of its JSON object; any
+                object.__setattr__(self, "body", canonical_key(parsed))  # other text is left
+        if self.ids is not None:
+            try:
+                pairs = self.ids.items() if isinstance(self.ids, Mapping) else self.ids
+                normal = tuple(sorted(((n, tuple(c) if isinstance(c, (list, tuple)) else c)
+                                       for n, c in pairs),  # type: ignore
+                                      key=lambda p: p[0]))
+            except (TypeError, ValueError):
+                return                         # `_operand_types` names it
+            object.__setattr__(self, "ids", normal)
+
+    def body_json(self) -> Dict[str, Any]:
+        return _loads(self.body)  # type: ignore[no-any-return]
+
+
+#: T10's four operations as stored (`pomdp.repair.OPERATIONS`, restated: no import of
+#: `pomdp.repair`): their names and fields.
+T10_FORMS: Dict[str, Tuple[str, ...]] = {
+    "replace_skill": ("skill", "body"), "add_parameter": ("name", "prior"),
+    "remove_parameter": ("name",), "set_hidden_prior": ("hidden_prior",)}
+
+
+def operations_from_t10(patch: Any) -> Tuple[Operation, ...]:
+    """A stored T10 patch (a list of T10's four operations in their stored JSON: an
+    `add_parameter` without `at` and `note`, a `remove_parameter` without `drop_keys`, a
+    `set_hidden_prior` whose value is a list) as T12 operations in the normal order, which
+    keeps the rules J of every intermediate document: first, in their stored order, every
+    `add_parameter` and every parameter operation whose name another parameter operation of
+    the patch also names; then the `replace_skill` operations; then the `set_hidden_prior`
+    operations; then the other `remove_parameter` operations (each group in its stored order).
+    Anything that is not a list of the four forms raises `ValueError` (only).
+
+    The bytes: a prior and a hidden prior entry are read by their parse, so where T10's
+    document writes one outside the written form, T12's document is the written form of T10's
+    (`written_document(*accept(...))`); a `replace_skill` body outside the written form is
+    refused `not_canonical`.
+
+    A known limit: T12 checks every operation and T10 only the final document, so a patch
+    whose earlier operation is superseded (a skill replaced twice, the hidden prior set twice)
+    is refused when the superseded operation breaks a rule, and a parameter in use that is
+    removed and added again is refused `parameter_in_use`."""
+    if not isinstance(patch, (list, tuple)):
+        raise ValueError(f"not a patch: {patch!r}")
+    read: List[Tuple[str, Operation]] = []
+    for n, j in enumerate(patch):
+        kind = j.get("op") if isinstance(j, Mapping) else None
+        if not isinstance(kind, str) or kind not in T10_FORMS \
+                or set(j) != {"op", *T10_FORMS[kind]}:
+            raise ValueError(f"operation {n}: not one of T10's four forms: {j!r}")
+        op: Operation
+        if kind in ("add_parameter", "remove_parameter") and not _text(j["name"]):
+            raise ValueError(f"operation {n}: a parameter name is a text")
+        if kind == "add_parameter":
+            op = AddParameter(j["name"], _prior_from_json(j["prior"]))
+        elif kind == "remove_parameter":
+            op = RemoveParameter(j["name"])
+        elif kind == "set_hidden_prior" and not isinstance(j["hidden_prior"], list):
+            raise ValueError(f"operation {n}: T10's hidden prior is a list")
+        else:
+            op = operation_from_json(j)
+        read.append((kind, op))
+    names = [op.name for _, op in read if isinstance(op, (AddParameter, RemoveParameter))]
+    first = [op for kind, op in read if kind == "add_parameter"
+             or (kind == "remove_parameter" and names.count(op.name) > 1)]  # type: ignore
+    rest = [op for _, op in read if not any(op is x for x in first)]
+    order = ("replace_skill", "set_hidden_prior", "remove_parameter")
+    return tuple(first + sorted(rest, key=lambda op: order.index(op.NAME)))  # type: ignore
+
+
+def _tuple(value: Any) -> Any:
+    """A list-like field as a tuple (a text, a mapping or a non-iterable is left as it is, for
+    `_operand_types` to refuse)."""
+    if isinstance(value, (list, tuple)):
+        return tuple(value)
+    return value
+
+
+#: The operations on a skill and on the model (S2b), in the order of decision 7's tables.
+SKILL_OPERATIONS: Tuple[Type[Any], ...] = (AddPrecondition, RemovePrecondition, AddOutcome,
+                                           RemoveOutcome, AddEffect, RemoveEffect,
+                                           SetNominalOutcome)
+MODEL_OPERATIONS: Tuple[Type[Any], ...] = (AddParameter, RemoveParameter, SetHiddenPrior,
+                                           DeclareDependency, UndeclareDependency)
+
 Operation = Union[SplitCase, MergeCases, NarrowCase, WidenCase, SetDistribution, AddCase,
-                  RemoveCase, RestoreCase, MoveCase]
-OPERATIONS: Tuple[Type[Any], ...] = (SplitCase, MergeCases, NarrowCase, WidenCase,
-                                     SetDistribution, AddCase, RemoveCase, RestoreCase, MoveCase)
+                  RemoveCase, RestoreCase, MoveCase, AddPrecondition, RemovePrecondition,
+                  AddOutcome, RemoveOutcome, AddEffect, RemoveEffect, SetNominalOutcome,
+                  AddParameter, RemoveParameter, SetHiddenPrior, DeclareDependency,
+                  UndeclareDependency, ReplaceSkill]
+OPERATIONS: Tuple[Type[Any], ...] = (LIST_OPERATIONS + SKILL_OPERATIONS + MODEL_OPERATIONS
+                                     + (ReplaceSkill,))
 _BY_NAME: Dict[str, Type[Any]] = {cls.NAME: cls for cls in OPERATIONS}
 
 
@@ -344,6 +715,17 @@ def operation_to_json(op: Operation) -> Dict[str, Any]:
             out[f.name] = value.canonical()
         elif f.name == "drop_keys":
             out[f.name] = list(value)
+        elif f.name in ("literal", "pattern", "prior"):
+            out[f.name] = value.canonical()
+        elif f.name == "effects":
+            out[f.name] = [e.canonical() for e in value]
+        elif f.name == "hidden_prior":
+            out[f.name] = None if value is None else [h.canonical() for h in value]
+        elif f.name == "body":
+            out[f.name] = _loads(value)
+        elif f.name == "ids":
+            if value is not None:                # written only when set: a T10 answer reads
+                out[f.name] = {n: list(c) for n, c in value}         # as it is
         else:
             out[f.name] = value
     return out
@@ -351,7 +733,7 @@ def operation_to_json(op: Operation) -> Dict[str, Any]:
 
 def operation_from_json(data: Mapping[str, Any]) -> Operation:
     """An operation from its JSON, every field present (as `operation_to_json` writes it), each
-    of its type. An `op` that is a text and not one of the nine names is refused
+    of its type. An `op` that is a text and not the name of an operation is refused
     `unknown_operation`; anything else malformed (not an object, no `op` or an `op` that is not
     a text, a missing or unknown field, a field of the wrong type, a malformed atom or
     distribution) raises `ValueError` (only): an operation written wrongly is not an unknown
@@ -364,10 +746,55 @@ def operation_from_json(data: Mapping[str, Any]) -> Operation:
         raise PatchRefused(UNKNOWN_OPERATION, None, f"unknown operation {name!r}")
     kwargs: Dict[str, Any] = {}
     fields = {f.name for f in dataclasses.fields(cls)}
+    if cls is ReplaceSkill and "ids" not in data:
+        fields.discard("ids")                    # absent: no ids (T10's answers)
     if set(data) - {"op"} != fields:
         raise ValueError(f"{name}: fields {sorted(set(data) - {'op'})}, not {sorted(fields)}")
     for f in dataclasses.fields(cls):
+        if f.name not in fields:
+            continue
         value = data[f.name]
+        if cls in LIST_OPERATIONS:
+            pass
+        elif f.name in ("skill", "label", "outcome", "name", "note"):
+            if not isinstance(value, str):
+                raise ValueError(f"{name}: {f.name} is not a text")
+            kwargs[f.name] = value
+            continue
+        elif f.name == "positive":
+            if not isinstance(value, bool):
+                raise ValueError(f"{name}: positive is not a boolean")
+            kwargs[f.name] = value
+            continue
+        elif f.name in ("literal", "pattern"):
+            kwargs[f.name] = _ir(lambda: _predicate_from_json(value))
+            continue
+        elif f.name == "effects":
+            if not isinstance(value, list):
+                raise ValueError(f"{name}: effects is not a list")
+            kwargs[f.name] = tuple(_effect_from_json(e) for e in value)
+            continue
+        elif f.name == "prior":
+            kwargs[f.name] = _prior_from_json(value)
+            continue
+        elif f.name == "hidden_prior":
+            if value is not None and not isinstance(value, list):
+                raise ValueError(f"{name}: hidden_prior is not a list or null")
+            kwargs[f.name] = None if value is None else tuple(_hidden_from_json(h)
+                                                              for h in value)
+            continue
+        elif f.name == "body":
+            if not isinstance(value, dict) or not _json_shaped(value):
+                raise ValueError(f"{name}: body is not a JSON object")
+            kwargs[f.name] = canonical_key(value)
+            continue
+        elif f.name == "ids":
+            if not isinstance(value, dict) or not all(
+                    isinstance(c, list) and all(isinstance(x, str) for x in c)
+                    for c in value.values()):
+                raise ValueError(f"{name}: ids is not an object of id lists")
+            kwargs[f.name] = tuple((n, tuple(c)) for n, c in value.items())
+            continue
         if f.name in ("node", "case", "keep", "drop", "id"):
             if not isinstance(value, str):
                 raise ValueError(f"{name}: {f.name} is not a text")
@@ -403,9 +830,9 @@ class PatchStamp:
         """Checked at construction, so that every stamp the API takes the log can write and
         read again: three texts, one of the three statuses, validation pairs of texts (no
         coercion of another type)."""
-        if not all(isinstance(x, str) for x in (self.version, self.source, self.evidence)):
+        if not all(_text(x) for x in (self.version, self.source, self.evidence)):
             raise ValueError(f"a stamp's version, source and evidence are texts: {self!r}")
-        if not isinstance(self.status, str) or self.status not in STATUSES:
+        if not _text(self.status) or self.status not in STATUSES:
             raise ValueError(f"a stamp's status is one of {list(STATUSES)}, not "
                              f"{self.status!r}")
         if isinstance(self.validation, (str, bytes)) or not isinstance(
@@ -413,7 +840,7 @@ class PatchStamp:
             raise ValueError(f"a stamp's validation is a sequence of pairs: {self.validation!r}")
         pairs = tuple(tuple(v) if isinstance(v, (tuple, list)) else v
                       for v in self.validation)
-        if not all(isinstance(v, tuple) and len(v) == 2 and all(isinstance(x, str) for x in v)
+        if not all(isinstance(v, tuple) and len(v) == 2 and all(_text(x) for x in v)
                    for v in pairs):
             raise ValueError(f"a stamp's validation is pairs of texts: {self.validation!r}")
         object.__setattr__(self, "validation", pairs)
@@ -624,6 +1051,12 @@ class _Work:
         self.nodes: Dict[str, int] = {}          # touched node -> last operation index
         self.inverse: List[Operation] = []
         self.declarations = self._declarations()
+        # S2b
+        self.made: Dict[int, List[str]] = {}      # the ids a `replace_skill` created
+        self.skills: Dict[int, int] = {}          # touched skill index -> last operation
+        self.flags: Dict[str, Tuple[bool, bool]] = {
+            p["name"]: (p.get("fluent", True), p.get("observable", True))
+            for p in self.doc["domain"]["predicates"]}
 
     def _declarations(self) -> Dict[str, Any]:
         d = self.doc["domain"]
@@ -744,6 +1177,9 @@ def _no_duplicate(i: int, atoms: Sequence[Atom]) -> None:
 
 
 def _step(w: _Work, i: int, op: Operation) -> None:  # noqa: C901 - one branch per operation
+    if not isinstance(op, LIST_OPERATIONS):
+        _element_step(w, i, op)                  # S2b: a skill, the model, `replace_skill`
+        return
     skill, channel = w.place(i, op.node)
     node = op.node
     cases = _get_list(skill, channel)
@@ -851,8 +1287,10 @@ def _step(w: _Work, i: int, op: Operation) -> None:  # noqa: C901 - one branch p
         else:
             raise PatchRefused(MISSING_ADDRESS, i, f"{case} followed {stone.followed_by}, "
                                                    f"which is not live")
+        content = _loads(stone.content)          # J2, J3: its labels, symbols and parameter
+        w.check_distribution(i, skill, channel, distribution_from_json(content["distribution"]))
         target, created = _create_list(skill, channel, w.channels)
-        target.insert(at, _loads(stone.content))
+        target.insert(at, content)
         ids.insert(at, case)
         del w.retired[case]
         w.restored.append(case)
@@ -904,6 +1342,558 @@ def _drop_keys(w: _Work, i: int, skill: Dict[str, Any], channel: Optional[str],
         del skill["observation_cases"]
 
 
+# ── S2b: the steps of the operations on a skill and on the model ─────────────────────────────
+HIDDEN_PRIOR_ADDRESS = "problem/hidden_prior"
+
+
+def _literal_text(literal: Mapping[str, Any]) -> str:
+    return f"{literal['name']}({','.join(literal.get('args', []))})"
+
+
+def element_address(kind: str, skill: str = "", label: str = "", positive: bool = True,
+                    literal: Optional[Mapping[str, Any]] = None, name: str = "") -> str:
+    """The address of a named element, under which its history is kept (decision 5): its
+    content inside its skill. `kind` is `precondition`, `effect` (in the outcome `label`; the
+    plain effects of a skill without outcomes under its nominal label), `outcome`, `nominal`,
+    `pattern`, `parameter` or `hidden_prior`. A literal is written `name(arg,...)`, with `+` or
+    `-` before it for a precondition and an effect."""
+    sign = "+" if positive else "-"
+    if kind == "precondition":
+        assert literal is not None
+        return f"{skill}/precondition/{sign}{_literal_text(literal)}"
+    if kind == "effect":
+        assert literal is not None
+        return f"{skill}/effect/{label}/{sign}{_literal_text(literal)}"
+    if kind == "outcome":
+        return f"{skill}/outcomes/{label}"
+    if kind == "nominal":
+        return f"{skill}/outcome_label"
+    if kind == "pattern":
+        assert literal is not None
+        return f"{skill}/depends_on/{_literal_text(literal)}"
+    if kind == "parameter":
+        return f"domain/parameter/{name}"
+    if kind == "hidden_prior":
+        return HIDDEN_PRIOR_ADDRESS
+    raise ValueError(f"unknown element kind {kind!r}")
+
+
+def _skill_addresses(skill: Mapping[str, Any]) -> List[str]:
+    """Every element address of a skill (a `replace_skill` adds its entry to each, before and
+    after): its preconditions of both signs, its effects per group, its outcomes, its nominal
+    label and its declared patterns."""
+    name = skill["name"]
+    out = [element_address("precondition", name, positive=True, literal=p)
+           for p in skill.get("preconditions") or []]
+    out += [element_address("precondition", name, positive=False, literal=p)
+            for p in skill.get("negative_preconditions") or []]
+    for o in skill.get("outcomes") or []:
+        out.append(element_address("outcome", name, o["label"]))
+        out += [element_address("effect", name, o["label"], e["positive"], e["predicate"])
+                for e in o.get("effects") or []]
+    out += [element_address("effect", name, skill.get("outcome_label", ""), e["positive"],
+                            e["predicate"]) for e in skill.get("effects") or []]
+    out.append(element_address("nominal", name))
+    out += [element_address("pattern", name, literal=p) for p in skill.get("depends_on") or []]
+    return out
+
+
+def _skill_at(w: _Work, i: int, name: str) -> Tuple[int, Dict[str, Any]]:
+    for k, s in enumerate(w.doc["domain"]["skills"]):
+        if s["name"] == name:
+            return k, s
+    raise PatchRefused(MISSING_ADDRESS, i, f"unknown skill {name!r}")
+
+
+def _check_literal(w: _Work, i: int, skill: Mapping[str, Any], literal: Predicate) -> None:
+    """A lifted literal of the skill: a declared predicate (`unknown_name`), its arity and the
+    type of each argument, a parameter of the skill or a declared constant (`bad_atom`). The
+    wildcard is left to the caller."""
+    w.check_atom(i, skill, LiftedLiteral(literal, True))
+
+
+def _check_effect(w: _Work, i: int, skill: Mapping[str, Any], positive: bool,
+                  literal: Predicate) -> None:
+    _check_literal(w, i, skill, literal)
+    if positive and WILDCARD in literal.args:
+        raise PatchRefused(WILDCARD_PLACE, i, f"a wildcard in the positive effect {literal}")
+    if not w.flags[str(literal.name)][0]:
+        raise PatchRefused(STATIC_EFFECT, i, f"an effect on the static predicate "
+                                             f"{literal.name}")
+
+
+def _check_precondition(w: _Work, i: int, skill: Mapping[str, Any], positive: bool,
+                        literal: Predicate) -> None:
+    """J1 for a precondition: a literal of the skill, no wildcard in a positive one, no hidden
+    predicate."""
+    _check_literal(w, i, skill, literal)
+    if positive and WILDCARD in literal.args:
+        raise PatchRefused(WILDCARD_PLACE, i, f"a wildcard in the precondition {literal}")
+    if not w.flags[str(literal.name)][1]:
+        raise PatchRefused(HIDDEN_PRECONDITION, i, f"the hidden predicate {literal.name} in a "
+                                                   f"precondition")
+
+
+def _declared_labels(skill: Mapping[str, Any]) -> List[Any]:
+    """The labels a case of the skill's outcome node may name (J3): its declared outcomes, or
+    its nominal label when it declares none."""
+    return [o.get("label") for o in skill.get("outcomes") or []] or [skill.get("outcome_label")]
+
+
+def _hold_rules(w: _Work, i: int, skill: Mapping[str, Any]) -> None:
+    """J1 to J5 on a whole skill (a `replace_skill` body at its place, round three, C1), by the
+    checks the element and list operations use, with their reasons; not the duplicate rule.
+    `depends_on` is not a written field, so a body cannot change it: the skill keeps patterns
+    the origin's checks or `DeclareDependency` already held to J1 (round five, R3)."""
+    for key, positive in (("preconditions", True), ("negative_preconditions", False)):
+        for p in skill.get(key) or []:
+            _check_precondition(w, i, skill, positive, _predicate_from_json(p))
+    groups = [skill.get("effects") or []]
+    groups += [o.get("effects") or [] for o in skill.get("outcomes") or []]
+    for group in groups:
+        for m, e in enumerate(group):
+            _check_effect(w, i, skill, e["positive"], _predicate_from_json(e["predicate"]))
+            _both_ways(i, e, group[:m])
+    labels = [o.get("label") for o in skill.get("outcomes") or []]
+    if labels and skill.get("outcome_label") not in labels:
+        raise PatchRefused(UNKNOWN_NAME, i, f"{skill['name']}: the nominal label "
+                                            f"{skill.get('outcome_label')!r} is not a declared "
+                                            f"outcome")
+    lists: List[Tuple[Optional[str], Any]] = [(None, skill.get("outcome_cases") or [])]
+    lists += list((skill.get("observation_cases") or {}).items())
+    for channel, cases in lists:
+        for case in cases:
+            for a in case.get("when", []):
+                w.check_atom(i, skill, atom_from_json(a))
+            w.check_distribution(i, skill, channel,
+                                 distribution_from_json(case["distribution"]))
+
+
+def _effect_json(positive: bool, literal: Predicate) -> Dict[str, Any]:
+    return {"predicate": literal.canonical(), "positive": positive}
+
+
+def _conflicts(i: int, element: Dict[str, Any], group: Sequence[Any]) -> None:
+    """The duplicate rule and check_dbn's rule for an effect added to a group: refused when the
+    group holds it, or holds the same literal with the other sign (a delete with a wildcard is
+    the move pattern and clashes with nothing)."""
+    if element in group:
+        raise PatchRefused(DUPLICATE, i, "the group already holds the effect")
+    _both_ways(i, element, group)
+
+
+def _both_ways(i: int, element: Dict[str, Any], group: Sequence[Any]) -> None:
+    """J5: the group holds the literal of `element` with the other sign (`added_and_deleted`),
+    unless its arguments hold a wildcard."""
+    other = {"predicate": element["predicate"], "positive": not element["positive"]}
+    if WILDCARD not in element["predicate"]["args"] and other in group:
+        raise PatchRefused(ADDED_AND_DELETED, i, f"{_literal_text(element['predicate'])} would "
+                                                 f"be both added and deleted")
+
+
+#: The list keys a written skill must hold (a removal may not drop them, C6).
+REQUIRED_LISTS = ("preconditions",)
+#: J0: the keys a written skill holds after every operation (a `replace_skill` body without
+#: one is refused at the replace; no operation drops one).
+REQUIRED_SKILL_KEYS = ("preconditions", "outcome_label")
+
+
+def _drop_own(i: int, container: Dict[str, Any], key: str, keys: Sequence[str]) -> None:
+    """`drop_keys` of a removal from the list `container[key]`: only that key, only when the
+    removal empties it, named once, and only a key the written document may omit (C6: not
+    `preconditions`)."""
+    if len(set(keys)) != len(keys):
+        raise PatchRefused(DROP_KEYS, i, f"a key named twice in {list(keys)}")
+    for k in keys:
+        if k != key:
+            raise PatchRefused(DROP_KEYS, i, f"{k!r} is not a key of this list")
+        if k in REQUIRED_LISTS:
+            raise PatchRefused(DROP_KEYS, i, f"{k!r} is required in a written skill")
+        if container.get(key):
+            raise PatchRefused(DROP_KEYS, i, f"{key} is not empty")
+        del container[key]
+
+
+def _insert(i: int, container: Dict[str, Any], key: str, at: Optional[int],
+            element: Any) -> Tuple[str, ...]:
+    """Insert `element` at `at` (the end when None) of `container[key]`, creating the key when
+    absent; the keys created."""
+    listed = container.get(key)
+    size = len(listed) if listed is not None else 0
+    where = size if at is None else _position(i, at, 0, size)
+    created: Tuple[str, ...] = ()
+    if listed is None:
+        container[key] = listed = []
+        created = (key,)
+    listed.insert(where, element)
+    return created
+
+
+def _find_once(i: int, listed: Optional[Sequence[Any]], match: Any, what: str) -> int:
+    """The one position where `match(element)` holds: `missing_address` when none, `duplicate`
+    when more than one (the inverse would create a duplicate)."""
+    found = [m for m, x in enumerate(listed or []) if match(x)]
+    if not found:
+        raise PatchRefused(MISSING_ADDRESS, i, f"no {what}")
+    if len(found) > 1:
+        raise PatchRefused(DUPLICATE, i, f"{what} is held {len(found)} times; its inverse "
+                                         f"would create a duplicate")
+    return found[0]
+
+
+def _effect_group(i: int, skill: Dict[str, Any], label: str
+                  ) -> Tuple[Optional[List[Any]], bool]:
+    """The effect list `label` addresses: the outcome's, or on a skill without outcomes the
+    plain list under the nominal label (None when absent); and whether it is the plain list."""
+    outcomes = skill.get("outcomes") or []
+    if outcomes:
+        for o in outcomes:
+            if o["label"] == label:
+                return o["effects"], False
+        raise PatchRefused(UNKNOWN_NAME, i, f"{skill['name']} has no outcome {label!r}")
+    if label != skill.get("outcome_label"):
+        raise PatchRefused(UNKNOWN_NAME, i, f"{skill['name']} has no outcome {label!r}")
+    return skill.get("effects"), True
+
+
+def _named_parameters(document: Mapping[str, Any]) -> set:
+    """The parameters some probability of the document names (as `free_parameters` reads)."""
+    named = set()
+    for s in document["domain"]["skills"]:
+        lists = [s.get("outcome_cases") or []]
+        lists += list((s.get("observation_cases") or {}).values())
+        for listed in lists:
+            for c in listed:
+                b = c.get("distribution", {}).get("bernoulli")
+                if isinstance(b, dict) and isinstance(b.get("p"), dict) and "parameter" in b["p"]:
+                    named.add(b["p"]["parameter"])
+    for h in document["problem"].get("hidden_prior", []) or []:
+        if isinstance(h.get("p"), dict) and "parameter" in h["p"]:
+            named.add(h["p"]["parameter"])
+    return named
+
+
+def _element_step(w: _Work, i: int, op: Operation) -> None:  # noqa: C901 - one branch per op
+    if isinstance(op, (AddParameter, RemoveParameter, SetHiddenPrior)):
+        _model_step(w, i, op)
+        return
+    if isinstance(op, ReplaceSkill):
+        _replace_step(w, i, op)
+        return
+    if not isinstance(op, (AddPrecondition, RemovePrecondition, AddOutcome, RemoveOutcome,
+                           AddEffect, RemoveEffect, SetNominalOutcome, DeclareDependency,
+                           UndeclareDependency)):
+        raise PatchRefused(UNKNOWN_OPERATION, i, f"not an operation: {op!r}")
+    k, skill = _skill_at(w, i, op.skill)
+    w.skills[k] = i
+    name = skill["name"]
+    if isinstance(op, AddPrecondition):
+        key = "preconditions" if op.positive else "negative_preconditions"
+        _check_precondition(w, i, skill, op.positive, op.literal)
+        element = op.literal.canonical()
+        if element in (skill.get(key) or []):
+            raise PatchRefused(DUPLICATE, i, f"{name} already holds the precondition")
+        created = _insert(i, skill, key, op.at, element)
+        w.touch(element_address("precondition", name, positive=op.positive, literal=element))
+        w.inverse.append(RemovePrecondition(name, op.positive, op.literal, created))
+    elif isinstance(op, RemovePrecondition):
+        key = "preconditions" if op.positive else "negative_preconditions"
+        element = op.literal.canonical()
+        m = _find_once(i, skill.get(key), lambda x: x == element, f"{key} {op.literal}")
+        del skill[key][m]
+        _drop_own(i, skill, key, op.drop_keys)
+        w.touch(element_address("precondition", name, positive=op.positive, literal=element))
+        w.inverse.append(AddPrecondition(name, op.positive, op.literal, m))
+    elif isinstance(op, AddOutcome):
+        group: List[Dict[str, Any]] = []
+        for e in op.effects:
+            _check_effect(w, i, skill, e.positive, e.predicate)
+            element = _effect_json(e.positive, e.predicate)
+            _conflicts(i, element, group)
+            group.append(element)
+        if any(o["label"] == op.label for o in skill.get("outcomes") or []):
+            raise PatchRefused(DUPLICATE, i, f"{name} already declares the outcome {op.label}")
+        if not skill.get("outcomes") and op.label != skill.get("outcome_label"):
+            raise PatchRefused(UNKNOWN_NAME, i, f"{name} declares no outcome: its first one is "
+                                                f"its nominal label, not {op.label!r}")  # J4
+        created = _insert(i, skill, "outcomes", op.at, {"label": op.label, "effects": group})
+        w.touch(element_address("outcome", name, op.label))
+        w.inverse.append(RemoveOutcome(name, op.label, created))
+    elif isinstance(op, RemoveOutcome):
+        outcomes = skill.get("outcomes")
+        m = _find_once(i, outcomes, lambda o: o["label"] == op.label, f"outcome {op.label}")
+        assert outcomes is not None
+        others = len(outcomes) - 1
+        old = outcomes.pop(m)                # the plain removal first: its own `drop_keys`
+        _drop_own(i, skill, "outcomes", op.drop_keys)   # is refused at the operation
+        # the nominal label may go only as the skill's only declared outcome (round two, D1;
+        # J4): the skill is then written without a named outcome; `outcome_label` and the
+        # plain `effects` are not touched
+        if op.label == skill.get("outcome_label") and others:
+            raise PatchRefused(OUTCOME_IN_USE, i, f"{op.label} is the nominal outcome of "
+                                                  f"{name}, which declares other outcomes")
+        labels = _declared_labels(skill)     # J3 on the result: the nominal label of a skill
+        for c in skill.get("outcome_cases") or []:  # left without outcomes stays nameable
+            if any(x not in labels for x in distribution_from_json(c["distribution"]).labels):
+                raise PatchRefused(OUTCOME_IN_USE, i, f"a case of {name} names {op.label}")
+        effects = old.get("effects") or []   # C3: its inverse would add an effect twice
+        if any(effects.count(e) > 1 for e in effects):
+            raise PatchRefused(DUPLICATE, i, f"the outcome {op.label} holds an effect twice; "
+                                             f"its inverse would create a duplicate")
+        w.touch(element_address("outcome", name, op.label))
+        w.inverse.append(AddOutcome(name, op.label,
+                                    tuple(_effect_from_json(e) for e in old["effects"]), m))
+    elif isinstance(op, AddEffect):
+        listed, plain = _effect_group(i, skill, op.outcome)
+        _check_effect(w, i, skill, op.positive, op.literal)
+        element = _effect_json(op.positive, op.literal)
+        _conflicts(i, element, listed or [])
+        if plain:
+            created = _insert(i, skill, "effects", op.at, element)
+        else:
+            assert listed is not None
+            _insert(i, {"effects": listed}, "effects", op.at, element)
+            created = ()
+        w.touch(element_address("effect", name, op.outcome, op.positive, element["predicate"]))
+        w.inverse.append(RemoveEffect(name, op.outcome, op.positive, op.literal, created))
+    elif isinstance(op, RemoveEffect):
+        listed, plain = _effect_group(i, skill, op.outcome)
+        element = _effect_json(op.positive, op.literal)
+        m = _find_once(i, listed, lambda x: x == element, f"effect {op.literal}")
+        assert listed is not None
+        del listed[m]
+        if plain:
+            _drop_own(i, skill, "effects", op.drop_keys)
+        elif op.drop_keys:
+            raise PatchRefused(DROP_KEYS, i, "an outcome's effects key is not optional")
+        w.touch(element_address("effect", name, op.outcome, op.positive, element["predicate"]))
+        w.inverse.append(AddEffect(name, op.outcome, op.positive, op.literal, m))
+    elif isinstance(op, SetNominalOutcome):
+        labels = [o["label"] for o in skill.get("outcomes") or []] \
+            or [skill.get("outcome_label")]
+        if op.label not in labels:
+            raise PatchRefused(UNKNOWN_NAME, i, f"{name} declares no outcome {op.label!r}")
+        old_label = skill["outcome_label"]
+        skill["outcome_label"] = op.label
+        w.touch(element_address("nominal", name))
+        w.inverse.append(SetNominalOutcome(name, old_label))
+    elif isinstance(op, DeclareDependency):
+        _check_literal(w, i, skill, op.pattern)
+        element = op.pattern.canonical()
+        if element in (skill.get("depends_on") or []):
+            raise PatchRefused(DUPLICATE, i, f"{name} already declares {op.pattern}")
+        created = _insert(i, skill, "depends_on", op.at, element)
+        w.touch(element_address("pattern", name, literal=element))
+        w.inverse.append(UndeclareDependency(name, op.pattern, created))
+    elif isinstance(op, UndeclareDependency):
+        element = op.pattern.canonical()
+        m = _find_once(i, skill.get("depends_on"), lambda x: x == element,
+                       f"declared pattern {op.pattern}")
+        del skill["depends_on"][m]
+        _drop_own(i, skill, "depends_on", op.drop_keys)
+        w.touch(element_address("pattern", name, literal=element))
+        w.inverse.append(DeclareDependency(name, op.pattern, m))
+    else:
+        raise PatchRefused(UNKNOWN_OPERATION, i, f"not an operation: {op!r}")
+
+
+def _model_step(w: _Work, i: int, op: Operation) -> None:
+    domain, problem = w.doc["domain"], w.doc["problem"]
+    if isinstance(op, AddParameter):
+        if any(q["name"] == op.name for q in domain.get("parameters") or []):
+            raise PatchRefused(DUPLICATE, i, f"the parameter {op.name} is declared")
+        element: Dict[str, Any] = {"name": op.name, "prior": op.prior.canonical()}
+        if op.note:
+            element["note"] = op.note
+        created = _insert(i, domain, "parameters", op.at, element)
+        w.declarations["parameters"].add(op.name)
+        w.touch(element_address("parameter", name=op.name))
+        w.inverse.append(RemoveParameter(op.name, created))
+    elif isinstance(op, RemoveParameter):
+        listed = domain.get("parameters")
+        m = _find_once(i, listed, lambda q: q["name"] == op.name, f"parameter {op.name}")
+        assert listed is not None
+        old = listed.pop(m)                  # the plain removal first (round two, D2)
+        _drop_own(i, domain, "parameters", op.drop_keys)
+        if op.name in _named_parameters(w.doc):
+            raise PatchRefused(PARAMETER_IN_USE, i, f"a probability names {op.name}")
+        w.declarations["parameters"].discard(op.name)
+        w.touch(element_address("parameter", name=op.name))
+        w.inverse.append(AddParameter(op.name, _prior_from_json(old["prior"]), m,
+                                      old.get("note", "")))
+    elif isinstance(op, SetHiddenPrior):
+        if op.hidden_prior is not None:
+            seen: List[Any] = []
+            for h in op.hidden_prior:
+                _check_ground(w, i, h.literal)
+                if isinstance(h.p, str) and h.p not in w.declarations["parameters"]:
+                    raise PatchRefused(UNKNOWN_NAME, i, f"unknown parameter {h.p!r}")
+                if h.literal in seen:
+                    raise PatchRefused(DUPLICATE, i, f"the hidden prior lists {h.literal} "
+                                                     f"twice")
+                seen.append(h.literal)
+        old = problem.get("hidden_prior")
+        if op.hidden_prior is None:
+            problem.pop("hidden_prior", None)
+        else:
+            problem["hidden_prior"] = [h.canonical() for h in op.hidden_prior]
+        w.touch(HIDDEN_PRIOR_ADDRESS)
+        w.inverse.append(SetHiddenPrior(None if old is None else
+                                        tuple(_hidden_from_json(h) for h in old)))
+    else:
+        raise PatchRefused(UNKNOWN_OPERATION, i, f"not an operation: {op!r}")
+
+
+def _check_ground(w: _Work, i: int, literal: Predicate) -> None:
+    """A ground literal of the problem: a declared predicate (`unknown_name`), its arity, and
+    each argument an object or a constant of the declared type (`bad_atom`); no wildcard."""
+    name = str(literal.name)
+    types = w.declarations["predicates"].get(name)
+    if types is None:
+        raise PatchRefused(UNKNOWN_NAME, i, f"unknown predicate {name!r}")
+    if len(literal.args) != len(types):
+        raise PatchRefused(BAD_ATOM, i, f"{name} takes {len(types)} arguments")
+    known = dict(w.declarations["constants"])
+    known.update({o["name"]: o["type"] for o in w.doc["problem"].get("objects", []) or []})
+    for arg, want in zip(literal.args, types):
+        if arg == WILDCARD:
+            raise PatchRefused(WILDCARD_PLACE, i, f"a wildcard in the ground literal {literal}")
+        if known.get(arg) != want:
+            raise PatchRefused(BAD_ATOM, i, f"{name}: {arg!r} is not an object of type {want}")
+
+
+def _skill_not_written(skill: Mapping[str, Any]) -> str:
+    """'' when the written fields of a skill are in the written form this module writes (the
+    rule `_not_written_form` applies to an origin), else the first place that is not."""
+    for key in ("preconditions", "negative_preconditions", "effects", "outcomes",
+                "outcome_cases", "depends_on"):
+        if key in skill and not isinstance(skill[key], list):
+            return f"{key} is not a list"
+    obs = skill.get("observation_cases", {})
+    if not isinstance(obs, dict) or not all(isinstance(v, list) for v in obs.values()):
+        return "observation_cases is not an object of lists"
+    lists = [("outcome_cases", skill.get("outcome_cases") or [])]
+    lists += [(f"observation_cases.{ch}", cases) for ch, cases in obs.items()]
+    for where, cases in lists:
+        for k, case in enumerate(cases):
+            if not isinstance(case, dict) or set(case) != {"when", "distribution"} \
+                    or not isinstance(case["when"], list):
+                return f"{where}#{k}: not a case"
+            try:
+                if any(atom_from_json(a).canonical() != a for a in case["when"]):
+                    return f"{where}#{k}: an atom not written in canonical form"
+                if distribution_from_json(case["distribution"]).canonical() \
+                        != case["distribution"]:
+                    return f"{where}#{k}: the distribution not written in canonical form"
+            except ValueError as e:
+                return f"{where}#{k}: {e}"
+    for key, form in _SKILL_LISTS:
+        for k, element in enumerate(skill.get(key) or []):
+            found = _written_differs(element, form)
+            if found:
+                return f"{key}#{k}: {found}"
+    return ""
+
+
+def _replace_step(w: _Work, i: int, op: ReplaceSkill) -> None:
+    """T10's rewrite of the skill; the lineage as Addendum 3 of the S2b brief reads decision 5:
+    the skill's live cases retired, the new body's cases created (or restored by `ids`)."""
+    k, old = _skill_at(w, i, op.skill)
+    body = op.body_json()
+    for key in body:
+        if key in FIXED_SKILL_FIELDS:
+            raise PatchRefused(INTERFACE_CHANGE, i, f"the body may not contain {key!r}; the "
+                                                    f"interface fixes it")
+        if key not in WRITTEN_FIELDS:
+            raise PatchRefused(EXISTING_CHECK, i, f"{key!r} is not a written field")
+    new = {key: (copy.deepcopy(body[key]) if key in WRITTEN_FIELDS else value)
+           for key, value in old.items() if key not in WRITTEN_FIELDS or key in body}
+    new.update({key: copy.deepcopy(body[key]) for key in WRITTEN_FIELDS
+                if key in body and key not in new})
+    missing = [key for key in REQUIRED_SKILL_KEYS if key not in new]
+    if missing:                                  # J0: the required keys after every operation
+        raise PatchRefused(EXISTING_CHECK, i, f"{op.skill}: the body lacks the required "
+                                              f"key{'s' if len(missing) > 1 else ''} "
+                                              f"{', '.join(missing)}")
+    found = _skill_not_written(new)
+    if found:
+        raise PatchRefused(NOT_CANONICAL, i, f"{op.skill}: {found}")
+    _hold_rules(w, i, new)                       # C1: J1 to J5 at the replace's place
+    nodes = [(node, ch) for node, s, ch in _list_nodes(w.doc) if s == k]
+    lists = {node: _get_list(new, ch) or [] for node, ch in nodes}
+    restore: Dict[str, List[str]] = {}
+    if op.ids is not None:
+        given = [n for n, _ in op.ids]
+        if len(set(given)) != len(given) or not set(given) <= set(lists):
+            raise PatchRefused(MISSING_ADDRESS, i, f"ids name a node twice or a node that is "
+                                                   f"not a decision list of {op.skill}")
+        named = dict(op.ids)
+        seen: set = set()
+        for node, _ in nodes:
+            ids = list(named.get(node, ()))
+            if len(ids) != len(lists[node]):
+                raise PatchRefused(MISSING_ADDRESS, i, f"{node}: {len(ids)} ids for "
+                                                       f"{len(lists[node])} cases")
+            for case, content in zip(ids, lists[node]):
+                if case in seen:
+                    raise PatchRefused(MISSING_ADDRESS, i, f"{case!r} is named twice")
+                seen.add(case)
+                stone = w.retired.get(case)
+                if stone is None:
+                    raise PatchRefused(NOT_RETIRED, i, f"{case!r} is not a retired case")
+                if stone.node != node:
+                    raise PatchRefused(MISSING_ADDRESS, i, f"{case} is a case of {stone.node}")
+                if stone.content != canonical_key(content):
+                    raise PatchRefused(MISSING_ADDRESS, i, f"{case} had another content")
+            # R1: the ids name a list as it was retired (each tombstone followed by the next
+            # named id, the last by none), so that the inverse retires them with the same
+            # followers and every earlier tombstone keeps its node, content and follower
+            for m, case in enumerate(ids):
+                want = ids[m + 1] if m + 1 < len(ids) else None
+                if w.retired[case].followed_by != want:
+                    raise PatchRefused(MISSING_ADDRESS, i, f"{node}: the ids do not name a "
+                                                           f"list as it was retired: {case} "
+                                                           f"was followed by "
+                                                           f"{w.retired[case].followed_by}")
+            restore[node] = ids
+    before = {node: list(w.live[node]) for node, _ in nodes}
+    old_addresses = _skill_addresses(old)
+    for node, ch in nodes:                       # retire, as a deletion gives it
+        cases = _get_list(old, ch) or []
+        ids = w.live[node]
+        for m, case in enumerate(ids):
+            follower = ids[m + 1] if m + 1 < len(ids) else None
+            w.retired[case] = Tombstone(case, node, canonical_key(cases[m]), follower, w.eid)
+            w.retired_now.append(case)
+            w.touch(case)
+        w.nodes[node] = i
+    made: List[str] = []
+    n = 0
+    for node, _ in nodes:
+        if op.ids is None:
+            ids = [f"{w.eid}.{i}.{n + m}" for m in range(len(lists[node]))]
+            n += len(ids)
+            made += ids
+        else:
+            ids = restore[node]
+            for case in ids:
+                del w.retired[case]
+                w.restored.append(case)
+        for case in ids:
+            w.touch(case)
+        w.live[node] = ids
+    if made:
+        w.made[i] = made
+    w.doc["domain"]["skills"][k] = new
+    w.skills[k] = i
+    for address in old_addresses + _skill_addresses(new):
+        w.touch(address)
+    old_body = {key: old[key] for key in WRITTEN_FIELDS if key in old}
+    w.inverse.append(ReplaceSkill(op.skill, canonical_key(old_body),
+                                  tuple((node, tuple(ids)) for node, ids in before.items()
+                                        if ids)))
+
+
 @dataclass(frozen=True)
 class SizeChange:
     """The change in written size: cases, atoms in cases, effects."""
@@ -949,8 +1939,9 @@ def free_parameters(document: Mapping[str, Any]) -> int:
 
 @dataclass(frozen=True)
 class Applied:
-    """The result of `apply`: a provisional patch, not in the log. `changes_nominal` is added in
-    S2b with the `nominal` digest."""
+    """The result of `apply`: a provisional patch, not in the log. `changes_nominal` (S2b)
+    says whether the `nominal` digest of the loaded pair moves, `changes_structure` whether the
+    `structure` digest of the written document does."""
     text: str                                    # canonical JSON of the new document
     entry: str
     head: str
@@ -965,6 +1956,7 @@ class Applied:
     statuses: Tuple[Tuple[str, Tuple[Tuple[str, str], ...]], ...]
     inactive: Tuple[Tuple[str, str, str], ...]
     _next: Lineage = field(repr=False, compare=False)
+    changes_nominal: bool = False                # S2b: whether the `nominal` digest moves
 
     def document(self) -> Document:
         return _loads(self.text)
@@ -972,7 +1964,9 @@ class Applied:
 
 def _final_checks(doc: Document, nodes: Mapping[str, int],
                   places: Mapping[str, Tuple[int, Optional[str]]], interface: Dict[str, Any],
-                  stamp: Stamp, origin: bool = False) -> Tuple[DomainIR, ProblemIR, Any]:
+                  stamp: Stamp, origin: bool = False,
+                  skills: Optional[Mapping[int, int]] = None
+                  ) -> Tuple[DomainIR, ProblemIR, Any]:
     """The checks of the final document: the last-case rule and the interface (typed), then the
     four checks of decision 7 in order (existing checks, T12's form rule, `accept`, coverage,
     the last one typed per touched node before the whole-graph check)."""
@@ -1028,10 +2022,31 @@ def _final_checks(doc: Document, nodes: Mapping[str, int],
                                        f"skill {skill['name']} declares its dependencies and "
                                        f"does not cover {atom.predicate.name}"
                                        f"({','.join(atom.predicate.args)})")
-    try:
-        graph = build_graph(domain, problem)
-    except GraphError as e:  # a document the IR loads and the graph refuses by name
-        raise PatchRefused(EXISTING_CHECK, None, str(e)) from None
+    # S2b: per touched skill (an operation on a skill or `replace_skill`), its preconditions
+    # and every case atom, with the index of the last operation on it
+    for k, i in sorted((skills or {}).items()):
+        skill = doc["domain"]["skills"][k]
+        if not isinstance(skill.get("depends_on"), list):
+            continue
+        try:
+            patterns = [_predicate_from_json(p) for p in skill["depends_on"]]
+        except ValueError:
+            continue                         # the form rule (step 2) names it
+        atoms = [LiftedLiteral(_predicate_from_json(p), True)
+                 for key in ("preconditions", "negative_preconditions")
+                 for p in skill.get(key) or []]
+        lists = [skill.get("outcome_cases") or []]
+        lists += list((skill.get("observation_cases") or {}).values())
+        atoms += [a for cases in lists for c in cases
+                  for a in (atom_from_json(x) for x in c.get("when", []))
+                  if isinstance(a, LiftedLiteral)]
+        for atom in atoms:
+            if not any(covers(p, atom.predicate) for p in patterns):
+                raise PatchRefused(UNDECLARED_DEPENDENCY, i,
+                                   f"skill {skill['name']} declares its dependencies and "
+                                   f"does not cover {atom.predicate.name}"
+                                   f"({','.join(atom.predicate.args)})")
+    graph = build_graph(domain, problem)     # an error here is the builder's own: not caught
     try:
         check_coverage(graph)
     except GraphError as e:
@@ -1102,6 +2117,60 @@ def _operand_types(i: int, op: Operation) -> None:
         elif f.name == "drop_keys":
             if not isinstance(value, tuple) or not all(_text(k) for k in value):
                 raise PatchRefused(DROP_KEYS, i, f"a key that is not a text in {op!r}")
+        # S2b
+        elif f.name == "skill":
+            if not _text(value):
+                raise PatchRefused(MISSING_ADDRESS, i, f"skill is not a text in {op!r}")
+        elif f.name in ("label", "outcome", "name", "note"):
+            if not _text(value):
+                raise PatchRefused(UNKNOWN_NAME, i, f"{f.name} is not a text in {op!r}")
+        elif f.name == "positive":
+            if not isinstance(value, bool):
+                raise PatchRefused(BAD_ATOM, i, f"positive is not a bool in {op!r}")
+        elif f.name in ("literal", "pattern"):
+            if not _is_predicate(value):
+                raise PatchRefused(BAD_ATOM, i, f"not a literal in {op!r}")
+        elif f.name == "effects":
+            if not isinstance(value, tuple) or not all(
+                    isinstance(e, Effect) and _is_predicate(e.predicate)
+                    and isinstance(e.positive, bool) for e in value):
+                raise PatchRefused(BAD_ATOM, i, f"not a tuple of effects in {op!r}")
+        elif f.name == "prior":
+            if not isinstance(value, BetaPrior) or not all(
+                    isinstance(x, Fraction) for x in (value.a, value.b)):
+                raise PatchRefused(EXISTING_CHECK, i, f"not a Beta prior in {op!r}")
+        elif f.name == "hidden_prior":
+            if value is not None and (not isinstance(value, tuple) or not all(
+                    isinstance(h, HiddenPrior) and _is_predicate(h.literal)
+                    and (_text(h.p) or isinstance(h.p, Fraction)) for h in value)):
+                raise PatchRefused(BAD_ATOM, i, f"not a tuple of hidden prior entries in "
+                                                f"{op!r}")
+        elif f.name == "body":
+            if not _text(value) or not isinstance(_parsed(value), dict):
+                raise PatchRefused(EXISTING_CHECK, i, f"the body is not the JSON text of an "
+                                                      f"object in {op!r}")
+        elif f.name == "ids":
+            if value is not None and (not isinstance(value, tuple) or not all(
+                    isinstance(p, tuple) and len(p) == 2 and _text(p[0])
+                    and isinstance(p[1], tuple) and all(_text(c) for c in p[1])
+                    for p in value)):
+                raise PatchRefused(MISSING_ADDRESS, i, f"ids are not pairs of a node and its "
+                                                       f"ids in {op!r}")
+
+
+def _is_predicate(p: Any) -> bool:
+    """A `Predicate` with a text name and a tuple of text arguments."""
+    return (isinstance(p, Predicate) and isinstance(p.name, PredicateName)
+            and _text(p.name.value) and isinstance(p.args, tuple)
+            and all(_text(x) for x in p.args))
+
+
+def _parsed(text: str) -> Any:
+    """The JSON value of a text, or None when it is not JSON."""
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
 
 
 def _run(lineage: Lineage, operations: Sequence[Operation]) -> Applied:
@@ -1118,8 +2187,8 @@ def _run(lineage: Lineage, operations: Sequence[Operation]) -> Applied:
     w = _Work(lineage, eid)
     for i, op in enumerate(ops):
         _step(w, i, op)
-    _domain, _problem, graph = _final_checks(w.doc, w.nodes, w.places, lineage.interface(),
-                                             lineage.stamp)
+    domain, problem, graph = _final_checks(w.doc, w.nodes, w.places, lineage.interface(),
+                                           lineage.stamp, skills=w.skills)
     triples = written_edge_triples(graph)
     before = lineage.document()
     statuses: List[Tuple[str, Tuple[Tuple[str, str], ...]]] = []
@@ -1139,8 +2208,10 @@ def _run(lineage: Lineage, operations: Sequence[Operation]) -> Applied:
     after_live = tuple((n, tuple(w.live[n])) for n in lineage.nodes())
     live_after = {c for _, ids in after_live for c in ids}
     kept = tuple(c for _, ids in lineage.live for c in ids if c in live_after)
-    id_map = IdMap(kept, tuple(w.created[i] for i in sorted(w.created)),
-                   tuple(w.retired_now), tuple(w.restored))
+    created: List[str] = []
+    for i in sorted(set(w.created) | set(w.made)):       # a `replace_skill` makes several
+        created += [w.created[i]] if i in w.created else w.made[i]
+    id_map = IdMap(kept, tuple(created), tuple(w.retired_now), tuple(w.restored))
     text = canonical_key(w.doc)
     b_size, a_size = written_size(before), written_size(w.doc)
     next_lineage = dataclasses.replace(
@@ -1158,7 +2229,8 @@ def _run(lineage: Lineage, operations: Sequence[Operation]) -> Applied:
         free_parameters=free_parameters(w.doc) - free_parameters(before),
         size=SizeChange(*(a - b for a, b in zip(a_size, b_size))),
         changes_structure=structure_digest(w.doc) != structure_digest(before),
-        statuses=tuple(statuses), inactive=tuple(inactive), _next=next_lineage)
+        statuses=tuple(statuses), inactive=tuple(inactive), _next=next_lineage,
+        changes_nominal=nominal_digest(domain, problem) != _nominal_of_text(lineage.text))
 
 
 def apply(lineage: Lineage, operations: Sequence[Operation]) -> Applied:
@@ -1222,7 +2294,8 @@ def _not_written_form(doc: Mapping[str, Any]) -> str:
     """The first place where a document that passed the final checks is not in the written form
     this module writes ('' when none): a top-level key other than `domain` and `problem`; a case
     with a key other than `when` and `distribution`; an atom or a distribution that is not the
-    canonical JSON of its own parse."""
+    canonical JSON of its own parse; an element of a list an operation of decision 7 addresses
+    (`_SKILL_LISTS`, `_MODEL_LISTS`) that is not the canonical JSON of its own parse."""
     if set(doc) != {"domain", "problem"}:
         return f"top-level keys {sorted(doc)}, not ['domain', 'problem']"
     for node, i, ch in _list_nodes(doc):
@@ -1238,6 +2311,82 @@ def _not_written_form(doc: Mapping[str, Any]) -> str:
                     return f"{where}: the distribution not written in canonical form"
             except ValueError as e:
                 return f"{where}: {e}"
+    for s in doc["domain"]["skills"]:
+        for key, form in _SKILL_LISTS:
+            for k, element in enumerate(s.get(key) or []):
+                found = _written_differs(element, form)
+                if found:
+                    return f"{s['name']} {key}#{k}: {found}"
+    for key, part, form in _MODEL_LISTS:
+        for k, element in enumerate(doc[part].get(key) or []):
+            found = _written_differs(element, form)
+            if found:
+                return f"{part} {key}#{k}: {found}"
+    return ""
+
+
+def _effect_form(data: Any) -> Dict[str, Any]:
+    if not isinstance(data, dict) or set(data) != {"predicate", "positive"} \
+            or not isinstance(data["positive"], bool):
+        raise ValueError(f"bad effect {data!r}")
+    return {"predicate": _predicate_from_json(data["predicate"]).canonical(),
+            "positive": data["positive"]}
+
+
+def _outcome_form(data: Any) -> Dict[str, Any]:
+    if not isinstance(data, dict) or set(data) != {"label", "effects"} \
+            or not isinstance(data["effects"], list):
+        raise ValueError(f"bad outcome {data!r}")
+    return {"label": data["label"], "effects": [_effect_form(e) for e in data["effects"]]}
+
+
+def _probability_form(p: Any) -> Any:
+    found = distribution_from_json({"bernoulli": {"p": p, "then": "a", "else": "b"}})
+    assert isinstance(found, Bernoulli)
+    return found.p
+
+
+def _parameter_form(data: Any) -> Dict[str, Any]:
+    if not isinstance(data, dict) or not {"name", "prior"} <= set(data) \
+            <= {"name", "prior", "value", "note"} or not isinstance(data["prior"], dict) \
+            or set(data["prior"]) != {"beta"} or not isinstance(data["prior"]["beta"], list) \
+            or len(data["prior"]["beta"]) != 2:
+        raise ValueError(f"bad parameter {data!r}")
+    a, b = data["prior"]["beta"]
+    value = data.get("value")
+    return _ir(lambda: ParameterDecl(  # type: ignore[no-any-return]
+        data["name"], BetaPrior(Fraction(a), Fraction(b)),
+        None if value is None else Fraction(value), data.get("note", "")).canonical())
+
+
+def _hidden_prior_form(data: Any) -> Dict[str, Any]:
+    if not isinstance(data, dict) or set(data) != {"literal", "p"}:
+        raise ValueError(f"bad hidden prior {data!r}")
+    return _ir(lambda: HiddenPrior(  # type: ignore[no-any-return]
+        _predicate_from_json(data["literal"]), _probability_form(data["p"])).canonical())
+
+
+def _predicate_form(data: Any) -> Dict[str, Any]:
+    return _predicate_from_json(data).canonical()
+
+
+#: The lists of a skill an operation of decision 7 addresses or compares, with the canonical
+#: JSON of an element's parse (Amendment 6; ADR T12 S2b, Addendum 2).
+_SKILL_LISTS: Tuple[Tuple[str, Any], ...] = (
+    ("preconditions", _predicate_form), ("negative_preconditions", _predicate_form),
+    ("effects", _effect_form), ("outcomes", _outcome_form), ("depends_on", _predicate_form))
+#: The lists of the model: (key, part of the document, form).
+_MODEL_LISTS: Tuple[Tuple[str, str, Any], ...] = (
+    ("parameters", "domain", _parameter_form), ("hidden_prior", "problem", _hidden_prior_form))
+
+
+def _written_differs(element: Any, form: Any) -> str:
+    """'' when `element` is the canonical JSON of its own parse, else what differs."""
+    try:
+        if form(element) != element:
+            return "not written in canonical form"
+    except ValueError as e:
+        return str(e)
     return ""
 
 
@@ -1273,8 +2422,10 @@ def open_lineage(document: Mapping[str, Any], stamp: Stamp = LOAD_STAMP) -> Line
         raise PatchRefused(EXISTING_CHECK, None, f"not a document: {type(e).__name__}: "
                                                  f"{e}") from None
     if not _json_shaped(doc):
-        raise PatchRefused(EXISTING_CHECK, None, "not a document: a value JSON does not hold "
-                                                 "(a key that is not a text, a tuple, ...)")
+        raise PatchRefused(EXISTING_CHECK, None,
+                           "not a document: a value a written document does not hold (a key "
+                           "that is not a text, a tuple, a text that does not encode in "
+                           "UTF-8, a container that holds itself)")
     bare = copy.deepcopy(doc)                # the interface is read without `depends_on`, so
     domain_part = bare.get("domain")         # its form rule comes first
     skills = domain_part.get("skills") if isinstance(domain_part, dict) else None
@@ -1285,6 +2436,11 @@ def open_lineage(document: Mapping[str, Any], stamp: Stamp = LOAD_STAMP) -> Line
         loaded = accept(bare, stamp)
     except Exception as e:  # whatever the IR raises is the existing check's verdict
         raise PatchRefused(EXISTING_CHECK, None, f"{type(e).__name__}: {e}") from None
+    for s in loaded[0].skills:               # the one name the graph refuses that the IR loads;
+        name = str(s.name)                   # no operation reaches it (a skill is not renamed)
+        if name in RESERVED_SCOPES:
+            raise PatchRefused(EXISTING_CHECK, None,
+                               f"skill {name}: the scope name {name!r} is reserved")
     places = {n: (i, ch) for n, i, ch in _list_nodes(doc)}
     domain, problem, graph = _final_checks(doc, {}, places, interface_of(*loaded), stamp,
                                            origin=True)
@@ -1345,13 +2501,13 @@ def _keys(data: Any, keys: set, what: str) -> None:
 def _stamp_from_json(data: Any, what: str, statuses: Tuple[str, ...]) -> PatchStamp:
     """A stored stamp: its five keys, each of its type, a known status among `statuses`."""
     _keys(data, _STAMP_KEYS, what)
-    if not all(isinstance(data[k], str) for k in ("version", "source", "status", "evidence")):
+    if not all(_text(data[k]) for k in ("version", "source", "status", "evidence")):
         raise PatchRefused(LOG_MISMATCH, None, f"{what}: a field that is not a text")
     if data["status"] not in statuses:
         raise PatchRefused(LOG_MISMATCH, None, f"{what}: status {data['status']!r} is not one "
                                                f"of {list(statuses)}")
     if not isinstance(data["validation"], list) or not all(
-            isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v)
+            isinstance(v, list) and len(v) == 2 and all(_text(x) for x in v)
             for v in data["validation"]):
         raise PatchRefused(LOG_MISMATCH, None, f"{what}: validation is not a list of pairs")
     return PatchStamp.from_json(data)
@@ -1446,10 +2602,16 @@ def case_at(lineage: Lineage, site: Site) -> str:
 
 
 __all__ = [
+    "operations_from_t10", "T10_FORMS", "REQUIRED_LISTS", "REQUIRED_SKILL_KEYS",
     "AddCase", "Applied", "CANONICAL_ONLY", "COMMITTED", "Entry", "IdMap", "LOAD_STAMP",
     "LOG_FORMAT", "Lineage", "MergeCases", "MoveCase", "NarrowCase", "OPERATIONS", "Operation",
     "PROVISIONAL", "PatchRefused", "PatchStamp", "REASONS", "ROLLED_BACK", "Refit",
     "RemoveCase", "RestoreCase", "STATUSES", "SetDistribution", "SizeChange", "SplitCase", "Tombstone", "WidenCase",
+    "AddEffect", "AddOutcome", "AddParameter", "AddPrecondition", "DeclareDependency",
+    "FIXED_SKILL_FIELDS", "HIDDEN_PRIOR_ADDRESS", "LIST_OPERATIONS", "MODEL_OPERATIONS",
+    "RemoveEffect", "RemoveOutcome", "RemoveParameter", "RemovePrecondition", "ReplaceSkill",
+    "SKILL_OPERATIONS", "SetHiddenPrior", "SetNominalOutcome", "UndeclareDependency",
+    "WRITTEN_FIELDS", "element_address", "nominal_digest",
     "apply", "atom_from_json", "case_at", "case_digest", "commit", "distribution_from_json",
     "duplicate_of", "entry_id", "free_parameters", "lineage_from_json", "lineage_to_json",
     "open_lineage", "operation_from_json", "operation_to_json", "record_refit", "site_of",

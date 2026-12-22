@@ -13,7 +13,6 @@ import ast
 import collections
 import copy
 import dataclasses
-import hashlib
 import json
 import pathlib
 import unittest
@@ -33,260 +32,21 @@ T10_STAMP = Stamp(ModelVersion(0, "t12-patch-test"), "the T12 patch test")
 STAMP = P.PatchStamp("t12-test", "the T12 patch test")
 
 
-# ── the other side ──────────────────────────────────────────────────────────────────────────
-def _key(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def _structure(doc: Dict[str, Any]) -> str:
-    """ADR T12 decision 2, restated: the domain without its version and provenance stamps (the
-    domain's and the skills') and without parameter values, and the problem's hidden prior."""
-    domain = {k: v for k, v in doc["domain"].items() if k not in ("model_version", "provenance")}
-    domain["skills"] = [{k: v for k, v in s.items() if k != "provenance"}
-                        for s in domain["skills"]]
-    if "parameters" in domain:                       # decision 2: "No parameter value"
-        domain["parameters"] = [{k: v for k, v in q.items() if k != "value"}
-                                for q in domain["parameters"]]
-    return _sha(_key({"domain": domain, "hidden_prior": doc["problem"].get("hidden_prior")}))
-
-
-def _entry_id(head: str, ops_json: List[Dict[str, Any]]) -> str:
-    return _sha(_key([head, ops_json]))
+# ── the other side (moved to `tests/t12_corpus.py` with S2b; the names are kept) ──────────
+_key = C.json_key
+_sha = C.sha_text
+_structure = C.restated_structure
+_entry_id = C.restated_entry_id
+_skill = C.skill_named
+_where = C.node_place
+_list = C.node_list
+Tracker = C.Tracker
+_edit = C.tracker_edit
+_t10_accepts = C.t10_accepts
 
 
 def _lit(name: str, *args: str, positive: bool = True) -> LiftedLiteral:
     return LiftedLiteral(Predicate(name, tuple(args)), positive)
-
-
-def _skill(doc: Dict[str, Any], name: str) -> Dict[str, Any]:
-    return next(s for s in doc["domain"]["skills"] if s["name"] == name)
-
-
-def _where(doc: Dict[str, Any], node: str) -> Tuple[Dict[str, Any], Optional[str]]:
-    parts = node.split("/")
-    return _skill(doc, parts[0]), (None if parts[1] == "outcome" else parts[2])
-
-
-def _list(skill: Dict[str, Any], channel: Optional[str]) -> Optional[List[Any]]:
-    if channel is None:
-        return skill.get("outcome_cases")
-    return (skill.get("observation_cases") or {}).get(channel)
-
-
-class Tracker:
-    """An independent model of a lineage, written from decision 5's table and decision 7's
-    definitions, using nothing of `pomdp.patch` (operations arrive as their JSON): per node the
-    ordered ids; the retired ids with their content, follower, `merged_into`, retiring entry and
-    dropped keys; `split_from`; the history of each id; the head by the test's own formula."""
-
-    def __init__(self, doc: Dict[str, Any]) -> None:
-        self.doc = copy.deepcopy(doc)
-        self.head = _structure(doc)
-        channels = [c["name"] for c in doc["domain"].get("observation_channels", []) or []]
-        self.channels = channels
-        self.nodes: List[str] = []
-        for s in doc["domain"]["skills"]:
-            self.nodes.append(f"{s['name']}/outcome")
-            self.nodes += [f"{s['name']}/observation/{c}" for c in channels]
-        self.ids = {n: [f"{n}#{k}" for k in range(len(_list(*_where(self.doc, n)) or []))]
-                    for n in self.nodes}
-        self.retired: Dict[str, Tuple[Any, ...]] = {}
-        self.split_from: Dict[str, str] = {}
-        self.history: Dict[str, Tuple[str, ...]] = {}
-        self.created: List[str] = []
-        self.retired_now: List[str] = []
-        self.restored: List[str] = []
-        self.touched: List[str] = []
-
-    def copy(self) -> "Tracker":
-        return copy.deepcopy(self)
-
-    def step(self, ops: List[Dict[str, Any]]) -> bool:
-        """Apply one patch (operations as JSON); False when an operation names nothing or its
-        own condition fails (the tracker is then spent)."""
-        eid = _entry_id(self.head, ops)
-        made: Dict[int, str] = {}
-        self.created, self.retired_now, self.restored, self.touched = [], [], [], []
-        for i, j in enumerate(ops):
-            if not self._one(eid, i, j, made):
-                return False
-        self.created = [made[i] for i in sorted(made)]
-        for c in self.touched:
-            self.history[c] = self.history.get(c, ()) + (eid,)
-        self.head = eid
-        return True
-
-    def _one(self, eid: str, i: int, j: Dict[str, Any], made: Dict[int, str]) -> bool:
-        # noqa: C901 - one branch per operation, as decision 7 lists them
-        if j["node"] not in self.ids:
-            return False
-        node = j["node"]
-        skill, ch = _where(self.doc, node)
-        cases = _list(skill, ch)
-        ids = self.ids[node]
-
-        def ref(r: Any) -> Any:
-            if isinstance(r, str) and r.startswith("new:") and r[4:].isdigit() \
-                    and (r[4:] == "0" or not r[4:].startswith("0")):
-                return made.get(int(r[4:]))
-            return r
-
-        def idx(r: Any) -> Optional[int]:
-            r = ref(r)
-            return ids.index(r) if r in ids else None
-
-        def pos(at: Any, high: int) -> Optional[int]:
-            return at if type(at) is int and 0 <= at <= high else None
-
-        def touch(c: str) -> None:
-            if c not in self.touched:
-                self.touched.append(c)
-
-        def ensure() -> List[Any]:
-            if ch is None:
-                return skill.setdefault("outcome_cases", [])
-            obs = skill.setdefault("observation_cases", {})
-            obs.setdefault(ch, [])
-            skill["observation_cases"] = {c: obs[c] for c in self.channels if c in obs}
-            return skill["observation_cases"][ch]  # type: ignore[no-any-return]
-
-        op = j["op"]
-        if op == "split_case":
-            k = idx(j["case"])
-            if k is None:
-                return False
-            assert cases is not None
-            new = f"{eid}.{i}"
-            cases.insert(k, {"when": cases[k]["when"] + [j["atom"]],
-                             "distribution": j["distribution"]})
-            self.split_from[new] = ids[k]
-            ids.insert(k, new)
-            made[i] = new
-            touch(new)
-        elif op == "merge_cases":
-            k, d = idx(j["keep"]), idx(j["drop"])
-            if k is None or d is None or d + 1 != k:
-                return False
-            assert cases is not None
-            if any(a not in cases[d]["when"] for a in cases[k]["when"]):
-                return False
-            drop = ids.pop(d)
-            self.retired[drop] = (node, cases.pop(d), ids[d], ids[d], eid, ())
-            self.retired_now.append(drop)
-            touch(drop)
-        elif op == "narrow_case":
-            k = idx(j["case"])
-            if k is None:
-                return False
-            assert cases is not None
-            when = cases[k]["when"]
-            at = len(when) if j["at"] is None else pos(j["at"], len(when))
-            if at is None:
-                return False
-            when.insert(at, j["atom"])
-            touch(ids[k])
-        elif op == "widen_case":
-            k = idx(j["case"])
-            if k is None:
-                return False
-            assert cases is not None
-            if j["atom"] not in cases[k]["when"]:
-                return False
-            cases[k]["when"].remove(j["atom"])
-            touch(ids[k])
-        elif op == "set_distribution":
-            k = idx(j["case"])
-            if k is None:
-                return False
-            assert cases is not None
-            cases[k]["distribution"] = j["distribution"]
-            touch(ids[k])
-        elif op == "add_case":
-            at = len(ids) if j["at"] is None else pos(j["at"], len(ids))
-            if at is None:
-                return False
-            ensure().insert(at, {"when": j["atoms"], "distribution": j["distribution"]})
-            new = f"{eid}.{i}"
-            ids.insert(at, new)
-            made[i] = new
-            touch(new)
-        elif op == "remove_case":
-            k = idx(j["case"])
-            keys = j["drop_keys"]
-            if k is None or len(set(keys)) != len(keys):
-                return False
-            assert cases is not None
-            content = cases.pop(k)
-            case = ids.pop(k)
-            follower = ids[k] if k < len(ids) else None
-            for key in keys:
-                if key == "outcome_cases" and ch is None and not cases:
-                    del skill["outcome_cases"]
-                elif ch is not None and key == f"observation_cases.{ch}" and not cases:
-                    del skill["observation_cases"][ch]
-                elif ch is not None and key == "observation_cases" \
-                        and f"observation_cases.{ch}" in keys and not skill.get(
-                            "observation_cases"):
-                    skill.pop("observation_cases", None)
-                else:
-                    return False
-            self.retired[case] = (node, content, follower, None, eid, tuple(keys))
-            self.retired_now.append(case)
-            touch(case)
-        elif op == "restore_case":
-            case = ref(j["id"])
-            stone = self.retired.get(case)
-            if stone is None or stone[0] != node:
-                return False
-            follower = stone[2]
-            if follower is not None and follower not in ids:
-                return False
-            at = len(ids) if follower is None else ids.index(follower)
-            ensure().insert(at, copy.deepcopy(stone[1]))
-            ids.insert(at, case)
-            del self.retired[case]
-            self.restored.append(case)
-            touch(case)
-        elif op == "move_case":
-            k = idx(j["case"])
-            at = pos(j["at"], len(ids) - 1)
-            if k is None or at is None:
-                return False
-            assert cases is not None
-            cases.insert(at, cases.pop(k))
-            ids.insert(at, ids.pop(k))
-            touch(ids[at])
-        else:
-            raise AssertionError(op)
-        return True
-
-
-def _edit(doc: Dict[str, Any], j: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The document a one-operation patch, as JSON, gives at the origin by the definitions of
-    decision 7 (the tracker's); None when it names nothing (an unknown address, an id that is not
-    retired) or when the operation's own condition fails (a merge whose `drop` is not directly
-    before `keep` or does not hold every atom of `keep`; a `drop_keys` naming a key twice or a
-    key the removal does not empty; a position out of range)."""
-    tracker = Tracker(doc)
-    return tracker.doc if tracker.step([j]) else None
-
-
-def _t10_accepts(doc: Dict[str, Any], interface: Dict[str, Any]) -> bool:
-    """T10's validation (the old side): `check_document`, then `accept`."""
-    doc = copy.deepcopy(doc)
-    for s in doc["domain"]["skills"]:
-        s.pop("depends_on", None)
-    if check_document(doc, interface):
-        return False
-    try:
-        accept(doc, T10_STAMP)
-    except Exception:  # noqa: BLE001 - any refusal of the IR is T10's verdict
-        return False
-    return True
 
 
 def _model(doc: Dict[str, Any]) -> Tuple[Any, Any]:
@@ -1912,8 +1672,10 @@ def _fuzz_log() -> Tuple[P.Lineage, Dict[str, Any]]:
 FUZZ_VALUES: List[Any] = [None, True, "1/0", [], {}, json.loads('"\\ud800"')]
 FUZZ_LOGS = 2088
 #: The fuzz's split by reason ("read": a lineage came back).
-FUZZ_SPLIT = {"unknown_format": 20, "log_mismatch": 1910, "unknown_operation": 27,
-              "read": 131}
+#: Round two of S2b (F2): a stamp's texts are read by `_text`, so the 34 logs with a lone
+#: surrogate in a stamp move from "read" to "log_mismatch" (was 1910 and 131).
+FUZZ_SPLIT = {"unknown_format": 20, "log_mismatch": 1944, "unknown_operation": 27,
+              "read": 97}
 
 
 def _paths(value: Any, at: Tuple[Any, ...] = ()) -> List[Tuple[Any, ...]]:
@@ -2437,15 +2199,7 @@ class TestCheckersCatch(unittest.TestCase):
 
 
 # ── items 6, 7, 9 and 10 on every step of every sequence (decision 11) ─────────────────────
-def _same_as_tracker(case: unittest.TestCase, lineage: P.Lineage, t: Tracker) -> None:
-    case.assertEqual(lineage.head, t.head)
-    case.assertEqual(lineage.text, _key(t.doc))
-    case.assertEqual(lineage.live, tuple((n, tuple(t.ids[n])) for n in t.nodes))
-    case.assertEqual({s.id: (s.node, json.loads(s.content), s.followed_by, s.merged_into,
-                             s.entry, s.dropped) for s in lineage.retired},
-                     {k: (v[0], v[1], v[2], v[3], v[4], v[5]) for k, v in t.retired.items()})
-    case.assertEqual(dict(lineage.split_from), t.split_from)
-    case.assertEqual(dict(lineage.history), t.history)
+_same_as_tracker = C.same_as_tracker
 
 
 def _recount(case: unittest.TestCase, before: Dict[str, Any], after: Dict[str, Any],

@@ -23,6 +23,7 @@ The twelve generated documents are frozen: their sha256 are pinned in
 """
 from __future__ import annotations
 
+import copy
 import fnmatch
 import hashlib
 import json
@@ -813,6 +814,8 @@ def candidate_operations(lineage: Any, base: str, kind: str) -> List[Block]:
     of a fixed order (a block is a count and the function giving its i-th operation, so that
     the two-atom `add_case` candidates are not materialized)."""
     from pomdp import patch as P
+    if kind in ELEMENT_KINDS:                        # S2b
+        return element_candidates(lineage, base, kind)
     doc = lineage.document()
     blocks: List[Block] = []
 
@@ -1058,15 +1061,17 @@ def compare_tables(domain: DomainIR, problem: ProblemIR,
     return len(tables.states)
 
 
-def mixed_operations(lineage: Any, base: str, count: int,
-                     limit: int = 200) -> List[Tuple[Any, Any]]:
-    """The first `count` accepted single operations of a fixed seeded order over the nine kinds
-    mixed (seed `meaning`, index 0): the kinds take turns in a seeded order, each walking its
-    own seeded order of candidates (at most `limit` per kind), until `count` are accepted or
-    every kind is spent."""
+def mixed_operations(lineage: Any, base: str, count: int, limit: int = 200,
+                     kinds_of: Tuple[str, ...] = LIST_KINDS,
+                     purpose: str = "meaning") -> List[Tuple[Any, Any]]:
+    """The first `count` accepted single operations of a fixed seeded order over the kinds
+    `kinds_of` mixed (seed `purpose`, index 0; the nine list kinds and `meaning` by default,
+    S2a's; S2b's twelve element kinds with `meaning-ops`): the kinds take turns in a seeded
+    order, each walking its own seeded order of candidates (at most `limit` per kind), until
+    `count` are accepted or every kind is spent."""
     from pomdp import patch as P
-    rng = random.Random(seed_for(base, "meaning", 0))
-    kinds = rng.sample(LIST_KINDS, len(LIST_KINDS))
+    rng = random.Random(seed_for(base, purpose, 0))
+    kinds = rng.sample(kinds_of, len(kinds_of))
     walks = {k: iter(seeded_candidates(candidate_operations(lineage, base, k),
                                        rng.randrange(2 ** 63), limit)) for k in kinds}
     out: List[Tuple[Any, Any]] = []
@@ -1083,3 +1088,716 @@ def mixed_operations(lineage: Any, base: str, count: int,
             else:
                 del walks[kind]
     return out
+
+
+# ── S2a/S2b: the other side of the patch tests (moved from `tests/test_t12_patch.py`) ───────
+# Nothing here imports `pomdp.patch`: operations arrive as their JSON, and the digests and the
+# entry id are restated from decisions 2 and 5.
+_T10_STAMP = Stamp(ModelVersion(0, "t12-patch-test"), "the T12 patch test")
+
+
+def json_key(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def sha_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def restated_structure(doc: Dict[str, Any]) -> str:
+    """ADR T12 decision 2, restated: the domain without its version and provenance stamps (the
+    domain's and the skills') and without parameter values, and the problem's hidden prior."""
+    domain = {k: v for k, v in doc["domain"].items() if k not in ("model_version", "provenance")}
+    domain["skills"] = [{k: v for k, v in s.items() if k != "provenance"}
+                        for s in domain["skills"]]
+    if "parameters" in domain:                       # decision 2: "No parameter value"
+        domain["parameters"] = [{k: v for k, v in q.items() if k != "value"}
+                                for q in domain["parameters"]]
+    return sha_text(json_key({"domain": domain,
+                              "hidden_prior": doc["problem"].get("hidden_prior")}))
+
+
+def restated_entry_id(head: str, ops_json: List[Dict[str, Any]]) -> str:
+    return sha_text(json_key([head, ops_json]))
+
+
+def skill_named(doc: Dict[str, Any], name: str) -> Dict[str, Any]:
+    return next(s for s in doc["domain"]["skills"] if s["name"] == name)
+
+
+def node_place(doc: Dict[str, Any], node: str) -> Tuple[Dict[str, Any], Optional[str]]:
+    parts = node.split("/")
+    return skill_named(doc, parts[0]), (None if parts[1] == "outcome" else parts[2])
+
+
+def node_list(skill: Dict[str, Any], channel: Optional[str]) -> Optional[List[Any]]:
+    if channel is None:
+        return skill.get("outcome_cases")
+    return (skill.get("observation_cases") or {}).get(channel)
+
+
+def _lit_text(lit: Dict[str, Any]) -> str:
+    return f"{lit['name']}({','.join(lit.get('args', []))})"
+
+
+def address_of(kind: str, skill: str = "", label: str = "", positive: bool = True,
+               literal: Optional[Dict[str, Any]] = None, name: str = "") -> str:
+    """The history address of a named element, restated from the S2b brief's convention
+    (decision 5: a named element is identified by its content in its skill)."""
+    sign = "+" if positive else "-"
+    return {"precondition": lambda: f"{skill}/precondition/{sign}{_lit_text(literal or {})}",
+            "effect": lambda: f"{skill}/effect/{label}/{sign}{_lit_text(literal or {})}",
+            "outcome": lambda: f"{skill}/outcomes/{label}",
+            "nominal": lambda: f"{skill}/outcome_label",
+            "pattern": lambda: f"{skill}/depends_on/{_lit_text(literal or {})}",
+            "parameter": lambda: f"domain/parameter/{name}",
+            "hidden_prior": lambda: "problem/hidden_prior"}[kind]()
+
+
+def skill_addresses(s: Dict[str, Any]) -> List[str]:
+    """Every element address of a skill: preconditions of both signs, effects per group,
+    outcomes, the nominal label, declared patterns."""
+    n = s["name"]
+    out = [address_of("precondition", n, positive=True, literal=p)
+           for p in s.get("preconditions") or []]
+    out += [address_of("precondition", n, positive=False, literal=p)
+            for p in s.get("negative_preconditions") or []]
+    for o in s.get("outcomes") or []:
+        out.append(address_of("outcome", n, o["label"]))
+        out += [address_of("effect", n, o["label"], e["positive"], e["predicate"])
+                for e in o["effects"]]
+    out += [address_of("effect", n, s["outcome_label"], e["positive"], e["predicate"])
+            for e in s.get("effects") or []]
+    out.append(address_of("nominal", n))
+    out += [address_of("pattern", n, literal=p) for p in s.get("depends_on") or []]
+    return out
+
+
+#: T10's written fields of a skill (`pomdp.repair.WRITTEN_FIELDS`, restated).
+T10_WRITTEN_FIELDS = ("preconditions", "negative_preconditions", "effects", "outcomes",
+                      "outcome_label", "outcome_cases", "observation_cases")
+
+
+class Tracker:
+    """An independent model of a lineage, written from decision 5's table and decision 7's
+    definitions (and, for S2b, from the brief's Addendum 3), using nothing of `pomdp.patch`
+    (operations arrive as their JSON): per node the ordered ids; the retired ids with their
+    content, follower, `merged_into`, retiring entry and dropped keys; `split_from`; the history
+    of each id and of each named element's address; the head by the test's own formula."""
+
+    def __init__(self, doc: Dict[str, Any]) -> None:
+        self.doc = copy.deepcopy(doc)
+        self.head = restated_structure(doc)
+        channels = [c["name"] for c in doc["domain"].get("observation_channels", []) or []]
+        self.channels = channels
+        self.nodes: List[str] = []
+        for s in doc["domain"]["skills"]:
+            self.nodes.append(f"{s['name']}/outcome")
+            self.nodes += [f"{s['name']}/observation/{c}" for c in channels]
+        self.ids = {n: [f"{n}#{k}" for k in range(len(node_list(*node_place(self.doc, n))
+                                                      or []))]
+                    for n in self.nodes}
+        self.retired: Dict[str, Tuple[Any, ...]] = {}
+        self.split_from: Dict[str, str] = {}
+        self.history: Dict[str, Tuple[str, ...]] = {}
+        self.created: List[str] = []
+        self.retired_now: List[str] = []
+        self.restored: List[str] = []
+        self.touched: List[str] = []
+
+    def copy(self) -> "Tracker":
+        return copy.deepcopy(self)
+
+    def step(self, ops: List[Dict[str, Any]]) -> bool:
+        """Apply one patch (operations as JSON); False when an operation names nothing or its
+        own condition fails (the tracker is then spent)."""
+        eid = restated_entry_id(self.head, ops)
+        made: Dict[int, str] = {}
+        many: Dict[int, List[str]] = {}
+        self.created, self.retired_now, self.restored, self.touched = [], [], [], []
+        for i, j in enumerate(ops):
+            if j["op"] in LIST_KINDS:
+                if not self._one(eid, i, j, made):
+                    return False
+            elif not self._element(eid, i, j, many):
+                return False
+        self.created = []
+        for i in sorted(set(made) | set(many)):
+            self.created += [made[i]] if i in made else many[i]
+        for c in self.touched:
+            self.history[c] = self.history.get(c, ()) + (eid,)
+        self.head = eid
+        return True
+
+    def _touch(self, c: str) -> None:
+        if c not in self.touched:
+            self.touched.append(c)
+
+    def _one(self, eid: str, i: int, j: Dict[str, Any], made: Dict[int, str]) -> bool:
+        # noqa: C901 - one branch per operation, as decision 7 lists them
+        if j["node"] not in self.ids:
+            return False
+        node = j["node"]
+        skill, ch = node_place(self.doc, node)
+        cases = node_list(skill, ch)
+        ids = self.ids[node]
+
+        def ref(r: Any) -> Any:
+            if isinstance(r, str) and r.startswith("new:") and r[4:].isdigit() \
+                    and (r[4:] == "0" or not r[4:].startswith("0")):
+                return made.get(int(r[4:]))
+            return r
+
+        def idx(r: Any) -> Optional[int]:
+            r = ref(r)
+            return ids.index(r) if r in ids else None
+
+        def pos(at: Any, high: int) -> Optional[int]:
+            return at if type(at) is int and 0 <= at <= high else None
+
+        touch = self._touch
+
+        def ensure() -> List[Any]:
+            if ch is None:
+                return skill.setdefault("outcome_cases", [])  # type: ignore[no-any-return]
+            obs = skill.setdefault("observation_cases", {})
+            obs.setdefault(ch, [])
+            skill["observation_cases"] = {c: obs[c] for c in self.channels if c in obs}
+            return skill["observation_cases"][ch]  # type: ignore[no-any-return]
+
+        op = j["op"]
+        if op == "split_case":
+            k = idx(j["case"])
+            if k is None:
+                return False
+            assert cases is not None
+            new = f"{eid}.{i}"
+            cases.insert(k, {"when": cases[k]["when"] + [j["atom"]],
+                             "distribution": j["distribution"]})
+            self.split_from[new] = ids[k]
+            ids.insert(k, new)
+            made[i] = new
+            touch(new)
+        elif op == "merge_cases":
+            k, d = idx(j["keep"]), idx(j["drop"])
+            if k is None or d is None or d + 1 != k:
+                return False
+            assert cases is not None
+            if any(a not in cases[d]["when"] for a in cases[k]["when"]):
+                return False
+            drop = ids.pop(d)
+            self.retired[drop] = (node, cases.pop(d), ids[d], ids[d], eid, ())
+            self.retired_now.append(drop)
+            touch(drop)
+        elif op == "narrow_case":
+            k = idx(j["case"])
+            if k is None:
+                return False
+            assert cases is not None
+            when = cases[k]["when"]
+            at = len(when) if j["at"] is None else pos(j["at"], len(when))
+            if at is None:
+                return False
+            when.insert(at, j["atom"])
+            touch(ids[k])
+        elif op == "widen_case":
+            k = idx(j["case"])
+            if k is None:
+                return False
+            assert cases is not None
+            if j["atom"] not in cases[k]["when"]:
+                return False
+            cases[k]["when"].remove(j["atom"])
+            touch(ids[k])
+        elif op == "set_distribution":
+            k = idx(j["case"])
+            if k is None:
+                return False
+            assert cases is not None
+            cases[k]["distribution"] = j["distribution"]
+            touch(ids[k])
+        elif op == "add_case":
+            at = len(ids) if j["at"] is None else pos(j["at"], len(ids))
+            if at is None:
+                return False
+            ensure().insert(at, {"when": j["atoms"], "distribution": j["distribution"]})
+            new = f"{eid}.{i}"
+            ids.insert(at, new)
+            made[i] = new
+            touch(new)
+        elif op == "remove_case":
+            k = idx(j["case"])
+            keys = j["drop_keys"]
+            if k is None or len(set(keys)) != len(keys):
+                return False
+            assert cases is not None
+            content = cases.pop(k)
+            case = ids.pop(k)
+            follower = ids[k] if k < len(ids) else None
+            for key in keys:
+                if key == "outcome_cases" and ch is None and not cases:
+                    del skill["outcome_cases"]
+                elif ch is not None and key == f"observation_cases.{ch}" and not cases:
+                    del skill["observation_cases"][ch]
+                elif ch is not None and key == "observation_cases" \
+                        and f"observation_cases.{ch}" in keys and not skill.get(
+                            "observation_cases"):
+                    skill.pop("observation_cases", None)
+                else:
+                    return False
+            self.retired[case] = (node, content, follower, None, eid, tuple(keys))
+            self.retired_now.append(case)
+            touch(case)
+        elif op == "restore_case":
+            case = ref(j["id"])
+            stone = self.retired.get(case)
+            if stone is None or stone[0] != node:
+                return False
+            follower = stone[2]
+            if follower is not None and follower not in ids:
+                return False
+            at = len(ids) if follower is None else ids.index(follower)
+            ensure().insert(at, copy.deepcopy(stone[1]))
+            ids.insert(at, case)
+            del self.retired[case]
+            self.restored.append(case)
+            touch(case)
+        elif op == "move_case":
+            k = idx(j["case"])
+            at = pos(j["at"], len(ids) - 1)
+            if k is None or at is None:
+                return False
+            assert cases is not None
+            cases.insert(at, cases.pop(k))
+            ids.insert(at, ids.pop(k))
+            touch(ids[at])
+        else:
+            raise AssertionError(op)
+        return True
+
+    # S2b: the operations on a skill and on the model, from decision 7's tables
+    def _element(self, eid: str, i: int, j: Dict[str, Any],  # noqa: C901 - one per kind
+                 many: Dict[int, List[str]]) -> bool:
+        op = j["op"]
+        domain, problem = self.doc["domain"], self.doc["problem"]
+
+        def insert(container: Dict[str, Any], key: str, at: Any, element: Any) -> bool:
+            listed = container.get(key)
+            size = 0 if listed is None else len(listed)
+            if at is None:
+                at = size
+            if type(at) is not int or not 0 <= at <= size:
+                return False
+            container.setdefault(key, []).insert(at, element)
+            return True
+
+        def remove(container: Dict[str, Any], key: str, element_is: Any,
+                   keys: List[str]) -> bool:
+            listed = container.get(key) or []
+            found = [m for m, x in enumerate(listed) if element_is(x)]
+            if not found or len(set(keys)) != len(keys):
+                return False
+            del listed[found[0]]
+            for k in keys:
+                if k != key or container[key] or k == "preconditions":   # C6: required key
+                    return False
+                del container[key]
+            return True
+
+        if op == "add_parameter":
+            q = {"name": j["name"], "prior": j["prior"]}
+            if j["note"]:
+                q["note"] = j["note"]
+            ok = insert(domain, "parameters", j["at"], q)
+            self._touch(address_of("parameter", name=j["name"]))
+            return ok
+        if op == "remove_parameter":
+            ok = remove(domain, "parameters", lambda x: x["name"] == j["name"], j["drop_keys"])
+            self._touch(address_of("parameter", name=j["name"]))
+            return ok
+        if op == "set_hidden_prior":
+            if j["hidden_prior"] is None:
+                problem.pop("hidden_prior", None)
+            else:
+                problem["hidden_prior"] = copy.deepcopy(j["hidden_prior"])
+            self._touch(address_of("hidden_prior"))
+            return True
+        names = [s["name"] for s in domain["skills"]]
+        if j["skill"] not in names:
+            return False
+        s = skill_named(self.doc, j["skill"])
+        n = s["name"]
+        if op == "replace_skill":
+            return self._replace(eid, i, j, s, many)
+        if op in ("add_precondition", "remove_precondition"):
+            key = "preconditions" if j["positive"] else "negative_preconditions"
+            self._touch(address_of("precondition", n, positive=j["positive"],
+                                   literal=j["literal"]))
+            if op == "add_precondition":
+                return insert(s, key, j["at"], j["literal"])
+            return remove(s, key, lambda x: x == j["literal"], j["drop_keys"])
+        if op == "add_outcome":
+            self._touch(address_of("outcome", n, j["label"]))
+            return insert(s, "outcomes", j["at"], {"label": j["label"],
+                                                   "effects": j["effects"]})
+        if op == "remove_outcome":
+            self._touch(address_of("outcome", n, j["label"]))
+            return remove(s, "outcomes", lambda o: o["label"] == j["label"], j["drop_keys"])
+        if op in ("add_effect", "remove_effect"):
+            outcomes = s.get("outcomes") or []
+            if outcomes:
+                group = next((o for o in outcomes if o["label"] == j["outcome"]), None)
+                if group is None:
+                    return False
+                container, plain = group, False
+            elif j["outcome"] == s["outcome_label"]:
+                container, plain = s, True
+            else:
+                return False
+            effect = {"predicate": j["literal"], "positive": j["positive"]}
+            self._touch(address_of("effect", n, j["outcome"], j["positive"], j["literal"]))
+            if op == "add_effect":
+                return insert(container, "effects", j["at"], effect)
+            if not plain and j["drop_keys"]:
+                return False
+            return remove(container, "effects", lambda x: x == effect, j["drop_keys"])
+        if op == "set_nominal_outcome":
+            labels = [o["label"] for o in s.get("outcomes") or []] or [s["outcome_label"]]
+            if j["label"] not in labels:
+                return False
+            s["outcome_label"] = j["label"]
+            self._touch(address_of("nominal", n))
+            return True
+        if op == "declare_dependency":
+            self._touch(address_of("pattern", n, literal=j["pattern"]))
+            return insert(s, "depends_on", j["at"], j["pattern"])
+        if op == "undeclare_dependency":
+            self._touch(address_of("pattern", n, literal=j["pattern"]))
+            return remove(s, "depends_on", lambda x: x == j["pattern"], j["drop_keys"])
+        raise AssertionError(op)
+
+    def _replace(self, eid: str, i: int, j: Dict[str, Any], s: Dict[str, Any],
+                 many: Dict[int, List[str]]) -> bool:
+        """T10's rewrite; every live case of the skill's nodes retired (a tombstone as a
+        deletion gives it), the new cases given `<entry>.<i>.<k>` or, with `ids`, their old ids
+        back (each retired before the operation, of that node, named once, of that content)."""
+        body = j["body"]
+        if any(k not in T10_WRITTEN_FIELDS for k in body):
+            return False
+        new = {k: (copy.deepcopy(body[k]) if k in T10_WRITTEN_FIELDS else v)
+               for k, v in s.items() if k not in T10_WRITTEN_FIELDS or k in body}
+        new.update({k: copy.deepcopy(body[k]) for k in T10_WRITTEN_FIELDS
+                    if k in body and k not in new})
+        nodes = [n for n in self.nodes if n.split("/")[0] == s["name"]]
+        lists = {n: node_list(new, None if n.endswith("/outcome") else n.split("/")[2]) or []
+                 for n in nodes}
+        ids_given = j.get("ids")
+        if ids_given is not None:
+            if set(ids_given) - set(nodes):
+                return False
+            seen: List[str] = []
+            for n in nodes:
+                given = ids_given.get(n, [])
+                if len(given) != len(lists[n]):
+                    return False
+                for c, content in zip(given, lists[n]):
+                    stone = self.retired.get(c)
+                    if c in seen or stone is None or stone[0] != n or stone[1] != content:
+                        return False
+                    seen.append(c)
+        before = skill_addresses(s)
+        for n in nodes:
+            old = node_list(s, None if n.endswith("/outcome") else n.split("/")[2]) or []
+            ids = self.ids[n]
+            for m, c in enumerate(ids):
+                self.retired[c] = (n, copy.deepcopy(old[m]),
+                                   ids[m + 1] if m + 1 < len(ids) else None, None, eid, ())
+                self.retired_now.append(c)
+                self._touch(c)
+        k = 0
+        for n in nodes:
+            if ids_given is None:
+                ids = [f"{eid}.{i}.{k + m}" for m in range(len(lists[n]))]
+                k += len(ids)
+                many.setdefault(i, []).extend(ids)
+            else:
+                ids = list(ids_given.get(n, []))
+                for c in ids:
+                    del self.retired[c]
+                    self.restored.append(c)
+            for c in ids:
+                self._touch(c)
+            self.ids[n] = ids
+        where = self.doc["domain"]["skills"].index(s)
+        self.doc["domain"]["skills"][where] = new
+        for address in before + skill_addresses(new):
+            self._touch(address)
+        return True
+
+
+def tracker_edit(doc: Dict[str, Any], j: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The document a one-operation patch, as JSON, gives at the origin by the definitions of
+    decision 7 (the tracker's); None when it names nothing (an unknown address, an id that is not
+    retired) or when the operation's own condition fails (a merge whose `drop` is not directly
+    before `keep` or does not hold every atom of `keep`; a `drop_keys` naming a key twice or a
+    key the removal does not empty; a position out of range)."""
+    tracker = Tracker(doc)
+    return tracker.doc if tracker.step([j]) else None
+
+
+def t10_accepts(doc: Dict[str, Any], interface: Dict[str, Any]) -> bool:
+    """T10's validation (the old side): `check_document`, then `accept`."""
+    from pomdp.generation import check_document
+    doc = copy.deepcopy(doc)
+    for s in doc["domain"]["skills"]:
+        s.pop("depends_on", None)
+    if check_document(doc, interface):
+        return False
+    try:
+        accept(doc, _T10_STAMP)
+    except Exception:  # noqa: BLE001 - any refusal of the IR is T10's verdict
+        return False
+    return True
+
+
+def same_as_tracker(case: Any, lineage: Any, t: Tracker) -> None:
+    """The lineage equals the tracker: head, bytes, live ids, tombstones, `split_from`,
+    history (of case ids and of element addresses)."""
+    case.assertEqual(lineage.head, t.head)
+    case.assertEqual(lineage.text, json_key(t.doc))
+    case.assertEqual(lineage.live, tuple((n, tuple(t.ids[n])) for n in t.nodes))
+    case.assertEqual({s.id: (s.node, json.loads(s.content), s.followed_by, s.merged_into,
+                             s.entry, s.dropped) for s in lineage.retired},
+                     {k: (v[0], v[1], v[2], v[3], v[4], v[5]) for k, v in t.retired.items()})
+    case.assertEqual(dict(lineage.split_from), t.split_from)
+    case.assertEqual(dict(lineage.history), t.history)
+
+
+
+# ── S2b: the generated operations on a skill and on the model (decision 11, the brief's
+# section 4) ─────────────────────────────────────────────────────────────────────────────────
+#: The twelve operation kinds on a skill and on the model, in the order of decision 7's tables.
+#: `replace_skill` has no candidate rule (stored answers and built examples only).
+ELEMENT_KINDS = ("add_precondition", "remove_precondition", "add_outcome", "remove_outcome",
+                 "add_effect", "remove_effect", "set_nominal_outcome", "add_parameter",
+                 "remove_parameter", "set_hidden_prior", "declare_dependency",
+                 "undeclare_dependency")
+ALL_KINDS = LIST_KINDS + ELEMENT_KINDS
+#: The fixed new outcome labels and parameter names of the candidates (no word of any base).
+NEW_LABELS = ("fresh", "other")
+NEW_PARAMETERS = ("novel_p", "novel_q")
+
+
+def _hidden_ground(doc: Dict[str, Any]) -> List[Any]:
+    """Every ground literal of a hidden predicate over the problem's objects and the declared
+    constants, in declaration order."""
+    import itertools
+    from shared.skill_ir import Predicate
+    d = doc["domain"]
+    things = [(c["name"], c["type"]) for c in d.get("constants", []) or []]
+    things += [(o["name"], o["type"]) for o in doc["problem"].get("objects", []) or []]
+    out = []
+    for p in d["predicates"]:
+        if p.get("observable", True):
+            continue
+        choices = [[n for n, t in things if t == want] for want in p["param_types"]]
+        out += [Predicate(p["name"], tuple(args)) for args in itertools.product(*choices)]
+    return out
+
+
+def element_candidates(lineage: Any, base: str, kind: str) -> List[Block]:
+    """The candidates of one element kind on the lineage's current document, by the rule of
+    decision 11: preconditions and effects over `candidate_literals` in both signs; outcomes
+    over `NEW_LABELS` with no effect or one; the nominal label over the declared labels;
+    parameters over `NEW_PARAMETERS` and each declared one for removal; the hidden prior over
+    the hidden ground literals with each declared parameter (the current list with that
+    literal's entry set or appended); patterns over the candidate literals' unsigned patterns
+    and each declared one for removal. Every removal also with `drop_keys` of its list."""
+    from shared.skill_ir import BetaPrior, Effect, HiddenPrior
+    from fractions import Fraction
+    from pomdp import patch as P
+    from shared.skill_ir import Predicate
+    doc = lineage.document()
+
+    def hidden_entry(h: Dict[str, Any]) -> Any:
+        """A stored hidden prior entry built with the IR's constructors (C7: no private name
+        of `pomdp.patch`); the probability read as a Bernoulli's."""
+        p = P.distribution_from_json({"bernoulli": {"p": h["p"], "then": "a", "else": "b"}}).p
+        return HiddenPrior(Predicate(h["literal"]["name"], tuple(h["literal"].get("args", []))),
+                           p)
+    blocks: List[Block] = []
+
+    def fixed(ops: List[Any]) -> None:
+        if ops:
+            blocks.append((len(ops), ops.__getitem__))
+
+    def lifted(data: Dict[str, Any]) -> Any:
+        from shared.skill_ir import Predicate
+        return Predicate(data["name"], tuple(data.get("args", [])))
+    one = BetaPrior(Fraction(1), Fraction(1))
+    if kind == "add_parameter":
+        size = len(doc["domain"].get("parameters") or [])
+        fixed([P.AddParameter(n, one, at) for n in NEW_PARAMETERS for at in range(size + 1)])
+        return blocks
+    if kind == "remove_parameter":
+        fixed([P.RemoveParameter(q["name"], keys)
+               for q in doc["domain"].get("parameters") or []
+               for keys in ((), ("parameters",))])
+        return blocks
+    if kind == "set_hidden_prior":
+        current = [hidden_entry(h) for h in doc["problem"].get("hidden_prior") or []]
+        ops = []
+        for literal in _hidden_ground(doc):
+            for q in doc["domain"].get("parameters") or []:
+                entry = HiddenPrior(literal, q["name"])
+                listed = [entry if h.literal == literal else h for h in current]
+                if entry not in listed:
+                    listed.append(entry)
+                ops.append(P.SetHiddenPrior(tuple(listed)))
+        fixed(ops)
+        return blocks
+    for skill in doc["domain"]["skills"]:
+        name = skill["name"]
+        lits = candidate_literals(base, name)
+        positive = tuple(x for x in lits if x.positive)
+        negative = tuple(x for x in lits if not x.positive)
+        outcomes = skill.get("outcomes") or []
+        labels = [o["label"] for o in outcomes] or [skill["outcome_label"]]
+        if kind == "add_precondition":
+            for sign, pool, key in ((True, positive, "preconditions"),
+                                    (False, negative, "negative_preconditions")):
+                for at in range(len(skill.get(key) or []) + 1):
+                    blocks.append((len(pool), lambda j, n=name, s=sign, pool=pool, at=at:
+                                   P.AddPrecondition(n, s, pool[j].predicate, at)))
+        elif kind == "remove_precondition":
+            fixed([P.RemovePrecondition(name, sign, lifted(x), keys)
+                   for sign, key in ((True, "preconditions"),
+                                     (False, "negative_preconditions"))
+                   for x in skill.get(key) or [] for keys in ((), (key,))])
+        elif kind == "add_outcome":
+            effects = [()] + [(Effect(x.predicate, x.positive),) for x in lits]
+            fixed([P.AddOutcome(name, label, e, at) for label in NEW_LABELS
+                   for at in range(len(outcomes) + 1) for e in effects])
+        elif kind == "remove_outcome":
+            fixed([P.RemoveOutcome(name, o["label"], keys) for o in outcomes
+                   for keys in ((), ("outcomes",))])
+        elif kind == "add_effect":
+            for label in labels:
+                group = (next(o["effects"] for o in outcomes if o["label"] == label)
+                         if outcomes else skill.get("effects") or [])
+                for at in range(len(group) + 1):
+                    blocks.append((len(lits), lambda j, n=name, label=label, at=at, lits=lits:
+                                   P.AddEffect(n, label, lits[j].positive, lits[j].predicate,
+                                               at)))
+        elif kind == "remove_effect":
+            ops = []
+            for label in labels:
+                plain = not outcomes
+                group = (skill.get("effects") or [] if plain else
+                         next(o["effects"] for o in outcomes if o["label"] == label))
+                keys_of = ((), ("effects",)) if plain else ((),)
+                ops += [P.RemoveEffect(name, label, e["positive"], lifted(e["predicate"]), keys)
+                        for e in group for keys in keys_of]
+            fixed(ops)
+        elif kind == "set_nominal_outcome":
+            fixed([P.SetNominalOutcome(name, label) for label in labels])
+        elif kind == "declare_dependency":
+            patterns = list(dict.fromkeys(x.predicate for x in positive))
+            for at in range(len(skill.get("depends_on") or []) + 1):
+                fixed([P.DeclareDependency(name, p, at) for p in patterns])
+        elif kind == "undeclare_dependency":
+            fixed([P.UndeclareDependency(name, lifted(p), keys)
+                   for p in skill.get("depends_on") or []
+                   for keys in ((), ("depends_on",))])
+        else:
+            raise ValueError(f"unknown kind {kind!r}")
+    return blocks
+
+
+def sequence_all(base: str, index: int, length: int, limit: int = 200) -> Any:
+    """S2b's second set of sequences (purpose `seq-all`): as `sequence`, the kind drawn from
+    the nine list kinds and the twelve element kinds together."""
+    from pomdp import patch as P
+    lineage = P.open_lineage(base_document(base))
+    rng = random.Random(seed_for(base, "seq-all", index))
+    for step in range(length):
+        for kind in rng.sample(ALL_KINDS, len(ALL_KINDS)):
+            blocks = candidate_operations(lineage, base, kind)
+            done = False
+            for op in seeded_candidates(blocks, rng.randrange(2 ** 63), limit):
+                try:
+                    result = P.apply(lineage, (op,))
+                except P.PatchRefused:
+                    continue
+                lineage = P.commit(lineage, result, harness_stamp(f"{base}-all{index}-{step}"))
+                done = True
+                break
+            if done:
+                break
+    return lineage
+
+
+# ── round five, R4: the operation that takes a candidate's document back ───────────────────
+#: The element kinds on a skill whose candidates R4 mixes with a `replace_skill`.
+MEND_KINDS = ("add_precondition", "remove_precondition", "add_outcome", "remove_outcome",
+              "add_effect", "remove_effect", "set_nominal_outcome", "declare_dependency",
+              "undeclare_dependency")
+
+
+def mend_operation(origin: Dict[str, Any], j: Dict[str, Any]) -> Any:
+    """The operation that takes the document candidate `j` (operation JSON) gives back to
+    `origin`, built by rule from `j` and the origin document (not from the module's inverse): an
+    addition is undone by the removal, which drops the key when the origin lacks it; a removal
+    by the addition at the place the origin holds the element; the nominal label by setting the
+    origin's. None when the origin does not hold what a removal names."""
+    from shared.skill_ir import Effect, Predicate
+    from pomdp import patch as P
+    op, name = j["op"], j["skill"]
+    s = skill_named(origin, name)
+
+    def lit(x: Dict[str, Any]) -> Any:
+        return Predicate(x["name"], tuple(x.get("args", [])))
+
+    def keys(key: str, container: Dict[str, Any]) -> Tuple[str, ...]:
+        return () if key in container else (key,)
+    if op in ("add_precondition", "remove_precondition"):
+        key = "preconditions" if j["positive"] else "negative_preconditions"
+        if op == "add_precondition":
+            return P.RemovePrecondition(name, j["positive"], lit(j["literal"]), keys(key, s))
+        listed = s.get(key) or []
+        return (P.AddPrecondition(name, j["positive"], lit(j["literal"]),
+                                  listed.index(j["literal"]))
+                if j["literal"] in listed else None)
+    if op in ("add_effect", "remove_effect"):
+        outcomes = s.get("outcomes") or []
+        group, container, key = None, s, "effects"
+        for o in outcomes:
+            if o["label"] == j["outcome"]:
+                group, container = o["effects"], o
+        if group is None:
+            group = s.get("effects") or []
+        effect = {"predicate": j["literal"], "positive": j["positive"]}
+        if op == "add_effect":
+            return P.RemoveEffect(name, j["outcome"], j["positive"], lit(j["literal"]),
+                                  keys(key, container) if container is s else ())
+        return (P.AddEffect(name, j["outcome"], j["positive"], lit(j["literal"]),
+                            group.index(effect)) if effect in group else None)
+    if op in ("add_outcome", "remove_outcome"):
+        labels = [o["label"] for o in s.get("outcomes") or []]
+        if op == "add_outcome":
+            return P.RemoveOutcome(name, j["label"], keys("outcomes", s))
+        if j["label"] not in labels:
+            return None
+        o = s["outcomes"][labels.index(j["label"])]
+        return P.AddOutcome(name, j["label"], tuple(Effect(lit(e["predicate"]), e["positive"])
+                                                    for e in o["effects"]),
+                            labels.index(j["label"]))
+    if op == "set_nominal_outcome":
+        return P.SetNominalOutcome(name, s["outcome_label"])
+    if op == "declare_dependency":
+        return P.UndeclareDependency(name, lit(j["pattern"]), keys("depends_on", s))
+    if op == "undeclare_dependency":
+        listed = s.get("depends_on") or []
+        return (P.DeclareDependency(name, lit(j["pattern"]), listed.index(j["pattern"]))
+                if j["pattern"] in listed else None)
+    raise AssertionError(op)
