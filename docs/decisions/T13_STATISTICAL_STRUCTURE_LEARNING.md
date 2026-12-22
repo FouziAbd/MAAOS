@@ -538,3 +538,36 @@ session)"). The acceptance came with seven clarifications, resolved in the text 
    rate; every verdict is on the point estimate ("How an item is computed and judged").
 
 The thresholds of gate G-L, the four planning decisions and the Scope are as proposed.
+
+## Amendment 1 (2026-12-22): the lists reconciled with decision 11
+
+Made in subtask S2, from the true documents alone, before any validation or final document or
+episode was drawn. It carries out the reconciliation of the Context and of clarification 2. No
+threshold, item, arm or budget rule changes.
+
+1. **Counts by family equivalence** (changing / preserving):
+
+   | Model | R1 | R2 | R3 |
+   |---|---|---|---|
+   | Wedge | 11/2 | 10/2 (Context: 9/3) | 8/0 |
+   | Jam | 10/2 | 9/1 (Context: 8/2) | 6/0 |
+   | G0 to G11 | 45/0 | 22/4 (Context: 19/7) | 49/1 |
+
+   Every difference is a removed static precondition. It newly allows only calls that are no
+   action of the true model, so the comparison at the true model's own actions did not see it.
+   "Every ground action" of decision 11 is every well-typed call.
+2. **Set A** is unchanged: 19 changing R1 and R3 removals, 9 known, 10 new. A removal is known
+   when its document is a known case's document, or when it removes an outcome dependency that
+   the wedge-mechanism control removes or changes. Four of the ten new rows remove an element
+   that a known case removes together with others (`agent = A` and `at(B, handle_left)` with W3;
+   the two effects on `wedged` with the mechanism). The results mark these rows and give the
+   gated numbers also without them, as a reported reading.
+3. **Set C** has the 10 changing R2 removals, not 9: 700 runs, not 630.
+4. **Null starts** come from R1 and R3 only, as the Data table counts them: on A the true
+   document and two removals; on B, for each model, the true document and its
+   meaning-preserving R1 and R3 removals.
+5. **The generated models' true parameter values** were not fixed by the ADR: each is drawn
+   independently and uniformly from 2/20, 3/20, ..., 18/20, with the seed purpose `values`.
+   `<set>` in the seed text is `development`, `validation` or `final_b`. G12 to G39 are used as
+   development models beside G0 to G11.
+

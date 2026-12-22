@@ -5296,6 +5296,18 @@ interface; a merge gives the document of a `remove_case` and is listed once, as 
 of a list is not removed; atoms outside a declared `depends_on` are not proposed and still count
 in A; a new parameter is proposed with one order of its two labels.
 
+**S2, the data and the injections** (2026-12-22). `tests/t13_data.py` (T8's collector on new
+bases, the direct explorer, the generated sets; a validation or final set opens only with an
+explicit token), `tests/t13_injections.py` (the rule of decision 10), the family comparison of
+decision 11 in `tests/t13_eval.py`, the keyword `beyond` of `generated_document`; 37 tests. T8's
+streams and the twelve pinned documents are unchanged. Focused gate: guard tests 243 OK, the
+three modules and `tests.test_t12_corpus` 71 OK (11.6 s), ruff, mypy, both demos, `validate-domain`
+and the frozen paths pass; the full suite was not run. Closing read: no blocking finding; the
+reviewer's own search over 500 generated pairs agreed with the family comparison on every one.
+The recomputed lists differ from the ADR's Context in the removals of a static precondition: ADR,
+Amendment 1. Seconds per 100 episodes: loop 0.35 (Wedge) and 0.29 (Jam), direct 0.12 and 0.10,
+generated 0.006 on average.
+
 **Findings recorded (T13).**
 
 | # | Where | What | Proposed cleanup |
@@ -5305,3 +5317,7 @@ in A; a new parameter is proposed with one order of its two labels.
 | F3 | `pomdp/score.py`, `Scorer._relist` | the `MergeCases` branch has no test | cleanup pass |
 | F4 | `tests/test_t13_candidates.py`, `test_the_order_is_fixed` | compares two enumerations under one hash seed; the reviewer's run under three seeds gave one digest | cleanup pass |
 | F5 | `pomdp/__init__.py` | the docstring names `pomdp.learn` before S3 adds it | closed by S3 |
+| F6 | `tests/t12_corpus.py`, `generated_document(..., beyond=True)` | returns the document of a validation or final model without the token; the only caller that is not a test is `generated_model`, which checks first | cleanup pass: say so in the docstring |
+| F7 | `tests/t13_data.py`, `generated_training`, `generated_test` | the training seed and the size are not range-checked | S4 checks them against the protocol |
+| F8 | `tests/t13_data.py`, `stream`, `direct_stream` | with `n = 0` a closed or unknown set name passes without an error; no data leaves | cleanup pass |
+| F9 | `tests/t12_corpus.py` | the message for a negative index with `beyond` still says 0 to 11 | cleanup pass |

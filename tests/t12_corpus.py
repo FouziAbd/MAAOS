@@ -179,7 +179,7 @@ def _distributions(rng: random.Random, pool: List[str], finals: List[str], n: in
     return conds, final
 
 
-def generated_document(index: int) -> Dict[str, Any]:  # noqa: C901 - one flat construction
+def generated_document(index: int, beyond: bool = False) -> Dict[str, Any]:  # noqa: C901
     """The written document of `G<index>`, in the form `tests.t9_curves.written` gives.
 
     One `random.Random(seed_for(f"G{index}", "model", 0))`; no build-test-redraw loop and no
@@ -226,10 +226,14 @@ def generated_document(index: int) -> Dict[str, Any]:  # noqa: C901 - one flat c
     - Every distribution of the driver gives its nominal outcome positive probability when the
       looker requires `F1(x)`, so `F1(x)` is reachable with every feature value.
     - `B` applies at reset and changes the state; the goal literal is absent from `init`.
+
+    With `beyond` (ADR T13, decision 12) an index above 11 is accepted too, with an empty design
+    row: everything is drawn from its seed. The pinned twelve do not depend on it.
     """
-    if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < 12:
+    if not isinstance(index, int) or isinstance(index, bool) or index < 0 \
+            or (index >= len(_REQUIRED) and not beyond):
         raise ValueError(f"no generated model G{index}; the indices are 0 to 11")
-    req = _REQUIRED[index]
+    req = _REQUIRED[index] if index < len(_REQUIRED) else frozenset()
     rng = random.Random(seed_for(f"G{index}", "model", 0))
 
     # Names.
