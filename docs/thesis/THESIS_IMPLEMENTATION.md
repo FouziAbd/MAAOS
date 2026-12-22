@@ -3844,6 +3844,27 @@ the phase ends.
   which parameters count as free, the history, the empty patch, the stamps, and three
   differences of the generated test space from its wording. No gate row, budget or threshold
   changes.
+- Amendment 7 (2026-12-22, with the first part of S2b; three points for the owner's review).
+  First: decision 7's sentence "Only the final document must be valid" is narrowed. A fixed
+  set of rules holds after every operation of a patch (the required keys of a skill, well
+  formed elements, every named parameter and label declared, the nominal label among the
+  declared outcomes, no literal both added and deleted), and each operation that can break one
+  refuses at its own index; the other rules stay rules of the final document. The independent
+  review had found accepted patches whose returned inverse was refused, and the cause was a
+  rule checked at one operation that another operation could break. T10 reads the final
+  document only, so 73 of the 1,072 stored round patches that T10 accepts are refused in their
+  stored order; they are entered through a function that orders them, and then all 1,072 are
+  accepted with T10's bytes. Three shapes that T10 accepts are refused in every order (a
+  parameter in use removed and added again; a skill replaced twice or the hidden prior set
+  twice when the superseded operation breaks a rule); no stored answer has one. Second: what
+  `replace_skill` does to the identities, which decision 5 does not say: every live case of
+  the skill is retired and every case of the new body gets a new id, and an optional field
+  `ids` restores retired ids so that the inverse gives the old ids back; the ids of a node
+  must name a list as it was retired. Third: decision 7's row for `remove_outcome` is read as
+  "not the nominal one while the skill declares another outcome", because taken to the letter
+  it contradicts gate items 7 and 8 on a skill with one outcome. Also recorded: the written
+  form covers every list an operation addresses, gate item 8 on the new kinds, three
+  corrections to Amendment 6, point 7, and smaller choices as built. No threshold changes.
 
 **Subtasks.**
 
@@ -3854,6 +3875,7 @@ the phase ends.
 | S1a | The canonical graph (`pomdp/graph.py`, `tests/test_t12_graph.py`, 41 tests): nodes of the eleven kinds, an edge for every dependency with its written atoms, a typed local model on every node, the two written projections, the evaluation by nodes; gate items 1, 2, 3, 5 and 15 on the base models | done 2026-12-21, commit `3178d2f`. Three independent reads; the code was changed three times for them (one blocking defect: an effect of a registry skill on a static predicate was dropped without a word, now refused by name; and test gaps). The last read has no blocking finding, and its last open point was closed with its own mutations re-run by the main session. The equalities recomputed by the main session with its own script: 2,822 (state, action) pairs, 1,010 stored models, BoxPush V1, 0 mismatches. ADR Amendment 4. Results and limits below. Gates pass, suite 2070 |
 | S1b | Activity, labels, coverage and the listed parents (`pomdp/graph.py`, `tests/test_t12_labels.py`, 68 tests; `edge_kinds` in `tests/t12_corpus.py`): the activity of a case in two steps, the labels of a written dependency, the coverage check of a declared `depends_on`, the parents the graph lists for a target of the edge view; gate items 4, 11a and 11b on built examples and the base models | done 2026-12-21, commit `5efaacc`. The implementer stopped once on an undecided reading (decided, ADR Amendment 5). Two independent reads, no blocking finding in either; the code was changed twice for them (a contradiction inside the ADR on the dependencies of an unreached case, and test gaps: eight injected errors passed every test and now fail). The reviewer's own oracle agrees with the module on 3,000 random models, the 1,010 stored models and the base models. The last change was checked by the main session with that oracle and not read again by the reviewer. ADR Amendment 5. Results and limits below. Gates pass, suite 2138 |
 | S2a | The patch frame, the lineage and the nine operations on a decision list (`pomdp/patch.py`, `tests/test_t12_patch.py`, 86 tests; the generated candidates, samples and sequences in `tests/t12_corpus.py`): the written document and its `structure` digest, the origin ids, the entry id, the id map, tombstones and restoration, `apply` and `commit`, the patch log as JSON, the typed refusals; gate items 6 to 10 for the list kinds, and items 3 and 5 on the results of accepted operations | done 2026-12-22, commit `9bfa8d0`. Four independent reads; the code was changed four times for them. The first read found one blocking defect (the inverse returned for the restoration of a merged case was refused when the kept case had been narrowed since; the main session's probe found the same) and that gate items 7, 9 and 10 were tested on single operations at the origin only. The later reads found no blocking defect: one more broken inverse, on a built origin that writes an atom without its `args` key; untyped errors on malformed logs; and one regression of the third change, found by the fourth read. The last change was not re-read by the reviewer before the commit: the main session ran the reviewer's own scripts on it, and the diff goes to the reviewer with S2b. ADR Amendment 6 (the reading of gate item 8, what an origin must be, and the duplicate rule on an origin that already holds one, for the owner's review; smaller choices as built). Gates pass, suite 2225 |
+| S2b, first part | The operations on a skill and on the model and `replace_skill` (`pomdp/patch.py`; `tests/test_t12_operations.py`, 77 tests; the second model of the lineage, the candidates of the new kinds, a second set of sequences and the rule that undoes a candidate in `tests/t12_corpus.py`): thirteen operations, the `nominal` digest and whether a patch changes it, the reader of a stored T10 patch, the written form of every addressed list; gate items 6 to 10 for the new kinds, item 14 (the 13 known repairs), and items 3 and 5 on the results | done 2026-12-22, commit `4fc00b6`. Five rounds of code and three independent reads. The implementer stopped twice on a contradiction, as its brief asks: decision 7's row for `remove_outcome` against gate items 7 and 8, and a rule of round three that broke an inverse. The first read found two blocking defects with one cause: accepted patches whose returned inverse was refused (seven built cases and 18 stored answers), and 55 stored answers of T10 refused in their stored order. The closing read found them closed and one more blocking case, a `replace_skill` that restores by `ids` a case an earlier removal had retired. The confirmation read of the last round has no blocking finding; its six smaller findings are on the cleanup list of S4, below. ADR Amendment 7 (which rules hold after every operation, the identities under `replace_skill`, `remove_outcome` of a skill's only outcome, for the owner's review; smaller choices as built). Gates pass, suite 2302 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -4377,3 +4399,185 @@ its test in the last change. The reviewer's tables were not run again on the fin
 - The last row of decision 5's table (`equivalent_on_instance`) is not built yet (S2b).
 - The default tests of T12 take about 46 seconds of the 150 allowed (corpus 4.0, graph 5.0,
   labels 1.0, patch 35.7).
+
+**The operations on a skill and on the model, as measured (S2b, first part, commit `4fc00b6`).**
+`pomdp/patch.py` grows; `pomdp/repair.py`, `pomdp/graph.py` and the stored answers are not
+touched. What follows was run on the committed tree by the main session; the independent
+review's own measurements are named as such.
+
+*What is built.* Thirteen operations beside the nine of S2a. On a skill: `add_precondition`
+and `remove_precondition`, `add_outcome` and `remove_outcome`, `add_effect` and
+`remove_effect`, `set_nominal_outcome`, `declare_dependency` and `undeclare_dependency`. On the
+model: `add_parameter`, `remove_parameter` and `set_hidden_prior`. And `replace_skill`, T10's
+rewrite of a whole skill, with the identities of Amendment 7, point 2. `apply` also says
+whether a patch moves the `nominal` digest of decision 2 (`nominal_digest`).
+`operations_from_t10` reads a stored T10 patch and orders its operations. The written-form
+rule of an origin covers every list an operation addresses. The second model of the lineage
+that the tests compare with moved from the S2a test module to the harness and gained the new
+kinds; it still calls nothing of `pomdp/patch.py`. The adapter to
+`shared.versioning.ModelPatch`, `equivalent_on_instance` and gate item 11b on the results are
+the second part of S2b.
+
+*Gate items on the generated data* (default run on six base models; opt-in run,
+`MAAOS_T12_FULL=1`, on fourteen; both pass):
+
+| | Default | Opt-in |
+|---|---|---|
+| Candidates of the twelve new kinds at the origins (`replace_skill` has none) | 9,879 | 16,776 |
+| Looked at, in the seeded order | 1,185 | 14,565 |
+| Accepted single operations | 422 | 6,767 |
+| Refused single operations | 166 | 2,345 |
+| Sequences over all twenty-one kinds (two to five steps) | 60 | 2,800 |
+| Steps, each with its inverse committed on a branch | 208 | 9,748 |
+| Points of equal content and different heads inside a walk | 21 | 1,264 |
+| Sequences stated as one patch; a refused operation inserted at a position | 60; 268 | 2,800; 12,548 |
+| The same patches with their operations in a seeded shuffled order: accepted; refused | 57; 3 | 2,475; 325 |
+| A `replace_skill` and one other operation in one patch: accepted; refused | 435; 393 | 11,406; 13,546 |
+| Stored round patches of T10 and T11 read | 268 | 1,103 |
+| (state, action) pairs compared on the results, items 3 and 5 | 22,774 | 491,606 |
+| Time of `tests.test_t12_operations` | 54 s | 12 min 46 s |
+
+- Items 6, 7, 9 and 10 on the new kinds. At every step of every sequence the assertions of
+  S2a hold against the second model: the bytes, the live ids, the created, retired and
+  restored ids, the tombstones, the history and the head; T10's validation accepts the result;
+  the lineage given to `apply` equals its copy; the returned inverse, committed, gives back
+  the bytes, the graph and the live ids. Two assertions are new. After the committed inverse
+  every tombstone that existed before has its node, its content and its follower (Amendment
+  7, point 1). And for the shuffled patches, the stored patches and the mixed patches the
+  inverse of the inverse gives the patched bytes and ids back and the log reads back equal.
+  No returned inverse was refused.
+- Item 8 (refusals) on the sampled candidates of the new kinds. T10's validation refuses too:
+  92 by default, 1,630 in the opt-in run. T12 refuses alone, and the reason is `duplicate`: 5
+  and 103. Refused with no document (a removal that names a key it does not empty, or a
+  required key): 45 and 132. On a document that declares its dependencies, refused
+  `undeclared_dependency`: 24 and 480; the item's sentence is on candidates without
+  `depends_on`. Every new reason has a built example that leaves the lineage unchanged.
+- Item 14 (the 13 known repairs). Each is written in the new operations, eleven as one
+  operation and W4 and W9 as two, and gives the bytes the stored inverse patch gives through
+  `pomdp.repair.apply_patch`. Twelve results equal the true document. W9's equals it when its
+  `add_parameter` names position 2; the stored inverse patch appends the parameter, and the
+  two results differ in the order of the parameters only.
+- Items 3 and 5 on the results: as in S2a, on the first 20 accepted results per base model
+  (500 on the door models and 100 on the others in the opt-in run) and the tables on the
+  first 3 (50 or 10).
+- `changes_nominal` is false on every accepted list operation of S2a's samples (452 by
+  default, 14,891 in the opt-in run) and equals a restated digest on the new kinds.
+
+*The stored answers of T10 and T11.* The six stored runs hold 1,103 round patches. T10's
+validation (`apply_patch`, then `check_document` and `accept`) accepts 1,072 and refuses 31.
+Through `operations_from_t10`, T12 accepts the same 1,072, each with T10's bytes, and refuses
+the 31; every returned inverse gives the bytes and the live ids back, so does the inverse of
+the inverse, and the log reads back. 95 patches are entered in another order than stored. In
+their stored order 73 of the 1,072 are refused (55 `parameter_in_use`, 18 `unknown_name`).
+No stored patch names a parameter in two operations, replaces a skill twice or sets the
+hidden prior twice. The default run reads four runs (268 patches); all six take about 51
+seconds and are read in the opt-in run.
+
+*Malformed input.* The log test of the new kinds spoils a log at each path with six wrong
+values: 2,231 logs, of which 2,057 are refused `log_mismatch`, 39 `unknown_operation`, 20
+`unknown_format`, and 115 are read. No other exception. S2a's own split moved with one change
+of this part (a stamp's texts must encode in UTF-8): 1,944 `log_mismatch` and 97 read, where
+S2a recorded 1,910 and 131; S2a's other counts are equal on the default and the opt-in run.
+
+*What the reviews found and what changed.*
+
+- The reviewer read S2a's last change after its commit: no blocking finding. Three points
+  were fixed here (an error of the graph builder is no longer turned into a refusal; a
+  stamp's texts are typed; one message reworded), and Amendment 7, point 6, corrects the ADR.
+- The implementer stopped on decision 7's row for `remove_outcome`: on a skill whose only
+  outcome is the nominal one the row contradicts gate items 7 and 8 (Amendment 7, point 3).
+- First read of this part: two blocking defects with one cause. Seven built patches, and 18
+  stored answers entered as written, were accepted and had a returned inverse that was
+  refused; 55 stored answers that T10 had committed were refused in their stored order. A
+  rule of a document was checked at one operation and could be broken by another. Also: a
+  body given as a text did not read back equal from the log; a removal could name a required
+  key; and of the reviewer's 112 injected errors 102 failed a test and 10 survived (counted
+  by the main session from the reviewer's files).
+- Round three made the rules of Amendment 7, point 1. The implementer stopped again: one of
+  the new rules itself broke an inverse (a body without `preconditions`), which became the
+  rule on the required keys.
+- Closing read: the two blocking defects are closed. One more blocking case: a
+  `replace_skill` whose `ids` restore a case that an earlier removal or merge had retired
+  gave an inverse that was refused or gave other bytes, because the inverse retired the case
+  again with another follower. The rule is now stated on the lineage and asserted by the
+  tests; the ids of a node must name a list as it was retired. Also: the reader of a stored
+  patch ordered wrongly a parameter that two operations name (no stored patch has one); of
+  57 injected errors in the new lines 45 failed a test and 12 survived (counted the same
+  way), four of which brought a refused inverse back; and no generated test mixed
+  `replace_skill` with another operation. Each got a test, and the reviewer's shape is the
+  mixed test of the table above: the reviewer measured 72 refused inverses with it on the
+  code before round three, on a quarter of the bases.
+- Confirmation read of the last round: no blocking finding, and the case is closed. The
+  reviewer's own measurements: its four earlier probes are refused at the replace; 43 built
+  rows on the edges of the rule (a chain that is only the end of a retired list, a chain
+  through a merge, two replaces in one patch, a move that changed the follower) are refused
+  or accepted with a good inverse; a random walk that follows the state inside a patch gave
+  3,430 accepted patches on the fourteen base models, 1,828 of them with a `replace_skill`
+  with `ids` and 145 that restore by `ids` a case the same patch retired, and none with a bad
+  inverse, where the same walk on the code without the rule gave 121 on two base models. Of
+  its 32 injected errors 27 failed a test and 5 survived (counted by the main session from
+  the reviewer's files); two of the five show that the new assertion on the tombstones
+  decides nothing by itself in the suite (the cleanup list, point 2).
+
+*The main session's own checks.* A random probe, not part of the suite: 83,832 patches on the
+fourteen base models and on lineages one patch later, mixing
+`replace_skill` (bodies changed at random, half of them with `ids`) with candidates of every
+kind and with restorations. 22,800 were accepted, 7,229 of them with `ids`; every returned
+inverse was accepted and gave the bytes and the live ids back, the inverse of the inverse
+gave the patched ones back, every earlier tombstone was kept and the log read back. On a
+frozen copy of the code before the last round the same probe found 178 failures on three
+base models. For each written key of each skill of three base models, T10 and T12 agree on
+the skill without that key (72 cases).
+
+*The cleanup list of S4* (findings that block nothing; they are fixed once, in S4, and none
+is fixed before):
+
+1. The reader of a stored T10 patch, on a patch that names one parameter in two operations:
+   its order can be refused where the stored order or another order is accepted, and its
+   docstring says the order keeps the rules. The reviewer's measurement on random patches of
+   one base model: of 52 such patches that T10 accepts, the reader's order is accepted for 26;
+   of the other 26, no order is accepted for 17, the stored order for 4, another order for 5.
+   No stored patch has the shape.
+2. No generated test reaches a `replace_skill` with `ids` on a lineage that already holds
+   tombstones. With the rule on the ids removed, two built rows fail and no generated test;
+   with the follower left out of the tombstone assertion, no test fails. The reviewer's walk
+   and the main session's probe reach it, outside the suite.
+3. A tombstone's record of the merge that retired its case is read by `restore_case`, to
+   choose the inverse it returns, and is lost through a `replace_skill` with `ids` and its
+   inverse (Amendment 7, point 1). The docstring of the test helper says no result reads it.
+4. The mixed test does not assert the index of a refusal, nor that an accepted pair of a
+   candidate and the replace that undoes it ends at the origin's bytes (the reviewer found
+   215 of 215 do). 144 of its 828 patches are `declare_dependency` ones, which a body cannot
+   carry, and `undeclare_dependency` has no candidate in the default run.
+5. The built row for the tombstone rule uses cases a replace retired, where the finding was
+   on cases a removal retired.
+6. The reader of a stored patch reads four malformed inputs it should refuse (two empty
+   names, a body that holds a NaN, a tuple).
+7. Three injected errors of the closing read survive in both reads (a wildcard in the rule
+   on a literal both added and deleted; which text of a body is rewritten; the declared
+   labels of a skill without outcomes).
+
+*Limits.*
+
+- A patch must be written in an order that keeps the rules of Amendment 7, point 1, and three
+  shapes that T10 accepts cannot be written at all (a parameter in use removed and added
+  again; a superseded `replace_skill` or `set_hidden_prior` that breaks a rule). T12 has no
+  operation that changes the prior or the place of a parameter in use.
+- The cases a `replace_skill` creates cannot be named inside the same patch, and a single
+  case it retired can be restored by `restore_case` only from the last case backwards.
+- `replace_skill` has no generated candidates of its own: it is tested by the 13 known
+  repairs' stored inverse patches, the 1,103 stored round patches, the mixed test (bodies
+  that differ from a valid one by one element) and built rows. `ids` is tested by the
+  inverses and by built rows only.
+- In the default run no sequence has a `remove_parameter` step (71 in the opt-in run), and
+  `restore_case` and `undeclare_dependency` have one each.
+- The coverage of `depends_on` on generated data is the refusals on a declaring document and
+  the six sequences with a `declare_dependency`; no base and no stored model declares it.
+- A body that T10 accepts and that is not in the written form is refused `not_canonical`; a
+  prior or a hidden prior entry outside the written form is written in the written form.
+  None of the 1,103 stored patches is affected.
+- The shuffled patches reach few orders where a rule matters by default (3 refusals, all
+  `missing_address`); the built rows and the mixed test carry that part.
+- The default tests of T12 take about 105 seconds of the 150 allowed (operations 54, patch
+  41, the others 10), measured on a busy machine. The second part of S2b and S3 have 45
+  seconds left.

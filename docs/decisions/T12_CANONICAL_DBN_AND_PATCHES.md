@@ -512,6 +512,8 @@ duplicate is refused: this is a rule of T12's validator, on top of the existing 
 | Two cases of one node with equal content | two ids | the later one is `shadowed` and marked `duplicate_of` |
 | Two cases equal in meaning on the instance, written differently | two ids | reported `equivalent_on_instance` |
 
+(Amendment 7, point 2: what a `replace_skill` does to the identities.)
+
 **What an inverse restores, and what it does not.** Four things are told apart. A rollback
 discards a provisional patch. A committed inverse is a new patch that undoes an earlier
 committed one.
@@ -682,7 +684,7 @@ On a skill:
 | `add_precondition(skill, sign, literal, at)` | adds a hard precondition | `remove_precondition` |
 | `remove_precondition(skill, sign, literal)` | removes one | `add_precondition` at the old position |
 | `add_outcome(skill, label, effects, at)` | declares a named outcome | `remove_outcome` |
-| `remove_outcome(skill, label)` | removes one; valid only when no case names the label and it is not the nominal one | `add_outcome` at the old position |
+| `remove_outcome(skill, label)` | removes one; valid only when no case names the label and it is not the nominal one (Amendment 7, point 3: not the nominal one while the skill declares another outcome) | `add_outcome` at the old position |
 | `add_effect(skill, outcome, sign, literal, at)` | adds an effect to a named outcome, or to the plain effect list of a skill without outcomes, addressed by the nominal label | `remove_effect` |
 | `remove_effect(skill, outcome, sign, literal)` | removes one | `add_effect` at the old position |
 | `set_nominal_outcome(skill, label)` | moves the nominal label to an existing outcome | `set_nominal_outcome` with the old label |
@@ -697,9 +699,11 @@ Because the IR asks for a case list exactly when a skill has two or more outcome
 that takes a skill from one outcome to two holds both operations: the `add_outcome` and the
 `add_case` of the unconditional case. Only the final document must be valid. (Amendment 6,
 point 2: this is read on the rules of a document; an operand that is not well formed is
-refused at its operation.)
+refused at its operation. Amendment 7, point 1: a fixed set of rules holds after every
+operation of a patch.)
 
-`replace_skill` stays valid for the stored T10 and T11 answers. A decomposer rewrites a
+`replace_skill` stays valid for the stored T10 and T11 answers (Amendment 7, point 1: through
+`operations_from_t10`, which orders the operations of a stored patch). A decomposer rewrites a
 `replace_skill` as a sequence of the operations above when one exists with the same bytes.
 
 **The seven kinds of sec. 3's `model_patch`, and where each stands:**
@@ -1553,3 +1557,167 @@ removal as inverse, none refused).
 
 **Not built in S2a:** the last row of decision 5's table (`equivalent_on_instance`) and which
 of `nominal` a patch changes; both are in S2b.
+
+### Amendment 7 — which rules hold after every operation, `replace_skill` and the identities, the only outcome of a skill, and corrections to Amendment 6 (2026-12-22, with the first part of S2b)
+
+Found while the first part of S2b (the operations on a skill and on the model, `replace_skill`,
+the `nominal` digest, the 13 known repairs) was built and reviewed. No gate row and no
+threshold is changed. Points 1 to 3 narrow or fill the accepted text and are listed for the
+owner's review, the first one first. Points 4 to 7 say how smaller things are built.
+
+**1. Which rules of a document hold after every operation of a patch.** Decision 7 says "Only
+the final document must be valid", about a skill that goes from one outcome to two. The
+independent review of this subtask found two defects with one cause. Accepted patches had a
+returned inverse that was refused (seven built cases, and 18 of the stored answers of T10 and
+T11 entered as they are written). And 55 stored answers that T10 had committed were refused in
+their stored order. The cause is general. The inverse of a patch is its operations' inverses in
+reverse order, so it walks the same states backwards. A rule that every intermediate document
+keeps is kept by the inverse as well. A rule that one operation enforces at its place and
+another operation may break is not: the inverse then meets it on a document the patch was
+allowed to make. So the rules are of two kinds.
+
+*After every operation.* Each operation that can break one of these checks it and refuses at
+its own index:
+
+- a written skill holds its two required keys, `preconditions` and `outcome_label`;
+- every element is well formed against the interface: a declared predicate with its arity and
+  argument types, no wildcard in a positive precondition or a positive effect, no hidden
+  predicate in a precondition, no effect on a static predicate, a symbol of the channel;
+- every parameter a probability names is declared;
+- every label a case names is a declared outcome of its skill, or its nominal label when the
+  skill declares none;
+- when a skill declares outcomes, its nominal label is one of them;
+- no effect group holds a literal both added and deleted.
+
+So a `replace_skill` body is held to all of them at its place; `add_outcome` into a skill that
+declares no outcome must name its nominal label; `remove_parameter` and `remove_outcome` refuse
+what is in use; `restore_case` checks the labels and the parameter of the case it restores; and
+`drop_keys` may not name `preconditions`.
+
+The same holds for the lineage: after an operation and its inverse the document, the live ids,
+and the node, the content and the follower of every tombstone that existed before are what they
+were. The closing read found the one operation that broke it (point 2). One thing is not kept:
+a tombstone's record of the merge that retired its case is lost through a `replace_skill` with
+`ids` and its inverse. A later restoration of that case then returns a removal as its inverse
+where it returned a merge before; the bytes and the ids are the same.
+
+*On the final document only.* The case list a skill with two or more outcomes needs, the last
+case, the coverage of `depends_on`, the interface, and the existing checks as a whole.
+
+T12's duplicate rule is unchanged and is still not applied to a body. Its consequence is the
+one Amendment 6, point 4, gives for an origin: an element a body holds twice cannot be removed
+alone, and a `remove_outcome` whose effects hold one effect twice is refused `duplicate`,
+because the inverse would have to add a duplicate.
+
+A patch is therefore written in an order: a parameter is declared before it is named and
+removed after its last use; the first outcome a skill declares is its nominal one; one outcome
+to two is `add_outcome` and then `add_case`, as decision 7 says. This narrows "Only the final
+document must be valid" to the second kind of rule; Amendment 6, point 2, had already done so
+for operands. Every rule of the first kind is one T10's validation enforces on a final
+document, so gate item 8 is unchanged on single candidates. On a patch of several operations
+T12 can refuse an order that T10, which reads the final document only, accepts. Three shapes
+that T10 accepts are refused in every order. A patch that removes a parameter that is in use
+and adds it again: T12 has no operation that changes the prior or the place of a parameter in
+use. And a patch whose earlier operation is superseded by a later one, a skill replaced twice
+or the hidden prior set twice, when the superseded operation breaks a rule: T12 checks every
+operation. None of the 1,103 stored answers has one of these shapes.
+
+*The stored answers.* The six stored runs of T10 and T11 hold 1,103 round patches; T10's
+validation accepts 1,072. Entered in their stored order, 73 of the 1,072 are refused (55 remove
+a parameter before the `replace_skill` that stops naming it, 18 name a parameter before its
+`add_parameter`). The function `operations_from_t10` reads a stored patch and gives its
+operations in the normal order: parameter additions, skill replacements, the hidden prior,
+parameter removals. It changes the order of 95 patches. In that order every one of the 1,072
+gives the bytes of `pomdp.repair.apply_patch`, every returned inverse gives the bytes and the
+live ids back, and the 31 patches T10 refuses are refused. For a patch that names one parameter
+in two operations the function keeps those operations in their stored order beside the
+additions; the confirmation read showed that this order can be refused where the stored order
+or another order is accepted. No stored answer names a parameter twice, and the rule for this
+shape is on the cleanup list of S4 (the T12 log). So decision 7's sentence "`replace_skill`
+stays valid for the stored T10 and T11 answers" holds through this function, not for the stored
+order.
+
+**2. What `replace_skill` does to the identities.** Decision 5's table of events does not name
+it. As built: a `replace_skill` retires every live case of every decision-list node of the
+skill, each with the tombstone a deletion gives it, and gives each case of the new body a new
+id `<entry id>.<i>.<k>`, with `i` the index of the operation in its patch and `k` counting the
+cases of the new body, node by node and in written order. A case of the new body equal in
+content to a retired one still gets a new id (the table's row "a new case equal in content to a
+deleted one, not a restoration"). The inverse must give the old ids back (decision 5, "What an
+inverse restores"), so the operation has an optional field `ids`: for each node of the body,
+the retired ids its cases take, each checked against its tombstone's content. The ids of a node
+must name a list as it was retired: the tombstone of each is followed by the next named id, and
+the tombstone of the last by none. Without this rule a replace could restore a case that an
+earlier removal had retired, and the inverse, which retires it again with another follower, was
+refused or gave other bytes (the closing read's finding; three built cases). The inverse
+`apply` returns is a `replace_skill` with the old body and the ids that were live, and the
+inverse of that one restores in the same way. In JSON the key is written only when the field is
+set, so a stored answer of T10 or T11 reads as it is and gets new ids. The cases a
+`replace_skill` creates cannot be named by `new:<i>` inside the same patch. Named elements of
+the skill have no id; the entry is added to the history of each of them, before and after.
+T12's duplicate rule is not applied to a body, so that a stored answer that holds a duplicate
+replays; the body must be in the written form (point 4): a body T10 accepts and that writes a
+literal without its `args` key is refused `not_canonical`, a reason of T12 alone that gate item
+8's sentence, which is on candidates, does not name. None of the stored answers is refused for
+it. A single case a `replace_skill` retired is restored by `restore_case` under S2a's rule,
+from the last case backwards.
+
+**3. `remove_outcome` of a skill's only outcome.** Decision 7's row says the operation is
+"valid only when no case names the label and it is not the nominal one". Taken to the letter
+this contradicts two gate items when the nominal outcome is the only one the skill declares.
+The result of the removal is a skill without named outcomes, which the IR loads and T10's
+validation accepts, so T12 would refuse alone for a reason other than its duplicate rule (gate
+item 8). And `add_outcome` of the nominal label into a skill without named outcomes is
+accepted, so its returned inverse would be refused (gate item 7). The row is read as: not the
+nominal one while the skill declares another outcome. When the outcome is the only one, the
+removal is valid; the skill is then written without a named outcome (`outcomes` left empty, or
+the key dropped with `drop_keys`), `outcome_label` and the plain effect list are not touched,
+and the inverse is `add_outcome` at position 0 with the removed effects. With point 1,
+`add_outcome` into a skill that declares no outcome must name its nominal label. The gate rows
+are unchanged.
+
+**4. The written form covers every list an operation addresses.** Amendment 6, point 3, read
+the decision lists. With the operations of this subtask the rule covers the preconditions, the
+negative preconditions, the effects, the outcomes and `depends_on` of a skill, the parameters
+and the hidden prior: each element must be the canonical JSON of its own parse, and an origin
+that writes one otherwise is refused `not_canonical`. Measured before any operation was
+written: none of the 1,010 stored, the 14 base and the 13 injected documents is refused by the
+extension (4,577 preconditions, 4,544 negative preconditions, 1,351 effects, 5,907 outcomes,
+4,084 parameters and 1,046 prior entries read; no document declares `depends_on`).
+
+**5. Gate item 8 on the new kinds.** The candidates with no document (Amendment 6, point 1)
+are, for the new kinds, only the removals that name a key they do not empty or a required key.
+A removal of an outcome or a parameter that is in use does give a document, the plain removal:
+the test gives it to T10's validation, which must refuse it too. A removal checks its own
+`drop_keys` before the rule "in use", and `drop_keys` may name only a key that is optional in
+the written document.
+
+**6. Corrections to Amendment 6, point 7** (from the independent read of S2a's last change,
+made after its commit; no blocking finding). The sentence "a document the IR loads and the
+graph refuses by name is `existing_check`" holds at open only: `open_lineage` checks the
+reserved scope names itself, and an error of the graph builder met in `apply`, `commit` or the
+replay of a log is not turned into a refusal. A stamp's texts are texts of the module (they
+must encode in UTF-8), in the constructor and in the reader. The two digest functions called
+directly (`structure_digest`, `entry_id`) are outside the typed entry points: on a text that
+does not encode they raise the encoder's error.
+
+**7. Smaller choices, as built.** The sign of a precondition or an effect is the field
+`positive`. `set_hidden_prior` holds the whole list, as T10's operation does, and `None` for an
+absent key. `add_parameter` carries an optional `note`, beyond decision 7's row, so that the
+removal of a noted parameter has an inverse that gives the bytes back. The typed reasons added:
+`wildcard`, `hidden_precondition`, `static_effect`, `added_and_deleted`, `outcome_in_use`,
+`parameter_in_use`; an unknown skill and a removal of something that is not there are
+`missing_address`, an unknown label or parameter `unknown_name`. `bad_dependency_form` is
+reached by no operation: a malformed pattern is refused as an operand first. A named element's
+history is kept under an address made of its skill, its kind and its content. `nominal_digest`
+sorts the problem's `init` and goal as well and leaves the domain's name out. S2b is delivered
+in two parts, each reviewed and committed on its own; the adapter to
+`shared.versioning.ModelPatch`, `equivalent_on_instance` and gate item 11b on the results are
+the second part. The sequences over all kinds are a second set (purpose `seq-all`, the same
+counts), so decision 11's budget row for sequences is run twice. Two generated sets were added
+after the review's findings, to cover the defects it found: the same sequences as one patch in
+a seeded shuffled order (purpose `seq-all-shuffle`), and a `replace_skill` with one other
+operation in one patch, in both orders (purpose `mend`, the first 12 candidates per base model
+and kind by default, the first 400 in the opt-in run). They add to the test space of decision
+11; no row, seed or budget that existed is changed. The stored round patches of T10 and T11 are
+read as regression data (four runs by default, all six in the opt-in run).
