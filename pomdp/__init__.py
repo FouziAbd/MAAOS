@@ -31,6 +31,10 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
                      its record types `Edge`, `Node`, `Case`, `Dependency`, `Coverage`, ... and
                      the functions `dependencies` and `coverage` are imported from the module,
                      `pomdp.Edge` would be read as `pomdp.structure.Edge`).
+- `pomdp.patch`      the patch frame: the written document and its `structure` digest, the
+                     lineage of case ids with its log, `apply` with validation and typed
+                     refusals, and the nine operations on a decision list (T12; `apply`,
+                     `commit` and `entry_id` are imported from the module).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
@@ -118,6 +122,27 @@ from pomdp.repair import (
     repaired,
     split_scores,
 )
+from pomdp.patch import (
+    AddCase,
+    Applied,
+    Lineage,
+    MergeCases,
+    MoveCase,
+    NarrowCase,
+    PatchRefused,
+    PatchStamp,
+    RemoveCase,
+    RestoreCase,
+    SetDistribution,
+    SplitCase,
+    WidenCase,
+    lineage_from_json,
+    lineage_to_json,
+    open_lineage,
+    record_refit,
+    structure_digest,
+    written_document,
+)
 from pomdp.policy import AlphaVectorPolicy, PolicyMismatch
 from pomdp.qmdp import QmdpPolicy, q_values
 from pomdp.reference import ReferenceModel
@@ -152,6 +177,10 @@ __all__ = [
     "check_graph", "evaluate", "initial", "node_value", "same_structure", "selected_case",
     "written_edge_triples", "written_view", "case_activity", "case_status", "check_coverage",
     "listed_parents",
+    "AddCase", "Applied", "Lineage", "MergeCases", "MoveCase", "NarrowCase", "PatchRefused",
+    "PatchStamp", "RemoveCase", "RestoreCase", "SetDistribution", "SplitCase", "WidenCase",
+    "lineage_from_json", "lineage_to_json", "open_lineage", "record_refit", "structure_digest",
+    "written_document",
     "GroundAction", "Grounding",
     "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
     "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",

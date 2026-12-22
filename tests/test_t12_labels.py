@@ -915,6 +915,17 @@ class TestUnreachedLabel(unittest.TestCase):
         with self.assertRaisesRegex(GraphError, "grounding"):
             dependencies(graph, "Goto/outcome", renamed, _states("wedge"))
 
+    def test_a_node_whose_list_is_absent(self) -> None:
+        """No decision list, no written atom: `()` with or without a grounding and states."""
+        graph = _graph("jam")
+        g = Grounding(*_model("jam"))
+        for node in ("Goto/observation/rattle", "Enter/outcome"):
+            with self.subTest(node=node):
+                self.assertEqual(dependencies(graph, node), ())
+                self.assertEqual(dependencies(graph, node, g, _states("jam")), ())
+        with self.assertRaisesRegex(GraphError, "decision list"):
+            dependencies(graph, "Goto/applicable", g, _states("jam"))
+
     def test_no_dependency_of_the_base_models_is_unreached(self) -> None:
         for name in BASES:
             with self.subTest(model=name):

@@ -717,3 +717,369 @@ def edge_kinds(domain: DomainIR, problem: ProblemIR,
         else:
             out["confounded"].append(edge)
     return out
+
+
+# ── S2a: the generated operations (ADR T12 decision 11, "Candidates", "Sequences") ──────────
+#: The nine operation kinds on a decision list, in the order of decision 7's table.
+LIST_KINDS = ("split_case", "merge_cases", "narrow_case", "widen_case", "set_distribution",
+              "add_case", "remove_case", "restore_case", "move_case")
+#: Default and opt-in budgets of decision 11: accepted, refused, candidates looked at.
+SAMPLE_DEFAULT = (12, 4, 200)
+SAMPLE_FULL = (400, 40, 20_000)
+SEQUENCES_DEFAULT = 10
+SEQUENCES_FULL = 200
+#: The stamp of every patch the harness commits.
+HARNESS_STAMP_SOURCE = "the T12 harness"
+
+
+def sample_budget() -> Tuple[int, int, int]:
+    return SAMPLE_FULL if full_run() else SAMPLE_DEFAULT
+
+
+def sequence_count() -> int:
+    return SEQUENCES_FULL if full_run() else SEQUENCES_DEFAULT
+
+
+def grounded(domain: DomainIR, problem: ProblemIR) -> Tuple[Any, Any]:
+    """The graph and the grounding of ONE loaded pair (ADR T12, Amendment 4: the evaluation
+    checks only the two names, which a candidate shares with its base)."""
+    from pomdp.graph import build_graph
+    from pomdp.ground import Grounding
+    return build_graph(domain, problem), Grounding(domain, problem)
+
+
+@lru_cache(maxsize=None)
+def candidate_literals(base: str, skill: str) -> Tuple[Any, ...]:
+    """Every declared predicate with each argument drawn from the skill's parameters of the
+    right type, the declared constants of the right type and the wildcard, in both signs; in
+    declaration order, then argument order, then positive before negative."""
+    import itertools
+    from shared.skill_ir import LiftedLiteral, Predicate
+    d = base_document(base)["domain"]
+    s = next(x for x in d["skills"] if x["name"] == skill)
+    params = list(zip(s["parameters"], s["parameter_types"]))
+    consts = [(c["name"], c["type"]) for c in d.get("constants", []) or []]
+    out = []
+    for p in d["predicates"]:
+        choices = [[n for n, t in params if t == want] + [n for n, t in consts if t == want]
+                   + ["*"] for want in p["param_types"]]
+        for args in itertools.product(*choices):
+            for positive in (True, False):
+                out.append(LiftedLiteral(Predicate(p["name"], tuple(args)), positive))
+    return tuple(out)
+
+
+def _node_table(document: Dict[str, Any]) -> List[Tuple[str, Dict[str, Any], Optional[str]]]:
+    from pomdp.graph import node_id
+    channels = [c["name"] for c in document["domain"].get("observation_channels", []) or []]
+    out: List[Tuple[str, Dict[str, Any], Optional[str]]] = []
+    for s in document["domain"]["skills"]:
+        out.append((node_id(s["name"], "outcome"), s, None))
+        out += [(node_id(s["name"], "observation", ch), s, ch) for ch in channels]
+    return out
+
+
+@lru_cache(maxsize=None)
+def candidate_distributions(base: str, node: str) -> Tuple[Any, ...]:
+    """Each single declared label (or symbol), then each ordered pair of two declared ones with
+    each declared parameter."""
+    from shared.skill_ir import Bernoulli, Deterministic
+    doc = base_document(base)
+    skill, channel = next((s, ch) for n, s, ch in _node_table(doc) if n == node)
+    if channel is None:
+        labels = [o["label"] for o in skill.get("outcomes", []) or []]
+    else:
+        labels = next(c["symbols"] for c in doc["domain"]["observation_channels"]
+                      if c["name"] == channel)
+    params = [q["name"] for q in doc["domain"].get("parameters", []) or []]
+    out: List[Any] = [Deterministic(x) for x in labels]
+    out += [Bernoulli(q, a, b) for a in labels for b in labels if a != b for q in params]
+    return tuple(out)
+
+
+def _atom(data: Dict[str, Any]) -> Any:
+    from shared.skill_ir import LiftedLiteral, ParameterEquals, Predicate
+    if "equals" in data:
+        return ParameterEquals(*data["equals"])
+    lit = data["literal"]
+    return LiftedLiteral(Predicate(lit["name"], tuple(lit.get("args", []))), data["positive"])
+
+
+Block = Tuple[int, Any]          # (number of candidates, index -> operation)
+
+
+def candidate_operations(lineage: Any, base: str, kind: str) -> List[Block]:
+    """The candidates of one kind at every address of the lineage's current document, as blocks
+    of a fixed order (a block is a count and the function giving its i-th operation, so that
+    the two-atom `add_case` candidates are not materialized)."""
+    from pomdp import patch as P
+    doc = lineage.document()
+    blocks: List[Block] = []
+
+    def fixed(ops: List[Any]) -> None:
+        if ops:
+            blocks.append((len(ops), ops.__getitem__))
+    for node, skill, channel in _node_table(doc):
+        ids = lineage.ids(node)
+        listed = (skill.get("outcome_cases") if channel is None
+                  else (skill.get("observation_cases") or {}).get(channel)) or []
+        lits = candidate_literals(base, skill["name"])
+        dists = candidate_distributions(base, node)
+        L, D = len(lits), len(dists)
+        if kind == "split_case":
+            for case in ids:
+                blocks.append((L * D, lambda j, n=node, c=case, lits=lits, dists=dists, D=D:
+                               P.SplitCase(n, c, lits[j // D], dists[j % D])))
+        elif kind == "merge_cases":
+            fixed([P.MergeCases(node, k, d) for k in ids for d in ids if k != d])
+        elif kind == "narrow_case":
+            for case, c in zip(ids, listed):
+                for at in range(len(c["when"]) + 1):
+                    blocks.append((L, lambda j, n=node, c=case, at=at, lits=lits:
+                                   P.NarrowCase(n, c, lits[j], at)))
+        elif kind == "widen_case":
+            fixed([P.WidenCase(node, case, _atom(a)) for case, c in zip(ids, listed)
+                   for a in c["when"]])
+        elif kind == "set_distribution":
+            fixed([P.SetDistribution(node, case, d) for case in ids for d in dists])
+        elif kind == "add_case":
+            for at in range(len(ids) + 1):
+                fixed([P.AddCase(node, (), d, at) for d in dists])
+                blocks.append((L * D, lambda j, n=node, at=at, lits=lits, dists=dists, D=D:
+                               P.AddCase(n, (lits[j // D],), dists[j % D], at)))
+                if L > 1:
+                    blocks.append((L * (L - 1) * D, lambda j, n=node, at=at, lits=lits,
+                                   dists=dists, D=D, L=L: _two_atoms(P, n, at, lits, dists, D,
+                                                                     L, j)))
+        elif kind == "remove_case":
+            keys: List[Tuple[str, ...]] = [()]
+            keys += ([("outcome_cases",)] if channel is None else
+                     [(f"observation_cases.{channel}",),
+                      (f"observation_cases.{channel}", "observation_cases")])
+            fixed([P.RemoveCase(node, case, k) for case in ids for k in keys])
+        elif kind == "restore_case":
+            known = list(ids) + [t.id for t in lineage.retired]
+            fixed([P.RestoreCase(node, c) for c in known])
+        elif kind == "move_case":
+            fixed([P.MoveCase(node, case, at) for case in ids for at in range(len(ids))])
+        else:
+            raise ValueError(f"unknown kind {kind!r}")
+    return blocks
+
+
+def _two_atoms(P: Any, node: str, at: int, lits: Tuple[Any, ...], dists: Tuple[Any, ...],
+               D: int, L: int, j: int) -> Any:
+    d, r = j % D, j // D
+    a, b = divmod(r, L - 1)
+    return P.AddCase(node, (lits[a], lits[b if b < a else b + 1]), dists[d], at)
+
+
+def candidate_count(blocks: List[Block]) -> int:
+    return sum(n for n, _ in blocks)
+
+
+def candidate_at(blocks: List[Block], index: int) -> Any:
+    for n, op in blocks:
+        if index < n:
+            return op(index)
+        index -= n
+    raise IndexError(index)
+
+
+def seeded_candidates(blocks: List[Block], seed: int, limit: int) -> List[Any]:
+    """The first `limit` candidates of a seeded permutation of the blocks' order."""
+    total = candidate_count(blocks)
+    rng = random.Random(seed)
+    return [candidate_at(blocks, i) for i in rng.sample(range(total), min(limit, total))]
+
+
+def sample_operations(lineage: Any, base: str, kind: str, accepted: int, refused: int,
+                      limit: int) -> Tuple[List[Tuple[Any, Any]], List[Tuple[Any, Any]], int]:
+    """Walk the seeded order of one kind's candidates (seed `ops:<kind>`, index 0), apply each
+    as a one-operation patch, and return the first `accepted` accepted (operation, `Applied`),
+    the first `refused` refused (operation, `PatchRefused`) and the number looked at."""
+    from pomdp import patch as P
+    blocks = candidate_operations(lineage, base, kind)
+    good: List[Tuple[Any, Any]] = []
+    bad: List[Tuple[Any, Any]] = []
+    looked = 0
+    for op in seeded_candidates(blocks, seed_for(base, f"ops:{kind}", 0), limit):
+        if len(good) >= accepted and len(bad) >= refused:
+            break
+        looked += 1
+        try:
+            result = P.apply(lineage, (op,))
+        except P.PatchRefused as e:
+            if len(bad) < refused:
+                bad.append((op, e))
+            continue
+        if len(good) < accepted:
+            good.append((op, result))
+    return good, bad, looked
+
+
+def harness_stamp(label: str) -> Any:
+    from pomdp.patch import PatchStamp
+    return PatchStamp(label, HARNESS_STAMP_SOURCE)
+
+
+def sequence(base: str, index: int, length: int, limit: int = 200) -> Any:
+    """A seeded walk from the base model (seed `seq`, `index`): at each step a kind is drawn,
+    then the first accepted operation of that kind in a seeded order of its candidates is
+    committed (the next kind in the drawn order when none of `limit` is accepted)."""
+    from pomdp import patch as P
+    lineage = P.open_lineage(base_document(base))
+    rng = random.Random(seed_for(base, "seq", index))
+    for step in range(length):
+        for kind in rng.sample(LIST_KINDS, len(LIST_KINDS)):
+            blocks = candidate_operations(lineage, base, kind)
+            done = False
+            for op in seeded_candidates(blocks, rng.randrange(2 ** 63), limit):
+                try:
+                    result = P.apply(lineage, (op,))
+                except P.PatchRefused:
+                    continue
+                lineage = P.commit(lineage, result, harness_stamp(f"{base}-seq{index}-{step}"))
+                done = True
+                break
+            if done:
+                break
+    return lineage
+
+
+# ── S2a: meaning on the results of accepted operations (Addendum 2 of the S2a brief) ─────────
+def reference_closure(domain: DomainIR, problem: ProblemIR) -> List[Any]:
+    """The reachable literal states by `ReferenceModel.step` from `initial_support`, every state
+    expanded with every ground action; in discovery order."""
+    from collections import deque
+    from pomdp.ground import Grounding
+    from pomdp.reference import ReferenceModel
+    g = Grounding(domain, problem)
+    m = ReferenceModel(g)
+    seen = [s for s, _ in g.initial_support()]
+    known = set(seen)
+    queue = deque(seen)
+    while queue:
+        s = queue.popleft()
+        for a in g.actions:
+            for (post, _), _p in m.step(s, a).items():
+                if post not in known:
+                    known.add(post)
+                    seen.append(post)
+                    queue.append(post)
+    return seen
+
+
+def compare_meaning(domain: DomainIR, problem: ProblemIR,
+                    graph_domain: Optional[DomainIR] = None) -> int:
+    """Items 3 and 5 on one model: on every reachable state and ground action the graph's joint
+    equals `ReferenceModel.step`, `applicable` equals `ReferenceModel.applicable`, and on an
+    executed step the selected case of the outcome list and of each channel's list (on the next
+    states) equals `first_case`; `initial` equals `initial_support`. Every parameter gets its
+    stand-in value first. Returns the number of (state, action) pairs compared. `graph_domain`
+    (a test of the checker) builds the graph side from another domain over the same problem."""
+    from pomdp.graph import evaluate, initial, selected_case
+    from pomdp.ground import Grounding
+    from pomdp.reference import ReferenceModel
+    domain = stand_in_domain(domain)
+    graph, g = grounded(stand_in_domain(graph_domain) if graph_domain else domain, problem)
+    m = ReferenceModel(Grounding(domain, problem))
+    if dict(initial(graph, g)) != dict(g.initial_support()):
+        raise AssertionError("initial differs from initial_support")
+    pairs = 0
+    for s in reference_closure(domain, problem):
+        for a in g.actions:
+            found = evaluate(graph, g, s, a)
+            pairs += 1
+            if found.joint != m.step(s, a):
+                raise AssertionError(f"joint differs at {sorted(s)} {a.name}")
+            if found.applicable != m.applicable(s, a):
+                raise AssertionError(f"applicable differs at {sorted(s)} {a.name}")
+            if not found.executed:
+                continue
+            skill, binding = g.skill_of(a), g.binding(a)
+            if len(skill.outcomes) >= 2 and skill.outcome_cases:
+                chosen = m.first_case(s, skill.outcome_cases, binding)
+                want = next(i for i, c in enumerate(skill.outcome_cases) if c is chosen)
+                if found.outcome_case != want:
+                    raise AssertionError(f"outcome case differs at {sorted(s)} {a.name}")
+            posts = {post for (post, _), p in m.step(s, a).items() if p > 0}
+            for co in skill.observation_cases:
+                node = f"{a.skill}/observation/{co.channel}"
+                for post in posts:
+                    chosen = m.first_case(post, co.cases, binding)
+                    want = next(i for i, c in enumerate(co.cases) if c is chosen)
+                    if selected_case(graph, g, node, a, post) != want:
+                        raise AssertionError(f"{node} case differs at {sorted(post)} {a.name}")
+    return pairs
+
+
+def compare_tables(domain: DomainIR, problem: ProblemIR,
+                   graph_domain: Optional[DomainIR] = None) -> int:
+    """Item 5's second half on one model, restated from `tests/test_t12_graph.py`
+    `test_compiled_tables`: the compiled tables equal the graph's evaluation on every state and
+    action, and the initial belief equals `initial`. Returns the number of states compared.
+    `graph_domain` (a test of the checker) builds the graph side from another domain."""
+    from fractions import Fraction
+    from pomdp.compile import NO_OP_SUFFIX, compile_tables, observation_text
+    from pomdp.graph import evaluate, initial
+    from pomdp.ground import state_text
+    domain = stand_in_domain(domain)
+    graph, g = grounded(stand_in_domain(graph_domain) if graph_domain else domain, problem)
+    tables = compile_tables(domain, problem)
+    channels = [c.name for c in domain.observation_channels]
+    literal = {state_text(s): s for s in reference_closure(domain, problem)}
+
+    def base(text: str) -> str:
+        return text[:-len(NO_OP_SUFFIX)] if text.endswith(NO_OP_SUFFIX) else text
+    if {base(n) for n in tables.states} != set(literal):
+        raise AssertionError("the tables' states differ from the reachable states")
+    if tables.actions != tuple(a.name for a in g.actions):
+        raise AssertionError("the tables' actions differ")
+    for i, state_name in enumerate(tables.states):
+        s = literal[base(state_name)]
+        for ai, a in enumerate(g.actions):
+            found = evaluate(graph, g, s, a)
+            joint: Dict[Tuple[str, str], Fraction] = {}
+            for j, p in tables.T[ai][i]:
+                target = tables.states[j]
+                if target.endswith(NO_OP_SUFFIX) != (not found.executed):
+                    raise AssertionError(f"no-op state differs at {state_name} {a.name}")
+                for o, q in tables.Z[ai][j]:
+                    key = (base(target), tables.observations[o])
+                    joint[key] = joint.get(key, Fraction(0)) + p * q
+            expected = {(state_text(sp), observation_text(vis, syms, channels)): p
+                        for (sp, (vis, syms)), p in found.joint.items()}
+            if joint != expected:
+                raise AssertionError(f"tables differ at {state_name} {a.name}")
+    if {tables.states[i]: p for i, p in tables.b0} != {state_text(s): p
+                                                       for s, p in initial(graph, g)}:
+        raise AssertionError("b0 differs from initial")
+    return len(tables.states)
+
+
+def mixed_operations(lineage: Any, base: str, count: int,
+                     limit: int = 200) -> List[Tuple[Any, Any]]:
+    """The first `count` accepted single operations of a fixed seeded order over the nine kinds
+    mixed (seed `meaning`, index 0): the kinds take turns in a seeded order, each walking its
+    own seeded order of candidates (at most `limit` per kind), until `count` are accepted or
+    every kind is spent."""
+    from pomdp import patch as P
+    rng = random.Random(seed_for(base, "meaning", 0))
+    kinds = rng.sample(LIST_KINDS, len(LIST_KINDS))
+    walks = {k: iter(seeded_candidates(candidate_operations(lineage, base, k),
+                                       rng.randrange(2 ** 63), limit)) for k in kinds}
+    out: List[Tuple[Any, Any]] = []
+    while len(out) < count and walks:
+        for kind in list(kinds):
+            if kind not in walks or len(out) >= count:
+                continue
+            for op in walks[kind]:
+                try:
+                    out.append((op, P.apply(lineage, (op,))))
+                    break
+                except P.PatchRefused:
+                    continue
+            else:
+                del walks[kind]
+    return out

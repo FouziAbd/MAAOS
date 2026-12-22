@@ -1474,7 +1474,8 @@ def dependencies(graph: Graph, node_id_: str, grounding: Optional[Grounding] = N
     that no `active` case tests (every case testing it is `unreached`, `contradictory` or
     `shadowed`, at least one `unreached`) gets `inactive="unreached"`; `effective` stays
     true. One of the two without the other is refused, and so are both for a node without a
-    decision list (`applicable` included)."""
+    decision list (`applicable` included). A node whose decision list is absent writes no atom:
+    `()`, with or without a grounding and states."""
     node = graph.node(node_id_)
     m = node.model
     testers: Dict[int, List[int]] = {}
@@ -1482,8 +1483,10 @@ def dependencies(graph: Graph, node_id_: str, grounding: Optional[Grounding] = N
     if (grounding is None) != (states is None):
         raise GraphError(f"node {node_id_}: a grounding and states are given together or not "
                          f"at all")
+    if isinstance(m, (OutcomeModel, ObservationModel)) and not m.cases:
+        return ()                    # an absent decision list writes no atom
     if grounding is not None and states is not None:
-        if not isinstance(m, (OutcomeModel, ObservationModel)) or not m.cases:
+        if not isinstance(m, (OutcomeModel, ObservationModel)):
             raise GraphError(f"node {node_id_}: an activity is computed only for a decision "
                              f"list")
         activity = case_activity(graph, grounding, node_id_, states)
