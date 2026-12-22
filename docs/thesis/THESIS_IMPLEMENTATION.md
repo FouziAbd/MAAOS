@@ -5245,3 +5245,63 @@ test. Its notes, and what was done with each:
   to a T12 test changes what the command writes and not the committed file.
 - The default tests of T12 take about 128 seconds of the 150 allowed. The brief allowed S4 15
   seconds; it took about 2.
+
+## Phase T13 — log (branch `thesis/t13-statistical-structure`)
+
+The accepted design and the gate are in ADR `docs/decisions/T13_STATISTICAL_STRUCTURE_LEARNING.md`.
+One entry per subtask; the dated summary follows at the end of the phase.
+
+**S0, planning** (2026-12-22, commit `153a864`). The ADR, the phase row, the owner decisions, the
+roadmap note. `gates.sh --no-suite` passed (243 guard tests).
+
+**S1, the score and the candidates** (2026-12-22). `pomdp/score.py` (the evidence, the exact
+marginal likelihood, the weight and the order, the signatures, the scores of the two baseline
+searches, a sweep that recomputes only the changed node), `pomdp/candidates.py` (the atoms and the
+patches of decision 4), 40 tests. Focused gate on the final files: guard tests 243 OK, the two
+modules 40 OK (29.5 s), ruff, mypy, both demos byte-identical, `validate-domain` for the four
+domains, frozen paths unchanged; the full suite was not run. The exhaustive version
+(`MAAOS_T13_FULL=1`, every candidate of G0 to G3, Jam and Wedge) ran once in the implementer's
+session: 40 OK in 681 s. Closing read: no blocking finding.
+
+First benchmark (development data, one run each, one core, a complete sweep at 100 episodes):
+
+| Model | Candidates | Distinct records | Seconds a sweep |
+|---|---|---|---|
+| Wedge | 18,182 | 91 | 0.13 |
+| Jam | 12,201 | 75 | 0.10 |
+| G0 to G11 | 278 to 1,664 | 59 to 141 | at most 0.02 |
+
+Wedge at 500 episodes: 92 distinct records, 0.15 s. The ADR's planning estimate was about 10^5
+candidates.
+
+A finding on development data, before any search was built: setting a case to an existing
+parameter has no structure cost (decision 3), so a true model can lose to a model that ties two
+unrelated parameters with close values. Streams, of T8's 20, in whose first sweep some candidate
+beats the true model:
+
+| Model, episodes | c = 1 | c = 19 |
+|---|---|---|
+| Wedge, 100 | 20 | 1 |
+| Wedge, 500 | 20 | 5 |
+| Jam, 100 | 20 | 0 |
+| Jam, 500 | 13 | 0 |
+
+It bears on gate item 9. The order is implemented as accepted and was not changed.
+
+Readings of the ADR fixed in S1: an added dependency is a (node, unsigned atom) and its A is the
+number of unsigned well-typed atoms of the skill; A for an effect is the number of well-typed
+(outcome, sign, literal) triples of the skill; a call that only a static precondition excludes is
+contradicted (`unknown_action`), and only an ill-typed call is refused as a record of another
+interface; a merge gives the document of a `remove_case` and is listed once, as that; the only case
+of a list is not removed; atoms outside a declared `depends_on` are not proposed and still count
+in A; a new parameter is proposed with one order of its two labels.
+
+**Findings recorded (T13).**
+
+| # | Where | What | Proposed cleanup |
+|---|---|---|---|
+| F1 | `pomdp/score.py`, `Scorer.score` | a hand-written patch that names an undeclared parameter raises `KeyError` or `ValueError`, not `UnsupportedPatch`; no candidate reaches it | cleanup pass |
+| F2 | `pomdp/score.py`, `_log` | a prior below the float range (Beta(10^-400, 1)) raises `math domain error` instead of falling back to the exact order | cleanup pass |
+| F3 | `pomdp/score.py`, `Scorer._relist` | the `MergeCases` branch has no test | cleanup pass |
+| F4 | `tests/test_t13_candidates.py`, `test_the_order_is_fixed` | compares two enumerations under one hash seed; the reviewer's run under three seeds gave one digest | cleanup pass |
+| F5 | `pomdp/__init__.py` | the docstring names `pomdp.learn` before S3 adds it | closed by S3 |
