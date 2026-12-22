@@ -38,12 +38,36 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
                      skill and on the model, `replace_skill`, the `nominal` digest, the cases
                      equal in meaning on an instance and the `ModelPatch` record of an entry (T12;
                      `apply`, `commit` and `entry_id` are imported from the module).
+- `pomdp.bundle`     the model bundle: the `declarations`, `support` and `planning` digests, the
+                     bundle record, its check and its manifest, the four properties of a policy,
+                     and the derived twin's applicability and nominal successor (T12; `digests`,
+                     `manifest`, `compatibility`, `executability`, `validity` and `quality` are
+                     imported from the module).
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.
 """
 from pomdp.belief import ObservationOutsideModel, initial_belief, observation_likelihood, update
 from pomdp.binding import ObservationEncoder, TableBinding
+from pomdp.bundle import (
+    Bundle,
+    BundleRefused,
+    BundleReport,
+    Digests,
+    ManifestRefused,
+    PolicyMember,
+    PolicyProperties,
+    TwinError,
+    check_bundle,
+    check_manifest,
+    declarations_digest,
+    derived_applicable,
+    derived_successor,
+    observable_state,
+    planning_digest,
+    policy_properties,
+    support_digest,
+)
 from pomdp.compile import Tables, compile_tables, fully_observable, problem_digest
 from pomdp.dbn import SkillDBN, check_dbn, dbn_view
 from pomdp.fit import (
@@ -206,6 +230,10 @@ __all__ = [
     "RemoveEffect", "RemoveOutcome", "RemoveParameter", "RemovePrecondition", "ReplaceSkill",
     "SetHiddenPrior", "SetNominalOutcome", "UndeclareDependency", "nominal_digest",
     "operations_from_t10", "equivalent_on_instance", "model_patch_record",
+    "Bundle", "BundleRefused", "BundleReport", "Digests", "ManifestRefused", "PolicyMember",
+    "PolicyProperties", "TwinError", "check_bundle", "check_manifest", "declarations_digest",
+    "derived_applicable", "derived_successor", "observable_state", "planning_digest",
+    "policy_properties", "support_digest",
     "GroundAction", "Grounding",
     "REPAIR_INSTRUCTIONS", "Evidence", "HeldOut", "PatchCheck", "Repair", "RepairRequest",
     "RepairReviseRequest", "RepairRound", "RepairWriter", "apply_patch", "check_patch_answer",
