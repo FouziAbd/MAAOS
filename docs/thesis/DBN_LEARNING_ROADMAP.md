@@ -142,6 +142,13 @@ identifiability of a dependency, and candidate structures that the evidence cann
 are this phase's to treat. T13 is not started before the project instructions and the
 development workflow have been reviewed and updated.
 
+State (2026-12-22): that review was merged as pull request #52, and the owner accepted the plan
+of this phase as ADR `docs/decisions/T13_STATISTICAL_STRUCTURE_LEARNING.md` on the same day.
+The three open decisions are settled there: the score (decisions 2 and 3), the search
+(decision 5) and the controlled exploration, which is a harness under `tests/` and needs no
+runtime path (decision 9). From this phase on, what a phase may change is the Scope section of
+its accepted ADR (`.claude/rules/v1-scope.md`, "Authorization by ADR").
+
 ### T14: hybrid proposals and statistical selection
 
 Objective: both proposers, the LLM (`ModelHypothesisGenerator`, sec. 6) and the statistical
