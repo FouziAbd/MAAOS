@@ -4,11 +4,26 @@
 # stale lock; hashes are verified), the suite is the deterministic offline suite, and no
 # step reaches a live LM, Ollama, or the network beyond package installation. The live-LM
 # integration tests stay opt-in (MAAOS_LIVE_LM=1) and are never enabled here.
+#
+# TRIGGERS: a pull request that targets main, and a push to main. A push to a feature branch
+# with an open pull request used to start two identical runs (one per event); it now starts
+# one. A branch without a pull request gets no run: the local gate is
+# `bash .claude/skills/thesis-gates/gates.sh`.
+#
+# CONCURRENCY: a newer push to the same pull request cancels the run it supersedes
+# (`github.head_ref` is set on pull_request events only). A push to main falls back to the
+# unique run id, so a run on main is never cancelled or replaced.
 name: offline-tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   offline-suite:

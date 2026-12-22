@@ -2,37 +2,35 @@
 
 ## Project status
 
-MAAOS Symbolic-Twin BoxPush V1 implementation phases **P0-P4 are complete**
-and frozen.
+The repository holds work of five standings. Know which one a file belongs to before
+changing it.
 
-The behavior-preserving architectural refactor **R0-R6 is complete and
-audited PASS** (2026-09-05). The refactor program is closed.
+| Standing | What | Rule |
+|---|---|---|
+| **Frozen reference** | Symbolic-Twin BoxPush V1, phases **P0-P4**: `domain/`, `symbolic/`, `nl/`, `domains/box_push/`, `domains/cooperative_grid/`, the V1 runner and the backends under `functional_layer/`, both demos, the acceptance traces, the PDDL artifacts | The regression baseline. No change without an explicit owner request (`.claude/hooks/frozen_paths.txt`) |
+| **Supported architecture** | Refactor **R0-R6** (audited PASS 2026-09-05) and the domain kit **DK0-DK5**: `shared/`, `runtime/`, `app/`, `kit/`, `domains/registry.py`, `maaos/` | Maintenance. Extended only by an opt-in seam an accepted ADR names |
+| **Delivered research** | Thesis phases **T0-T12**: `pomdp/`, `julia/`, the thesis domain packages, their harnesses, `docs/thesis/results/` | Results, gates and verdicts never change. Code changes only for a blocking correctness defect or a need the current phase has shown |
+| **Active research** | Thesis phases **T13-T15**: statistical structure learning with evidence coverage and identifiability; hybrid proposals with statistical selection; basic sequential closure in the real executive | One phase at a time, under its accepted ADR. The purpose is the scientific result, not more infrastructure |
+| **Future work** | T16-T20; the supervisor's P7; the extension packages X1-X11 | On the roadmap; none removed, none started without the owner's decision |
 
-The repository is in **maintenance**:
+The rules behind the last three rows are in `.claude/rules/v1-scope.md` ("Thesis exception").
 
-- completed P0-P4 behavior remains the regression baseline;
-- completed R0-R6 architecture remains the supported architecture;
-- do not reopen or reimplement an R-phase unless explicitly requested to fix
-  a discovered regression against its recorded acceptance criteria;
-- the next substantive architectural validation comes from a real next domain
-  (owner inputs in `docs/refactor/NEXT_DOMAIN.md`), not from speculative
-  abstraction work.
+T15 is a possible end point of the MSc thesis. Whether it is depends on the evidence of T13
+to T15 and on the supervisor's approval. The roadmap stays complete either way.
+
+The state of each thesis phase is in the phase table of
+`docs/thesis/THESIS_IMPLEMENTATION.md`. No phase starts without the owner's go-ahead.
 
 Do not confuse these names:
 
 - `P0-P4` = the completed/frozen Symbolic-Twin V1 implementation milestone.
 - `R0-R6` = the completed refactoring phases from the supervisor/Codex review.
-- Future product/research phases such as `P5+` remain out of scope unless the
-  project owner explicitly requests them.
+- `DK0-DK5` = the completed domain-kit program.
+- `T0-T20` = the thesis phases. The supervisor's document numbers its own phases P0 to P9;
+  the thesis covers slices of its P5, P6, P8 and P9. Those are not phases of this repository.
 
-Refactor status and final audit record:
-
-`docs/refactor/REFACTOR_STATUS.md`
-`docs/refactor/REFACTORING_IMPLEMENTATION.md`
-
-Architectural authority (the completed R0-R6 objective):
-
-`docs/supervisor/MAAOS_code_review_and_refactoring_report.md`
+Refactor status and final audit record: `docs/refactor/REFACTOR_STATUS.md`,
+`docs/refactor/REFACTORING_IMPLEMENTATION.md`.
 
 ## Active implementation
 
@@ -91,37 +89,25 @@ cd functional_layer/custom_env/box_push/env
 python box_push_v1_run.py --nl live
 ```
 
-Default offline regression suite:
-
-```bash
-python -B -m unittest discover -s tests -t .
-```
-
-Do not hard-code a permanent expected test count. The live count is pinned in
-`docs/refactor/REFACTOR_STATUS.md` and checked mechanically by the suite.
-
 ## Authority and source of truth
 
-Use this precedence when reasoning about the codebase:
+Different questions have different authorities (`.claude/rules/supervisor-contract.md`):
 
-1. Existing authoritative backend/environment implementation establishes
-   realized low-level physical execution behavior.
-2. `docs/decisions/P0_V1_DECISIONS.md` defines frozen V1 semantic decisions.
-3. `docs/supervisor/SUPERVISOR_P0_P4_CONTRACT.md` defines the accepted P0-P4
-   Symbolic-Twin V1 behavior and architectural invariants.
-4. `docs/supervisor/MAAOS_code_review_and_refactoring_report.md` defines the
-   completed R0-R6 architectural objective and remains the architectural
-   authority.
-5. Existing tests, acceptance traces, and implementation documentation
-   characterize the accepted implementation and provide regression evidence.
+| Question | Authority |
+|---|---|
+| What physical execution really does | the existing backend/environment implementation |
+| The frozen V1 semantics | `docs/decisions/P0_V1_DECISIONS.md`, then `docs/supervisor/SUPERVISOR_P0_P4_CONTRACT.md` |
+| The architecture of the supported runtime | `docs/supervisor/MAAOS_code_review_and_refactoring_report.md` (the completed R0-R6 objective) |
+| The research architecture: model representation, canonical DBN, patches, model learning, model maintenance, closure | `docs/supervisor/Symbolic_Twin_BoxPush_Implementation_Plan_Self_Contained_v5.docx` |
+| What a thesis phase may change and must show | its accepted ADR, `docs/decisions/T<n>_*.md` |
+| What was built and measured | the tests, the acceptance traces, the committed results and the running records |
 
-The R0-R6 report changed internal composition, interfaces, dependency
-direction, and lifecycle organization. It does **not** silently override frozen
-V1 behavior, and neither may any later maintenance change.
+No authority silently overrides another: the R0-R6 report did not change frozen V1 behavior,
+and the v5 document is the target of the research without changing V1.
 
-If a requested change conflicts materially with a frozen V1 semantic decision
-or with the audited R0-R6 architecture, stop and explain the conflict rather
-than changing the frozen behavior.
+If a requested change conflicts materially with a frozen V1 semantic decision, with the
+audited R0-R6 architecture or with an accepted ADR, stop and explain the conflict rather than
+changing the frozen behavior.
 
 Never invent domain behavior when code/specification does not establish it.
 
@@ -162,59 +148,45 @@ These must remain true at all times:
   adapt around incompatibilities rather than silently changing external
   formats.
 
-## Maintenance discipline
+## Verification
 
-Normal work is regression protection, consistency checking, and documentation
-that describes actual behavior. After each coherent behavior-sensitive change:
+Each check has one moment. Run it then, once, and report what ran; a skipped check is stated
+as skipped, never as passed. The focused gate, the two checkpoints and CI are each mandatory:
+the cadence removes repetition, not a check.
 
-```bash
-python -B -m unittest discover -s tests -t .
-```
+- **While working:** the test modules of the code being changed.
+- **Before a commit:** `bash .claude/skills/thesis-gates/gates.sh --focused <test modules>`:
+  the guard tests (the backend-import guard, the golden domain digest, the V1 acceptance
+  scenario, the PDDL artifacts, the suite-count pin, the CI and document pins), the named
+  modules, `ruff check shared runtime app kit domains maaos pomdp`, `mypy`, both V1 demos
+  byte for byte, `python -m maaos validate-domain` for every registered domain, and the
+  frozen paths. That is the whole V1 byte-identity gate, in seconds.
+- **At an integration checkpoint:** the full gates, `bash .claude/skills/thesis-gates/gates.sh`
+  (the offline suite alone takes about ten minutes). There are two checkpoints, and this is
+  the one definition of them: (1) before the commit of a change to shared code, that is
+  `shared/`, `runtime/`, `app/`, `kit/`, `domains/`, `maaos/`, a frozen path, or a `pomdp/`
+  module of an earlier phase (an added export line aside); (2) once on the final tree of a
+  branch, before its pull request is opened. A full run is not repeated on the same commit,
+  nor because documents alone were committed after it (the running record, an ADR, the
+  roadmap, instruction text): that commit gets `gates.sh --no-suite`, whose guard tests hold
+  the document, count and CI pins, or `--focused` with a test module that reads the changed
+  document. A result file, an artifact or a test is not a document here.
+- **CI** runs the suite, ruff and mypy in a clean locked environment on every pull request to
+  `main` and on `main`.
 
-Also run the static gates used by CI (`ruff check shared runtime app kit domains maaos pomdp`,
-`mypy`) when touching `shared/`, `runtime/`, `app/`, `kit/`, `domains/`, `maaos/` or `pomdp/`, and
-`python -m maaos validate-domain box_push` when touching the kit or the validator.
+Work on the frozen reference or on the supported architecture (an R-phase fix, a kit fix, a
+new domain) changes shared code at every step, which is why its skills ask for the full suite
+after each coherent change. That is checkpoint (1), not a second rule.
 
-## R-phase discipline (only when a phase is explicitly reopened)
-
-`/refactor-phase Rn` remains available, but it is not the normal workflow.
-Use it only when the project owner explicitly asks to fix a discovered
-regression against a recorded R-phase acceptance criterion. Then implement
-exactly **one refactor phase at a time**.
-
-Before editing for a reopened phase:
-
-1. Read the exact phase in
-   `docs/supervisor/MAAOS_code_review_and_refactoring_report.md`.
-2. Read `docs/decisions/P0_V1_DECISIONS.md`.
-3. Read `docs/supervisor/SUPERVISOR_P0_P4_CONTRACT.md`.
-4. Read the applicable `.claude/rules/`.
-5. Inspect the current implementation and relevant tests.
-6. Check git status and preserve unrelated user changes.
-
-Do not implement acceptance criteria belonging only to later R-phases unless
-the current phase explicitly requires a prerequisite.
-
-Known architectural debt scheduled for a later R-phase is `DEFERRED`, not a
-reason to expand the current phase.
-
-After each coherent behavior-sensitive change:
+The default offline regression suite:
 
 ```bash
 python -B -m unittest discover -s tests -t .
 ```
 
-Also run focused tests/static checks required by the reopened phase.
-
-At phase completion report:
-
-- files changed;
-- tests added/changed;
-- commands run;
-- full/focused results;
-- behavior differences, if any;
-- remaining known debt and which later R-phase owns it;
-- whether the reopened phase acceptance criteria are satisfied.
+Do not hard-code a permanent expected test count. The live count is pinned in
+`docs/refactor/REFACTOR_STATUS.md` and checked mechanically by the suite; it moves in the same
+change as the tests.
 
 ## Supported architecture
 
@@ -252,9 +224,8 @@ before the final policy decision (R3). Preserve this lifecycle.
 
 ## Out of scope
 
-Unless explicitly requested as a new domain requirement, do not implement
-(the one standing exception is the approved thesis POMDP extension, scoped in
-`.claude/rules/v1-scope.md` "Thesis exception" and the section "Thesis work" below):
+For the V1 runtime and for maintenance, unless the project owner requests it as a
+requirement of a real domain:
 
 - belief reconciliation;
 - probabilistic/stochastic transitions;
@@ -266,10 +237,15 @@ Unless explicitly requested as a new domain requirement, do not implement
 - dynamic third-party plugin discovery for the runtime;
 - speculative universal abstractions for future domains.
 
+The one standing exception is the thesis work, and only through an accepted ADR
+(`.claude/rules/v1-scope.md`, "Thesis exception"). Temporal models, concurrent execution and
+VLM input stay out of scope for the thesis as well until the owner records otherwise, with the
+supervisor's decision where the roadmap's conflict table names the supervisor.
+
 The test-only synthetic probe domain under `tests/` (R5) is allowed because
 it validates architectural substitutability; it is not production semantic
-functionality. When a real next domain is chosen, extend contracts from its
-concrete requirements and tests, not in anticipation of them.
+functionality. Extend contracts from the concrete requirements and tests of a real domain,
+not in anticipation of them.
 
 ## Legacy code
 
@@ -287,83 +263,93 @@ Do not move or delete the legacy tree again without an explicit owner request.
 
 ## Documentation
 
-Documentation must describe actual implemented behavior.
+Documentation must describe actual implemented behavior (`.claude/rules/documentation.md`).
 
-Keep the supervisor's refactoring report unchanged as a source artifact.
+Keep the supervisor's documents unchanged as source artifacts.
 
-Do not rewrite the historical
-`docs/implementation/P0_P4_IMPLEMENTATION.md` as if R0-R6 were part of the
-original P0-P4 implementation. R0-R6 work, and any later regression fix to
-it, is recorded in:
+Do not rewrite the historical `docs/implementation/P0_P4_IMPLEMENTATION.md` as if R0-R6
+were part of the original P0-P4 implementation. R0-R6 work, and any later regression fix to
+it, is recorded in `docs/refactor/REFACTORING_IMPLEMENTATION.md`.
 
-`docs/refactor/REFACTORING_IMPLEMENTATION.md`
+The repository is public. Literature reviews and research notes go to the private thesis
+repository; no key, token or personal detail is written anywhere. Commits and pull requests
+carry no attribution line.
 
-## Thesis work (POMDP extension)
+## Thesis work (model learning and model maintenance)
 
-Supervisor approval was recorded by the project owner on 2026-11-07 (scope, the 22-week
-timeline, unfreezing `shared/skill_ir.py` and the runtime seams for the new domains, the
-partially observable domains as the real next domain in `docs/refactor/NEXT_DOMAIN.md`).
+Supervisor approval of the thesis was recorded by the project owner on 2026-11-07. Since
+2026-12-20 the target for model learning and model maintenance is the supervisor's v5
+document, and the order of work is the roadmap T12 to T20.
 
-- Original source of the claims and metrics:
-  `docs/supervisor/Symbolic_Twin_BoxPush_Implementation_Plan_Self_Contained_v5.docx` (the
-  sections a phase's claim cites are read before the phase is planned and before any code;
-  the plan's sentences summarize it)
-- Plan: `docs/thesis/pomdp-plan-time-estimate.md`
-- Design: `docs/thesis/pomdp-julia-dspy-plan.md`
-- Fixed decisions: `docs/thesis/HANDOFF.md` (do not reopen without the owner)
-- Running record, every phase and its gate: `docs/thesis/THESIS_IMPLEMENTATION.md`
-- ADRs: `docs/decisions/T*_*.md`
-- Scope of what the thesis may change: `.claude/rules/v1-scope.md` "Thesis exception"
+**Read before a thesis task.**
 
-Read these before any thesis task. The thesis works in **new** packages (`pomdp/`, `julia/`,
-`domains/cooperative_grid_po/`, `domains/cooperative_grid_wedge_po/`, `domains/box_push_po_lite/`)
-plus the in-place extension of `shared/skill_ir.py`. The standing gate is byte-identity of V1:
-the golden domain digest,
-both demo transcripts, the acceptance traces and the PDDL artifacts must not change, and the
-default suite stays offline (no Julia, no Ollama). One phase per turn; each phase ends with
-a dated summary in the running record and a stop for owner approval.
+- The cited sections of the supervisor's v5 document (the source; the plans summarize it).
+- The roadmap, its conflict table and the questions for the supervisor:
+  `docs/thesis/DBN_LEARNING_ROADMAP.md`; the review behind it:
+  `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`.
+- Fixed decisions: `docs/thesis/HANDOFF.md` (do not reopen without the owner).
+- The running record of every phase, gate and owner decision:
+  `docs/thesis/THESIS_IMPLEMENTATION.md` (by section, never whole).
+- The ADRs: `docs/decisions/T*_*.md`. The thesis plan and its claims:
+  `docs/thesis/pomdp-plan-time-estimate.md`; the design: `docs/thesis/pomdp-julia-dspy-plan.md`.
 
-Model generation (phase T9, ADR `docs/decisions/T9_GENERATION.md`): the deterministic core is
-`pomdp/generation.py` and imports no LLM library; the generator's opt-in DSPy binding is
-`tests/t9_live.py` (`MAAOS_LIVE_LM=1`), outside the guarded packages. It is not part of the V1
-runtime, whose only dspy binding stays the live NL seam.
+**Four approvals.** They are different decisions of the project owner, and none implies
+another.
 
-Model repair (phase T10, ADR `docs/decisions/T10_REPAIR.md`): the deterministic core is
-`pomdp/repair.py` and imports no LLM library; its opt-in DSPy module `ModelHypothesisGenerator`
-lives in the same binding file `tests/t9_live.py`.
+| Approval | Given when | Allows | Does not |
+|---|---|---|---|
+| Roadmap | the owner accepts an order of phases (T12-T20: 2026-12-20) | planning a phase | allow any code or test |
+| Design | the owner accepts the phase's ADR, which is put to the owner as the plan of the phase | implementing that phase inside the ADR's Scope; it fixes the gate | allow anything the Scope does not name, or the next phase |
+| Implementation acceptance | the owner reviews the phase's dated summary and its measured gate | planning the next phase, once the owner says so | change a verdict: a missed gate stays missed |
+| Merge | the owner merges the pull request | the code to be on `main` | mean that a gate passed or that the phase is accepted. Claude never merges |
 
-Structure learning (phase T11, ADR `docs/decisions/T11_STRUCTURE_LEARNING.md`): the
-deterministic core is `pomdp/structure.py` (the edge set of a model, its scores, the selection
-among candidate models) and imports no LLM library; the runs reuse the repair loop and its
-binding unchanged. `domains/box_push_po_lite/` is not built in the thesis (project owner,
-2026-12-20: the plan's fallback applies; CoopGrid-Wedge-PO is the test domain).
+**What a phase may change:** what the Scope section of its accepted ADR names, inside the
+bounds of `.claude/rules/v1-scope.md` ("Authorization by ADR"). The standing gate is
+byte-identity of V1: the golden domain digest, both demo transcripts, the acceptance traces
+and the PDDL artifacts do not change, and the default suite stays offline (no Julia, no
+Ollama).
 
-Model-learning programme (project owner, 2026-12-20: for model learning and model maintenance
-the target is the supervisor's v5 document; roadmap T12 to T20 in
-`docs/thesis/DBN_LEARNING_ROADMAP.md`, review in `docs/thesis/SUPERVISOR_ALIGNMENT_REVIEW.md`).
-Canonical DBN and patches (phase T12, ADR `docs/decisions/T12_CANONICAL_DBN_AND_PATCHES.md`,
-accepted 2026-12-21): `pomdp/graph.py` (the canonical graph, a function of the IR alone),
-`pomdp/patch.py` (typed graph patches on the written document, their inverses, the patch log
-and the lineage of identities) and `pomdp/bundle.py` (the digests, the bundle check, the
-derived applicability and nominal successor). They import no LLM library and none of `kit`,
-`runtime`, `app` or a domain package. `shared/skill_ir.py` gains the optional `depends_on` of
-a declared skill. No T13 work starts before the owner has reviewed T12's acceptance results.
+**How experiments are run and reported:** `.claude/rules/research-integrity.md`.
 
-## Primary manual workflows
+**How a phase runs:** `/thesis-phase Tn`. One phase per turn; the phase ends with a dated
+summary in the running record and a stop for the owner. The work is in subtasks: the
+`thesis-implementer` agent (Opus) writes the code and the tests from a written brief, once;
+`thesis-reviewer` gives one closing read; the main session writes the briefs, the ADR and the
+record, runs the gates and decides the findings. Each thing is verified once. Only a blocking
+finding reopens code; every other finding is recorded and not fixed on the spot.
 
-Normal maintenance workflows:
+**Planning in proportion.** A plan and an ADR are as long as the decisions of the phase need.
+Build what the phase's claim needs. T12 is the architectural foundation of T13 to T15: use
+it; do not redesign or generalize it without a need the phase has shown.
+
+**Where things are.** `pomdp/` (stdlib and `shared` only, no LLM library), `julia/` (opt-in,
+`MAAOS_JULIA=1`), `domains/cooperative_grid_po/`, and `domains/cooperative_grid_wedge_po/` as
+the test domain; `domains/box_push_po_lite/` is not built in the thesis. The opt-in DSPy
+binding of the generator and of `ModelHypothesisGenerator` is `tests/t9_live.py`
+(`MAAOS_LIVE_LM=1`), outside the guarded packages; the only dspy binding of the V1 runtime
+stays the live NL seam.
+
+## Workflows
+
+Thesis:
+
+- `/thesis-phase Tn` | `fix`: one thesis phase, or a correctness fix to a delivered one
+- `/thesis-gates [--focused MODULE ...]`: the standing gates in one table
+- `/regenerate-check`: a result file regenerates byte for byte
+- `/live-run <name>`: one live LLM run under its fixed order
+- `/open-pr`: open or update the pull request; never merges
+
+Maintenance:
 
 - `/v1-regression`
 - `/consistency-check all` (or `v1` / `refactor`)
 - `/run-v1`
 - `/add-domain new <name>` | `validate <name>` | `review <name>` — the domain workflow
 - `/domain-kit-phase fix` — a recorded regression fix to the domain kit under its gates
-- `/refactor-audit` only when a re-audit is actually needed
 
-Available but not the normal next workflow:
-
-- `/refactor-phase Rn` — only for an explicitly requested regression fix to a
-  recorded phase
-- `/refactor-doc` — only after such a fix, to update the refactor record
+Only on an explicit owner request, to fix a regression against a recorded R-phase criterion:
+`/refactor-phase Rn` (exactly one phase at a time; debt that belongs to a later R-phase is
+`DEFERRED`, not a reason to widen the fix), then `/refactor-doc`; `/refactor-audit` only when
+a re-audit is needed.
 
 The old P0-P4 implementation workflows are retired.

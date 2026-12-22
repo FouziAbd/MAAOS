@@ -20,8 +20,8 @@ These rules describe the architecture it delivered.
 
 ## Phase discipline
 
-This discipline applies when the project owner reopens a phase (`CLAUDE.md`,
-"R-phase discipline").
+This discipline applies when the project owner reopens a phase (`/refactor-phase Rn`;
+`CLAUDE.md`, "Workflows").
 
 Treat the supervisor report as a phased migration.
 
@@ -71,8 +71,9 @@ configuration language, probabilistic semantics, belief reconciliation, or
 other speculative frameworks unless explicitly required by a real domain.
 
 The approved thesis domains (`docs/refactor/NEXT_DOMAIN.md`, 2026-11-07) are such a
-real domain for probabilistic semantics and belief tracking; what they may change is
-scoped by the "Thesis exception" in `v1-scope.md`. Everything else above still holds.
+real domain for probabilistic semantics and belief tracking; what a thesis phase may change is
+what its accepted ADR names, inside the bounds of the "Thesis exception" in `v1-scope.md`.
+Everything else above still holds.
 
 Prefer explicit Python composition at the application boundary.
 

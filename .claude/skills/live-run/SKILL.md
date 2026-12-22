@@ -9,8 +9,9 @@ disable-model-invocation: true
 
 Run: `$ARGUMENTS`
 
-One run per invocation. This skill is for a live run that is not a whole phase. A phase
-follows `/thesis-phase`, whose section 5 holds the same rules.
+One run per invocation, inside a phase (`/thesis-phase`, section 6) or after one, such as
+extra rows after a gate. The rules it serves are `.claude/rules/research-integrity.md`,
+rules 6 to 9; this skill is their order for a live run and does not restate them.
 
 A live answer cannot be reproduced. The order below is what makes the run reviewable
 afterwards, so no step is moved or merged with another.
@@ -19,19 +20,23 @@ afterwards, so no step is moved or merged with another.
 
 - Read the ADR of the phase the run belongs to (`docs/decisions/T*_*.md`) and its
   amendments, and the phase section of `docs/thesis/THESIS_IMPLEMENTATION.md`.
-- A run on test data needs the owner's approval and an ADR amendment that names the run,
-  the models, the number of samples and what is reported or gated. If the amendment does not
-  exist, write it, show it to the owner and stop until it is approved.
-- A further run on test data uses the frozen prompt and options. It changes nothing that was
-  fixed, and a stored answer is never asked again.
-- State what the run will cost before it starts: the number of calls, the models, the
-  expected time.
+- A run on final-evaluation data needs the owner's approval in writing: the accepted ADR of
+  the phase names the run, the models, the number of samples and what is reported or gated.
+  A run the ADR does not name (a further run, extra rows after a gate) needs an ADR amendment
+  that names the same things. If neither exists, write the amendment, show it to the owner
+  and stop until it is accepted.
+- A further run on final-evaluation data uses the frozen prompt and options. It changes
+  nothing that was fixed, and a stored answer is never asked again.
+- State what the run will cost before it starts, from a few measured calls per model and
+  arm: calls, minutes and provider cost per row. Order the run so that gated rows finish
+  first, and put a cap on reported rows.
 
 ## 1. Prepare, then commit
 
 - The plan of the run, the prompt and the options are in the repository, with the prompt
   hash. Probes that only measure speed or check that a model loads are named as probes.
-- Run the offline suite, or `/thesis-gates` when code changed.
+- Run `/thesis-gates`: the full gates when code changed since the last checkpoint, the
+  `--no-suite` mode when only the plan, the prompt and the options were added.
 - Commit. The message says the run is prepared, before its first call.
 - The working tree is clean now. The live-run guard hook shows this when it asks.
 
@@ -49,12 +54,12 @@ afterwards, so no step is moved or merged with another.
 
 - Evaluate offline, from the committed replies.
 - Check each result file with `/regenerate-check` (two independent regenerations).
-- Have every reported number recomputed: your own code, or the `numbers-auditor` agent.
-- Write the results into the ADR's evidence and the running record. Results are added; a
-  rule fixed before the run is never rewritten after it. A missed threshold is reported as
-  missed. State the limits: sample sizes, quantization, tool versions that differ between
-  rows.
-- Run `/thesis-gates`, then commit and push. Do not merge.
+- Write the results into the running record. Results are added; a rule fixed before the run
+  is never rewritten after it. A missed threshold is reported as missed. State the limits:
+  sample sizes, quantization, tool versions that differ between rows.
+- Every reported number is recomputed once, by the `numbers-auditor` agent on the final
+  text. Inside a phase that is the audit of the phase's summary, not a second one.
+- Run the full `/thesis-gates`, then commit and push. Do not merge.
 
 ## Stop and ask the owner when
 

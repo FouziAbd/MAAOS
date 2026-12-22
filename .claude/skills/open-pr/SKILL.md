@@ -23,10 +23,16 @@ of the open one).
 
 ## 2. Check the work
 
-- Behavior-sensitive change: `/thesis-gates` (or `/v1-regression` outside thesis work) on
-  the final tree.
-- Configuration or documentation only: say which checks were run and which were not, and
-  why. A skipped check is stated as skipped.
+- Behavior-sensitive change: the full `/thesis-gates` on the final tree. A pull request is an
+  integration checkpoint; a focused run is not enough here. If the full gates already ran on
+  this head commit, or on a tree that differs from it only by documents committed afterwards
+  (the end of a phase), quote that table with its commit, run `/thesis-gates --no-suite` on
+  the head, and do not run the full gates again.
+- Configuration or documentation only: `/thesis-gates --no-suite` at least (the guard tests
+  pin `CLAUDE.md`, the rules and the CI workflow). Say which checks were run and which were
+  not, and why. A skipped check is stated as skipped.
+- A thesis phase: `numbers-auditor` has read the final text of the summary and of this
+  description.
 
 ## 3. Write the description
 
@@ -36,6 +42,8 @@ Write it to a file in the scratch directory, in plain sentences:
 - **Why**.
 - **How it was checked**: the commands and their results; what was not checked.
 - **Not changed** or **Limits**, when a reader could assume otherwise.
+- For a thesis phase, the gate verdict comes first, as registered: a gate that was missed is
+  stated as missed.
 
 No attribution line, no "Generated with" line and no session link, in the commit messages
 and in the description.
@@ -62,4 +70,6 @@ gh pr view <number> --json body --jq .body | head
 
 ## 6. Stop
 
-Give the link and what the pull request contains. Do not merge: merging is the owner's.
+Give the link and what the pull request contains. Do not merge: merging is the owner's. A
+merge is not the acceptance of a phase as delivered and says nothing about a gate
+(`CLAUDE.md`, "Thesis work", the four approvals).

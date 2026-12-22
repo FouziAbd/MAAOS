@@ -8,22 +8,31 @@ disable-model-invocation: true
 
 This is a read/execute verification workflow. Do not edit product code.
 
-Read:
+## 1. The mechanical gates
 
-- `CLAUDE.md`
+```bash
+bash .claude/skills/thesis-gates/gates.sh
+```
+
+One table: the full offline suite with its count pin and the golden domain digest, ruff,
+mypy, both V1 demos byte for byte against `docs/refactor/baseline/`, `validate-domain` for
+every registered domain, and the frozen paths against the merge base. The suite holds the
+acceptance tests of the V1 scenario; the demo rows show that both policies still print the
+recorded transcripts.
+
+If every row passes, report the table and stop. Do not read the decision documents to confirm
+what the gates already show.
+
+## 2. Only when a row fails or a transcript differs
+
+Read the part of these that the difference touches, and classify the drift:
+
 - `docs/decisions/P0_V1_DECISIONS.md`
 - `docs/supervisor/SUPERVISOR_P0_P4_CONTRACT.md`
 - `docs/implementation/P0_P4_IMPLEMENTATION.md`
-- current acceptance traces/tests.
+- the acceptance traces and the tests that failed.
 
-Run:
-
-```bash
-python -B -m unittest discover -s tests -t .
-```
-
-Then verify from tests/traces/current runner code that the accepted BoxPush V1
-scenario still preserves:
+Say which of these the tree no longer preserves:
 
 - `SYMBOLIC_PRIMARY` expected halt behavior;
 - `ADVISORY_TWO_TRACK` expected recovery/completion behavior;
@@ -32,10 +41,7 @@ scenario still preserves:
 - policy-independent execution;
 - offline/default execution without a live LM.
 
-Do not invoke `--nl live`.
+Do not invoke `--nl live`. Do not invent CLI flags; check `--help` first.
 
-If a safe headless runner option is already implemented, it may be used.
-Inspect the runner/help first; do not invent CLI flags.
-
-Report exact commands, pass/fail/skip results, acceptance evidence, and any
-behavior drift.
+Report exact commands, pass/fail/skip results, acceptance evidence, and any behavior drift.
+Do not fix anything from inside this workflow.

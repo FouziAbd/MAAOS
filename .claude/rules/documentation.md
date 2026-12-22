@@ -54,3 +54,26 @@ The supervisor source report:
 
 must remain unchanged except for an explicitly requested verbatim replacement
 from the supervisor.
+
+## Thesis records
+
+- One fact has one place. The decisions, the scope and the gate of a phase are in its ADR
+  (`docs/decisions/T<n>_*.md`); what was built, run and measured is in the running record
+  (`docs/thesis/THESIS_IMPLEMENTATION.md`). Neither copies the other: it links.
+- An ADR is as long as its decisions need, normally two to four pages. A decision that fits in
+  five lines is written in five lines. A choice that is not architectural (a name, the shape of
+  a helper, the order of subtasks) is not an ADR decision.
+- An ADR amendment records a change of a decision, of the scope or of a gate item, dated and
+  committed before the code or the run it governs. A change of the scope or of a gate item
+  needs the owner's acceptance first, like the ADR itself; a change of another decision is
+  listed for the owner in the phase summary. What was built goes to the running record, not
+  into an amendment. A correction of wording is one line.
+- An owner decision is stated formally: what was decided, the options considered, the basis,
+  the reference. A chat message is never quoted. A decision left to the reviewer is marked as
+  delegated and subject to the owner's review.
+- Write what was measured. Mark an inference as an inference. A gate that was missed is
+  reported as missed (`research-integrity.md`, rules 7 and 8).
+- MAAOS is public. Literature reviews and research notes belong in the private thesis
+  repository. No key, token or personal detail is written anywhere.
+- The running record has more than 5,000 lines: find a section with `grep -n '^## '` and read
+  that section; do not read the file whole.
