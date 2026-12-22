@@ -234,7 +234,9 @@ that wider interface and refuses any change of it. The existing `domain_digest` 
    tables'. A change of a probability parameter, a reward, the discount, an observation
    distribution or the initial belief changes `planning` and ends validity, with every list
    unchanged. A change that leaves the planning content alone (a stamp, a version label, a
-   rewrite that keeps the meaning) keeps it: no new solve is needed.
+   rewrite that keeps the meaning) keeps it: no new solve is needed. (Amendment 9, point 1:
+   a rewrite that keeps the meaning does not always leave the planning content alone; a
+   finding of S3, for the owner's decision.)
    Today's check (`AlphaVectorPolicy.check`) compares the `model` block. It refuses more than
    the rule: a stamp-only change fails it. And it sees less: it trusts that tables with that
    block hold that content. T12 does not change it.
@@ -270,6 +272,10 @@ Rules:
 | The lists change (a new reachable state, outcome or symbol) | same or new | new | new | new | same or new | no | no |
 | A precondition changes, or an effect of the nominal outcome on an observable predicate | new | new | same or new | same or new | new | by `support` | by `planning` |
 | The nominal label moves to another existing outcome | new | new | same | same | new | yes | yes |
+
+(Amendment 9, point 1: the row "A rewrite that keeps the meaning" does not hold for a rewrite
+of an observation list that changes only rows no step reaches; a finding of S3, for the
+owner's decision. Point 3: the row "The lists change" and a QMDP policy.)
 
 The last row holds because neither the compiler nor the reference evaluator reads the nominal
 label of a skill that has outcomes; only the twin does. The rows that keep `structure` under a
@@ -1778,3 +1784,91 @@ apart must read the activity as well. A list with fewer than two cases, or with 
 point, gives no pair. And which next states have positive probability is read from the graph's
 own parameter values (the declared value or the mean of the prior), where the edge view uses
 stand-in values; on every model tested the two give the same pairs.
+
+### Amendment 9 — a row of the cost table that does not hold, and the bundle and the derived twin as built (2026-12-22, with S3)
+
+Written with S3 (the three digests, the bundle with its check and its manifest, the four
+properties of a policy, the derived twin). Point 1 is a finding against the accepted text and
+against a sentence of gate item 12. It is for the project owner's decision: no gate row is
+changed here, and item 12 is not reported as met on that sentence. Points 2 to 4 say how things
+are built.
+
+**1. A rewrite that keeps the meaning does not always keep `planning`.** Decision 2 says so
+three times: in the rule of validity ("a rewrite that keeps the meaning ... keeps it: no new
+solve is needed"), in the row "A rewrite that keeps the meaning" of the table "What a change
+costs" (`support` same, `planning` same, policy valid), and gate item 12 repeats it ("a rewrite
+that keeps the meaning keep[s] validity"). Decision 4 defines the same meaning on an instance
+as the equal joint distribution of next state and observation for every reachable state and
+ground action. With that definition the claim is false, and the generated tests of S3 found it.
+
+The case, rebuilt by the main session on the jam model: a split of the first case of
+`CooperateOpen/observation/status` on `not at(partner, handle_right)`, with another symbol in
+the new branch. The skill requires `at(partner, handle_right)` and moves no one, so no executed
+step selects the new case, and the joint is equal on every reachable state and ground action.
+The compiler writes an observation row for every action and every listed state, whether a step
+of that action reaches the state or not. The two tables differ in 20 of the 532 observation
+rows, none of which a step reaches (257 rows are reached). So `planning` is new and the policy
+is reported not valid, while no step can tell the two models apart and a solved policy would
+still be right.
+
+How often, on the generated results (the mixed accepted operations of S2a and S2b, classed by
+the reference evaluator and not by a digest): by default 4 of the 60 results that keep the
+meaning, one each on four of the six base models; in the opt-in run 137 of 1,477, on thirteen
+of the fourteen base models. The independent read rebuilt the class on its own classification
+of the default results and on the wedge model, with the same cause. In 15 of the 137 the
+unreached row emits a symbol the tables did not list, so `support` moves as well and an alpha-
+vector policy is no longer compatible. Every such result is on an observation list. A rewrite
+of an outcome list that keeps the meaning keeps the tables (the built row of the table holds),
+because the compiler writes transitions from reachable states only.
+
+What stays as accepted: the `planning` digest (the tables as the solver reads them) and the
+rule of validity (equal `planning` digests). The rule is sufficient and not necessary: it never
+accepts a policy solved from other planning content, and it can ask for a new solve that was
+not needed. That errs on the safe side, and a new solve of a model of this size is cheap.
+
+What is proposed for the owner's decision, and not applied: the three sentences are read on the
+planning content and not on the meaning, that is "a rewrite that keeps the planning content
+keeps validity"; a rewrite that keeps the meaning on the instance keeps validity when it
+changes no observation row, reached or not. The other way, a `planning` digest that leaves out
+the rows no step reaches, would make the digest depend on a reachability computation, would not
+help where `support` moves, and is not proposed.
+
+As built, the tests state what is measured. The built row on the observation list asserts
+`planning` new and valid no, and the cause (equal joint; equal transitions, rewards, initial
+belief and lists; every observation row that differs is reached by no step). On the generated
+results the class is split by the reference evaluator: where the observation of every action in
+every listed state is equal, the table's row is asserted as written; where it is not, the test
+asserts `planning` new, valid no and the same cause, and the counts are pinned.
+
+**2. The `planning` digest.** Decision 2's row lists its content; as built it is the sha256 of
+those keys of the tables' JSON form (the three lists, `T`, `Z`, `R`, `b0`, the terminals and
+the discount). The `model` block is left out, as the row says, and so is the `format` tag,
+which is not planning content. The `declarations` digest keeps the declaration order.
+
+**3. The bundle and the properties of a policy.** The members `check_bundle` checks are the
+tables (current when a fresh compilation of the IR pair has the same `planning` digest), a
+hand-written twin (accepted only for the `nominal` digest it was checked against) and a policy.
+A policy that is not compatible is always refused. A compatible policy that is not valid, or
+whose validity is unknown because no solved-from digest is given, is refused unless an
+experiment is named, and is then reported `stale_policy` with that name; the name opens no
+other door. Quality is reported as recorded only for a valid policy. Compatibility of a QMDP
+policy is on states and actions (decision 2, property 1), so the row "the lists change" of the
+cost table, which says not compatible, holds for an alpha-vector policy and not for a QMDP
+policy when only the observation list changed. `check_bundle` does not compare the written
+document it is given with the IR pair; that check is added in S4. Validity and quality are
+computed from the digests alone and do not look at compatibility; the bundle check refuses a
+policy that is not compatible before it reads them. The manifest is a new JSON value with its
+own format tag; it is written into no existing artifact, it records and does not check, and it
+holds the problem's digest as the artifacts record it (so the module imports `problem_digest`
+and the number type from `pomdp.compile`, beside the two names "Implementation, after
+acceptance" gives).
+
+**4. The derived twin.** `derived_applicable` and `derived_successor` are evaluated from the
+canonical graph with the graph's own node evaluation: the `applicable` node, and the `next`
+nodes of the observable fluent predicates with `executed` true and the outcome fixed at the
+nominal label. The twin supplies the values of the command, of static predicates and of the
+current nodes of observable fluent predicates, and refuses by name a node that would need a
+hidden value. An action that is not applicable has no successor: it is refused by name. The
+twin answers for the call it is given and does not check that the call is a ground action of
+the instance (an object of another type in a parameter is not refused); validation of a call
+stays with the domain's own code, as decision 3 says, and with T15.

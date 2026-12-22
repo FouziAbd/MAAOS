@@ -3876,6 +3876,19 @@ the phase ends.
   no point are reported when their distributions are equal and not when they differ, though
   the instance tells neither pair apart; the activity reports such cases `unreached`. No
   gate row, budget or threshold changes.
+- Amendment 9 (2026-12-22, with S3; one finding for the owner's decision). Decision 2 says in
+  three places that a rewrite that keeps the meaning keeps the `planning` digest and so the
+  validity of a solved policy; gate item 12 repeats it. The generated tests of S3 found that
+  this does not hold for a rewrite of an observation list that changes only observation rows
+  no step reaches: the two models are equal on every reachable state and action, the
+  compiled tables differ, and the policy is reported not valid. It is 4 of the 60 results
+  that keep the meaning in the default run and 137 of 1,477 in the opt-in run. The digest
+  and the rule of validity are built as accepted and are not changed: the rule can ask for a
+  solve that was not needed and never accepts a policy solved from other content. The
+  amendment proposes to read the three sentences on the planning content and applies
+  nothing; gate item 12 is not reported as met on that sentence until the owner has decided.
+  The rest says how the `planning` digest, the bundle check, the four properties of a policy
+  and the derived twin are built. No gate row, budget or threshold changes.
 
 **Subtasks.**
 
@@ -3888,6 +3901,7 @@ the phase ends.
 | S2a | The patch frame, the lineage and the nine operations on a decision list (`pomdp/patch.py`, `tests/test_t12_patch.py`, 86 tests; the generated candidates, samples and sequences in `tests/t12_corpus.py`): the written document and its `structure` digest, the origin ids, the entry id, the id map, tombstones and restoration, `apply` and `commit`, the patch log as JSON, the typed refusals; gate items 6 to 10 for the list kinds, and items 3 and 5 on the results of accepted operations | done 2026-12-22, commit `9bfa8d0`. Four independent reads; the code was changed four times for them. The first read found one blocking defect (the inverse returned for the restoration of a merged case was refused when the kept case had been narrowed since; the main session's probe found the same) and that gate items 7, 9 and 10 were tested on single operations at the origin only. The later reads found no blocking defect: one more broken inverse, on a built origin that writes an atom without its `args` key; untyped errors on malformed logs; and one regression of the third change, found by the fourth read. The last change was not re-read by the reviewer before the commit: the main session ran the reviewer's own scripts on it, and the diff goes to the reviewer with S2b. ADR Amendment 6 (the reading of gate item 8, what an origin must be, and the duplicate rule on an origin that already holds one, for the owner's review; smaller choices as built). Gates pass, suite 2225 |
 | S2b, first part | The operations on a skill and on the model and `replace_skill` (`pomdp/patch.py`; `tests/test_t12_operations.py`, 77 tests; the second model of the lineage, the candidates of the new kinds, a second set of sequences and the rule that undoes a candidate in `tests/t12_corpus.py`): thirteen operations, the `nominal` digest and whether a patch changes it, the reader of a stored T10 patch, the written form of every addressed list; gate items 6 to 10 for the new kinds, item 14 (the 13 known repairs), and items 3 and 5 on the results | done 2026-12-22, commit `4fc00b6`. Five rounds of code and three independent reads. The implementer stopped twice on a contradiction, as its brief asks: decision 7's row for `remove_outcome` against gate items 7 and 8, and a rule of round three that broke an inverse. The first read found two blocking defects with one cause: accepted patches whose returned inverse was refused (seven built cases and 18 stored answers), and 55 stored answers of T10 refused in their stored order. The closing read found them closed and one more blocking case, a `replace_skill` that restores by `ids` a case an earlier removal had retired. The confirmation read of the last round has no blocking finding; its six smaller findings are on the cleanup list of S4, below. ADR Amendment 7 (which rules hold after every operation, the identities under `replace_skill`, `remove_outcome` of a skill's only outcome, for the owner's review; smaller choices as built). Gates pass, suite 2302 |
 | S2b, second part | The adapter to `shared.versioning.ModelPatch`, `equivalent_on_instance` and gate item 11b on the results of accepted operations (`pomdp/patch.py`, `pomdp/graph.py`; `tests/test_t12_adapter.py`, 16 tests; the helper for the old side of item 11b moved from `tests/test_t12_labels.py` into `tests/t12_corpus.py`) | done 2026-12-22, commit `c13c19e`. One round of code and one independent read, under the shorter process the T12 log names below. The read has no blocking finding; its eight notes, most of them tests that a wrong function would pass, are on the cleanup list of S4. ADR Amendment 8 (the record of an entry and the equivalence report as built; one reading for the owner's review). Gates pass, suite 2318 |
+| S3 | The model bundle and the derived twin (`pomdp/bundle.py`, new; `tests/test_t12_bundle.py`, 45 tests): the digests `declarations`, `support` and `planning`; the four properties of a policy, reported separately; the bundle with its check, which refuses a stale member by name, and its manifest; the derived applicability and nominal successor, evaluated from the canonical graph; gate items 12, 13 and 15 | done 2026-12-22, commit `9808225`. One round of code, stopped by the implementer on a finding, as its brief asks: a row of decision 2's cost table does not hold (ADR Amendment 9, for the owner's decision). One bounded change to the tests followed, by the main session's decision: they state what is measured and check its cause. The independent read has no blocking finding; it rebuilt the finding and its cause on its own classification, and its notes are on the cleanup list of S4. Gate item 13 holds on every pair. Gates pass, suite 2363 |
 
 **The corpus and its limits (S1-corpus, commit `ae29e50`).** `tests/t12_corpus.py` holds the
 base models of gate G-C and the walker of the stored models; `tests/test_t12_corpus.py` freezes
@@ -4681,3 +4695,125 @@ not met, a wrong result on a shown case, a weakened or moved pin, a broken rule 
 or a touched frozen path. Every other finding goes to the cleanup list of S4 and is fixed
 there, once. The long opt-in runs are made once per subtask on the final files, and the whole
 opt-in gate run once, in S4. The gates before each commit are unchanged.
+
+**The bundle and the derived twin, as measured (S3, commit `9808225`).** One new production
+file, `pomdp/bundle.py` (558 lines); no existing file under `pomdp/` changes except the
+exports. What follows was run on the committed tree by the main session unless it says
+otherwise.
+
+*What is built.* Three digests beside the two of the patch module: `declarations`, `support`
+(the three ordered lists of the tables) and `planning` (the tables as a solver reads them). The
+four properties of a policy as four separate values: compatible, executable for one belief and
+one set of allowed calls, valid (`valid`, `not valid` or `unknown` when no solved-from digest
+is given), and quality as recorded. A bundle record, `check_bundle`, which refuses stale
+tables, a hand-written twin checked against another `nominal` digest, a policy that is not
+compatible, and by default a policy that is not valid; and a manifest with its check. The
+derived twin: `observable_state`, `derived_applicable` and `derived_successor`, evaluated from
+the graph's own nodes; it supplies no hidden value and refuses by name a node that would need
+one. Nothing in a composition or in the runtime uses any of it yet (T15).
+
+*The finding: a row of the cost table does not hold* (ADR Amendment 9, point 1). The table
+"What a change costs" of decision 2 says a rewrite that keeps the meaning keeps `planning` and
+the policy valid. The smallest case, rebuilt by the main session on the jam model: the first
+case of `CooperateOpen/observation/status` split on `not at(partner, handle_right)` with
+another symbol. The joint of next state and observation is equal on all 19 reachable states and
+every ground action; the tables differ in 20 of 532 observation rows, none of them reached by a
+step; `planning` is new and the policy is reported not valid. The cause is that the compiler
+writes an observation row for every action and every listed state. The check errs on the safe
+side: it can ask for a solve that was not needed.
+
+| Results of accepted operations that keep the meaning | Default (6 base models) | Opt-in (14) |
+|---|---|---|
+| All | 60 | 1,477 |
+| `planning` same, policy valid (the row as written) | 56 | 1,340 |
+| `planning` new through rows no step reaches | 4 | 137 |
+| of them, `support` new as well (a symbol only an unreached row emits) | 0 | 15 |
+
+Every one of the 137 is on an observation list. For each the tests assert the cause: equal
+joint on every reachable state and action, equal transitions, rewards, initial belief,
+terminals, discount, states and actions, and every observation row that differs is reached by
+no step. The class is told apart by the reference evaluator (the observation of every action in
+every listed state), never by a digest. Gate item 12's sentence "a rewrite that keeps the
+meaning keep[s] validity" is therefore not met as written on generated data. The rest of item
+12 holds.
+
+*Gate item 12, the other rows.* On the jam model with its stored policy, each row of the table
+is built and its columns are asserted as literals: a stamp only; a refit; the reward and the
+discount; the value of a hidden prior and of an observation parameter; a change of the meaning
+that keeps the lists; a rewrite of an outcome list that keeps the meaning; a change of the
+lists; a precondition and a nominal effect; the nominal label moved. All hold. On the generated
+results (the 240 mixed accepted operations of S2a and S2b by default, 4,400 in the opt-in run)
+each result is put under a row by the row's own condition and the row's columns are asserted:
+by default 78 change the meaning and keep the lists, 25 change the lists, 49 change a
+precondition or a nominal effect, 4 move the nominal label, 24 leave the document as it was,
+and 60 keep the meaning (the table above); in the opt-in run 1,261, 377, 1,066, 19, 200 and
+1,477. Every row but the one of the finding holds on every result. A bundle with one stale
+member is refused naming the member, one test per member; a named experiment accepts a
+compatible policy that is not valid and reports it stale, and opens no other door. The
+committed artifacts: for both door domains the stored tables are current for the true model and
+the stored policy is compatible and valid against them; `mdp_tables.json`, `mdp_policy.json`,
+`untrained_tables.json` and `untrained_pomdp_policy.json` are each current or valid against
+what they were made from, and the untrained policy is compatible and not valid on the true
+tables. The sha256 of every file under the two `artifacts/` directories is the same after the
+tests as before.
+
+*Gate item 13.* The derived applicability and successor equal each hand-written twin on every
+reachable literal state and ground action: 266 pairs on the jam model, 320 on the wedge model.
+On patched models (the mixed results of the new kinds and the sampled operations of the five
+kinds that can move `nominal`) they equal the reference evaluator's applicability and its
+successor under the nominal label, projected to the observable literals, on every reachable
+state and ground action:
+
+| | Default | Opt-in |
+|---|---|---|
+| Patched models | 363 | 6,553 |
+| (state, action) pairs compared | 72,638 | 1,385,038 |
+| Models whose `nominal` digest moved (the hand-written twin reported stale on each, and on no other) | 245 | 4,538 |
+
+The answers are equal with and without the hidden literals of each state. Five wrong twins
+restated in the tests (the first listed outcome, adds before deletes, an outcome case read, a
+hidden effect kept, a negative precondition ignored) are each told apart; no base model tells
+"a hidden effect kept" apart, in either run, and only patched results do.
+
+*What the review found.* No blocking finding. The reviewer's own measurements: each of the
+three digests equals a projection written from decision 2's row on the fourteen base models,
+with a change inside each projection that moves it and one outside that does not; every row of
+the cost table rebuilt on the wedge model with its committed policy agrees with the table
+except the row of the finding and the row "the lists change" for a QMDP policy; the class of
+the finding counted on its own classification of the 240 default results equals the pinned
+counts, with the same cause, and a case with `support` new built on the jam model behaves as
+the tests assert; the door of a named experiment opens for a compatible, not valid policy and
+for nothing else under nine names; the derived twin equals the reference evaluator and a third
+reading written from the IR alone on 289 patched models of the reviewer's own generation
+(52,638 reachable pairs and 47,140 pairs on random states) and each hand-written twin on its
+266 and 320 pairs; the answers do not move when every hidden literal, every outcome and
+observation case, the prior, the rewards and the goal are changed. Of 60 injected errors 50
+fail a test, four are equal in behavior, and six survive. These go on the cleanup list of S4:
+
+12. `check_bundle` accepts a bundle whose written document is not the IR pair's, and reports
+    that document's `structure` digest (the main session's read and the review).
+13. Tests a wrong function would pass: an unknown policy type made compatible; the stated and
+    the current digest swapped in the refusal of an incompatible policy; the format tag of a
+    manifest not checked first; a manifest with an extra key; the twin on a graph without a
+    problem; the `support` new branch of the finding's class, which the default run never
+    reaches.
+14. Smaller points: the twin gives the facts of a static predicate without checking that it
+    is observable (no node it evaluates reads a hidden one today); `validity` and `quality`
+    do not look at compatibility; `manifest` records a bundle it has not checked, so the
+    results command of S4 checks first; a belief of the wrong length is reported as "no
+    action"; the opt-in run of one witness test asserts nothing beyond not raising; one
+    sentence of the module's docstring is cut short.
+
+*Limits.*
+
+- The validity check is sufficient and not necessary (the finding above).
+- `check_bundle` does not compare the written document it is given with the IR pair; the
+  check is added in S4.
+- The cost table's row "the lists change" says not compatible; a QMDP policy stays
+  compatible when only the observation list changed (3 results by default, 108 in the
+  opt-in run), as decision 2 says of its compatibility.
+- The generated base models have no solved policy: compatibility on them is tested with a
+  policy record over the base tables' lists that was not solved, and validity with the
+  digests alone.
+- Nothing calls the bundle check or the derived twin outside the tests.
+- The default tests of T12 take about 127 seconds of the 150 allowed (this module 16).
