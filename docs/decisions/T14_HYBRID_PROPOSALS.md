@@ -477,3 +477,17 @@ Directions given with the approval: the ceiling stays; after validation the meas
 tokens and the projected requests are reported; when the budget is not enough the phase stops and
 the scope is not reduced; mandatory runs come before exploratory and regression runs; T13 stays
 frozen; no cost for sharing a parameter is introduced.
+
+## Amendment 1 (2026-12-23): the one form of a patch
+
+Committed before the code it governs. It completes the paragraph "One form for one model" of
+decision 2 and changes no arm, data set, measure, threshold or gate item. Found while the answer
+form was built: three things an LLM may write leave the meaning of a model alone and change its
+bytes, so that the same model could stand twice in a tie group and equal situations could give
+different requests. The normalization covers them as well.
+
+1. A position (`at`) of an atom, an effect or a parameter is dropped: the element goes to the end,
+   where the statistical proposer puts it.
+2. A parameter that the patch leaves without a use, and that had one before or was added by the
+   patch, is removed at the end of the patch, as ADR T13, decision 4, does for a candidate.
+3. So a patch that only declares a parameter changes nothing, and it is refused as such.
