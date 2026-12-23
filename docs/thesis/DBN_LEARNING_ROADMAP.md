@@ -152,8 +152,7 @@ its accepted ADR (`.claude/rules/v1-scope.md`, "Authorization by ADR").
 Built and evaluated on 2026-12-22: gate G-L is not met (items 5b, 6 and 9). The results are in
 `docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T13 — done 2026-12-22". The project owner
 accepted T13 as delivered on 2026-12-23, with that verdict kept; a cost for sharing a parameter
-is carried forward as a research hypothesis for a separately registered experiment. T14 is not
-started and waits for the owner's go-ahead.
+is carried forward as a research hypothesis for a separately registered experiment.
 
 ### T14: hybrid proposals and statistical selection
 
@@ -171,6 +170,10 @@ learner, feed typed candidates to one statistical selection (sec. 4.4).
 - The deterministic parts are finished and checked offline before any live call. The cost of a
   live run is estimated and reported to the owner first.
 - A new registered gate. Gate G-S is not changed.
+
+State (2026-12-23): the owner accepted the plan of this phase as ADR
+`docs/decisions/T14_HYBRID_PROPOSALS.md` (gate G-H). The phase is in progress; its state is in the
+phase table of `docs/thesis/THESIS_IMPLEMENTATION.md`.
 
 ### T15: basic sequential closure in the real executive
 
