@@ -18,12 +18,17 @@ import io
 import json
 import os
 import pickle
+import sys
 import unittest
 from collections import Counter
 from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, Sequence, Tuple
 from unittest import mock
 
+from tests import t13_data as D
 from tests import t13_eval as E
+from tests import t13_injections as J
+from tests import t13_runs as T13
+from tests import t14_data as X
 from tests import t14_eval as T
 from tests import t14_integrity as I
 from tests import t14_runs as R
@@ -53,6 +58,28 @@ def opened() -> Tuple[R.Plan, FrozenSet[str], Json]:
 def stored() -> R.Stored:
     plan, sets, protocol = opened()
     return R.stored_for(R.Place(), "final", plan, sets, protocol["modules"])
+
+
+def forget() -> None:
+    """Empties every memo of the harnesses of T13 and T14 and of this module. The two modules that
+    open the final sets end with it, whether their tests pass or not: what stays in a memo is given
+    to a later module of the same process without asking the door (`tests.t14_data.check_open`).
+    The memos that hold nothing of a closed set go too: to fill them again takes half a second.
+    `tests.t14_data` and `tests.t14_integrity` have none of their own."""
+    for module in (*map(vars, (D, E, J, T13, T, R)), globals()):
+        for memo in module.values():
+            if hasattr(memo, "cache_clear"):
+                memo.cache_clear()
+    R._REPLAYED.clear()
+
+
+tearDownModule = forget
+
+
+def asked(task: Tuple[Any, ...]) -> Any:
+    """A question to `tests.t14_runs`, for a process of a pool too."""
+    name, *given = task
+    return getattr(R, name)(*given)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1041,6 +1068,50 @@ class TestTheProtocol(unittest.TestCase):
             return here(path) + (b"\n" if path.as_posix() == "tests/t14_eval.py" else b"")
         with mock.patch.object(R, "_here", side_effect=read):
             self.refused(R.Place(), "tests/t14_eval.py")
+
+
+class TestWhatStays(unittest.TestCase):
+    """The last class of the module, for `forget` empties what the others share."""
+
+    @staticmethod
+    def filled() -> Dict[str, List[str]]:
+        """The filled memos of every module that this one shares with a later one."""
+        return {name: [k for k, x in vars(module).items()
+                       if hasattr(x, "cache_info") and x.cache_info().currsize]
+                for name, module in sorted(sys.modules.items())
+                if name.startswith(("tests.t13_", "tests.t14_")) or name == __name__}
+
+    def test_the_door_is_asked_again(self) -> None:
+        """The start documents and the training episodes of each final set; and the truth and the
+        test records behind the same door, filled here with those of a development model."""
+        opened(), stored(), E._resamples(2), T._resamples(2)
+        R._REPLAYED["of this test"] = stored()
+        questions: List[Tuple[Any, ...]] = []
+        for name, source in R.FINAL.sources:
+            unit = R.FINAL.units(name)[0]
+            questions += [("starts_of", source, unit, source.data),
+                          ("episodes_of", source, unit, 0, 1, source.data)]
+        self.assertEqual([q[1].data for q in questions[::2]], [X.FINAL_A, X.FINAL_B])
+        behind = [(what, *questions[-1][1:3], X.FINAL_B) for what in ("_truth", "_model_test")]
+        for q in questions:
+            self.assertTrue(asked(q))
+        with mock.patch.multiple(X, generated_model=lambda *given: D.generated_model(8),
+                                 generated_test=lambda *given: D.generated_test(8, 1)):
+            for q in behind:
+                self.assertTrue(asked(q))
+        with_memos = {name for name, module in sys.modules.items() if name in self.filled()
+                      and any(hasattr(x, "cache_info") for x in vars(module).values())}
+        self.assertEqual({name for name, memos in self.filled().items() if memos}, with_memos)
+
+        forget()
+        self.assertEqual({k: v for k, v in self.filled().items() if v}, {})
+        self.assertEqual(len(R._REPLAYED), 0)
+        with mock.patch.object(X, "check_open", side_effect=AssertionError("opened")):
+            for q in (*questions, *behind):
+                for workers in (1, 2):
+                    with self.subTest(q[0], set=q[1].data, workers=workers), \
+                            self.assertRaisesRegex(AssertionError, "^opened$"):
+                        list(R.in_order(asked, [q], workers))
 
 
 if __name__ == "__main__":

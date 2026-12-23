@@ -31,12 +31,13 @@ from tests import t14_runs as R
 from tests import test_t14_search as B
 from tests.test_t13_learn import evidence_of
 from tests.test_t13_score import lit, one, toy, two
-from tests.test_t14_integrity import opened
+from tests.test_t14_integrity import forget, opened
 from tests.test_t14_proposals import DOMAIN_WORDS, as_text
 
 Json = Dict[str, Any]
 #: What a run of revision 1 has in common with one of the frozen search.
 FIELDS = tuple(f.name for f in dataclasses.fields(H.HybridRun))
+tearDownModule = forget                                    # `opened` opens the final sets
 
 
 def shared(run: H.HybridRun) -> Json:
