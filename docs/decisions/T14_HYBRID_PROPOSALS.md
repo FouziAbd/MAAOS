@@ -491,3 +491,28 @@ different requests. The normalization covers them as well.
 2. A parameter that the patch leaves without a use, and that had one before or was added by the
    patch, is removed at the end of the patch, as ADR T13, decision 4, does for a candidate.
 3. So a patch that only declares a parameter changes nothing, and it is refused as such.
+
+## Correction of wording (2026-12-23)
+
+Gate item 5, "every first answer": the first answers of the mandatory runs, which are the runs of
+the items 5 to 11 (clarification 1 of the acceptance). The ratio with the null runs at 500 episodes
+included is printed beside it and gives no verdict.
+
+## Amendment 2 (2026-12-23): when the order accepts a decision (item 6)
+
+Committed before the code it governs and before any live request. It completes the definition of
+item 6 and changes no threshold, data set, arm or measure. It concerns a gate item, so it is put to
+the project owner for acceptance with the approval of the final run, before any final data exist.
+
+*The gap.* A decision is the triple (D, M, M′), and equal triples from several runs are one
+decision. Whether the order accepts it also depends on the run's start model, because the weight of
+decision 1 charges only the elements the start model lacks. Two runs with different starts that
+reach the same M can therefore give one triple two verdicts of the order. Found on development data
+(G1, G3, G14 and G23 at 20 episodes); none was found at 100 episodes, the size of item 6.
+
+*The rule.* A decision is accepted when the order accepts it in at least one run in which it was
+proposed. It is counted once. The number of decisions on which two runs differ is reported.
+
+*Basis.* Item 6 asks whether what the order accepts holds on test data, so an acceptance in any run
+belongs in the denominator. The alternatives were to count it once per start model, which counts one
+proposal several times, and to leave it out, which removes a case the order did accept.
