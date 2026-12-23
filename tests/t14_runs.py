@@ -773,7 +773,7 @@ def make_run(directory: pathlib.Path, run: str, plan: Plan, opened: FrozenSet[st
 def asked_with() -> Json:
     """What every request has in common."""
     return {"model": MODEL, "options": _t9().repair_options(), "prompt": H.PROMPT,
-            "prompt sha256": text_sha(H.INSTRUCTIONS_H1), "transport": {
+            "prompt sha256": text_sha(H.INSTRUCTIONS_H2), "transport": {
                 "attempts a request": 1 + _t9().TRANSPORT_RETRIES,
                 "seconds waited after a failed attempt": list(WAITS),
                 "requests in a row without an answer that stop a run": IN_A_ROW}}

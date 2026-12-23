@@ -47,7 +47,7 @@ from tests.test_t13_candidates import brute_atoms, lists_of, named
 Json = Dict[str, Any]
 FULL = os.environ.get("MAAOS_T14_FULL") == "1"         # more repetitions of the generated cases
 BASES = ("G0", "G1", "G2", "G3", "jam")
-PROMPT_SHA256 = "1c0bd10c64cbea2f4edd6ef1cb51eea3c6ace64be30f76060b32761186503c1f"
+PROMPT_SHA256 = "6804b8b19d5f3c03c2f9b6b08476c6a686d7811ec70e0bc53eab2f5728d3bfa7"
 #: The words no module of the learner holds (`tests.test_t13_learn.TestImports`).
 DOMAIN_WORDS = ("door", "agent", "wedge", "jam", "handle", "shake")
 STAMP = P.PatchStamp("v", "a test")
@@ -1251,7 +1251,7 @@ class TestRequests(Checks):
                 self.assertEqual(request.evidence, H.QUIET if found is None
                                  else render_evidence(found, TYPED))
                 self.assertEqual((request.instructions, request.arm, request.history),
-                                 (H.INSTRUCTIONS_H1, TYPED, ""))
+                                 (H.INSTRUCTIONS_H2, TYPED, ""))
                 self.assertEqual(json.loads(request.interface), lineage.interface())
                 self.assertEqual([line.split(":")[0] for line in request.fit_report.splitlines()],
                                  [q["name"] for q in lineage.document()["domain"]["parameters"]])
@@ -1330,7 +1330,7 @@ class TestRequests(Checks):
         request = H.proposal_request(lineage, evidence, [H.EarlierRound(1, no_repair=True)],
                                      H.flagged(lineage, evidence))
         text = repair_messages_of(request)[0]["content"]
-        self.assertTrue(text.startswith(H.INSTRUCTIONS_H1 + "\n\nINTERFACE\n"))
+        self.assertTrue(text.startswith(H.INSTRUCTIONS_H2 + "\n\nINTERFACE\n"))
         self.assertTrue(text.endswith("HISTORY\nRound 1\n" + H.NO_REPAIR_LINE))
         node = lineage.live[0][0]
         answer = as_text([[], [add("p"), {"op": "remove_case", "node": node, "case": "x"}],
@@ -1398,7 +1398,7 @@ class TestRequests(Checks):
             text = repair_messages_of(request)[0]["content"]
             for secret in (removal.id, removal.sha256, removal.rule + ":", "inject"):
                 self.assertNotIn(secret, text)
-        fixed = (H.INSTRUCTIONS_H1 + H.QUIET + H.NO_REPAIR_LINE + H.NOTHING_VALID_LINE
+        fixed = (H.INSTRUCTIONS_H2 + H.QUIET + H.NO_REPAIR_LINE + H.NOTHING_VALID_LINE
                  + H.problems_text(H.Reading()) + " applied: not applied: ").lower()
         for word in ("score", "weight", "likelihood", "held-out", "judge", "reject", "statistic",
                      "candidate", "learner", "true model", "inject", "removed from"):
@@ -1427,30 +1427,30 @@ def names_of(doc: Json) -> List[str]:
 class TestPrompt(unittest.TestCase):
 
     def test_the_prompt_is_pinned(self) -> None:
-        self.assertEqual(H.PROMPT, "h1")
-        self.assertEqual(hashlib.sha256(H.INSTRUCTIONS_H1.encode("utf-8")).hexdigest(),
+        self.assertEqual(H.PROMPT, "h2")
+        self.assertEqual(hashlib.sha256(H.INSTRUCTIONS_H2.encode("utf-8")).hexdigest(),
                          PROMPT_SHA256)
 
     def test_it_holds_no_word_of_a_domain(self) -> None:
         """Neither the words of the import tests nor a name of the door models or of G0 to G59
         (`at` and `A` are English words here)."""
         for word in DOMAIN_WORDS:
-            self.assertNotIn(word, H.INSTRUCTIONS_H1.lower())
+            self.assertNotIn(word, H.INSTRUCTIONS_H2.lower())
         documents = [C.base_document(d) for d in C.DOORS]
         documents += [C.generated_document(i, beyond=True) for i in range(60)]
         names = {n for doc in documents for n in names_of(doc)} - {"at", "A"}
         self.assertGreater(len(names), 100)
-        words = set(re.findall(r"[A-Za-z0-9_]+", H.INSTRUCTIONS_H1))
+        words = set(re.findall(r"[A-Za-z0-9_]+", H.INSTRUCTIONS_H2))
         self.assertEqual(names & words, set())
 
     def test_it_names_the_operations_and_their_fields(self) -> None:
         """Each operation line of the text reads as an operation of its family, and no other
         operation is named."""
-        found = re.findall(r'\{"op": "(\w+)"', H.INSTRUCTIONS_H1)
+        found = re.findall(r'\{"op": "(\w+)"', H.INSTRUCTIONS_H2)
         self.assertEqual(set(found), {cls.NAME for cls in H.FAMILIES})
-        self.assertIn(f"at most {H.MAX_ALTERNATIVES} ALTERNATIVE", H.INSTRUCTIONS_H1)
-        self.assertIn(f"1 to {H.MAX_OPERATIONS} operations", H.INSTRUCTIONS_H1)
-        example = H.INSTRUCTIONS_H1[H.INSTRUCTIONS_H1.rindex('{"diagnosis"'):]
+        self.assertIn(f"at most {H.MAX_ALTERNATIVES} ALTERNATIVE", H.INSTRUCTIONS_H2)
+        self.assertIn(f"1 to {H.MAX_OPERATIONS} operations", H.INSTRUCTIONS_H2)
+        example = H.INSTRUCTIONS_H2[H.INSTRUCTIONS_H2.rindex('{"diagnosis"'):]
         reading = H.read_answer(example, P.open_lineage(C.base_document("G0")))
         self.assertEqual([(a.refusal and a.refusal.kind, a.refusal and a.refusal.operation)
                           for a in reading.alternatives], [(H.ALIAS, 1)])

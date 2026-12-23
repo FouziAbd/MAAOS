@@ -287,7 +287,7 @@ class TestFailures(InDirectory):
     PLAN = toy(starts=("G8:R1:Nudge/outcome:vey(w,zel1)",), sizes=(20,))
 
     def requests(self) -> int:
-        writer = Counting(self.PLAN, seed=39)
+        writer = Counting(self.PLAN, seed=9)
         self.run_plan(self.PLAN, writer, "whole")
         self.assertGreater(len(writer.requests), 4)
         kinds = {(x["kind"], x["arm"]) for x in self.lines(R.REPLY, "whole")}
@@ -307,7 +307,7 @@ class TestFailures(InDirectory):
         for name, at in (*(("error", k) for k in range(n)), *itertools.product(
                 ("interrupt", "foreign", "several", "none"), (0, n - 1))):
             run, (act, error) = f"{name}-{at}", acts[name]
-            writer = Breaking(self.PLAN, at, act, seed=39)
+            writer = Breaking(self.PLAN, at, act, seed=9)
             with self.assertRaises(error):
                 self.run_plan(self.PLAN, writer, run)
             replayed = self.check_files(self.PLAN, writer, run)
@@ -331,7 +331,7 @@ class TestFailures(InDirectory):
         for name, at in (*(("transport", k) for k in range(n)), ("empty", 0), ("empty", n - 1),
                          ("no text", 0), ("answer", 1), ("surrogate", 0), ("surrogate", n - 1)):
             run, (act, answer) = f"{name}-{at}", acts[name]
-            writer = Breaking(self.PLAN, at, act, seed=39)
+            writer = Breaking(self.PLAN, at, act, seed=9)
             self.run_plan(self.PLAN, writer, run)
             self.check_files(self.PLAN, writer, run)
             line = self.lines(R.REPLY, run)[at]
@@ -370,7 +370,7 @@ class TestFailures(InDirectory):
                 if how == "torn":
                     files._open[end].write(json.dumps(line)[:40])
                 raise Crash
-            writer = Counting(self.PLAN, seed=39)
+            writer = Counting(self.PLAN, seed=9)
             with mock.patch.object(R.Files, "add", dying), self.assertRaises(Crash):
                 self.run_plan(self.PLAN, writer, run)
             sent = {x["number"]: x for x in self.lines(R.SENT, run)}
@@ -652,7 +652,7 @@ class TestNoTextOfAnError(InDirectory):
             "interrupt": (raising(KeyboardInterrupt(NAME)), KeyboardInterrupt)}
         for (name, (act, error)), at in itertools.product(acts.items(), (0, 1)):
             run, shown = f"{name.replace(' ', '-')}-{at}", [NAME] * (name == "an unknown object")
-            writer = Acting(plan, {at: act}, seed=39)
+            writer = Acting(plan, {at: act}, seed=9)
             with self.assertRaises(error) if error else contextlib.nullcontext():
                 R.make_run(self.replies, run, plan, frozenset(), writer, FACTS,
                            wait=lambda seconds: None, show=shown.append)
@@ -741,7 +741,7 @@ class TestTheProgressOutput(InDirectory):
 
     def make(self, run: str, show: Any, acts: Any = None, plan: R.Plan = PLAN) -> Dict[str, bytes]:
         """The files of a run; all runs have the same name, each in a directory of its own."""
-        writer = Acting(plan, acts or {1: transport, 2: layout(True)}, seed=39)
+        writer = Acting(plan, acts or {1: transport, 2: layout(True)}, seed=9)
         directory = self.directory / run
         with contextlib.suppress(RuntimeError):
             R.make_run(directory, "toy", plan, frozenset(), writer, FACTS,
@@ -779,7 +779,7 @@ class TestTheProgressOutput(InDirectory):
         self.make("whole", shown.append)
         for at, what in ((0, "an attempt failed"), (1, "request 2: "), (len(shown) - 1, "2 of 2")):
             self.assertTrue(shown[at].startswith(what), shown[at])
-            writer = Acting(self.PLAN, {1: transport, 2: layout(True)}, seed=39)
+            writer = Acting(self.PLAN, {1: transport, 2: layout(True)}, seed=9)
             with self.assertRaises(KeyboardInterrupt):
                 R.make_run(self.replies, f"run-{at}", self.PLAN, frozenset(), writer, FACTS,
                            wait=lambda seconds: None,
@@ -940,11 +940,11 @@ class TestStandIn(unittest.TestCase):
         cls.place = R.Place(directory / "one", "small")
         cls.second = R.Place(directory / "two", "small")
         plan = cls.place.plans["validation"]   # this seed: retries, on a null start as well
-        R.scripted_run("validation", cls.place, writer=R.Scripted(R.oracle_of(plan), seed=11))
-        R.validate(cls.place, 1, (Fraction(1, 2), Fraction(3)))
+        R.scripted_run("validation", cls.place, writer=R.Scripted(R.oracle_of(plan), seed=49))
+        R.validate(cls.place, 4, (Fraction(1, 2), Fraction(3)))
         R.write_protocol(cls.place, DATE)
         final = cls.place.plans["final"]       # this seed: ties, revises, a transport error
-        R.scripted_run("final", cls.place, writer=R.Scripted(R.oracle_of(final), seed=11))
+        R.scripted_run("final", cls.place, writer=R.Scripted(R.oracle_of(final), seed=272))
         shutil.copytree(directory / "one", directory / "two")
         for which, workers in (("b", 8), ("a", 7)):
             R.write_raw(which, cls.place, workers)
@@ -956,7 +956,7 @@ class TestStandIn(unittest.TestCase):
             R.validate(cls.second, 2, (Fraction(1, 2), Fraction(3)))
             R.write_protocol(cls.second, DATE)
             with mock.patch.object(R, "bench_of", real_bench):
-                R.write_raw("b", cls.second, 3)
+                R.write_raw("b", cls.second, 6)
             cls.raw_only = cls.second.text(R.RAW["b"])
         R.evaluate("b", cls.second, 1)
         cls.plan = cls.place.plans["final"]

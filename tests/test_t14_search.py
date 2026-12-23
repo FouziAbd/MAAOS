@@ -58,6 +58,7 @@ from tests.test_t14_proposals import (
 
 Json = Dict[str, Any]
 FULL = os.environ.get("MAAOS_T14_FULL") == "1"
+SEED = 21      # the first seed of the scripted answers: they depend on the prompt's text
 OTHER = frozenset({("lit", ("j",))})
 S_ARM = (H.ORDER, True)
 #: The LLM arms of decision 5.
@@ -509,7 +510,7 @@ class TestRules(Checks):
         bench, against `Plain`."""
         bench, plain = H.Bench(document, evidence), Plain(document, evidence)
         first = Drawn(evidence, document, true)
-        for seed, (rule, statistical) in itertools.product(range(seeds), rules):
+        for seed, (rule, statistical) in itertools.product(range(SEED, SEED + seeds), rules):
             drawn = copy.copy(first)               # with what it has ranked
             drawn.seed = seed
             writer, again = Writer(drawn), Writer(drawn)

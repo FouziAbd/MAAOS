@@ -623,8 +623,8 @@ def history_text(history: Sequence[EarlierRound]) -> str:
 
 # ── the requests (decision 3) ───────────────────────────────────────────────────────────────
 #: The prompt version, and its text; a test pins the sha256.
-PROMPT = "h1"
-INSTRUCTIONS_H1 = """You are a POMDP modeling engineer. The CURRENT MODEL below was written from an incomplete
+PROMPT = "h2"
+INSTRUCTIONS_H2 = """You are a POMDP modeling engineer. The CURRENT MODEL below was written from an incomplete
 description of an environment. Data were recorded in the real environment, and the EVIDENCE
 section says what fixed tests on these data found. Decide whether the STRUCTURE of the model
 has to change to explain the data and, if so, propose how.
@@ -683,8 +683,10 @@ R1  The INTERFACE is fixed: types, constants, predicates, channels, symbols, the
     parameters and outcome labels. No operation changes it.
 R2  Never write a number for a probability. A probability names a parameter; its value is
     estimated from the data afterwards.
-R3  The EVIDENCE names objects. A patch names the skill's own parameters or constants of the
-    INTERFACE, each of the type the predicate asks for. In an effect with "positive": false the
+R3  The EVIDENCE names objects and constants. A patch never names an object. It names the
+    skill's own parameters or constants, each of the type the predicate asks for. The
+    constants are the names under "constants" in the INTERFACE, and the list may be empty;
+    the names under "objects" are not constants. In an effect with "positive": false the
     argument "*" stands for every object.
 R4  Every predicate of the INTERFACE is real, also one the model never uses.
 R5  Write what the data call for and nothing else. Leave the rest of the model as it is.
@@ -715,7 +717,7 @@ def proposal_request(lineage: Lineage, evidence: Evidence, history: Sequence[Ear
     domain, problem = accept(lineage.document(), lineage.stamp)
     fit = fit_parameters(domain, problem, evidence.episodes, version=ModelVersion(0, "report"))
     return RepairRequest(
-        INSTRUCTIONS_H1, render(interface_of(domain, problem)), shown_model(lineage), TYPED,
+        INSTRUCTIONS_H2, render(interface_of(domain, problem)), shown_model(lineage), TYPED,
         QUIET if found is None else render_evidence(found, TYPED), fit_report_text(fit),
         history_text(history))
 
@@ -1116,7 +1118,7 @@ def search(bench: Bench, name: str, *, rule: str, statistical: bool, writer: Opt
 __all__ = [
     "Alternative", "Bench", "CANONICAL_JSON", "Choice", "ENDS", "EarlierRound", "FACTOR",
     "FAMILIES", "FIRST_VALID", "HybridRound", "HybridRun", "HybridStep", "INCOMPLETE",
-    "INSTRUCTIONS_H1", "Identification", "KEY_ORDER", "LLM", "MAX_ALTERNATIVES", "MAX_OPERATIONS",
+    "INSTRUCTIONS_H2", "Identification", "KEY_ORDER", "LLM", "MAX_ALTERNATIVES", "MAX_OPERATIONS",
     "NOTHING_BETTER", "NO_PREFERENCE", "NO_REPAIR", "NoAnswer", "ORDER", "PATCHES", "PATCH_LIMIT",
     "PREFERENCE", "PROMPT", "Preference", "Proposal", "QUIET", "REFUSALS", "ROUNDS", "ROUNDS_USED",
     "RULES", "Reading", "Refusal", "STATISTICAL", "TESTS_QUIET", "alias", "choose",
