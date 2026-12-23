@@ -6064,3 +6064,25 @@ T15.
 
 The acceptance of T14 as delivered, with the gate missed; the merge of the pull request; the start of
 T15. None of them is taken here.
+
+## Phase T14 — corrections after the independent review (2026-12-23)
+
+### Owner decisions (2026-12-23, after the independent review)
+
+An independent code review of the pull request at `eefeed4` was made by another tool at the owner's
+request. It replayed the final run, evaluated it again, counted the gate again with its own code, and
+found four defects of the implementation that changed no registered number.
+
+1. **The scientific results of T14 are accepted, with gate G-H not met.** Basis: the review
+   reproduced the registered numbers, the tests, the replay and the evaluation. The acceptance does
+   not change a verdict.
+2. **The four findings are accepted as defects, and bounded corrections are required before the
+   merge.** They go into new files; the frozen modules, the protocol, the stored answers, the result
+   files and the verdict stay as they are. Options considered: to leave a finding that did not affect
+   the experiment (excluded by the owner); to change the frozen modules (excluded: the replay rests on
+   their hashes).
+3. **No change to a threshold, a seed or a scientific definition, and no further live request.** A
+   change of the structure prior would be one: it is not made here.
+4. **The merge and the start of T15 stay open** and are asked for separately.
+
+The defects, the corrected paths and the added files are in the ADR, Amendment 6.

@@ -584,3 +584,58 @@ request has shown. The upper number passes 2,200 when Wedge needs more than 2.6 
 a mandatory run that the ceiling cuts costs the gate. The alternatives were to keep 2,200 with that
 risk, and to reduce the scope, which the owner excluded. The order of the run stays: the mandatory
 runs, then the exploratory runs, then the regression rows.
+
+## Amendment 6 (2026-12-23): corrections after the independent review
+
+Authorized by the project owner on 2026-12-23, after an independent review of the pull request at
+`eefeed4`. The owner accepts the scientific results of T14 with gate G-H not met and requires bounded
+corrections before the merge. The frozen modules, the protocol, the stored answers, the result files
+and the verdict do not change, and no request is sent.
+
+*The defects.* All four are reproduced on the frozen code. None changed a registered number.
+
+| | Where | Defect |
+|---|---|---|
+| D1 | `tests/t14_runs.py`, `judged_set`, `guaranteed` | A run is labelled by its place in the raw block; its stored row number and arm are not read. Blocks exchanged between two rows are evaluated under the wrong size |
+| D2 | `tests/t14_runs.py`, `gate`; `tests/t14_eval.py`, `Found` | The gate reads the stored facts without comparing them with the raw block. Lost decisions read as "no case", and item 6 stays met by the other set |
+| D3 | `pomdp/score.py`, `Scorer._price`; `pomdp/hybrid.py`, `_pool` | A of an added effect counts the effects without a wildcard. For a skill that has none, A is 0: an accepted wildcard deletion has the cost 0, and LS, H and HT raise |
+| D4 | `tests/t14_eval.py`, `sharing_patch` | It reads `domain.parameters`, a key a valid document may leave out |
+
+*D1 and D2: the verified path.* `tests/t14_integrity.py` checks the committed files against the
+protocol, the stored live run and each other, record by record and in order, and reads the gate only
+after every check has passed. "No case" for item 6 is accepted only when the raw alternatives hold no
+accepted one at 100 episodes. From now on the gate of T14 is read with `python -m
+tests.t14_integrity`; `tests.t14_runs --gate` stays for the replay of the frozen protocol and is not
+the basis of a report. The default suite runs the verified path on the published files.
+
+*D3 and D4: revision 1.* `pomdp/hybrid_r1.py` is the search with one change: an alternative that
+adds an element whose A is 0 is refused before the selection, with a typed reason, in the arms whose
+rule scores. W is not defined for it, so no weight changes, and no other wildcard operation is
+affected: arm L, `pomdp.patch` and every wildcard effect with A > 0 behave as before.
+`tests/t14_eval_r1.py` holds the corrected `sharing_patch`. A model that is built on T14 uses
+revision 1; the frozen versions serve the replay of T14 only.
+
+*Not decided here.* What A should be for a wildcard effect. ADR T13 defines A as the number of
+well-typed candidates of the kind, and its candidates hold no wildcard; where A > 0 a wildcard effect
+is charged for that number although it is not among the counted. A different number is a different
+prior and needs a new scoring version. It is DEBT-T14-WILDCARD-PRICE, and it is decided in the ADR of
+T15 before T15 uses a score.
+
+*Added to the Scope.*
+
+| Path | New or changed | Envelope line | Why |
+|---|---|---|---|
+| `tests/t14_integrity.py`, `tests/test_t14_integrity.py` | new | 2 | D1, D2 |
+| `pomdp/hybrid_r1.py`, `tests/test_t14_hybrid_r1.py` | new | 1, 2 | D3 |
+| `tests/t14_eval_r1.py` | new | 2 | D4 |
+
+*Two clarifications of wording.*
+
+- The limit of six operations of decision 2 applies to the operations as the LLM submits them. The
+  one form of Amendment 1 is made afterwards and can add removals of parameters the patch leaves
+  unused. Two runs of L on G403 at 100 episodes submitted six and applied seven.
+- The lower estimate of the requests assumes that the first request of a null start is the same at
+  every size and training seed. It is an assumption and not a property: the evidence block changes
+  when T10's tests flag the model on one evidence set and not on another. The final run sent 96
+  distinct first requests for 60 pairs of a null start and a unit on A, and 29 for 25 on B. The check
+  against the ceiling uses the upper estimate, which does not assume it.
