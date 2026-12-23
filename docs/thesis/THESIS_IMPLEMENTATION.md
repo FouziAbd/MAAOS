@@ -5711,3 +5711,34 @@ part of the repository.
    agreement on the checked cases. The tolerance of 1e-12 is an engineering margin; there is no
    certified bound on the error of `math.lgamma` or of the sums.
 
+
+## Phase T14 — log (branch `thesis/t14-hybrid-proposals`)
+
+The accepted design and the gate are in ADR `docs/decisions/T14_HYBRID_PROPOSALS.md`. One entry per
+subtask; the dated summary follows at the end of the phase.
+
+**S0, planning** (2026-12-23, commit `598093a`). The ADR, the phase row, the owner decisions, the
+roadmap note. `gates.sh --no-suite` passed (243 guard tests).
+
+**S1, the LLM's proposal** (2026-12-23). `pomdp/hybrid.py`: the shown model with its case names, the
+reading of an answer with typed refusals, the one form of a patch (decision 2 and Amendment 1,
+commit `ebd4dac`), the prompt `h1` (sha256 `1c0bd10c…`, pinned by a test), the request, the revise
+request and the history. 37 tests in `tests/test_t14_proposals.py`. Focused gate on the final files:
+guard tests 243 OK, the module 37 OK (30.7 s), ruff, mypy, both demos byte-identical,
+`validate-domain` for the four domains, frozen paths unchanged; the full suite was not run.
+
+The closing read had one blocking finding, fixed in one bounded change: the one form moves the
+removals of parameters to the end of a patch and did not renumber the references `new:<k>`, so a
+valid answer could become another model without a refusal, or be refused. The test that was missing
+now compares every valid patch as written with its one form. In the implementer's session 70,000
+random or damaged answers raised no exception and every valid alternative (53,326) kept its meaning.
+
+On development data 8 of the 37 meaning-changing injections of G0 to G3 are not flagged by T10's
+tests at 20 episodes; their first request carries the fixed sentence of decision 3.
+
+Findings recorded, not fixed (T14 findings list):
+
+| | Where | What | Proposed cleanup |
+|---|---|---|---|
+| F1 | `pomdp/hybrid.py`, `_one_form` | Three ways to write one model still give two byte forms: `drop_keys` on `remove_precondition` or `remove_case`; two new parameters declared in the other order; a new parameter whose first use is overwritten in the same patch. The prompt teaches none of them. The model means the same; it could stand twice in a tie group | count in the final data whether one occurs; else none |
+| F2 | `pomdp/hybrid.py`, `revise_request` | A raw answer that holds an unescaped lone surrogate cannot be hashed into the next request | S3: the runner makes an answer encodable before it hands it over |
