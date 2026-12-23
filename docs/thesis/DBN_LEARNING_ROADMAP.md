@@ -172,8 +172,9 @@ learner, feed typed candidates to one statistical selection (sec. 4.4).
 - A new registered gate. Gate G-S is not changed.
 
 State (2026-12-23): the owner accepted the plan of this phase as ADR
-`docs/decisions/T14_HYBRID_PROPOSALS.md` (gate G-H). The phase is in progress; its state is in the
-phase table of `docs/thesis/THESIS_IMPLEMENTATION.md`.
+`docs/decisions/T14_HYBRID_PROPOSALS.md` (gate G-H). The runs are made and gate G-H is not met: the
+hybrid showed no gain over the statistics alone. The result is in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T14 — done 2026-12-23".
 
 ### T15: basic sequential closure in the real executive
 

@@ -571,6 +571,9 @@ from the start.
 of the two runs belong to `h1`; they replayed exactly on the code of commit `184af6c` and stay in the
 record. After the freeze the prompt does not change again.
 
+*Correction of wording (2026-12-23, found by the audit):* one of the two revised answers named an
+object again, not both; the other was corrected.
+
 ## Amendment 5 (2026-12-23): the ceiling of the final run is 2,600 requests
 
 Accepted by the project owner before the final protocol and before any final data exist. It changes
