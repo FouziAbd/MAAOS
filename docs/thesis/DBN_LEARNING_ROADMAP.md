@@ -150,8 +150,10 @@ runtime path (decision 9). From this phase on, what a phase may change is the Sc
 its accepted ADR (`.claude/rules/v1-scope.md`, "Authorization by ADR").
 
 Built and evaluated on 2026-12-22: gate G-L is not met (items 5b, 6 and 9). The results are in
-`docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T13 — done 2026-12-22". T14 waits for the
-owner's review.
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T13 — done 2026-12-22". The project owner
+accepted T13 as delivered on 2026-12-23, with that verdict kept; a cost for sharing a parameter
+is carried forward as a research hypothesis for a separately registered experiment. T14 is not
+started and waits for the owner's go-ahead.
 
 ### T14: hybrid proposals and statistical selection
 

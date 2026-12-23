@@ -1,7 +1,9 @@
 # ADR-T13 — Statistical structure learning, evidence coverage and identifiability
 
 - Status: Accepted 2026-12-22 (project owner), with seven clarifications that are resolved in
-  this text (section "Acceptance" at the end)
+  this text (section "Acceptance" at the end). Phase T13 as delivered, with Amendments 1 and 2,
+  was accepted by the project owner on 2026-12-23 (section "Acceptance of the phase as
+  delivered" at the end). Gate G-L is not met, and that verdict is kept
 - Phase: T13
 
 ## Context
@@ -600,3 +602,20 @@ the text left open. No threshold, data set, arm or search rule changes.
    projected cost is in the log of the running record, not in the file as "Budgets and the
    benchmark" says.
 
+## Acceptance of the phase as delivered (project owner, 2026-12-23)
+
+The project owner accepted phase T13 as delivered on 2026-12-23, with Amendments 1 and 2. This
+is the implementation acceptance. It changes no verdict and is not the merge. The running record
+carries the same decisions (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decisions
+(2026-12-23, acceptance of T13 as delivered)").
+
+| # | Subject | Decision |
+|---|---|---|
+| 1 | The phase | Accepted as delivered, with Amendments 1 and 2 |
+| 2 | The six deviations | Accepted as documented in the running record ("Phase T13 — done 2026-12-22", "Deviations for the owner to confirm", points 1 to 6) |
+| 3 | The limits recorded by the integrity check | Accepted as recorded in the running record ("Integrity check before the merge (2026-12-23)", points 1 to 4) |
+| 4 | The verdict of gate G-L | Not met, and it stays not met: items 5b, 6 and 9 are missed. The original thresholds, protocols, experimental results and verdicts are preserved as committed |
+| 5 | A cost for sharing a parameter | Not introduced into T13. The registered order of decision 3 stands, as decided before the freeze |
+| 6 | Carried forward | A cost for sharing a parameter, as a research hypothesis for a separately registered experiment: a new gate with a new name, registered before its run, on data not seen in T13 (`research-integrity.md`, rule 8). No phase is assigned to it by this decision |
+| 7 | Reopening T13 | The implementation is not reopened |
+| 8 | The next phase | T14 is not started |
