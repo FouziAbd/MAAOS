@@ -5823,6 +5823,41 @@ both V1 demos byte-identical, `validate-domain` for the four domains, frozen pat
 *Validation as planned:* at most 110 requests, from the measured rates of development about 100, so
 the cap may cut the last rows. It is not raised.
 
+**S4, validation** (2026-12-23, raw replies in commit `a5493f6` before anything read them). One live
+run on the frozen code (`5e0e96e`): Jam's 16 injections and true document, G300 to G302 with their 28
+injections and true documents, 100 episodes, the four LLM arms: 48 rows, 104 of at most 110
+requests, no retry, no incomplete run, not cut and not stopped. Validation data have two registered
+purposes; no arm was compared with the truth, and nothing was changed after it.
+
+*Reading 1, the stop rule:* 74 of 89 first answers are valid (0.831), so the reading is "go on". Jam
+23 of 25 (0.920), generated models 51 of 64 (0.797). Refused first answers: no JSON object 6,
+an object named 3, unknown case name 2, duplicate 2, more than six operations 2.
+
+*Reading 2, the cost of the final run* (`validation.json`, sha256 `099d4119801b…`, regenerated twice
+to the same bytes):
+
+| | Measured on validation | Final run, lower | Final run, upper |
+|---|---|---|---|
+| Requests | 104 | 1,495 | 1,759 |
+| Tokens in / out | 543,262 / 481,124 | 8.64 M / 6.01 M | 9.95 M / 6.12 M |
+| Model time | 19 min | 4.0 h | 4.2 h |
+| Cost at USD 0.14 / 0.40 per million tokens | 0.27 | 3.61 | 3.84 |
+
+Lower: the first request of a null start counted once per start and unit, no retries. Upper: every
+null run with a request of its own, retries at the measured rate, which was zero. The reading
+against the registered ceiling of 2,200 is "fits".
+
+*What the projection does not know.* (a) The rate of Wedge: Jam stands for it (1.6 requests a row),
+and no T14 request has shown a Wedge model. (b) The runs at 20 episodes: validation has 100 only. (c)
+The spread: six of the 44 injected rows took 5 to 8 requests; resampling the rows gives
+1,434 to 2,185 for the upper number. (d) B's own number of rows, which is the ADR's estimate until
+`protocol.json`. The upper number passes the ceiling when Wedge needs more than 2.6 requests a row. For comparison
+only, T11's typed arm on Wedge used 173 requests in 80 runs (2.2 a run, one arm, another prompt and
+other limits; W4 alone 8.7).
+
+*Open with the project owner, before `protocol.json`:* the approval of the final run; its ceiling;
+Amendment 2 (item 6). The final sets have not been opened.
+
 Findings recorded, not fixed (T14 findings list):
 
 | | Where | What | Proposed cleanup |
