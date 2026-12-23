@@ -149,6 +149,10 @@ The three open decisions are settled there: the score (decisions 2 and 3), the s
 runtime path (decision 9). From this phase on, what a phase may change is the Scope section of
 its accepted ADR (`.claude/rules/v1-scope.md`, "Authorization by ADR").
 
+Built and evaluated on 2026-12-22: gate G-L is not met (items 5b, 6 and 9). The results are in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T13 — done 2026-12-22". T14 waits for the
+owner's review.
+
 ### T14: hybrid proposals and statistical selection
 
 Objective: both proposers, the LLM (`ModelHypothesisGenerator`, sec. 6) and the statistical
