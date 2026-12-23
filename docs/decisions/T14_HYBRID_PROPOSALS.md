@@ -516,3 +516,20 @@ proposed. It is counted once. The number of decisions on which two runs differ i
 *Basis.* Item 6 asks whether what the order accepts holds on test data, so an acceptance in any run
 belongs in the denominator. The alternatives were to count it once per start model, which counts one
 proposal several times, and to leave it out, which removes a case the order did accept.
+
+## Amendment 3 (2026-12-23): waiting and stopping when the provider does not answer
+
+Committed before the code it governs and before any live request. It completes "Incomplete runs and
+the cap" and "A transport error is retried twice, as the binding does". The number of attempts, the
+cap and the accounting of incomplete runs do not change.
+
+*The gap.* The binding makes its two retries at once. An outage of a minute therefore makes a
+mandatory run incomplete, and at a usage limit every later request would fail in turn and use up the
+cap. In T10's first test run 219 requests failed in that way at the provider's monthly limit.
+
+*The rule.* After a failed attempt the runner waits before the next one: 60 seconds after the first,
+600 seconds after the second. When three requests in a row end without an answer because of the
+transport, the run stops. Its remaining requests are not sent, and its remaining runs are incomplete
+with that reason, exactly as after the cap. The run is not resumed. A run that stopped is reported
+to the project owner before anything of it is evaluated. The rule is the same in development,
+validation and the final run and is written into `protocol.json`.
