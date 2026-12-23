@@ -517,6 +517,23 @@ proposed. It is counted once. The number of decisions on which two runs differ i
 belongs in the denominator. The alternatives were to count it once per start model, which counts one
 proposal several times, and to leave it out, which removes a case the order did accept.
 
+*Accepted by the project owner on 2026-12-23, before the final protocol, with this clarification.*
+
+- The order's decision has four inputs: the evidence set, the current document, the alternative
+  document and the run's start model. With equal inputs it is always the same. With the first three
+  equal and another start model it can differ.
+- Acceptance is not application. Every valid alternative of the last answer of a round is a
+  decision, whichever candidate the arm applied, so an improving alternative stays in the
+  denominator when another candidate was chosen. The registered denominator does not change.
+- "Accepted in at least one run" never drops an accepted decision. What it adds can raise or lower
+  the share of item 6: it is not necessarily the more conservative reading. The decisions on which
+  runs differ are reported separately.
+- "None was found at 100 episodes" holds for the check it names only. A wider check on development
+  data (the true document of 40 generated models, three evidence sets each, every statistical
+  candidate, 100 episodes) found 12 of 94,773 candidates that are accepted from one start model and
+  refused from another, of 22 that are accepted from any. Each of the 12 removes exactly the element
+  that its own start model lacked.
+
 ## Amendment 3 (2026-12-23): waiting and stopping when the provider does not answer
 
 Committed before the code it governs and before any live request. It completes "Incomplete runs and
@@ -553,3 +570,14 @@ from the start.
 *What it is not.* Twenty answers do not measure the effect, and none is claimed. The stored answers
 of the two runs belong to `h1`; they replayed exactly on the code of commit `184af6c` and stay in the
 record. After the freeze the prompt does not change again.
+
+## Amendment 5 (2026-12-23): the ceiling of the final run is 2,600 requests
+
+Accepted by the project owner before the final protocol and before any final data exist. It changes
+the ceiling of "Data, arms and budgets" from 2,200 to 2,600 and nothing else.
+
+*Basis.* Validation projects 1,495 to 1,759 requests, with Jam standing for Wedge, which no T14
+request has shown. The upper number passes 2,200 when Wedge needs more than 2.6 requests a row, and
+a mandatory run that the ceiling cuts costs the gate. The alternatives were to keep 2,200 with that
+risk, and to reduce the scope, which the owner excluded. The order of the run stays: the mandatory
+runs, then the exploratory runs, then the regression rows.

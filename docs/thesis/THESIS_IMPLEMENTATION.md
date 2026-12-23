@@ -5855,8 +5855,25 @@ The spread: six of the 44 injected rows took 5 to 8 requests; resampling the row
 only, T11's typed arm on Wedge used 173 requests in 80 runs (2.2 a run, one arm, another prompt and
 other limits; W4 alone 8.7).
 
-*Open with the project owner, before `protocol.json`:* the approval of the final run; its ceiling;
-Amendment 2 (item 6). The final sets have not been opened.
+*Open with the project owner at this point, before `protocol.json`:* the approval of the final run;
+its ceiling; Amendment 2 (item 6). The final sets had not been opened.
+
+*Owner decisions (2026-12-23, after validation, before `protocol.json`).*
+
+1. The one final live run of T14 is approved, on Wedge and G400 to G419, with the frozen code,
+   prompt, options, seeds, measures and thresholds. It is made once and is not resumed.
+2. Its ceiling is 2,600 requests in place of 2,200 (ADR, Amendment 5). Options considered: 2,200,
+   with the risk that the ceiling cuts mandatory runs; 2,600. Reducing the scope was excluded.
+3. Amendment 2 is accepted with a clarification: the start model is the fourth input of the
+   acceptance, the rule "accepted in at least one run" can raise or lower the share of item 6, the
+   denominator stays, and disagreements are reported separately (ADR, Amendment 2).
+4. The provider allowance was checked by the owner and covers the projected cost of 2,600 requests.
+5. The phase stops with the results and the pull request. The merge and T15 need the owner's
+   decision.
+
+*Checked before the approval, on development data:* the acceptance is kept apart from what was
+applied (in run `h2`, 5 of the 9 accepted decisions were not applied in at least one arm that got
+them, and all 9 count); the dependence on the start model is as the ADR now states.
 
 Findings recorded, not fixed (T14 findings list):
 
