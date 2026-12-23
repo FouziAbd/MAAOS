@@ -174,7 +174,8 @@ learner, feed typed candidates to one statistical selection (sec. 4.4).
 State (2026-12-23): the owner accepted the plan of this phase as ADR
 `docs/decisions/T14_HYBRID_PROPOSALS.md` (gate G-H). The runs are made and gate G-H is not met: the
 hybrid showed no gain over the statistics alone. The result is in
-`docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T14 — done 2026-12-23".
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T14 — done 2026-12-23". The owner accepted
+the scientific results on that basis on 2026-12-23.
 
 ### T15: basic sequential closure in the real executive
 
@@ -198,6 +199,11 @@ version (the version a patch record names is carried by no loaded model, ADR T12
 and a verified association of a solved policy with the planning artifact it was solved from
 (T12 takes the `planning` digest a policy was solved from as stated, and no stored policy file
 records it).
+
+Carried from T14 by the owner's decision of 2026-12-23, both before T15 uses a score or T14's search:
+the price of a wildcard effect in the structure prior (DEBT-T14-WILDCARD-PRICE), decided in T15's ADR as
+a new scoring version; and the use of `pomdp/hybrid_r1.py` in place of the frozen `pomdp/hybrid.py` (ADR
+T14, Amendment 6).
 
 Planning inside the phase: the pure-Python QMDP planner (`pomdp/qmdp.py`) is acceptable for
 fast offline tests of integration and of model replacement. It does not replace belief-space
