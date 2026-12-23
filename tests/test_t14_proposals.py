@@ -45,6 +45,7 @@ from tests.t13_injections import removals
 from tests.test_t13_candidates import brute_atoms, lists_of, named
 
 Json = Dict[str, Any]
+FULL = os.environ.get("MAAOS_T14_FULL") == "1"         # more repetitions of the generated cases
 BASES = ("G0", "G1", "G2", "G3", "jam")
 PROMPT_SHA256 = "1c0bd10c64cbea2f4edd6ef1cb51eea3c6ace64be30f76060b32761186503c1f"
 #: The words no module of the learner holds (`tests.test_t13_learn.TestImports`).
@@ -315,7 +316,7 @@ class TestValidAnswers(Checks):
         for base in BASES:
             for index, lineage in enumerate(lineages(base)):
                 rng = rng_for(base, "valid", index)
-                for c in sampled(lineage, rng, 5):
+                for c in sampled(lineage, rng, 5 if FULL else 2):
                     found = self.only(lineage, as_written(c, lineage, rng), rng)
                     self.assertEqual(found.document, P.apply(lineage, c.operations).text)
                     self.assertEqual((found.operations, found.key), (c.operations, c.key))
@@ -506,7 +507,7 @@ class TestValidAnswers(Checks):
                 listed = list(K.candidates(lineage))
                 last = [c for c in listed if isinstance(c.operations[-1], P.RemoveParameter)]
                 more = [c for c in listed if isinstance(c.operations[0], P.AddEffect)]
-                for c in rng.sample(last, min(8, len(last))):
+                for c in rng.sample(last, min(8 if FULL else 4, len(last))):
                     patch = as_written(c, lineage, rng)
                     self.assertEqual((patch[-1]["op"], len(patch) > 1), ("remove_parameter", True))
                     found = self.only(lineage, patch[:-1])
@@ -655,7 +656,7 @@ class TestValidAnswers(Checks):
                                                      for k, (x, y) in enumerate(pairs)])
                     seen["turned" if labels.index(pairs[0][0]) > labels.index(pairs[0][1])
                          else "along"] += 1
-            patches += [speaker.linked() for _ in range(25)]
+            patches += [speaker.linked() for _ in range(25 if FULL else 18)]
             before: Optional[Tuple[str, FrozenSet[str]]] = None
             for patch in patches:
                 a = self.read(as_text([patch]), lineage).alternatives[0]
@@ -763,7 +764,7 @@ class TestInvalidAnswers(Checks):
         the change is made alone."""
         seen: collections.Counter = collections.Counter()
         for base in BASES:
-            lineage, patches = bases_for(base, "invalid", 2)
+            lineage, patches = bases_for(base, "invalid", 2 if FULL else 1)
             for patch in patches:
                 for index, (field, change, kind) in enumerate(CHANGES):
                     at = next((i for i, op in enumerate(patch) if field in op
@@ -849,7 +850,7 @@ class TestInvalidAnswers(Checks):
 
     def test_no_change_and_a_repetition(self) -> None:
         for base in BASES:
-            lineage, patches = bases_for(base, "same", 2)
+            lineage, patches = bases_for(base, "same", 2 if FULL else 1)
             for node, _, _, cases in lists_of(lineage.document()):
                 same = set_to(node, 0, cases[0]["distribution"])
                 self.refused(lineage, as_text([[same]]), H.NO_CHANGE)
@@ -1082,7 +1083,7 @@ class TestAnyAnswer(Checks):
         """Whatever stands in any place of an answer, it reads or is refused."""
         seen: collections.Counter = collections.Counter()
         for base in BASES:
-            lineage, patches = bases_for(base, "places", 2)
+            lineage, patches = bases_for(base, "places", 2 if FULL else 1)
             rng = rng_for(base, "values")
             for patch in patches:
                 answer = json.loads(as_text([patch]))
@@ -1106,7 +1107,7 @@ class TestAnyAnswer(Checks):
         for base in BASES:
             lineage = lineages(base)[1]
             speaker = Speaker(lineage, rng_for(base, "speaker"))
-            for _ in range(500):
+            for _ in range(500 if FULL else 300):
                 patch = speaker.patch()
                 reading = self.read(as_text([patch]), lineage)
                 alternative = reading.alternatives[0]
@@ -1128,7 +1129,7 @@ class TestAnyAnswer(Checks):
         for base in BASES:
             lineage = lineages(base)[1]
             speaker = Speaker(lineage, rng_for(base, "linked"))
-            for _ in range(100):
+            for _ in range(100 if FULL else 70):
                 patch = speaker.linked()
                 self.assertLessEqual(len(patch), H.MAX_OPERATIONS)
                 valid = bool(self.read(as_text([patch]), lineage).valid)

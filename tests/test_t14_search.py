@@ -471,25 +471,29 @@ class TestEqualToLearn(Checks):
 
     def test_injected_and_null_starts(self) -> None:
         found: collections.Counter = collections.Counter()
-        for base in ("G0", "G1", "G2", "G3", "jam", "wedge"):
+        bases = ("G0", "G1", "G2", "G3", "jam", "wedge")
+        for base in bases:
             door = base in ("jam", "wedge")
-            starts = [C.base_document(base), *injections(base).values()]
+            starts = [("true", C.base_document(base)), *injections(base).items()]
             for episodes in (20,) if door and not FULL else (5, 20, 100):
                 evidence = evidence_on(base, episodes)
-                every = 1 if FULL else 9 if door else 3
-                for document in starts[:1] + starts[1 + (episodes % 7) % every::every]:
+                every = 1 if FULL else 9 if door else 7
+                for name, document in starts[:1] + starts[1 + (episodes % 7) % every::every]:
                     self.equal(document, evidence, found)
+                    found[base, name.split(":")[0]] += 1
         self.assertTrue(all(found[k] for k in ("0 steps", "1 steps", "2 steps", "class")), found)
+        for base, rule in itertools.product(bases, ("true", "R1", "R3")):
+            self.assertGreater(found[base, rule], 0, (base, rule, found))
 
     def test_noisy_records_and_toys(self) -> None:
         """Records of no model, with more steps and with ties; both factors; a limit."""
         found: collections.Counter = collections.Counter()
         for base in ("G0", "G1", "G2", "G3"):
-            for index in range(8 if FULL else 3):
+            for index in range(8 if FULL else 2):
                 document, evidence = noisy(base, index)
                 self.equal(document, evidence, found)
                 self.equal(document, evidence, found, factor=1, limit=index)
-        for index in range(400 if FULL else 80):
+        for index in range(400 if FULL else 50):
             self.equal(*toy_start(index), found)
         self.assertGreater(min(found["class"], found["coincidence"], found["2 steps"]), 5, found)
 
@@ -499,22 +503,24 @@ class TestRules(Checks):
     """Closing-read question 2."""
 
     def runs(self, document: Json, evidence: S.Evidence, true: Optional[Json], seeds: int,
-             found: collections.Counter) -> None:
+             found: collections.Counter, rules: Sequence[Tuple[str, bool]] = (
+                 *ARMS.values(), (H.PREFERENCE, False)), limit: int = 12) -> None:
         """Every rule with and without the statistical proposer and several scripted LLMs, on one
         bench, against `Plain`."""
         bench, plain = H.Bench(document, evidence), Plain(document, evidence)
         first = Drawn(evidence, document, true)
-        for seed, (rule, statistical) in itertools.product(
-                range(seeds), (*ARMS.values(), (H.PREFERENCE, False))):
+        for seed, (rule, statistical) in itertools.product(range(seeds), rules):
             drawn = copy.copy(first)               # with what it has ranked
             drawn.seed = seed
             writer, again = Writer(drawn), Writer(drawn)
-            run = H.search(bench, "x", rule=rule, statistical=statistical, writer=writer, sample=7)
-            expected = plain.run(rule, statistical, again)
+            run = H.search(bench, "x", rule=rule, statistical=statistical, writer=writer, sample=7,
+                           limit=limit)
+            expected = plain.run(rule, statistical, again, limit=limit)
             self.same(run, expected)
             self.assertEqual([q.key() for q in writer.asked], [q.key() for q in again.asked])
             self.assertEqual(set(writer.samples), {7})
             found[run.end] += 1
+            found["revised answer in a history"] += any(len(r.answers) == 2 for r in run.rounds[:-1])
             for step, e in zip(run.steps, expected["steps"]):
                 self.properties(plain, rule, statistical, step, e, found)
 
@@ -548,19 +554,49 @@ class TestRules(Checks):
 
     def test_scripted_answers(self) -> None:
         found: collections.Counter = collections.Counter()
-        tied = [x for x in map(toy_start, range(1000, 1300 if FULL else 1050)) if any(
-            s.tie for s in L.learn(*x, "x", factor=19, limit=1).steps)]
-        for document, evidence in tied[:40 if FULL else 4] + [
-                toy_start(i) for i in range(30 if FULL else 1)]:
-            self.runs(document, evidence, None, 8, found)
-        for base, episodes, every in ((("G0", 20, 4), ("G1", 20, 3), ("G1", 100, 4), ("G2", 20, 3),
-                                       ("G3", 20, 3)) if FULL else (("G1", 20, 99),)):
+        starts = {7, 1043, 1234}               # together they hold every case that is counted below
+        if FULL:
+            tied = [i for i in range(1000, 1300) if any(s.tie for s in L.learn(
+                *toy_start(i), "x", factor=19, limit=1).steps)]
+            starts |= {*range(30), *tied[:40]}
+        for index in sorted(starts):
+            self.runs(*toy_start(index), None, 8 if FULL else 4, found)
+        for base, episodes, places in (
+                (("G0", 20, slice(0, None, 4)), ("G1", 20, slice(0, None, 2)),
+                 ("G1", 100, slice(0, None, 4)), ("G2", 20, slice(0, None, 3)),
+                 ("G3", 20, slice(0, None, 3))) if FULL else (("G1", 20, slice(4, 5)),)):
             evidence = evidence_on(base, episodes)
-            for document in [*injections(base).values()][::every]:
-                self.runs(document, evidence, C.base_document(base), 2, found)
+            for document in [*injections(base).values()][places]:
+                self.runs(document, evidence, C.base_document(base), 2 if FULL else 1, found)
         for name in (H.NO_REPAIR, H.TESTS_QUIET, H.ROUNDS_USED, "first valid, not better",
                      "statistical", "LLM", "statistical and LLM", "coincidence", "preferred to b",
-                     "two of the LLM in the group", "LLM in T, outside the group"):
+                     "two of the LLM in the group", "LLM in T, outside the group",
+                     "revised answer in a history"):
+            self.assertGreater(found[name], 1, (name, found))
+
+    @unittest.skipUnless(FULL, "MAAOS_T14_FULL=1: the door models, about four minutes")
+    def test_scripted_answers_on_the_door_models(self) -> None:
+        """Jam and Wedge at 5 and 20 episodes. `Plain` builds and scores every candidate, more than
+        12,000 on Jam and 18,000 on Wedge, in a minute or two: so one start of each, for the first
+        patch of every rule. The rules without the statistical proposer build no sweep: more starts,
+        to their end."""
+        found: collections.Counter = collections.Counter()
+        for base, episodes in (("jam", 20), ("wedge", 5)):
+            evidence = evidence_on(base, episodes)
+            document = next(d for d in injections(base).values() if any(
+                s.tie for s in L.learn(d, evidence, "x", factor=19, limit=1).steps))
+            own: collections.Counter = collections.Counter()
+            self.runs(document, evidence, C.base_document(base), 8, own, limit=1)
+            for name in (H.PATCH_LIMIT, "statistical", "LLM", "statistical and LLM"):
+                self.assertGreater(own[name], 0, (base, name, own))
+            found += own
+        unswept = [(r, s) for r, s in (*ARMS.values(), (H.PREFERENCE, False)) if not s]
+        for base, episodes in itertools.product(("jam", "wedge"), (5, 20)):
+            evidence = evidence_on(base, episodes)
+            for document in [*injections(base).values()][episodes % 3::3]:
+                self.runs(document, evidence, C.base_document(base), 1, found, unswept)
+        for name in (H.NO_REPAIR, H.TESTS_QUIET, H.ROUNDS_USED, "first valid, not better", "LLM",
+                     "preferred to b", "two of the LLM in the group"):
             self.assertGreater(found[name], 1, (name, found))
 
     def test_the_inverse_of_an_injection(self) -> None:
@@ -568,7 +604,7 @@ class TestRules(Checks):
         found: collections.Counter = collections.Counter()
         for base in ("G0", "G1", "G2", "G3"):
             true, evidence = C.base_document(base), evidence_on(base, 100)
-            for name, document in injections(base).items():
+            for name, document in [*injections(base).items()][:None if FULL else 7]:
                 back = written_back(true, document)
                 if back is None:
                     continue
@@ -1058,16 +1094,19 @@ class TestSharing(Checks):
     """Closing-read question 5."""
 
     def test_a_shared_bench_changes_nothing(self) -> None:
-        """Every order of the arms on one bench against a fresh bench for each run."""
+        """The arms on one bench, in some orders (every order on the first start in the FULL run),
+        against a fresh bench for each run."""
         steps = 0
-        starts = [toy_start(1000 + i) for i in range(8)] + [noisy("G1", 0)] + [
-            (d, evidence_on("G1", 20)) for d in [*injections("G1").values()][::9]]
-        for document, evidence in starts:
+        starts = [toy_start(1000 + i) for i in range(8 if FULL else 5)] + [noisy("G1", 0)] + [
+            (d, evidence_on("G1", 20)) for d in [*injections("G1").values()][::9 if FULL else 99]]
+        orders = [*itertools.permutations(ARMS)]
+        self.assertEqual(len(orders), 24)
+        for number, (document, evidence) in enumerate(starts):
             drawn = Drawn(evidence, document, None)
             fresh = {a: all_arms(H.Bench(document, evidence), drawn, [a])[0] for a in ARMS}
             alone = H.search(H.Bench(document, evidence), "x", rule=H.ORDER, statistical=True,
                              writer=None, sample=0)
-            for order in [*itertools.permutations(ARMS)][::8]:
+            for order in orders if FULL and number == 0 else orders[::8]:
                 bench = H.Bench(document, evidence)
                 self.assertEqual(all_arms(bench, drawn, order), [fresh[a] for a in order])
                 self.assertEqual(H.search(bench, "x", rule=H.ORDER, statistical=True, writer=None,
@@ -1115,7 +1154,7 @@ class TestSharing(Checks):
         """Also when the LLM writes the same document with other operations: the operations and the
         key are the statistical candidate's; against the documents of the whole sweep."""
         found: collections.Counter = collections.Counter()
-        for index in range(13):
+        for index in range(13 if FULL else 7):
             document, evidence = toy_start(2000 + index) if index else noisy("G1", 0)
             bench = H.Bench(document, evidence)
             sweep = bench.sweep(bench.lineage)

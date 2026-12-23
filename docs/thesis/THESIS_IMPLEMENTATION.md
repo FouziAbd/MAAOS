@@ -5750,12 +5750,29 @@ without the LLM's time (5, 4 and 3 starts, one run each).
 Closing read: no blocking finding. The reviewer compared a shared bench with fresh ones 6,192 times
 and the matching of a candidate given by both proposers on 225 lineages, without a disagreement.
 
+**S3a, the data sets and the evaluation** (2026-12-23). `tests/t14_data.py` (the validation and
+final sets, closed without their own token), `tests/t14_eval.py` (the items, the exact paired test,
+Holm's procedure, the accounting of incomplete runs, the sharing patch, the reported rows; it
+imports nothing of the search). 50 tests. In S1's and S2's modules repetitions moved behind
+`MAAOS_T14_FULL=1`; the comparison of the rules with a second implementation now covers Jam and
+Wedge there (F3). Focused gate on the final files: guard tests 243 OK, T14's four modules 115 OK with
+1 skipped (62.5 s), ruff, mypy, both demos byte-identical, `validate-domain` for the four domains,
+frozen paths unchanged; the full suite was not run. The larger search module ran once in the
+implementer's session: 28 OK in 761 s, and the one test changed after it again: OK in 80 s.
+
+The closing read had one blocking finding: item 6 did not say what holds when the order accepts one
+decision in one run and refuses it in another, and the evaluation stopped on that input. Amendment 2
+of the ADR (commit `30b9686`, before the code) fixes the rule; it is put to the project owner with
+the approval of the final run. No test and no script has opened the validation or the final sets.
+
 Findings recorded, not fixed (T14 findings list):
 
 | | Where | What | Proposed cleanup |
 |---|---|---|---|
 | F1 | `pomdp/hybrid.py`, `_one_form` | Four ways to write one model still give two byte forms: `drop_keys` on `remove_precondition` or `remove_case`; two new parameters declared in the other order; a new parameter whose first use is overwritten in the same patch; an effect or an atom removed and added back, which moves it to the end of its list. The prompt teaches none of them. The model means the same; it could stand twice in a tie group | count in the final data whether one occurs; else none |
 | F2 | `pomdp/hybrid.py`, `revise_request` | A raw answer that holds an unescaped lone surrogate cannot be hashed into the next request | S3: the runner makes an answer encodable before it hands it over |
-| F3 | `tests/test_t14_search.py`, `TestRules` | Gate item 1 names Jam and Wedge; its comparison with a second implementation runs on toys and generated models only. The reviewer ran it once on 4 Jam and 2 Wedge starts without a disagreement, outside the repository | S3: added to the `MAAOS_T14_FULL=1` part |
-| F4 | T14's default tests | 85 s of gate item 4's 120 s before S3 | S3: repetitions of S1 and S2 move to the opt-in part |
-| F5 | `tests/test_t14_search.py`, `test_a_shared_bench_changes_nothing` | The docstring says every order of the arms; the test runs 3 of 24 | S3: the docstring says what runs |
+| F3 | `tests/test_t14_search.py`, `TestRules` | Gate item 1 names Jam and Wedge; its comparison with a second implementation runs on toys and generated models only. The reviewer ran it once on 4 Jam and 2 Wedge starts without a disagreement, outside the repository | done in S3a (`MAAOS_T14_FULL=1`) |
+| F4 | T14's default tests | 85 s of gate item 4's 120 s before S3 | done in S3a: 62.5 s with S3a's modules |
+| F5 | `tests/test_t14_search.py`, `test_a_shared_bench_changes_nothing` | The docstring says every order of the arms; the test runs 3 of 24 | done in S3a |
+| F6 | `tests/t14_eval.py`, `Found` | It checks that every registered mandatory run is there, and does not check that every valid alternative has its decision, that the runs at 500 episodes and the regression rows are there, or that a pair has one unit in both arms. Equal content under a wrong label passes | S3b: the runner builds them from the protocol's rows and checks the counts |
+| F7 | `tests/t14_eval.py`, `Request.calls`, `FirstPatch` | A request the cap stopped must be given with `calls=0`; a first round without an answer gives no row of the patch accuracy. The dataclasses do not say so | S3b: the runner does both, with a test |
