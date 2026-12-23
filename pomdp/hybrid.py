@@ -1,5 +1,5 @@
-"""The proposals of a language model to the structure learner (thesis phase T14; ADR
-`docs/decisions/T14_HYBRID_PROPOSALS.md`, decisions 2 and 3).
+"""The proposals of a language model to the structure learner, and the search over them and the
+statistical ones (thesis phase T14; ADR `docs/decisions/T14_HYBRID_PROPOSALS.md`, decisions 1 to 4).
 
     shown_model(lineage)        the current model as the LLM reads it, an alias on every case
     read_answer(text, lineage)  an answer as a `Reading`: each alternative patch as T12 operations
@@ -10,6 +10,13 @@
                                 the one further request after an answer with nothing valid
     EarlierRound, earlier_round, history_text
                                 what a request says of the earlier rounds of its run
+    Bench(document, evidence)   what the runs from one start model on one evidence set share
+    search(bench, name, rule=..., statistical=..., writer=..., sample=...)
+                                a run (`HybridRun`): sweep by sweep the statistical candidates, the
+                                alternatives of an answer or both, and one of them applied by a rule
+    choose(current, pool, factor, rule)
+                                the two order rules, a pure function of the scores
+    NoAnswer                    raised by a writer that has no answer: the run ends, incomplete
 
 Aliases. A case is shown as `<node>#<position>`, its position in the list as it stands now. After
 a patch that text can equal the lineage id of another case, so an alias is only ever looked up
@@ -23,12 +30,16 @@ declaration order (the prior Beta(1, 1) is symmetric, so theta -> 1 - theta is t
 what is added goes to the end of its list; and a parameter the patch leaves without a use is
 removed by the last operations. A `new:<k>` counts operations, so it is renumbered with them.
 
-Nothing here scores a patch, and no request says how one is judged. Standard library, `shared`
+No request says how a patch is judged. A patch is scored only under the two order rules: a run
+under `FIRST_VALID` builds no score. Nothing here reads a clock or T13's evidence report, and no
+result depends on the order of a set or on what a bench has remembered. Standard library, `shared`
 and `pomdp` only.
 """
 from __future__ import annotations
 
 import dataclasses
+import json
+import math
 import re
 from dataclasses import dataclass
 from typing import (
@@ -55,7 +66,15 @@ from shared.skill_ir import (
 )
 from shared.versioning import ModelVersion
 
-from pomdp.candidates import NEW_PRIOR, decision_lists, new_parameter
+from pomdp.candidates import (
+    NEW_PRIOR,
+    Candidate,
+    PreconditionElement,
+    candidates,
+    decision_lists,
+    new_parameter,
+    written_elements,
+)
 from pomdp.fit import fit_parameters
 from pomdp.generation import (
     FEEDBACK_LIMIT,
@@ -76,6 +95,7 @@ from pomdp.patch import (
     NarrowCase,
     Operation,
     PatchRefused,
+    PatchStamp,
     RemoveCase,
     RemoveEffect,
     RemoveParameter,
@@ -84,19 +104,36 @@ from pomdp.patch import (
     SplitCase,
     WidenCase,
     apply,
+    commit,
+    open_lineage,
     operation_from_json,
     operation_to_json,
 )
 from pomdp.repair import (
     TYPED,
+    AnyRepairRequest,
     RepairRequest,
     RepairReviseRequest,
+    RepairWriter,
     evidence_for,
     fit_report_text,
     render_evidence,
+    repair_prompt_hash,
 )
 from pomdp.repair import Evidence as Findings
-from pomdp.score import Evidence, GrammarRefused, start_model
+from pomdp.score import (
+    FACTORS,
+    Evidence,
+    GrammarRefused,
+    InterfaceMismatch,
+    Score,
+    Scorer,
+    better,
+    evidence_equivalent,
+    score_document,
+    start_model,
+    weight_order,
+)
 
 #: The most alternative patches of an answer and operations of a patch as written (decision 2).
 MAX_ALTERNATIVES = 3
@@ -705,9 +742,384 @@ def revise_request(request: RepairRequest, answer: str, reading: Reading) -> Rep
     return RepairReviseRequest(request, answer, problems_text(reading))
 
 
+# ── the rules (decision 4) ──────────────────────────────────────────────────────────────────
+FIRST_VALID = "first valid"
+ORDER = "order"
+PREFERENCE = "order, LLM preference in a tie"
+RULES = (FIRST_VALID, ORDER, PREFERENCE)
+#: The proposers; `LLM` also says who chose in a tie group, beside the two texts after it.
+STATISTICAL, LLM = "statistical", "LLM"
+NO_PREFERENCE, CANONICAL_JSON = "none", "canonical JSON"
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """A candidate of a pool under an order rule: its patch, its score, whether the statistical
+    proposer gives it, and its position in the LLM's answer (None: the LLM does not give it)."""
+    patch: Candidate
+    score: Score
+    statistical: bool
+    position: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class Identification:
+    """What the evidence says of an applied patch, among the candidates of its pool. T holds those
+    that are better than the model and tie exactly for the first place, b is its smallest key, and
+    the tie group holds the members of T that are evidence-equivalent to b: the size of T, the keys
+    of the tie group (b's first), and whether the two are one set."""
+    tied: int
+    group: Tuple[str, ...]
+    one_class: bool
+
+
+@dataclass(frozen=True)
+class Preference:
+    """What chose in the tie group: `NO_PREFERENCE` (it has one member), `CANONICAL_JSON`, or `LLM`
+    with the position of its alternative in the answer."""
+    by: str
+    position: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class Choice:
+    """What an order rule applies, and why: T and the tie group of `Identification`, each by key,
+    and what chose in the group."""
+    applied: Proposal
+    tied: Tuple[Proposal, ...]
+    group: Tuple[Proposal, ...]
+    preference: Preference
+
+    @property
+    def identification(self) -> Identification:
+        return Identification(len(self.tied), tuple(x.patch.key for x in self.group),
+                              len(self.group) == len(self.tied))
+
+
+def choose(current: Score, pool: Sequence[Proposal], factor: int, rule: str) -> Optional[Choice]:
+    """The two order rules; None when no candidate is better than the current model. The preference
+    replaces only the last key of the order: every member of the tie group ties exactly with b and
+    is evidence-equivalent to it."""
+    tied: List[Proposal] = []
+    for x in pool:
+        if better(x.score, current, factor):
+            if not tied or better(x.score, tied[0].score):
+                tied = [x]
+            elif (x.score.contradictions == tied[0].score.contradictions
+                  and weight_order(x.score, tied[0].score) == 0):
+                tied.append(x)
+    if not tied:
+        return None
+    tied.sort(key=lambda x: x.patch.key)
+    group = [x for x in tied if evidence_equivalent(x.score, tied[0].score)]
+    applied, preference = tied[0], Preference(CANONICAL_JSON)
+    if len(group) == 1:
+        preference = Preference(NO_PREFERENCE)
+    elif rule == PREFERENCE:
+        said = [(x.position, i) for i, x in enumerate(group) if x.position is not None]
+        if said:
+            applied, preference = group[min(said)[1]], Preference(LLM, min(said)[0])
+    return Choice(applied, tuple(tied), tuple(group), preference)
+
+
+# ── the search (decision 4) ─────────────────────────────────────────────────────────────────
+#: ADR T13's factor and its limit of patches, and the rounds of ADR T14, decision 3.
+FACTOR, PATCHES, ROUNDS = 19, 12, 3
+
+
+class NoAnswer(RuntimeError):
+    """A writer has no answer to a request; `reason` says why."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class Bench:
+    """What the runs from one start model on one evidence set share: the start, the evidence and
+    memos of pure functions, filled when a run first needs them. The tests, the request and the
+    score depend on a document alone and are kept by its text. A sweep holds operations that name
+    case ids, and two lineages can reach one text with different ids: it is kept by the text and
+    the live ids, which is what `candidates` and `Scorer` read of a lineage."""
+
+    def __init__(self, document: Mapping[str, Any], evidence: Evidence) -> None:
+        self.start = start_model(document)
+        if self.start.interface != evidence.interface:
+            raise InterfaceMismatch("the start model and the evidence are not of one interface")
+        self.evidence = evidence
+        self.lineage = open_lineage(document)
+        self._tests: Dict[str, Optional[Findings]] = {}
+        self._requests: Dict[str, RepairRequest] = {}
+        self._scores: Dict[str, Score] = {}
+        self._sweeps: Dict[Tuple[str, Tuple[Tuple[str, Tuple[str, ...]], ...]],
+                           Tuple[Proposal, ...]] = {}
+
+    def tests(self, lineage: Lineage) -> Optional[Findings]:
+        """`flagged`."""
+        if lineage.text not in self._tests:
+            self._tests[lineage.text] = flagged(lineage, self.evidence)
+        return self._tests[lineage.text]
+
+    def request(self, lineage: Lineage, history: Sequence[EarlierRound]) -> RepairRequest:
+        """`proposal_request`; only the history block differs between two requests on a model."""
+        if lineage.text not in self._requests:
+            self._requests[lineage.text] = proposal_request(lineage, self.evidence, (),
+                                                            self.tests(lineage))
+        return dataclasses.replace(self._requests[lineage.text], history=history_text(history))
+
+    def score(self, text: str) -> Score:
+        """`score_document` of a document given as its canonical text."""
+        if text not in self._scores:
+            self._scores[text] = score_document(self.start, self.evidence, json.loads(text))
+        return self._scores[text]
+
+    def sweep(self, lineage: Lineage) -> Tuple[Proposal, ...]:
+        """Every statistical candidate of the lineage's document, with its score."""
+        key = (lineage.text, lineage.live)
+        if key not in self._sweeps:
+            scorer = Scorer(self.start, self.evidence, lineage)
+            self._sweeps[key] = tuple(Proposal(c, scorer.score(c.operations), True)
+                                      for c in candidates(lineage))
+        return self._sweeps[key]
+
+
+@dataclass(frozen=True)
+class HybridRound:
+    """A round: its number, the text of the document it was asked on, the kind of T10's evidence
+    (None: the tests are quiet), the sha256 of its request and of its revise request, the answers as
+    received with their readings, and the position of the alternative that was applied (None: none
+    was). A round that `NoAnswer` ended has one answer fewer than requests."""
+    number: int
+    document: str
+    evidence: Optional[str]
+    requests: Tuple[str, ...]
+    answers: Tuple[str, ...]
+    readings: Tuple[Reading, ...]
+    applied: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class HybridStep:
+    """An applied patch: its operations and their canonical JSON, its entry in the lineage, its
+    proposers, the round and the position of the LLM's alternative (None: the LLM did not give it),
+    the size of the pool, and two separate records, both None under `FIRST_VALID`: what the evidence
+    identifies and what was preferred."""
+    operations: Tuple[Operation, ...]
+    key: str
+    entry: str
+    proposers: Tuple[str, ...]
+    alternative: Optional[Tuple[int, int]]
+    pool: int
+    identification: Optional[Identification]
+    preference: Optional[Preference]
+
+
+#: How a run ends; the first that holds, in this order.
+INCOMPLETE = "incomplete"              # the writer had no answer
+PATCH_LIMIT = "patch limit"            # as many patches are applied as a run may apply
+# The others: the last sweep applied nothing, and the LLM is not asked again on the model, because
+NOTHING_BETTER = "nothing better"      # the run has no writer
+NO_REPAIR = "no repair"                # the LLM answered "no repair" on this model
+TESTS_QUIET = "tests quiet"            # T10's tests do not flag the model
+ROUNDS_USED = "rounds used"            # the rounds are used: it would be asked if one were left
+ENDS = (INCOMPLETE, PATCH_LIMIT, NOTHING_BETTER, NO_REPAIR, TESTS_QUIET, ROUNDS_USED)
+
+
+@dataclass(frozen=True)
+class HybridRun:
+    """A run: the name of its evidence set, its rule (`FIRST_VALID` does not use the factor), its
+    proposers and its sample number; the lineage with the applied patches, the steps and the rounds;
+    how it ended (`ENDS`), whether T10's tests flag the final model (None without a writer), and the
+    reason a writer gave for having no answer."""
+    name: str
+    rule: str
+    factor: int
+    statistical: bool
+    sample: int
+    lineage: Lineage
+    steps: Tuple[HybridStep, ...]
+    rounds: Tuple[HybridRound, ...]
+    end: str
+    flagged_at_end: Optional[bool]
+    incomplete: Optional[str]
+
+
+def _ask(bench: Bench, lineage: Lineage, earlier: Sequence[HybridRound], writer: RepairWriter,
+         sample: int) -> Tuple[HybridRound, Optional[str]]:
+    """One round: the request and, when its answer holds nothing valid, the one revise request; and
+    the reason when the writer had no answer."""
+    first = bench.request(lineage, [earlier_round(r.number, r.readings[-1], r.applied)
+                                    for r in earlier])
+    found = bench.tests(lineage)
+    request: AnyRepairRequest = first
+    requests: List[str] = []
+    answers: List[str] = []
+    readings: List[Reading] = []
+    reason: Optional[str] = None
+    while True:
+        requests.append(repair_prompt_hash(request))
+        try:
+            answers.append(writer.complete(request, sample))
+        except NoAnswer as e:
+            reason = e.reason
+            break
+        readings.append(read_answer(answers[-1], lineage))
+        if len(requests) == 2 or not needs_revision(readings[0]):
+            break
+        request = revise_request(first, answers[0], readings[0])
+    return HybridRound(len(earlier) + 1, lineage.text, None if found is None else found.kind,
+                       tuple(requests), tuple(answers), tuple(readings)), reason
+
+
+def _statistical(lineage: Lineage, sweep: Sequence[Proposal], text: str, score: Score,
+                 operations: Tuple[Operation, ...]) -> Optional[int]:
+    """The place in the sweep of the candidate that gives the document `text`. One document has one
+    score and gains and loses one set of elements, so documents are compared only where these are
+    the same."""
+    alike = [i for i, x in enumerate(sweep)
+             if x.score.contradicted == score.contradicted and x.score.cost == score.cost
+             and weight_order(x.score, score) == 0]
+    for i in alike:
+        if sweep[i].patch.operations == operations:
+            return i
+    before, after = (written_elements(accept(json.loads(t), lineage.stamp)[0])
+                     for t in (lineage.text, text))
+    for i in alike:
+        c = sweep[i].patch
+        gained, lost = ({e for e in x if not isinstance(e, PreconditionElement)}
+                        for x in (c.adds, c.removes))
+        if (gained == after - before and lost == before - after
+                and apply(lineage, c.operations).text == text):
+            return i
+    return None
+
+
+def _pool(bench: Bench, lineage: Lineage, statistical: bool, alternatives: Sequence[Alternative]
+          ) -> List[Proposal]:
+    """The candidates of a sweep under an order rule. An alternative whose document a statistical
+    candidate also gives is that candidate, with both proposers."""
+    sweep = bench.sweep(lineage) if statistical else ()
+    pool = list(sweep)
+    for a in alternatives:
+        assert a.document is not None
+        score = bench.score(a.document)
+        i = _statistical(lineage, sweep, a.document, score, a.operations)
+        if i is None:
+            pool.append(Proposal(Candidate(a.operations), score, False, a.position))
+        else:
+            pool[i] = dataclasses.replace(pool[i], position=a.position)
+    return pool
+
+
+def _measured(score: Score) -> str:
+    """The contradicted records and the logarithm of the weight, as `pomdp.learn` stamps them."""
+    value, size = score.log_weight()
+    if math.isinf(size):                         # a prior too small for a float
+        value = math.log(score.weight.numerator) - math.log(score.weight.denominator)
+    return f"contradicted {score.contradictions}; ln weight {value:.6f}"
+
+
+def _picked(bench: Bench, lineage: Lineage, rule: str, factor: int, statistical: bool,
+            alternatives: Sequence[Alternative], number: int
+            ) -> Optional[Tuple[HybridStep, Tuple[Tuple[str, str], ...]]]:
+    """What the rule applies, without its entry, and what the stamp says of the choice. `number` is
+    the round the alternatives are of."""
+    if rule == FIRST_VALID:
+        if not alternatives:
+            return None
+        a = alternatives[0]
+        return (HybridStep(a.operations, a.key, "", (LLM,), (number, a.position), len(alternatives),
+                           None, None), (("selection", "not scored"),))
+    pool = _pool(bench, lineage, statistical, alternatives)
+    current = bench.score(lineage.text)
+    choice = choose(current, pool, factor, rule)
+    if choice is None:
+        return None
+    x, tie, preference = choice.applied, choice.identification, choice.preference
+    place = "" if preference.position is None else f", patches[{preference.position}]"
+    return (HybridStep(
+        x.patch.operations, x.patch.key, "",
+        (*([STATISTICAL] if x.statistical else []), *([LLM] if x.position is not None else [])),
+        None if x.position is None else (number, x.position), len(pool), tie, preference), (
+            ("before", _measured(current)), ("after", _measured(x.score)),
+            ("tie", f"{tie.tied} tied, {len(tie.group)} in the tie group, "
+                    f"{'one class' if tie.one_class else 'not one class'}"),
+            ("preference", preference.by + place)))
+
+
+def search(bench: Bench, name: str, *, rule: str, statistical: bool, writer: Optional[RepairWriter],
+           sample: int, factor: int = FACTOR, limit: int = PATCHES, rounds: int = ROUNDS
+           ) -> HybridRun:
+    """A run from the bench's start model; `name` names the evidence set in the stamps. The LLM is
+    asked in the first sweep, and in a later one while T10's tests flag the current model, in at
+    most `rounds` sweeps and not again on a model it answered "no repair" on. The sweep of a run
+    without a writer is that of `pomdp.learn.learn`. Only `NoAnswer` is caught: the lineage is then
+    what the last applied patch left."""
+    if rule not in RULES:
+        raise ValueError(f"unknown rule {rule!r}; one of {RULES}")
+    if rule == FIRST_VALID and statistical:
+        raise ValueError(f"the rule {rule!r} is for an LLM's alternatives alone")
+    if factor not in FACTORS or limit < 0:
+        raise ValueError(f"the factor is one of {FACTORS}, not {factor!r}, and the limit is a "
+                         f"number of patches, not {limit!r}")
+    lineage = bench.lineage
+    steps: List[HybridStep] = []
+    asked: List[HybridRound] = []
+    declined: Optional[str] = None               # the document of the last "no repair"
+    first, end = True, PATCH_LIMIT
+    incomplete: Optional[str] = None
+
+    def silent() -> Optional[str]:
+        """Why the LLM is not asked on the current model; None: it is."""
+        if writer is None:
+            return NOTHING_BETTER
+        if declined == lineage.text:
+            return NO_REPAIR
+        if not first and bench.tests(lineage) is None:
+            return TESTS_QUIET
+        return ROUNDS_USED if len(asked) >= rounds else None
+
+    while len(steps) < limit:
+        alternatives: Tuple[Alternative, ...] = ()
+        if writer is not None and silent() is None:
+            answered, incomplete = _ask(bench, lineage, asked, writer, sample)
+            asked.append(answered)
+            if incomplete is not None:
+                end = INCOMPLETE
+                break
+            alternatives = answered.readings[-1].valid
+            if answered.readings[-1].no_repair:
+                declined = lineage.text
+        first = False
+        picked = _picked(bench, lineage, rule, factor, statistical, alternatives, len(asked))
+        if picked is None:
+            why = silent()
+            if why is not None:
+                end = why
+                break
+            continue
+        step, validation = picked
+        if step.alternative is not None:
+            asked[-1] = dataclasses.replace(asked[-1], applied=step.alternative[1])
+        applied = apply(lineage, step.operations)
+        steps.append(dataclasses.replace(step, entry=applied.entry))
+        by = " and ".join(p if p != LLM or step.alternative is None else
+                          f"{p} (round {step.alternative[0]}, patches[{step.alternative[1]}])"
+                          for p in step.proposers)
+        lineage = commit(lineage, applied, PatchStamp(
+            f"hybrid-{len(steps)}", f"pomdp.hybrid, rule {rule}, factor {factor}, proposed by {by}",
+            evidence=name, validation=validation))
+    return HybridRun(name, rule, factor, statistical, sample, lineage, tuple(steps), tuple(asked),
+                     end, None if writer is None else bench.tests(lineage) is not None, incomplete)
+
+
 __all__ = [
-    "Alternative", "EarlierRound", "FAMILIES", "INSTRUCTIONS_H1", "KEY_ORDER", "MAX_ALTERNATIVES",
-    "MAX_OPERATIONS", "PROMPT", "QUIET", "REFUSALS", "Reading", "Refusal", "alias",
+    "Alternative", "Bench", "CANONICAL_JSON", "Choice", "ENDS", "EarlierRound", "FACTOR",
+    "FAMILIES", "FIRST_VALID", "HybridRound", "HybridRun", "HybridStep", "INCOMPLETE",
+    "INSTRUCTIONS_H1", "Identification", "KEY_ORDER", "LLM", "MAX_ALTERNATIVES", "MAX_OPERATIONS",
+    "NOTHING_BETTER", "NO_PREFERENCE", "NO_REPAIR", "NoAnswer", "ORDER", "PATCHES", "PATCH_LIMIT",
+    "PREFERENCE", "PROMPT", "Preference", "Proposal", "QUIET", "REFUSALS", "ROUNDS", "ROUNDS_USED",
+    "RULES", "Reading", "Refusal", "STATISTICAL", "TESTS_QUIET", "alias", "choose",
     "earlier_round", "flagged", "history_text", "needs_revision", "problems_text",
-    "proposal_request", "read_answer", "revise_request", "shown_model", "summary",
+    "proposal_request", "read_answer", "revise_request", "search", "shown_model", "summary",
 ]

@@ -5736,9 +5736,26 @@ random or damaged answers raised no exception and every valid alternative (53,32
 On development data 8 of the 37 meaning-changing injections of G0 to G3 are not flagged by T10's
 tests at 20 episodes; their first request carries the fixed sentence of decision 3.
 
+**S2, the search and its three rules** (2026-12-23). In `pomdp/hybrid.py`: the pure rule (`choose`:
+first valid, order, order with the LLM's preference in a tie), the bench that the arms of one start
+and evidence set share, the run with its rounds, steps, ends and the incomplete run. 27 tests in
+`tests/test_t14_search.py`. Focused gate on the final files: guard tests 243 OK, the two modules 64
+OK (84.8 s), ruff, mypy, both demos byte-identical, `validate-domain` for the four domains, frozen
+paths unchanged; the full suite was not run. The larger version of the module (`MAAOS_T14_FULL=1`)
+ran once in the implementer's session: 27 OK in 518 s. With the statistical proposer alone the
+search gives `pomdp.learn.learn`'s entry ids, operations, id maps, document and ties on starts of G0
+to G3, Jam and Wedge. An H run at 100 episodes takes 0.68 s on Wedge and 0.13 to 0.17 s on G0 and G3
+without the LLM's time (5, 4 and 3 starts, one run each).
+
+Closing read: no blocking finding. The reviewer compared a shared bench with fresh ones 6,192 times
+and the matching of a candidate given by both proposers on 225 lineages, without a disagreement.
+
 Findings recorded, not fixed (T14 findings list):
 
 | | Where | What | Proposed cleanup |
 |---|---|---|---|
-| F1 | `pomdp/hybrid.py`, `_one_form` | Three ways to write one model still give two byte forms: `drop_keys` on `remove_precondition` or `remove_case`; two new parameters declared in the other order; a new parameter whose first use is overwritten in the same patch. The prompt teaches none of them. The model means the same; it could stand twice in a tie group | count in the final data whether one occurs; else none |
+| F1 | `pomdp/hybrid.py`, `_one_form` | Four ways to write one model still give two byte forms: `drop_keys` on `remove_precondition` or `remove_case`; two new parameters declared in the other order; a new parameter whose first use is overwritten in the same patch; an effect or an atom removed and added back, which moves it to the end of its list. The prompt teaches none of them. The model means the same; it could stand twice in a tie group | count in the final data whether one occurs; else none |
 | F2 | `pomdp/hybrid.py`, `revise_request` | A raw answer that holds an unescaped lone surrogate cannot be hashed into the next request | S3: the runner makes an answer encodable before it hands it over |
+| F3 | `tests/test_t14_search.py`, `TestRules` | Gate item 1 names Jam and Wedge; its comparison with a second implementation runs on toys and generated models only. The reviewer ran it once on 4 Jam and 2 Wedge starts without a disagreement, outside the repository | S3: added to the `MAAOS_T14_FULL=1` part |
+| F4 | T14's default tests | 85 s of gate item 4's 120 s before S3 | S3: repetitions of S1 and S2 move to the opt-in part |
+| F5 | `tests/test_t14_search.py`, `test_a_shared_bench_changes_nothing` | The docstring says every order of the arms; the test runs 3 of 24 | S3: the docstring says what runs |
