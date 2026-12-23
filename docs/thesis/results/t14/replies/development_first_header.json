@@ -1,0 +1,98 @@
+{
+ "calls before": 0,
+ "format": "maaos-t14/1",
+ "model": "gemma4:31b-cloud",
+ "modules": {
+  "pomdp/bundle.py": "629331fa4d5a434c08eb6753d89a750b558eb5911f7ae17dfa6a2f4556765f45",
+  "pomdp/candidates.py": "2d6cf415f010066430bbb16826ae59ed98f3536bfd12c1ae54405acd8b8f28d6",
+  "pomdp/compile.py": "e67d32d2b02f3a679fc6032b96c49217bd76901e117979585e36d350ba628c2c",
+  "pomdp/fit.py": "5c8c9d5d97bfa0ae43634a55465b1f7b323b285dfba7874ea6b2ca372b0c735a",
+  "pomdp/generation.py": "96f40b1d6a8a2e774d05cdf4fdbc4e74adf18a071e0af0f4c52fc1d56617d13e",
+  "pomdp/graph.py": "ddcdbc1a733c54468616437d99d251fa8ba7de483fe285f988a352d2fec7d6c9",
+  "pomdp/ground.py": "47fd8322df31fe70e9c5ec09023ecafed82dcabaaeb7e01412525b1a36e9bfd9",
+  "pomdp/hybrid.py": "d83a8b79885dc785e36a33cd76686e96ac74ca019c8e1e99ea26f53b10d3f049",
+  "pomdp/learn.py": "7089ad888d90ead741df4f0869428958016d7c54e77829f4c221bb7402c2c4d7",
+  "pomdp/patch.py": "0da322b32e94c55d8b4b854db3b1c64f1079d2183a6a530c2644610366e217e2",
+  "pomdp/reference.py": "9c978e0eab64b72ba63146489bf11b191cdc3551a7ea1639a8d9fd0d14c979fa",
+  "pomdp/repair.py": "1f1a06e9a965051189c25d03dfd9c2e63db45453188e8c09ecdd232317a8bd2a",
+  "pomdp/score.py": "72e7ba68ecfc7520b76d591bcb7989deac4d809b080e04e115270144f7c7845b",
+  "pomdp/structure.py": "eeef9a5387fd2c2f782cc134543bf0e3d2f9e164018914f9f71c1553d85523a8",
+  "pomdp/tabular.py": "470a609eb50f2797d66f927d52c20a2e4b68042607d7274409ed6aa78f88ec34",
+  "tests/t12_corpus.py": "635e00547c2bc025df69bae6cbd2290d9e063287f39bce73ceff1fbf9b511340",
+  "tests/t13_data.py": "9c00486bfac2560361535bc93e2c433ed004c2377eab507a6a02a037d7db7444",
+  "tests/t13_eval.py": "0622a4e59de2f36f3b885d8a3b85f5dacb99799d00507b725c9370813a396a94",
+  "tests/t13_injections.py": "4c8c4ac17c845a7458067826402315f37bb4fc4d5383123b5b625c4dfc9b0ce4",
+  "tests/t13_runs.py": "5620c1c68a72e5feae647cc507542e8ea71e0b7c81cfcac233f3c1020b08777e",
+  "tests/t14_data.py": "1493693ea2cbfd79131486b72e11ce7aefab826dce764abc47e7ebffdd3c2141",
+  "tests/t14_eval.py": "3b648095e6aeba6e17fa858a88e20df02f4a5563adb98d179acaf3539cf017cc",
+  "tests/t14_runs.py": "660066e20ea1fd97bc5fab7f714cd37f82e2c5a4aa199bc8f7d19e9dd2c832cc",
+  "tests/t8_data.py": "2eeb811d7c1028f6620a9a691392d3e83af0648bc4cd55770bd54dd0b80bbf75",
+  "tests/t9_live.py": "5de3c25d13ad327aab9b7e4f7a6ecd77d5df281d11d2f7d792004a596423cb90"
+ },
+ "options": {
+  "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+  "cache": false,
+  "max_tokens": 32768,
+  "num_ctx": 65536,
+  "num_retries": 0,
+  "seed": "the sample number",
+  "temperature": 0.7,
+  "thinking": "on: reasoning_effort='high', sent to Ollama as think: true",
+  "transport_retries": 2
+ },
+ "plan": {
+  "cap": 50,
+  "name": "development",
+  "sources": [
+   ["Jam",{"data":"development","domain":"jam","test":[],"test_episodes":0}],
+   ["generated",{"data":"development","domain":null,"test":[],"test_episodes":0}]
+  ],
+  "stages": [
+   {"mandatory":false,"name":"development","parts":[{"seeds":[[0,["new","known","null"]]],"set":"Jam","size":100,"starts":["true","R1:CooperateOpen/observation/status:open(door)"],"units":[0]},{"seeds":[[0,["new","known","null"]]],"set":"generated","size":20,"starts":["G12:R1:Tweak/outcome:rask(w)"],"units":[12]}]}
+  ]
+ },
+ "prompt": "h1",
+ "prompt sha256": "1c0bd10c64cbea2f4edd6ef1cb51eea3c6ace64be30f76060b32761186503c1f",
+ "rows": 3,
+ "run": "development_first",
+ "starts": {
+  "Jam": [
+   {"id":"true","known by":[],"overlap":false,"role":"null","sha256":"f93f74b3ce39a528247e264f71fa0ed13e9ef3f8c10892463763fcb444060ba3","target":null},
+   {"id":"R1:Goto/outcome:agent=A","known by":[],"overlap":false,"role":"new","sha256":"ab6edbeba028995bbec742c2b0ac45758e319e66ac2cffb00fa7f0ed0bf414d0","target":["dependency","Goto/outcome","agent=A"]},
+   {"id":"R1:Goto/outcome:place=handle_right","known by":[],"overlap":false,"role":"null","sha256":"d864dfb3d06dd3ed1920d6c702614f19271ec57028b6923ed984cefc1659eeae","target":null},
+   {"id":"R1:Goto/outcome:at(B,handle_left)","known by":[],"overlap":false,"role":"new","sha256":"2ec3665ae8075ac5aca71e9e5ea980e74ff7a5da09983c4f8d324e8e0f038935","target":["dependency","Goto/outcome","at(B,handle_left)"]},
+   {"id":"R1:Goto/outcome:at(agent,goal)","known by":[],"overlap":false,"role":"new","sha256":"c32ff54fa32fcaa66fbd9734c33c7caacb4da924f908a3ca39499079ab90a1f8","target":["dependency","Goto/outcome","at(agent,goal)"]},
+   {"id":"R1:Goto/outcome:agent=B","known by":[],"overlap":false,"role":"new","sha256":"886ab2ac76f3cafe38631afd29639644214af8c9b31eda55dbd0f772d3268fcb","target":["dependency","Goto/outcome","agent=B"]},
+   {"id":"R1:Goto/outcome:place=handle_left","known by":[],"overlap":false,"role":"null","sha256":"de6b5da345e888a7abe17c7de1072e5cf93ecf8cc799979c8269f971f975e71f","target":null},
+   {"id":"R1:Goto/outcome:at(A,handle_right)","known by":[],"overlap":false,"role":"new","sha256":"e1d74abad31f04cf08b0bff38bf5a14e6d36e8fd2fff008b886b14975b0a6dfa","target":["dependency","Goto/outcome","at(A,handle_right)"]},
+   {"id":"R1:Goto/observation/status:at(agent,place)","known by":[],"overlap":false,"role":"new","sha256":"c40dfd67981352d554882e1de82d3be1d26224e36b621e4b59d0dd8daea72dee","target":["dependency","Goto/observation/status","at(agent,place)"]},
+   {"id":"R1:CooperateOpen/outcome:jammed(door)","known by":[["J2","document"]],"overlap":false,"role":"known","sha256":"ce0aed16bd2fc6d8af687db3e573916173256e0836198898f95929547c538c49","target":["dependency","CooperateOpen/outcome","jammed(door)"]},
+   {"id":"R1:CooperateOpen/observation/status:open(door)","known by":[],"overlap":false,"role":"new","sha256":"e9d9fa485af23f7688b2603f55cb4d32970d22c64a156240595e7c3f28dc404e","target":["dependency","CooperateOpen/observation/status","open(door)"]},
+   {"id":"R1:ClearJam/outcome:jammed(door)","known by":[],"overlap":false,"role":"new","sha256":"893e08a711ead91aa658cea8498ecdcd3256946b8761f03719268b0ac3a660ec","target":["dependency","ClearJam/outcome","jammed(door)"]},
+   {"id":"R1:ClearJam/observation/rattle:jammed(door)","known by":[["J1","document"]],"overlap":false,"role":"known","sha256":"8fa3f08aead530339c3bbedffabc99afcc0025e50dacf489622fa65b9823e35b","target":["dependency","ClearJam/observation/rattle","jammed(door)"]},
+   {"id":"R3:Goto:arrived:-:at(agent,*)","known by":[],"overlap":false,"role":"new","sha256":"8ad1045654f0a2ce450e7aa964d75a336164221fbdd684bf84b758102131cc7f","target":["effect","Goto","arrived","-","at(agent,*)"]},
+   {"id":"R3:Goto:arrived:+:at(agent,place)","known by":[],"overlap":false,"role":"new","sha256":"a3ff4ef3e407d20268e60ae4ac86ee31eafb11e9173b467471287acc8379e4f1","target":["effect","Goto","arrived","+","at(agent,place)"]},
+   {"id":"R3:Enter:arrived:-:at(agent,*)","known by":[],"overlap":false,"role":"new","sha256":"9430c74e1a3f3fdf0fc99991cf020e2e7ac39496de9651a542d3e9e064263554","target":["effect","Enter","arrived","-","at(agent,*)"]},
+   {"id":"R3:Enter:arrived:+:at(agent,goal)","known by":[],"overlap":false,"role":"new","sha256":"4b321cabc455633ee0fc8b9baf773e4a075af96debb6ebeb10ee80e3d40f5bfe","target":["effect","Enter","arrived","+","at(agent,goal)"]},
+   {"id":"R3:CooperateOpen:opened:+:open(door)","known by":[],"overlap":false,"role":"new","sha256":"c41d0264d7935eb7f8275920ee9d9229b4f21ac88f9cadc238f7606355dbecff","target":["effect","CooperateOpen","opened","+","open(door)"]},
+   {"id":"R3:ClearJam:freed:-:jammed(door)","known by":[],"overlap":false,"role":"new","sha256":"5f003f26c0a89ce0c3d7feee8b571489a6e9b629de81d55cdea2d80e531e59c7","target":["effect","ClearJam","freed","-","jammed(door)"]}
+  ],
+  "generated": [
+   {"id":"G12:true","known by":[],"overlap":false,"role":"null","sha256":"5ed3c912388bb3b98011cf9887e9d3f1008d0dc987608ae109abd1e6a94396b2","target":null},
+   {"id":"G12:R1:Tweak/outcome:rask(w)","known by":[],"overlap":false,"role":"new","sha256":"efd39410fe1254b097c3c52d0ddfe8c28a799edf734685f39bb54af9ba528355","target":["dependency","Tweak/outcome","rask(w)"]},
+   {"id":"G12:R1:Tweak/outcome:brim(w)","known by":[],"overlap":false,"role":"new","sha256":"991e169932466d5021be936a81499e798f1a838483c01761a8b0d8362a9a0eca","target":["dependency","Tweak/outcome","brim(w)"]},
+   {"id":"G12:R1:Tweak/observation/chime:fen(w)","known by":[],"overlap":false,"role":"new","sha256":"1474e1965486ec8086abf0e492e83520fac0396aba054b507234b1facda412a6","target":["dependency","Tweak/observation/chime","fen(w)"]},
+   {"id":"G12:R3:Tweak:landed:+:fen(w)","known by":[],"overlap":false,"role":"new","sha256":"26eb234d06065b09a9da3034394af3de7b8f071c8ba1d10d043c3749ae842943","target":["effect","Tweak","landed","+","fen(w)"]},
+   {"id":"G12:R3:Tweak:landed:-:rask(w)","known by":[],"overlap":false,"role":"new","sha256":"85753519e02c6b5f20fbe6d59c92163cf44925c3ccbbd98546c7ad770255ce73","target":["effect","Tweak","landed","-","rask(w)"]},
+   {"id":"G12:R3:Tweak:skipped:+:brim(w)","known by":[],"overlap":false,"role":"new","sha256":"70aede7c75a7c5b57ff0a039710b94155694df905d4b2653731aadf7878eb4ec","target":["effect","Tweak","skipped","+","brim(w)"]},
+   {"id":"G12:R3:Swap:shifted:-:rask(*)","known by":[],"overlap":false,"role":"new","sha256":"972dfb52c9d846798610e326c59b9597df003589cd1e123cdf88e9e449ea8964","target":["effect","Swap","shifted","-","rask(*)"]},
+   {"id":"G12:R3:Swap:shifted:+:rask(w)","known by":[],"overlap":false,"role":"new","sha256":"618619b13bfd6cf18ee02df54fa33dbe946ed07705ce878bc686a52819707612","target":["effect","Swap","shifted","+","rask(w)"]}
+  ]
+ },
+ "transport": {
+  "attempts a request": 3,
+  "requests in a row without an answer that stop a run": 3,
+  "seconds waited after a failed attempt": [60,600]
+ },
+ "versions": {"dspy":"3.1.0","ollama":"0.40.22"}
+}
