@@ -5765,14 +5765,39 @@ decision in one run and refuses it in another, and the evaluation stopped on tha
 of the ADR (commit `30b9686`, before the code) fixes the rule; it is put to the project owner with
 the approval of the final run. No test and no script has opened the validation or the final sets.
 
+**S3b, the runs, the stored answers and the protocol** (2026-12-23). `tests/t14_runs.py`: the plans
+of development, validation and the final run in the registered order; the sender with its cap, its
+journal and Amendment 3's waits and stop rule; the replay, which is the live path with another
+writer; the raw files, the checked input of the evaluation, the projection, `protocol.json`; a
+scripted writer for the offline pipeline. 58 tests. Focused gate on the final files: guard tests 243
+OK, T14's five modules 173 OK with 2 skipped (90.6 s), ruff, mypy, both demos byte-identical,
+`validate-domain` for the four domains, frozen paths unchanged; the full suite was not run. The large
+stand-in (`MAAOS_T14_FULL=1`) ran in the implementer's session: OK in 347 s.
+
+The closing read had no blocking finding. Three of its points cannot be repaired after a live run and
+were changed first, with the project owner's approval (2026-12-23): no text of a provider's error
+reaches a file (it can hold the account name), only its type, kind and HTTP status; a validation
+that was cut, stopped or broken off gives no projected total; a failure of the progress output
+neither stops nor alters a run.
+
+*Owner decision (2026-12-23).* The registered request limits stay until the owner has reviewed the
+validation results. The ceiling of the final run may then be raised, with the owner's explicit
+approval and before the final protocol is committed, so that the scope is not reduced.
+`--protocol --final-cap` carries such a decision; nothing else of the final run can be changed
+through it. The projection is reported as a lower and an upper estimate, with retries and shared
+requests.
+
 Findings recorded, not fixed (T14 findings list):
 
 | | Where | What | Proposed cleanup |
 |---|---|---|---|
 | F1 | `pomdp/hybrid.py`, `_one_form` | Four ways to write one model still give two byte forms: `drop_keys` on `remove_precondition` or `remove_case`; two new parameters declared in the other order; a new parameter whose first use is overwritten in the same patch; an effect or an atom removed and added back, which moves it to the end of its list. The prompt teaches none of them. The model means the same; it could stand twice in a tie group | count in the final data whether one occurs; else none |
-| F2 | `pomdp/hybrid.py`, `revise_request` | A raw answer that holds an unescaped lone surrogate cannot be hashed into the next request | S3: the runner makes an answer encodable before it hands it over |
+| F2 | `pomdp/hybrid.py`, `revise_request` | A raw answer that holds an unescaped lone surrogate cannot be hashed into the next request | done in S3b |
 | F3 | `tests/test_t14_search.py`, `TestRules` | Gate item 1 names Jam and Wedge; its comparison with a second implementation runs on toys and generated models only. The reviewer ran it once on 4 Jam and 2 Wedge starts without a disagreement, outside the repository | done in S3a (`MAAOS_T14_FULL=1`) |
 | F4 | T14's default tests | 85 s of gate item 4's 120 s before S3 | done in S3a: 62.5 s with S3a's modules |
 | F5 | `tests/test_t14_search.py`, `test_a_shared_bench_changes_nothing` | The docstring says every order of the arms; the test runs 3 of 24 | done in S3a |
 | F6 | `tests/t14_eval.py`, `Found` | It checks that every registered mandatory run is there, and does not check that every valid alternative has its decision, that the runs at 500 episodes and the regression rows are there, or that a pair has one unit in both arms. Equal content under a wrong label passes | S3b: the runner builds them from the protocol's rows and checks the counts |
 | F7 | `tests/t14_eval.py`, `Request.calls`, `FirstPatch` | A request the cap stopped must be given with `calls=0`; a first round without an answer gives no row of the patch accuracy. The dataclasses do not say so | S3b: the runner does both, with a test |
+| F8 | `tests/t14_runs.py`, `make_run` | A second development run asks a request again that an earlier one stored | the rows of the development runs do not repeat |
+| F9 | `tests/t14_runs.py`, `--development` | A run that does not replay is reported as such with exit status 0 | read `replays` of every run before item 3 is given |
+| F10 | `tests/t14_runs.py`, `validation.json` | The file does not say whether it comes from a stand-in | none: the committed file is made without `--stand-in` |
