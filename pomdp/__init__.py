@@ -45,7 +45,9 @@ backend). Nothing here is used by the V1 runtime or by any V1 domain.
                      imported from the module).
 - `pomdp.score`      the exact marginal likelihood of a model and the order between models (T13);
 - `pomdp.candidates` the well-typed atoms and the patches a structure learner may propose (T13);
-- `pomdp.learn`      the structure learner: the search and its evidence report (T13).
+- `pomdp.learn`      the structure learner: the search and its evidence report (T13);
+- `pomdp.hybrid`     the proposals of a language model, and the search over both proposers (T14);
+- `pomdp.hybrid_r1`  the search after the correction of ADR T14, Amendment 6: for later phases.
 
 The T6 modules implement `shared.contracts` (the runtime seams of the thesis exception (c)); a
 domain's composition module wires them, and the runtime itself never imports this package.

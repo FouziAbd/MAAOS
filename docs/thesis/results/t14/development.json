@@ -1,0 +1,41 @@
+{
+ "calls": 41,
+ "cap": 50,
+ "format": "maaos-t14/1",
+ "runs": {
+  "development_first": {
+   "calls": 7,
+   "finished": true,
+   "modules changed since": ["pomdp/hybrid.py","tests/t14_runs.py"],
+   "reason": "the replay of L on ('true', 'stream 0', 100) asks for the request dc8f580ca2dac1dc, which is not stored",
+   "replays": false,
+   "stopped": null,
+   "versions": {"dspy":"3.1.0","ollama":"0.40.22"}
+  },
+  "development_h2": {
+   "an answered request": {"seconds":12.771,"tokens in":4246.556,"tokens out":5409.444},
+   "calls": 18,
+   "ends": {"H":{"no repair":1,"tests quiet":5},"HT":{"no repair":1,"tests quiet":5},"L":{"no repair":1,"rounds used":1,"tests quiet":4},"LS":{"no repair":1,"rounds used":2,"tests quiet":3}},
+   "finished": true,
+   "first answers with a valid alternative or \"no repair\"": {"all":{"of":15,"valid":12,"value":0.8},"generated":{"of":15,"valid":12,"value":0.8}},
+   "incomplete runs": [],
+   "modules changed since": [],
+   "refusals": {"first answers":{"apply:bad_atom":1,"no_object":1,"operation_count":1},"revised answers":{"no_object":1}},
+   "replays": true,
+   "requests": {"answers with an error of the binding":0,"by set and start":{"generated, injected":{"calls":18,"calls a row":3.0,"first requests, without retries":{"calls":6,"requests":6,"seconds":"60.85","tokens in":25339,"tokens out":24734},"requests":18,"requests a row":3.0,"requests a run, by arm":{"H":1.333,"HT":1.333,"L":2.333,"LS":2.667},"retries":0,"rows":6,"seconds":"229.87","sharing":{"asked once":18,"shared by rows":0,"shared by the arms of a row":28,"used by the four arms":46},"tokens in":76438,"tokens out":97370,"without retries":{"calls":18,"requests":18,"seconds":"229.87","tokens in":76438,"tokens out":97370}}},"calls, retries included":18,"cut at the token limit":0,"distinct":18,"empty answers":0,"revise requests":3,"without an answer":{}},
+   "rows": [["G12:R1:Tweak/outcome:rask(w)","G12 seed 0",20],["G1:R1:Coax/outcome:u=tav2","G1 seed 0",100],["G2:R1:Coax/outcome:brim(w)","G2 seed 0",100],["G3:R1:Nudge/outcome:nib(u,mor1)","G3 seed 0",20],["G5:R1:Tweak/outcome:quell(u,kib1)","G5 seed 0",100],["G10:R1:Spin/observation/signal:nib(mor1)","G10 seed 0",20]],
+   "stopped": null,
+   "versions": {"dspy":"3.1.0","ollama":"0.40.22"}
+  },
+  "development_second": {
+   "calls": 16,
+   "finished": true,
+   "modules changed since": ["pomdp/hybrid.py","tests/t14_runs.py"],
+   "reason": "the replay of L on ('R1:Goto/outcome:agent=A', 'stream 0', 100) asks for the request 3a5de8689ac9715b, which is not stored",
+   "replays": false,
+   "stopped": null,
+   "versions": {"dspy":"3.1.0","ollama":"0.40.22"}
+  }
+ },
+ "status": "development data: not evidence, not a gate result"
+}

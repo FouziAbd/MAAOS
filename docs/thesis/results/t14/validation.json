@@ -1,0 +1,143 @@
+{
+ "format": "maaos-t14/1",
+ "live run": {
+  "calls": 104,
+  "files": {
+   "replies/validation.jsonl": "7361ca577c54e07485cc077e8dfbb99eb163734ff06d2e98d0f77754762e6d75",
+   "replies/validation_header.json": "fdf98dde2842be439d6db2083687af32c3573a6fbadc37ae1346498824372c30",
+   "replies/validation_runs.jsonl": "656440c1b66448f6064ed163ea16bc265adbf6728d40ddfea19af22472ac01a3",
+   "replies/validation_sent.jsonl": "ebceae60a89f506b732ac8f7ae06471f7d539ab1194df974e7b4807715f67408"
+  },
+  "finished": true,
+  "stopped": null
+ },
+ "measured": {
+  "an answered request": {"seconds":11.077,"tokens in":5223.673,"tokens out":4626.192},
+  "ends": {
+   "H": {"no repair":8,"tests quiet":40},
+   "HT": {"no repair":8,"tests quiet":40},
+   "L": {"no repair":10,"rounds used":5,"tests quiet":33},
+   "LS": {"no repair":9,"rounds used":8,"tests quiet":31}
+  },
+  "first answers with a valid alternative or \"no repair\"": {
+   "Jam": {"of":25,"valid":23,"value":0.92},
+   "all": {"of":89,"valid":74,"value":0.831},
+   "generated": {"of":64,"valid":51,"value":0.797}
+  },
+  "incomplete runs": [],
+  "refusals": {
+   "first answers": {"alias":2,"apply:bad_atom":3,"apply:duplicate":2,"no_object":6,"operation_count":2},
+   "revised answers": {"apply:bad_atom":1,"apply:unknown_name":1,"form":1,"no_object":2}
+  },
+  "requests": {
+   "answers with an error of the binding": 0,
+   "by set and start": {"Jam, injected":{"calls":26,"calls a row":1.625,"first requests, without retries":{"calls":16,"requests":16,"seconds":"98.55","tokens in":109321,"tokens out":38067},"requests":26,"requests a row":1.625,"requests a run, by arm":{"H":1.125,"HT":1.125,"L":1.562,"LS":1.5},"retries":0,"rows":16,"seconds":"203.95","sharing":{"asked once":26,"shared by rows":2,"shared by the arms of a row":57,"used by the four arms":85},"tokens in":177973,"tokens out":82313,"without retries":{"calls":26,"requests":26,"seconds":"203.95","tokens in":177973,"tokens out":82313}},"Jam, null":{"calls":1,"calls a row":1.0,"first requests, without retries":{"calls":1,"requests":1,"seconds":"1.53","tokens in":6111,"tokens out":390},"requests":1,"requests a row":1.0,"requests a run, by arm":{"H":1.0,"HT":1.0,"L":1.0,"LS":1.0},"retries":0,"rows":1,"seconds":"1.53","sharing":{"asked once":1,"shared by rows":0,"shared by the arms of a row":3,"used by the four arms":4},"tokens in":6111,"tokens out":390,"without retries":{"calls":1,"requests":1,"seconds":"1.53","tokens in":6111,"tokens out":390}},"generated, injected":{"calls":74,"calls a row":2.643,"first requests, without retries":{"calls":28,"requests":28,"seconds":"250.43","tokens in":126249,"tokens out":101545},"requests":74,"requests a row":2.643,"requests a run, by arm":{"H":1.286,"HT":1.286,"L":2.0,"LS":2.107},"retries":0,"rows":28,"seconds":"941.80","sharing":{"asked once":74,"shared by rows":0,"shared by the arms of a row":113,"used by the four arms":187},"tokens in":347120,"tokens out":397101,"without retries":{"calls":74,"requests":74,"seconds":"941.80","tokens in":347120,"tokens out":397101}},"generated, null":{"calls":3,"calls a row":1.0,"first requests, without retries":{"calls":3,"requests":3,"seconds":"4.76","tokens in":12058,"tokens out":1320},"requests":3,"requests a row":1.0,"requests a run, by arm":{"H":1.0,"HT":1.0,"L":1.0,"LS":1.0},"retries":0,"rows":3,"seconds":"4.76","sharing":{"asked once":3,"shared by rows":0,"shared by the arms of a row":9,"used by the four arms":12},"tokens in":12058,"tokens out":1320,"without retries":{"calls":3,"requests":3,"seconds":"4.76","tokens in":12058,"tokens out":1320}}},
+   "calls, retries included": 104,
+   "cut at the token limit": 0,
+   "distinct": 104,
+   "empty answers": 0,
+   "revise requests": 15,
+   "without an answer": {}
+  }
+ },
+ "model": "gemma4:31b-cloud",
+ "modules": {
+  "pomdp/bundle.py": "629331fa4d5a434c08eb6753d89a750b558eb5911f7ae17dfa6a2f4556765f45",
+  "pomdp/candidates.py": "2d6cf415f010066430bbb16826ae59ed98f3536bfd12c1ae54405acd8b8f28d6",
+  "pomdp/compile.py": "e67d32d2b02f3a679fc6032b96c49217bd76901e117979585e36d350ba628c2c",
+  "pomdp/fit.py": "5c8c9d5d97bfa0ae43634a55465b1f7b323b285dfba7874ea6b2ca372b0c735a",
+  "pomdp/generation.py": "96f40b1d6a8a2e774d05cdf4fdbc4e74adf18a071e0af0f4c52fc1d56617d13e",
+  "pomdp/graph.py": "ddcdbc1a733c54468616437d99d251fa8ba7de483fe285f988a352d2fec7d6c9",
+  "pomdp/ground.py": "47fd8322df31fe70e9c5ec09023ecafed82dcabaaeb7e01412525b1a36e9bfd9",
+  "pomdp/hybrid.py": "c52f06ce319f35b0486078aee34885013ac5a061bc5bc68396d1b212e9199117",
+  "pomdp/learn.py": "7089ad888d90ead741df4f0869428958016d7c54e77829f4c221bb7402c2c4d7",
+  "pomdp/patch.py": "0da322b32e94c55d8b4b854db3b1c64f1079d2183a6a530c2644610366e217e2",
+  "pomdp/reference.py": "9c978e0eab64b72ba63146489bf11b191cdc3551a7ea1639a8d9fd0d14c979fa",
+  "pomdp/repair.py": "1f1a06e9a965051189c25d03dfd9c2e63db45453188e8c09ecdd232317a8bd2a",
+  "pomdp/score.py": "72e7ba68ecfc7520b76d591bcb7989deac4d809b080e04e115270144f7c7845b",
+  "pomdp/structure.py": "eeef9a5387fd2c2f782cc134543bf0e3d2f9e164018914f9f71c1553d85523a8",
+  "pomdp/tabular.py": "470a609eb50f2797d66f927d52c20a2e4b68042607d7274409ed6aa78f88ec34",
+  "tests/t12_corpus.py": "635e00547c2bc025df69bae6cbd2290d9e063287f39bce73ceff1fbf9b511340",
+  "tests/t13_data.py": "9c00486bfac2560361535bc93e2c433ed004c2377eab507a6a02a037d7db7444",
+  "tests/t13_eval.py": "0622a4e59de2f36f3b885d8a3b85f5dacb99799d00507b725c9370813a396a94",
+  "tests/t13_injections.py": "4c8c4ac17c845a7458067826402315f37bb4fc4d5383123b5b625c4dfc9b0ce4",
+  "tests/t13_runs.py": "5620c1c68a72e5feae647cc507542e8ea71e0b7c81cfcac233f3c1020b08777e",
+  "tests/t14_data.py": "1493693ea2cbfd79131486b72e11ce7aefab826dce764abc47e7ebffdd3c2141",
+  "tests/t14_eval.py": "3b648095e6aeba6e17fa858a88e20df02f4a5563adb98d179acaf3539cf017cc",
+  "tests/t14_runs.py": "08cd1dca6a2204eac1742c2369324d984a461a218c41110127585f09d655f2bf",
+  "tests/t8_data.py": "2eeb811d7c1028f6620a9a691392d3e83af0648bc4cd55770bd54dd0b80bbf75",
+  "tests/t9_live.py": "5de3c25d13ad327aab9b7e4f7a6ecd77d5df281d11d2f7d792004a596423cb90"
+ },
+ "options": {
+  "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+  "cache": false,
+  "max_tokens": 32768,
+  "num_ctx": 65536,
+  "num_retries": 0,
+  "seed": "the sample number",
+  "temperature": 0.7,
+  "thinking": "on: reasoning_effort='high', sent to Ollama as think: true",
+  "transport_retries": 2
+ },
+ "projection": {
+  "USD per million tokens": {"in":"7/50","out":"2/5"},
+  "cap": 2200,
+  "contains": {
+   "hours": "of the attempts, without the waits after failed ones",
+   "lower": "the same with the first request of a null start once per start and unit, at the first stage that asks it; one call a request, no retries",
+   "upper": "every row with all the requests of a row of its kind on validation, a null row with a first request of its own; the calls as measured, retries included"
+  },
+  "incomplete runs": 0,
+  "lower": {
+   "USD": 3.61,
+   "calls": 1495,
+   "hours": 4.04,
+   "requests": 1495,
+   "seconds": 14548,
+   "tokens in": 8636256,
+   "tokens out": 6010657
+  },
+  "measured on validation": {
+   "Jam, injected": {"calls":26,"calls a row":1.625,"first requests, without retries":{"calls":16,"requests":16,"seconds":"98.55","tokens in":109321,"tokens out":38067},"requests":26,"requests a row":1.625,"retries":0,"rows":16,"seconds":"203.95","sharing":{"asked once":26,"shared by rows":2,"shared by the arms of a row":57,"used by the four arms":85},"tokens in":177973,"tokens out":82313,"without retries":{"calls":26,"requests":26,"seconds":"203.95","tokens in":177973,"tokens out":82313}},
+   "Jam, null": {"calls":1,"calls a row":1.0,"first requests, without retries":{"calls":1,"requests":1,"seconds":"1.53","tokens in":6111,"tokens out":390},"requests":1,"requests a row":1.0,"retries":0,"rows":1,"seconds":"1.53","sharing":{"asked once":1,"shared by rows":0,"shared by the arms of a row":3,"used by the four arms":4},"tokens in":6111,"tokens out":390,"without retries":{"calls":1,"requests":1,"seconds":"1.53","tokens in":6111,"tokens out":390}},
+   "generated, injected": {"calls":74,"calls a row":2.643,"first requests, without retries":{"calls":28,"requests":28,"seconds":"250.43","tokens in":126249,"tokens out":101545},"requests":74,"requests a row":2.643,"retries":0,"rows":28,"seconds":"941.80","sharing":{"asked once":74,"shared by rows":0,"shared by the arms of a row":113,"used by the four arms":187},"tokens in":347120,"tokens out":397101,"without retries":{"calls":74,"requests":74,"seconds":"941.80","tokens in":347120,"tokens out":397101}},
+   "generated, null": {"calls":3,"calls a row":1.0,"first requests, without retries":{"calls":3,"requests":3,"seconds":"4.76","tokens in":12058,"tokens out":1320},"requests":3,"requests a row":1.0,"retries":0,"rows":3,"seconds":"4.76","sharing":{"asked once":3,"shared by rows":0,"shared by the arms of a row":9,"used by the four arms":12},"tokens in":12058,"tokens out":1320,"without retries":{"calls":3,"requests":3,"seconds":"4.76","tokens in":12058,"tokens out":1320}}
+  },
+  "reading": "fits",
+  "rows": 1053,
+  "rows of": "A from its list; B from the ADR's estimate, about 260 injected and 144 null runs at the two sizes and 24 null runs at 500: protocol.json has the projection on B's own list",
+  "stages": [
+   {"lower":{"USD":1.76,"calls":753,"hours":1.96,"requests":753,"seconds":7052,"tokens in":4299416,"tokens out":2906556},"parts":[{"first requests of their own":{"lower":130,"upper":130},"lower":{"calls":343.6,"requests":343.6,"seconds":4372.6,"tokens in":1611628.6,"tokens out":1843683.2},"rows":130,"set":"B","starts":"injected","upper":{"calls":343.6,"requests":343.6,"seconds":4372.6,"tokens in":1611628.6,"tokens out":1843683.2}},{"first requests of their own":{"lower":24,"upper":72},"lower":{"calls":24.0,"requests":24.0,"seconds":38.1,"tokens in":96464.0,"tokens out":10560.0},"rows":72,"set":"B","starts":"null","upper":{"calls":72.0,"requests":72.0,"seconds":114.2,"tokens in":289392.0,"tokens out":31680.0}},{"first requests of their own":{"lower":200,"upper":200},"lower":{"calls":325.0,"requests":325.0,"seconds":2549.4,"tokens in":2224662.5,"tokens out":1028912.5},"rows":200,"set":"A","starts":"injected","upper":{"calls":325.0,"requests":325.0,"seconds":2549.4,"tokens in":2224662.5,"tokens out":1028912.5}},{"first requests of their own":{"lower":60,"upper":60},"lower":{"calls":60.0,"requests":60.0,"seconds":91.8,"tokens in":366660.0,"tokens out":23400.0},"rows":60,"set":"A","starts":"null","upper":{"calls":60.0,"requests":60.0,"seconds":91.8,"tokens in":366660.0,"tokens out":23400.0}}],"rows":462,"stage":"mandatory, 100 episodes","upper":{"USD":1.8,"calls":801,"hours":1.98,"requests":801,"seconds":7129,"tokens in":4492344,"tokens out":2927676}},
+   {"lower":{"USD":1.69,"calls":669,"hours":1.92,"requests":669,"seconds":6923,"tokens in":3836292,"tokens out":2872596},"parts":[{"first requests of their own":{"lower":130,"upper":130},"lower":{"calls":343.6,"requests":343.6,"seconds":4372.6,"tokens in":1611628.6,"tokens out":1843683.2},"rows":130,"set":"B","starts":"injected","upper":{"calls":343.6,"requests":343.6,"seconds":4372.6,"tokens in":1611628.6,"tokens out":1843683.2}},{"first requests of their own":{"lower":0,"upper":72},"lower":{"calls":0.0,"requests":0.0,"seconds":0.0,"tokens in":0.0,"tokens out":0.0},"rows":72,"set":"B","starts":"null","upper":{"calls":72.0,"requests":72.0,"seconds":114.2,"tokens in":289392.0,"tokens out":31680.0}},{"first requests of their own":{"lower":200,"upper":200},"lower":{"calls":325.0,"requests":325.0,"seconds":2549.4,"tokens in":2224662.5,"tokens out":1028912.5},"rows":200,"set":"A","starts":"injected","upper":{"calls":325.0,"requests":325.0,"seconds":2549.4,"tokens in":2224662.5,"tokens out":1028912.5}},{"first requests of their own":{"lower":0,"upper":60},"lower":{"calls":0.0,"requests":0.0,"seconds":0.0,"tokens in":0.0,"tokens out":0.0},"rows":60,"set":"A","starts":"null","upper":{"calls":60.0,"requests":60.0,"seconds":91.8,"tokens in":366660.0,"tokens out":23400.0}}],"rows":462,"stage":"mandatory, 20 episodes","upper":{"USD":1.8,"calls":801,"hours":1.98,"requests":801,"seconds":7129,"tokens in":4492344,"tokens out":2927676}},
+   {"lower":{"USD":0.0,"calls":0,"hours":0.0,"requests":0,"seconds":0,"tokens in":0,"tokens out":0},"parts":[{"first requests of their own":{"lower":0,"upper":24},"lower":{"calls":0.0,"requests":0.0,"seconds":0.0,"tokens in":0.0,"tokens out":0.0},"rows":24,"set":"B","starts":"null","upper":{"calls":24.0,"requests":24.0,"seconds":38.1,"tokens in":96464.0,"tokens out":10560.0}},{"first requests of their own":{"lower":0,"upper":60},"lower":{"calls":0.0,"requests":0.0,"seconds":0.0,"tokens in":0.0,"tokens out":0.0},"rows":60,"set":"A","starts":"null","upper":{"calls":60.0,"requests":60.0,"seconds":91.8,"tokens in":366660.0,"tokens out":23400.0}}],"rows":84,"stage":"exploratory, null starts","upper":{"USD":0.08,"calls":84,"hours":0.04,"requests":84,"seconds":130,"tokens in":463124,"tokens out":33960}},
+   {"lower":{"USD":0.16,"calls":74,"hours":0.16,"requests":74,"seconds":574,"tokens in":500550,"tokens out":231506},"parts":[{"first requests of their own":{"lower":45,"upper":45},"lower":{"calls":73.1,"requests":73.1,"seconds":573.6,"tokens in":500549.1,"tokens out":231505.3},"rows":45,"set":"A","starts":"injected","upper":{"calls":73.1,"requests":73.1,"seconds":573.6,"tokens in":500549.1,"tokens out":231505.3}}],"rows":45,"stage":"regression, known cases","upper":{"USD":0.16,"calls":74,"hours":0.16,"requests":74,"seconds":574,"tokens in":500550,"tokens out":231506}}
+  ],
+  "upper": {
+   "USD": 3.84,
+   "calls": 1759,
+   "hours": 4.16,
+   "requests": 1759,
+   "seconds": 14960,
+   "tokens in": 9948360,
+   "tokens out": 6120817
+  },
+  "validation was cut": false,
+  "what the numbers are": "a lower and an upper estimate of the total"
+ },
+ "prompt": "h2",
+ "prompt sha256": "6804b8b19d5f3c03c2f9b6b08476c6a686d7811ec70e0bc53eab2f5728d3bfa7",
+ "status": "validation data: no evidence for or against an arm",
+ "stop rule": {
+  "of": 89,
+  "reading": "go on",
+  "rule": "stop when fewer than half of the first answers are valid",
+  "valid": 74,
+  "value": 0.831
+ },
+ "transport": {
+  "attempts a request": 3,
+  "requests in a row without an answer that stop a run": 3,
+  "seconds waited after a failed attempt": [60,600]
+ },
+ "versions": {"dspy":"3.1.0","ollama":"0.40.22"}
+}
