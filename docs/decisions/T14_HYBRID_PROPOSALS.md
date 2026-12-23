@@ -533,3 +533,23 @@ transport, the run stops. Its remaining requests are not sent, and its remaining
 with that reason, exactly as after the cap. The run is not resumed. A run that stopped is reported
 to the project owner before anything of it is evaluated. The rule is the same in development,
 validation and the final run and is written into `protocol.json`.
+
+## Amendment 4 (2026-12-23): prompt version `h2`
+
+Committed before the change and before the freeze. It changes one rule of the instructions of
+decision 3 and no arm, data set, seed, limit, measure, threshold or gate item.
+
+*What was seen.* In the development runs `first` and `second` (Jam, G1, G8, G12; 23 requests) 17 of
+20 first answers were valid. In two of the three others, and in both of their revised answers, the
+LLM named an object of the evidence as if it were a constant; the third was a slip in the JSON. The
+INTERFACE shows `constants` and `objects` side by side, and rule R3 spoke of "constants of the
+INTERFACE" without saying that objects are none.
+
+*The change.* Rule R3 now says that a patch never names an object, that the constants are the names
+under "constants", of which there may be none, and that the names under "objects" are not
+constants. Nothing else of the text changes. The rule itself is the one the validation has applied
+from the start.
+
+*What it is not.* Twenty answers do not measure the effect, and none is claimed. The stored answers
+of the two runs belong to `h1`; they replayed exactly on the code of commit `184af6c` and stay in the
+record. After the freeze the prompt does not change again.
