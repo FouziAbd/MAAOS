@@ -5787,6 +5787,42 @@ approval and before the final protocol is committed, so that the scope is not re
 through it. The projection is reported as a lower and an upper estimate, with retries and shared
 requests.
 
+**S4, development** (2026-12-23). Three live runs on Jam and on generated models of T13's
+development data, 41 of the 50 registered requests, no Wedge model. `gemma4:31b-cloud`, the
+registered options, dspy 3.1.0, Ollama 0.40.22. Every request was answered at the first attempt.
+Development data: these numbers are no evidence for or against an arm.
+
+| Prompt | Runs | Requests | Valid first answers | Refused first answers | Tokens in / out | Model time |
+|---|---|---|---|---|---|---|
+| `h1` | `first`, `second` (Jam, G1, G8, G12; 10 rows, 4 of them true documents) | 23 | 17 of 20 (Jam 7 of 7, generated 10 of 13) | object named 2, JSON 1 | 113,938 / 95,727 | 240 s |
+| `h2` | `h2` (G1, G2, G3, G5, G10, G12; 6 rows, no true document) | 18 | 12 of 15 (generated only) | object named 1, JSON 1, seven operations 1 | 76,438 / 97,370 | 230 s |
+
+`h1` never said that the names under "objects" are no constants; `h2` does (Amendment 4). The rows of
+`h2` were chosen partly where `h1` had failed and hold no true document, so the two rates are not a
+comparison of the prompts and no effect is claimed. Under `h2` the named object and the seven
+operations were corrected by the revise request; the JSON slip, a misplaced bracket, came again. The
+reader of the answers was not made more lenient, because that would change what item 5 counts. On the
+four true documents every answer was "no repair".
+
+The two `h1` runs replayed exactly on the code of commit `184af6c`, twice, to the same bytes; on the
+frozen code their requests are other requests, and `development.json` says so. The run `h2` replays
+on the frozen code. The change of the prompt changed every answer of the scripted test writer; seven
+tests got new scripted seeds, with every assertion, count and number of tests as before.
+
+*Read before the freeze:* the share of valid first answers on generated models stands at the
+threshold of item 5 (0.80), on 15 answers. Whether item 5 is met on B is open.
+
+**S4, the freeze** (2026-12-23). Fixed by this commit, before the first validation request: the 25
+modules whose sha256 `protocol.json` will hold (`pomdp/hybrid.py` `c52f06ce319f`,
+`tests/t14_data.py` `1493693ea2cb`, `tests/t14_eval.py` `3b648095e6ae`, `tests/t14_runs.py`
+`08cd1dca6a22`, `tests/t9_live.py` `5de3c25d13ad`, and T13's 19 with `pomdp/repair.py`), the prompt
+`h2` (sha256 `6804b8b19d5f…`), the options, the limits, and the thresholds of the ADR with its four
+amendments. Full gates on this tree: offline suite 2,730 OK with 29 skipped (838 s), ruff, mypy,
+both V1 demos byte-identical, `validate-domain` for the four domains, frozen paths unchanged.
+
+*Validation as planned:* at most 110 requests, from the measured rates of development about 100, so
+the cap may cut the last rows. It is not raised.
+
 Findings recorded, not fixed (T14 findings list):
 
 | | Where | What | Proposed cleanup |
