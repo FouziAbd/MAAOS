@@ -5563,3 +5563,48 @@ DEBT-T13-OUT-OF-LOOP and DEBT-T13-NO-NOISE-MODEL.
   figure of the log were wrong or without a source; they are corrected above. It read the
   contradicted test records, the classes and the tabular arm from the evaluation's own rows and
   did not redraw them.
+
+### Integrity check before the merge (2026-12-23)
+
+Requested by the project owner after an independent review of pull request #53. Read-only: no
+code, protocol, stored result or threshold changed. It found no discrepancy. The scripts are not
+part of the repository.
+
+1. **Shared evidence.** `tests/t13_runs.py` builds one `Evidence` for all start models of a stream
+   or training seed from the true document, and the object keeps that document's `Grounding`.
+   - By reading: after construction only `holds`, `any_holds` and `is_state_predicate` of it are
+     used. They, and what the construction reads, depend on the interface alone: declarations,
+     constants, channels, skill signatures, `init` and the goal. `Scorer` refuses an evidence
+     object of another interface, and the interface holds no skill body, parameter or prior.
+     Atom counts, effects, preconditions, priors and candidates come from the start model.
+   - By comparison: 3,915 of the final runs were repeated on the shared evidence, on evidence
+     built from the injected document alone, on evidence built from a third injected document,
+     and on the shared evidence with every other read of the retained model made an error. The
+     complete lineage with its stamps, the evidence report and the readings of applicability
+     were equal in every run, and the final document was the stored one. The runs are 1,408 on
+     Wedge and 2,507 on the generated models, with all 72 failed null starts of the learner at
+     the sizes compared (20, 100 and 500 on Wedge; every size on the generated models), 2,109
+     runs that write the target back and 529 with a target that is not identifiable. Evidence
+     with one episode less was seen as different.
+   - The final runs that were not repeated rest on the reading and on this sample.
+2. **What a reported class is.** Evidence-equivalence (decision 6) is an exact relation between
+   two models. The class in the report belongs to a dependency: it joins the elements written by
+   candidates equivalent to X1 with those written by candidates equivalent to the current model.
+   When X1 is the current model with another distribution these are two equivalence classes, and
+   the list is their union, not one class. That was so for 10,957 of 33,968 classes computed in
+   the check, and in 1,671 of them the element is "not distinguishable" only through the union.
+   So "not distinguishable" means that some equally good way of writing the model uses another
+   element. It does not mean that all listed elements are interchangeable.
+3. **What item 8 measures.** The registered criterion of a label. A "not distinguishable" label
+   counts as right when its class holds at least one element of the true document. It says nothing
+   of the other members: of all members listed in the counted labels 1,140 of 1,840 on A and
+   2,497 of 5,716 on B are in the true document, and no class consists of true elements alone. On
+   B 156 labels count as right although the labelled element itself is not in the true document;
+   without them item 8 would read 19,461/19,724 = 0.987, still above 0.95.
+4. **The comparison by logarithms.** Against a separate rational computation, 418,683 comparisons
+   on 432 pairs of a start model and an evidence set gave no disagreement; 97,818 were left to the
+   rationals, all exact ties. 388 of the repeated runs were made again with every weight and
+   likelihood comparison of the learner rational, with equal lineages and reports. This is
+   agreement on the checked cases. The tolerance of 1e-12 is an engineering margin; there is no
+   certified bound on the error of `math.lgamma` or of the sums.
+
