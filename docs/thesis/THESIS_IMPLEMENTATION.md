@@ -6883,3 +6883,43 @@ byte-identical to their baselines; `validate-domain` 28 PASS and 0 FAIL for each
 registered domains; no frozen path changed against `b5ad347`. The full offline suite was not
 run: S0 changes documents only, which is the `--no-suite` case of the verification rule. No
 test, Julia solve, LLM request or experiment of T15 was run.
+
+### Subtask S4: values, tables, the bound policy, the checked transaction
+
+Added: `pomdp/deployment.py`, `julia/solve_bound.jl`, `tests/test_t15_deployment.py` (70 tests,
+4 of them behind `MAAOS_JULIA=1`), `tests/t15_fixtures/` (one policy solved from the Jam model
+with one dependency removed, at prior means: development data). No existing file changed;
+`julia/Project.toml` and `Manifest.toml` are untouched, because the digests use a standard
+library of Julia. The suite-count pin moves from 2817 to 2887.
+
+**Readings of the text, listed for the owner.**
+
+- `previous_root`. The ADR says in one place "the previous log root" (decision 8, step 1) and
+  in another "the root of the log before it" (7.1). Every event body of a look names the root
+  that was committed before the look, so the bodies of one look name the same root.
+- The two constants of the solver's initial bound (resolution 1e-2, 10,000 iterations) are the
+  script's own and are not in the settings digest, because the ADR's list of settings does not
+  name them. A test pins their lines in both solver scripts.
+- A deployment at `true values` must also hold the true document, not only its values.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24): no blocking finding. Recorded, not changed:
+
+- a check of a deployment shows what ADR decision 8 asks and no more: the `bound` block of a
+  policy is not a signature; the settings are not compared with a protocol's pinned ones;
+  without `replay` nothing ties the document to the event log, and the report says so;
+  `recover()` reads receipts, records and bodies, not the policy files;
+- `publish` holds that a check passed and not with which options: a run on validation or final
+  data depends on its caller passing `final=True` (carried to S8);
+- `publish` trusts the transaction object it is handed; an object built by hand could move the
+  pointer back;
+- three read-side rules have no test of their own (the bodies of a committed step, the
+  canonical form of a stored record, the block of a cached policy), and one assertion of the
+  tests cannot fail;
+- some refusals of malformed input are not of the module's typed error (carried to S5b, where
+  a failure at any stage is recorded);
+- an edit of the solver script itself does not change a cache key;
+- the parent directory of a new store is not flushed to disk.
+
+**Verification.** `tests.test_t15_deployment`: 70 tests, OK, 4 skipped. The four opt-in Julia
+tests were run once by the implementer: OK. Regression: `tests.test_t8_fitter` and
+`tests.test_t12_bundle`, 87 tests, OK. The focused gate on the subtask's tree: all rows PASS.
