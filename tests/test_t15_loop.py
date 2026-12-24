@@ -26,9 +26,11 @@ from pomdp import deployment as DP
 from pomdp import session as N
 from pomdp import store as S
 from runtime.loop import ExecutiveLoopManager
+from shared.execution import ExecutionResult
 from shared.faults import FaultKind, InfrastructureFault, InfrastructureFaultError
 from shared.orchestration_config import OrchestrationConfig
 from shared.planner_result import PlannerFailure
+from shared.skills import MalformedCall, UngroundedCall
 from tests import t12_corpus as C
 from tests import t15_loop as L
 from tests.t13_injections import removals
@@ -124,6 +126,57 @@ def backend_fails(where: str, at: int) -> Type[ExecutiveLoopManager]:
             env._env = Failing(env._env, where, at)
             super().__init__(env, *given, **named)
     return Loop
+
+
+class Third:
+    """An environment that gives something else than the result of its third attempt: `answer` is
+    called with the call and the real attempt."""
+
+    def __init__(self, env: Any, answer: Any) -> None:
+        self._env, self._answer, self._calls = env, answer, 0
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._env, name)
+
+    def execute_skill(self, call: Any) -> Any:
+        self._calls += 1
+        if self._calls == 3:
+            return self._answer(lambda: self._env.execute_skill(call))
+        return self._env.execute_skill(call)
+
+
+def third(answer: Any) -> Type[ExecutiveLoopManager]:
+    class Loop(ExecutiveLoopManager):
+        def __init__(self, env: Any, *given: Any, **named: Any) -> None:
+            env._env = Third(env._env, answer)
+            super().__init__(env, *given, **named)
+    return Loop
+
+
+def ran(attempt: Any) -> None:
+    if not isinstance(attempt(), ExecutionResult):
+        raise AssertionError("the attempt did not run")
+
+
+def outcome_replaced(other: Any) -> Type[ExecutiveLoopManager]:
+    """The attempt runs, and something else is returned in the place of its result."""
+    def answer(attempt: Any) -> Any:
+        ran(attempt)
+        return other
+    return third(answer)
+
+
+def outcome_lost(fault: InfrastructureFault) -> Type[ExecutiveLoopManager]:
+    """The attempt runs, and the fault is raised in the place of its result."""
+    def answer(attempt: Any) -> Any:
+        ran(attempt)
+        raise InfrastructureFaultError(fault)
+    return third(answer)
+
+
+def answers(value: Any) -> Type[ExecutiveLoopManager]:
+    """The backend attempts nothing and says so."""
+    return third(lambda attempt: value)
 
 
 class Counted(ExecutiveLoopManager):
@@ -356,10 +409,11 @@ class TestFaults(Case):
     def test_the_class_of_a_fault(self) -> None:
         """What is not known to have come before every draw is of class B."""
         def entry(kind: FaultKind, source: str = "x", message: str = "", execution: Any = None,
-                  call: Any = "c") -> Any:
+                  call: Any = "c", detail: str = "") -> Any:
             return SimpleNamespace(faults=(InfrastructureFault(
-                kind=kind, message=message or "m", source=source),), execution=execution,
-                selected_call=call)
+                kind=kind, message=message or "m", source=source, detail=detail),),
+                execution=execution, selected_call=call)
+        refusal = "refused: execution after the terminal state"
         for e, expected in (
                 (entry(FaultKind.PLANNER_COMPUTATION_FAILURE, call=None), N.CLASS_A),
                 (entry(FaultKind.MISSING_GROUNDING), N.CLASS_A),
@@ -368,8 +422,12 @@ class TestFaults(Case):
                        call=None), N.CLASS_A),
                 (entry(FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "runtime/loop.py::_run_cycle",
                        call=None), N.CLASS_A),
-                (entry(FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "E.execute_skill",
-                       "refused: execution after the terminal state"), N.CLASS_A),
+                (entry(FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "E.execute_skill", refusal),
+                 N.CLASS_A),
+                (entry(FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "E.execute_skill", refusal,
+                       detail="primitive_steps_before_failure=0"), N.CLASS_B),
+                *((entry(k, "E.execute_skill", refusal), N.CLASS_B) for k in (
+                    FaultKind.MALFORMED_BACKEND_RESULT, FaultKind.BACKEND_API_EXCEPTION)),
                 (entry(FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE), N.CLASS_B),
                 (entry(FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "runtime/loop.py::_run_cycle"),
                  N.CLASS_B),
@@ -377,7 +435,92 @@ class TestFaults(Case):
                 *((entry(k), N.CLASS_B) for k in (
                     FaultKind.MALFORMED_BACKEND_RESULT, FaultKind.SERIALIZATION_FAILURE,
                     FaultKind.BACKEND_API_EXCEPTION, FaultKind.NL_TRACK_FAILURE))):
-            self.assertEqual(L.fault_class(e), expected, e.faults)
+            self.assertEqual(L.fault_class(e, False), expected, e.faults)
+            self.assertEqual(L.fault_class(e, True), N.CLASS_B, e.faults)
+
+    def test_no_text_makes_an_attempt_that_ran_a_refusal(self) -> None:
+        """The third attempt runs in the backend and its result is lost to a fault that calls itself
+        a refusal, or a call that was never attempted, or to the answer for such a call. The
+        class, the hidden attempt and what follows are those of the same fault with a plain
+        text."""
+        def fault(kind: FaultKind, message: str, detail: str) -> Type[ExecutiveLoopManager]:
+            return outcome_lost(InfrastructureFault(
+                kind=kind, message=message, detail=detail, source="test.backend"))
+        kinds, key = FaultKind, "primitive_steps_before_failure=3"
+        whole = self.one(ExecutiveLoopManager)
+        for i, loop in enumerate((
+                fault(kinds.BACKEND_API_EXCEPTION, "outcome unavailable", ""),
+                fault(kinds.BACKEND_API_EXCEPTION, "refused: outcome unavailable", ""),
+                fault(kinds.MALFORMED_BACKEND_RESULT, "refused: outcome unavailable", key),
+                fault(kinds.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "refused: no outcome", key),
+                fault(kinds.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "refused: no outcome", ""),
+                fault(kinds.EXECUTOR_MONITOR_PROTOCOL_FAILURE, "refused: no outcome", key.upper()),
+                fault(kinds.MALFORMED_SKILL_CALL, "refused: outcome unavailable", ""),
+                fault(kinds.MISSING_GROUNDING, "no such agent", ""),
+                fault(kinds.PLANNER_COMPUTATION_FAILURE, "refused: no plan", ""),
+                outcome_replaced(MalformedCall(reason="not a call")),
+                outcome_replaced(UngroundedCall(call="c", reason="no such agent")))):
+            with self.subTest(case=i):
+                ran = self.one(loop)
+                self.assertEqual((ran.fault, ran.recorded.steps),
+                                 (N.CLASS_B, whole.recorded.steps[:2]))
+                hidden, lost = ran.recorded.censored, whole.recorded.steps[2]
+                assert hidden is not None
+                self.assertEqual((hidden.call, hidden.pre), (lost.call, lost.pre))
+                x = self.session("wedge", "R1:Goto/outcome:agent=A", name=f"unit{i}", horizon=20)
+                with mock.patch.object(H._Look, "test", side_effect=AssertionError):
+                    self.unit(x, "wedge", faults={5: loop})
+                self.assertTrue(x.fault_affected)
+                self.assertEqual(len(S.missing_attempts(x.evidence.states())), 1)
+
+    def test_a_refusal_from_inside_an_attempt(self) -> None:
+        """The contract forbids it, and the attempt is counted before it can raise."""
+        package = SETUPS["wedge"].package
+        real = package.make_environment
+
+        def make(**given: Any) -> Any:
+            env, calls = real(**given), []
+            attempt = env._attempt
+
+            def refusing(*args: Any) -> Any:
+                calls.append(args)
+                if len(calls) == 3:
+                    raise InfrastructureFaultError(InfrastructureFault(
+                        kind=FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, message="refused: no",
+                        source="test.backend"))
+                return attempt(*args)
+            env._attempt = refusing
+            return env
+        with mock.patch.object(package, "make_environment", make):
+            found = self.one(ExecutiveLoopManager)
+        self.assertEqual((found.fault, len(found.recorded.steps)), (N.CLASS_B, 2))
+        self.assertIsNotNone(found.recorded.censored)
+
+    def test_a_count_that_misses_the_attempts_is_an_error(self) -> None:
+        """An object that passes attributes on has the kit's `_attempt` and does not make the
+        attempts through it: the first episode with a result says so."""
+        package = SETUPS["wedge"].package
+        real = package.make_environment
+
+        class Wrapper:
+            def __init__(self, env: Any) -> None:
+                self._inner = env
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(self._inner, name)
+        with mock.patch.object(package, "make_environment",
+                               lambda **given: Wrapper(real(**given))), \
+                self.assertRaisesRegex(L.HarnessError, "0 counted attempts"):
+            self.one(ExecutiveLoopManager)
+
+    def test_a_call_the_backend_did_not_attempt(self) -> None:
+        """The typed answers of a backend that attempted nothing are of class A."""
+        whole = self.one(ExecutiveLoopManager)
+        for answer in (MalformedCall(reason="not a call"), UngroundedCall(
+                call="c", reason="no such agent")):
+            ran = self.one(answers(answer))
+            self.assertEqual((ran.fault, ran.recorded.steps, ran.recorded.censored),
+                             (N.CLASS_A, whole.recorded.steps[:2], None))
 
     def test_a_truncated_episode_is_refused_before_a_draw(self) -> None:
         """The backend stops at 200 primitive steps; a call after it is refused, not drawn."""
@@ -563,6 +706,26 @@ class TestBoundary(unittest.TestCase):
         with self.assertRaises(InfrastructureFaultError) as caught:
             env.export_full_state()
         self.assertEqual(caught.exception.fault.message, "typed")       # and passes on the rest
+
+    def test_what_counts_as_an_attempt(self) -> None:
+        """Where the backend has a place at which it attempts, a call that comes to it, whatever is
+        said of it afterwards; and in any other backend every call."""
+        class Plain:
+            def execute_skill(self, call: Any) -> Any:
+                return MalformedCall(reason=call)
+
+        class Kit(Plain):
+            def execute_skill(self, call: Any) -> Any:
+                return self._attempt(call) if call == "drawn" else super().execute_skill(call)
+
+            def _attempt(self, call: Any) -> Any:
+                return super().execute_skill(call)
+        for backend, counts in ((Plain(), [1, 2]), (Kit(), [0, 1])):
+            env, found = L.Boundary(backend), []
+            for call in ("refused", "drawn"):
+                self.assertIsInstance(env.execute_skill(call), MalformedCall)
+                found.append(env.drew)
+            self.assertEqual(found, counts)
 
 
 if __name__ == "__main__":

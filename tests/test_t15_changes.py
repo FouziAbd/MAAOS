@@ -921,6 +921,77 @@ class TestStageT(unittest.TestCase):
         self.assertEqual([u["groups_not_needed"] for u in
                           json.loads(found.audit)["unsupported_unions"]], [[0]])
 
+    #: Press(i) lights i; Press(j) then leaves it lit: an effect of the outcome `down` would
+    #: explain the second step.
+    LIT_BOTH = Transition(frozenset({LIT}), "Press(j)", frozenset({LIT}), "lit(i) | signal=lo")
+
+    def test_a_proposed_effect_is_not_tested_and_not_adopted(self) -> None:
+        """On evidence that favours an effect no contradiction asks for: the group is dropped, its
+        slot is spent and its share is void. The unit then changes as the one that got no
+        proposal."""
+        effect = P.AddEffect("Press", "down", True, Predicate("lit", ("i",)))
+        lineage = P.open_lineage(FLAT)
+        episode = Episode(FIRM, (press(FIRM, True), self.LIT_BOTH))
+        prefix = [episode] + [Episode(FIRM, ())] * 9
+        later = prefix + [episode] * 10
+
+        def unit(answer: Sequence[Any]) -> Tuple[Case, H.Transaction]:
+            x = Case(FLAT, A.H1)
+            x.unit = H.publish(x.bench, x.unit, H.look(
+                x.bench, x.unit, A.History(x.bench.start, prefix), 0,
+                propose=lambda *given: answer))
+            return x, H.look(x.bench, x.unit, A.History(x.bench.start, later), 1)
+        plain = unit([])[1]
+        for answer, groups in (
+                ([(effect,)], [M.FORCED_ONLY]),
+                ([relax(lineage.ids(SEEN)[0], "r", SEEN, ("lo", "hi"))], None),
+                ([(effect, P.SplitCase(SEEN, lineage.ids(SEEN)[0], SOFT_X, Deterministic(
+                    "lo")))], [M.FORCED_ONLY, None])):
+            x, found = unit(answer)
+            registration = x.unit.registrations[0]
+            if groups is not None:
+                self.assertEqual([g.refusal and g.refusal.kind for g in registration.groups],
+                                 groups)
+            self.assertEqual(len([e for y in x.unit.ledgers.ledgers for e in y.entries]),
+                             0 if len(answer[0]) == 1 or groups is None else 1)
+            self.assertEqual(sum(len(y.spent) for y in x.unit.ledgers.ledgers), 3)
+            self.assertEqual([(e.category, e.operations) for e in found.events],
+                             [(e.category, e.operations) for e in plain.events])
+        self.assertFalse([op for e in plain.events for op in e.operations
+                          if isinstance(op, P.AddEffect)])
+
+    def test_an_entry_that_is_no_tested_change_is_an_error(self) -> None:
+        """A registration from elsewhere that holds an effect is not adopted either."""
+        effect = (P.AddEffect("Press", "down", True, Predicate("lit", ("i",))),)
+        episode = Episode(FIRM, (press(FIRM, True), self.LIT_BOTH))
+        x = Case(FLAT, A.H1)
+        start = A.History(x.bench.start, [episode] + [Episode(FIRM, ())] * 9)
+        with mock.patch.object(M, "tested_refusal", return_value=None):
+            x.unit = H.publish(x.bench, x.unit, H.look(x.bench, x.unit, start, 0,
+                                                       propose=lambda *given: [effect]))
+        self.assertEqual(len(x.unit.registrations[0].parts), 1)
+        with self.assertRaisesRegex(H.ChangeError, "forced repair and no tested change"):
+            H.look(x.bench, x.unit, A.History(x.bench.start, [episode] * 20), 1)
+
+    def test_an_effect_that_a_contradiction_forces_is_still_added(self) -> None:
+        """The same effect lost from the model: stage F adds it, with a proposer that offers it and
+        without one."""
+        document = json.loads(json.dumps(FLAT))
+        up = next(o for o in document["domain"]["skills"][0]["outcomes"] if o["label"] == "up")
+        self.assertTrue(up["effects"])
+        up["effects"] = []
+        other = Transition(FIRM, "Press(j)", frozenset({("lit", ("j",))}), "lit(j) | signal=lo")
+        effect = P.AddEffect("Press", "up", True, Predicate("lit", ("x",)))
+        for arm, propose in ((A.S1, None), (A.H1, lambda *given: [(effect,)])):
+            x = Case(document, arm).see(press(FIRM, True), other)
+            found = x.step(1, propose=propose)
+            self.assertEqual([(e.category, len(e.operations)) for e in found.events
+                              if e.kind == H.CHANGE], [(M.F2, 1)])
+            forced = found.events[0].operations[0]
+            assert isinstance(forced, P.AddEffect)
+            self.assertEqual((forced.positive, forced.literal), (True, effect.literal))
+            self.assertEqual(found.status, H.CONSISTENT)
+
     def test_a_dropped_group(self) -> None:
         document = P.open_lineage(FLAT)
         case, seen = document.ids(NODE)[0], document.ids(SEEN)[0]

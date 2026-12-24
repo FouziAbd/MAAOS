@@ -67,6 +67,7 @@ from pomdp.admissible import (
     operations_key,
     pool,
     record_text,
+    tested_refusal,
     unions,
 )
 from pomdp.anytime import (
@@ -958,7 +959,7 @@ class _Look:
         for w in weighed:
             if not self.ledgers.crosses(w.pairs, self.bench.alpha) or self._closed(w.operations):
                 continue
-            applied = admit(lineage, w.operations)
+            applied = tested_refusal(w.operations) or admit(lineage, w.operations)
             if isinstance(applied, Refusal):
                 raise ChangeError(f"an entry is not admissible: {applied}")
             if any(c.head == digest and c.document == text_sha256(applied.text)

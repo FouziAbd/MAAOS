@@ -502,7 +502,10 @@ class EvidenceStore:
         return found
 
     def verify(self) -> None:
-        """Every mark against the files as they are now: nothing before a look was changed."""
+        """Every mark against the files as they are now: nothing before a look was changed. An
+        interrupted append leaves the states one episode ahead of the view, and no more."""
+        ahead = len(self._states) - len(self)
+        _require(ahead in (0, 1), f"the states are {ahead} episodes ahead of the view")
         for m in self.marks():
             _require((m.observations, m.states) == (self._observations.digest(m.episodes),
                                                     self._states.digest(m.episodes)),

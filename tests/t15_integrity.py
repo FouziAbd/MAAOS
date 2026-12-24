@@ -12,12 +12,17 @@ the meaning of a document. What it computes, it computes another way where there
                   numbers, and the document is then evaluated at the solution
     structure     minimal difference sets on bit masks
     prediction    exponents counted record by record; Beta functions by products
-    statistics    floating point on the plain differences, with the resamples of the registered
-                  stream; a value within a rounding error of the observed one is counted both ways,
-                  and the reported p-value has to be one of the two
-    provenance    the digests of every record, body and text, and the chain of the receipts
+    statistics    floating point on whole numbers, with the resamples of the registered stream; a
+                  statistic within a rounding error of the observed one is compared in fractions
+    provenance    the digests of every record, body and text, and the chain of the receipts; every
+                  policy one of the pinned solver
 
-    python -B -m tests.t15_integrity FOLDER
+A run whose policies are those of the tests is a fixture. It is verified as one when the caller says
+so (`fixture=True`), never on validation or final data. The report gives the verdicts of the gate for
+final-evaluation data alone. What a run says of its own set, strata, counts and selection is checked against the
+benchmark manifest from subtask S8 on, not here.
+
+    python -B -m tests.t15_integrity FOLDER [--fixture]
 """
 from __future__ import annotations
 
@@ -45,6 +50,7 @@ from typing import (
     Sequence,
     Set,
     Tuple,
+    Union,
 )
 
 import numpy as np
@@ -63,6 +69,13 @@ EVALUATED = ("metrics.jsonl", "held_out_metrics.jsonl", "results.json")
 GRID = (10, 20, 30, 40, 60, 80, 120, 160, 240, 320, 480, 640)
 RESAMPLES = 9_999
 NEAR = 1e-9
+#: The arms that never learn. Every other one takes its looks and runs its episodes.
+STATIC = ("START", "T")
+#: The policy kind of the pinned solver, and the sets a fixture can be of (decision 8).
+BOUND_POLICY = "julia-bound"
+FIXTURES = ("development", "synthetic")
+#: The gate is judged on final-evaluation data: the report on any other set has no verdict of it.
+JUDGED = "final"
 
 
 class IntegrityError(AssertionError):
@@ -471,15 +484,27 @@ def registered_stream(item: str) -> Tuple[np.random.Generator, int]:
 @dataclasses.dataclass(frozen=True)
 class Tested:
     """An endpoint computed again: why it is not evaluable, or None; p, and the one-sided p of each
-    side of the test, between two values, which differ when a resample is within a rounding error of
-    what was observed; the ends of the interval at 0.05 and at 0.05/7."""
+    side of the test; the ends of the interval at 0.05 and at 0.05/7."""
     refused: Optional[str]
     estimate: Optional[Fraction] = None
     t: float = 0.0
-    p: Tuple[Fraction, Fraction] = (Fraction(1), Fraction(1))
-    sides: Tuple[Tuple[str, Fraction, Fraction], ...] = ()
+    p: Fraction = Fraction(1)
+    sides: Tuple[Tuple[str, Fraction], ...] = ()
     ends: Tuple[float, float] = (0.0, 0.0)
     wide: Tuple[float, float] = (0.0, 0.0)
+
+
+def signed_square(shift: Fraction, spread: Fraction) -> Union[Fraction, float]:
+    """The square of shift / sqrt(spread) with its sign; without a spread, 0 or infinite."""
+    if spread == 0 or shift == 0:
+        return Fraction(0) if shift == 0 else math.copysign(math.inf, shift)
+    return shift * abs(shift) / spread
+
+
+def spread_of(values: Sequence[int]) -> Fraction:
+    """The variance of the mean of a start: s^2 / n."""
+    n = len(values)
+    return Fraction(n * sum(x * x for x in values) - sum(values) ** 2, n * n * (n - 1))
 
 
 def tested(starts: Sequence[Sequence[Fraction]], item: str, incomplete: int,
@@ -495,34 +520,41 @@ def tested(starts: Sequence[Sequence[Fraction]], item: str, incomplete: int,
         return Tested("more than 5 percent of the units are incomplete")
     if all(len(set(s)) == 1 for s in values):
         return Tested("the variance is zero")
-    means, spreads, equal = [], [], np.ones(count, bool)
-    seen = [np.array(s, float) / 10 ** 9 for s in values]
-    for s in seen:
-        n = len(s)
-        drawn = s[rng.integers(0, n, size=(count, n), dtype=np.uint16)]
-        means.append(drawn.mean(axis=1) - s.mean())
-        spreads.append(drawn.var(axis=1, ddof=1) / n)
+    # the shift of a resample is a whole number of 1 / (whole * 10^9): its sign is exact
+    whole, spreads, equal = math.lcm(*map(len, values)), [], np.ones(count, bool)
+    require(8 * whole * sum(abs(x) for s in values for x in s) < 2 ** 63, "values out of range")
+    shift, picks = np.zeros(count, np.int64), []
+    for s in values:
+        n, plain = len(s), np.array(s, np.int64)
+        picks.append(rng.integers(0, n, size=(count, n), dtype=np.uint16))
+        drawn = plain[picks[-1]]
+        shift += (drawn.sum(axis=1) - sum(s)) * (whole // n)
+        # from the least value of each resample: a common offset would cost the digits of a spread
+        spreads.append(((drawn - drawn.min(axis=1, keepdims=True)) / 10 ** 9).var(axis=1, ddof=1)
+                       / n)
         equal &= drawn.max(axis=1) == drawn.min(axis=1)
-    shift, spread = np.sum(means, axis=0), np.sum(spreads, axis=0)
-    shift[np.abs(shift) < NEAR] = 0.0
     with np.errstate(divide="ignore", invalid="ignore"):
         star = np.where(equal, np.where(shift == 0, 0.0, np.copysign(math.inf, shift)),
-                        shift / np.sqrt(spread))
-    estimate = sum((Fraction(sum(s), len(s)) for s in values), Fraction(0)) / len(values) / 10 ** 9
-    root = math.sqrt(sum(s.var(ddof=1) / len(s) for s in seen)) / len(seen)
-    t = float(estimate - null) / root
+                        shift / whole / 10 ** 9 / np.sqrt(np.sum(spreads, axis=0)))
+    total = sum((Fraction(sum(s), len(s)) for s in values), Fraction(0))
+    estimate = total / len(values) / 10 ** 9
+    spread = sum(map(spread_of, values), Fraction(0))
+    away = total - null * len(values) * 10 ** 9
+    t, root = float(away) / math.sqrt(spread), math.sqrt(spread) / len(values) / 10 ** 9
+    observed = signed_square(away, spread)
+    above, below = star > t, star < t
+    for j in np.flatnonzero(np.abs(star - t) <= NEAR * max(1.0, abs(t))):
+        again = signed_square(Fraction(int(shift[j]), whole), sum((spread_of(
+            [s[i] for i in map(int, p[j])]) for s, p in zip(values, picks)), Fraction(0)))
+        above[j], below[j] = again > observed, again < observed
     star.sort()
-    near = NEAR * max(1.0, abs(t))
 
-    def share(low: bool, sure: bool) -> Fraction:
-        edge = t + (near if low != sure else -near)
-        n = int((star <= edge).sum()) if low else int((star >= edge).sum())
-        return Fraction(1 + n, count + 1)
-    sides = tuple((name, share(name == "lower", True), share(name == "lower", False))
+    def share(low: bool) -> Fraction:
+        return Fraction(1 + count - int((above if low else below).sum()), count + 1)
+    sides = tuple((name, share(name == "lower"))
                   for name in (("upper", "lower") if direction == "two-sided" else (direction,)))
-    least, most = min(s[1] for s in sides), min(s[2] for s in sides)
-    if direction == "two-sided":
-        least, most = min(Fraction(1), 2 * least), min(Fraction(1), 2 * most)
+    p = min(s[1] for s in sides)
+    p = min(Fraction(1), 2 * p) if direction == "two-sided" else p
 
     def ends(level: Fraction) -> Tuple[float, float]:
         rank = math.floor(level / 2 * (count + 1))
@@ -531,7 +563,7 @@ def tested(starts: Sequence[Sequence[Fraction]], item: str, incomplete: int,
     usual = ends(Fraction(1, 20))
     unbounded = item not in FAMILY and usual[0] == -math.inf
     return Tested("the quantile of the test is infinite" if unbounded else None, estimate, t,
-                  (least, most), () if unbounded else sides, usual,
+                  p, () if unbounded else sides, usual,
                   ends(Fraction(1, 140)) if item in FAMILY else usual)
 
 
@@ -555,11 +587,14 @@ def same_ends(stated: Sequence[Optional[float]], found: Sequence[float]) -> bool
 class Verifier:
     """Reads a folder once; every `check_` raises `IntegrityError` or passes."""
 
-    def __init__(self, folder: Path, stream: Any = registered_stream) -> None:
-        self.folder, self.stream = folder, stream
+    def __init__(self, folder: Path, stream: Any = registered_stream, fixture: bool = False
+                 ) -> None:
+        self.folder, self.stream, self.fixture = folder, stream, fixture
         check_files(folder)
         raw = {name: rows_of(folder, name) for name in RAW}
         self.protocol, = raw["protocol.json"]
+        require(not fixture or self.protocol["set"] in FIXTURES,
+                f"a run on {self.protocol['set']!r} data is not a fixture")
         self.records, self.open_loop = raw["records.jsonl"], raw["open_loop.jsonl"]
         self.texts = {r["digest"]: r["text"] for r in raw["texts.jsonl"]}
         self.rows = {(r["unit"], r["arm"]): r for r in raw["unit_arms.jsonl"]}
@@ -597,6 +632,7 @@ class Verifier:
         return self._used[digest]
 
     def looks(self, row: Json) -> List[Json]:
+        """The looks of an arm; for one that never learns, the start at the scheduled ones."""
         return row["looks"] or [{"end": e, "sequence": 1, "failed": None}
                                 for e in self.protocol["looks"]]
 
@@ -619,12 +655,16 @@ class Verifier:
         for (unit, arm), row in self.rows.items():
             who, ends = f"unit {unit}, {arm}", [k["end"] for k in row["looks"]]
             require(ends == sorted(set(ends)) and set(ends) <= set(GRID), f"{who}: looks {ends}")
+            require(all(type(n) is int and n > 0 for *_, n in row["episodes"] + row["evidence"]),
+                    f"{who}: a count that is not positive")
             if not row["complete"]:
                 continue
-            require(not ends or set(self.protocol["looks"]) <= set(ends),
-                    f"{who}: a scheduled look is missing")
+            learns = arm not in STATIC
+            require(set(self.protocol["looks"] if learns else ()) <= set(ends)
+                    and (learns or not ends), f"{who}: a scheduled look is missing, or one is taken "
+                                              f"by an arm that never learns")
             episodes = sum(n for *_, n in row["episodes"])
-            require(episodes == (self.horizon if ends else 0), f"{who}: {episodes} episodes")
+            require(episodes == (self.horizon if learns else 0), f"{who}: {episodes} episodes")
             starts = sum(n for i, n in row["evidence"] if self.records[i][0] == "initial")
             require(starts <= episodes and (row["fault_affected"] or starts == episodes),
                     f"{who}: {starts} records of a start in {episodes} episodes")
@@ -649,6 +689,10 @@ class Verifier:
         for (unit, arm), row in self.rows.items():
             who, chain = f"unit {unit}, {arm}", self.chains.get((unit, arm), [])
             check_chain(chain, self.texts, who)
+            for d in chain:
+                kind = d["record"]["policy_kind"]
+                require(self.fixture or kind == BOUND_POLICY, f"{who}: a policy of the kind "
+                                                              f"{kind!r}, not {BOUND_POLICY!r}")
             sequence = 1
             for k in row["looks"]:
                 sequence += k["failed"] is None
@@ -870,11 +914,9 @@ class Verifier:
                 require(Fraction(x["estimate"]) == found.estimate, f"item {item}: the estimate")
                 require(math.isclose(x["t"], found.t, rel_tol=1e-6, abs_tol=NEAR),
                         f"item {item}: the statistic")
-                require(found.p[0] <= p <= found.p[1], f"item {item}: the p-value {p} is not in "
-                                                       f"{found.p}")
-                require(x["tails"] == [s[0] for s in found.sides if s[0] in x["tails"]] and all(
-                    low <= Fraction(1, 40) if name in x["tails"] else high > Fraction(1, 40)
-                    for name, low, high in found.sides), f"item {item}: the sides")
+                require(p == found.p, f"item {item}: the p-value {p} is not {found.p}")
+                require(x["tails"] == [name for name, side in found.sides
+                                       if side <= Fraction(1, 40)], f"item {item}: the sides")
                 stated = x["intervals"]
                 require(set(stated) == {USUAL, *([WIDE] if item in FAMILY else [])}
                         and same_ends(stated[USUAL], found.ends)
@@ -946,17 +988,22 @@ class Verifier:
         better = self.predicted()
         self.check_predictions(better)
         self.check_results(mine, better)
-        return {"files": len(RAW) + len(EVALUATED), "unit arms": len(self.rows),
+        results, = rows_of(self.folder, "results.json")
+        return {"set": self.protocol["set"], "fixture": self.fixture,
+                "gate": None if self.protocol["set"] != JUDGED else {
+                    item: x["verdict"] for item, x in results["items"].items()},
+                "files": len(RAW) + len(EVALUATED), "unit arms": len(self.rows),
                 "deployments": sum(map(len, self.chains.values())),
                 "documents": len(self._models), "episodes": self.in_force()[0]}
 
 
-def verify(folder: Path, stream: Any = registered_stream) -> Json:
+def verify(folder: Path, stream: Any = registered_stream, fixture: bool = False) -> Json:
     """Every check on a folder with raw files, metrics, results and a manifest. The first thing
-    that does not agree is raised as an `IntegrityError`."""
+    that does not agree is raised as an `IntegrityError`. `fixture` admits the policies of the
+    tests, on development and synthetic data only."""
     with well_formed():
-        return Verifier(folder, stream).verify()
+        return Verifier(folder, stream, fixture).verify()
 
 
 if __name__ == "__main__":
-    print(json.dumps(verify(Path(sys.argv[1])), indent=1))
+    print(json.dumps(verify(Path(sys.argv[1]), fixture="--fixture" in sys.argv[2:]), indent=1))

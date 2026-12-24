@@ -7242,3 +7242,118 @@ hash seeds. The evaluator gave the same bytes from one set of raw files under th
 
 **Verification.** The three modules: 160 tests, OK (1 opt-in skipped). The focused gate with
 `tests.test_t13_eval` and `tests.test_t14_eval`: all rows PASS.
+
+### Correction after an independent review of S0 to S7 (2026-12-24)
+
+An independent review of the committed subtasks reported nine findings with a script that
+reproduces them. Each was checked against the ADR and rerun by a second reviewer and by the main
+session. S8 was held until this correction is reviewed.
+
+| Finding | Verdict | What is done |
+|---|---|---|
+| R1 a fault whose text starts with `refused:` could be taken for a call that never ran, and the unit stayed open | confirmed, blocking | corrected here |
+| R2 a session continued stores that are not its unit's: another mode, start document or arm, a lost journal, changed evidence | confirmed in part, blocking in that part | corrected here; what is not found is listed below |
+| R3 the verifier accepted an arm that never learned | confirmed, blocking before validation | the rule for arms here; the check against the benchmark manifest in S8 |
+| R4 the verifier did not refuse a policy that is not of the pinned solver (decision 8) | confirmed, blocking | corrected here |
+| R5 a proposed `add_effect` was tested and adopted in stage T | confirmed: the table of decision 6 allows `split_case` and `narrow_case` alone | corrected here, by the owner decision below |
+| R6 the protocol does not bind its thresholds and analysis yet | an obligation of the protocol freeze, not a defect of S7 | at the freeze |
+| R7 the verifier dropped differences below 10^-9 of a shift and refused a right evaluation | confirmed; it could refuse a right result and not accept a wrong one | corrected here |
+| R8 a censored attempt does not say whether the call was refused | confirmed in part | the raw format of S8 |
+| R9 the statistical study is forecast at 7.62 processor-hours of 8, and 8.43 at the excess that stage 1 showed | confirmed | owner decision before stage 2 |
+
+**Owner decision (2026-12-24): a proposed effect is not a tested change.** Stage T holds splits and
+narrowings alone. Options considered: admit a proposed effect when it is a needed part of a
+group; exclude it by its category. Basis: the table of decision 6 names the two operations of T,
+and an effect that the evidence forces is added in stage F. This supersedes reading 2 of the S2
+entry above. The forced repairs F1 and F2 are unchanged. The prompt of T14 still allows
+`add_effect`; a group of a proposal that holds one is dropped, and its share is void.
+
+**What changed in the code.**
+
+- `tests/t15_loop.py`: the class of a fault no longer rests on its text. The harness counts attempts
+  where the backend makes them (`_attempt` of the domain kit), and an attempt without a record in
+  the trace makes the fault class B, whatever the fault or the answer says. This holds for a backend
+  that makes its attempts there, as both domains do. In one without that method every call counts,
+  which can only close a unit too often; in one that has it and attempts elsewhere, the first result
+  without a counted attempt is an error of the harness. A backend that draws outside `_attempt` and
+  then refuses, which the kit forbids, is not found.
+- `pomdp/session.py`: the first record of a journal says what the unit is (start document, arm,
+  weights, rule, horizon, first values, settings, mode), and every record carries its place. A
+  session that is opened on stores compares them with each other and with what it is given,
+  verifies the evidence, and runs `check_deployment` on the deployment in force in its own mode. It
+  raises before anything is asked for. Every fault is journalled with its class. Each episode must
+  have run under the deployment that the log has in force at its position, and every scheduled look
+  that the evidence has passed must have been taken.
+- `pomdp/store.py`: the states are at most one episode ahead of the view, which is what an
+  interrupted append leaves.
+- `pomdp/admissible.py`, `pomdp/changes.py`: `tested_refusal`, the operations of a tested change,
+  applied to a proposal and again where a change qualifies.
+- `tests/t15_integrity.py`: every policy of a run has the kind `julia-bound`. A run with the
+  policies of the tests is verified only when the caller calls it a fixture, and never on
+  validation or final data. The report gives the verdicts of the gate for the set `final` alone. An
+  arm that learns has every scheduled look and its whole horizon, a static arm has none, and
+  every count is a positive whole number. The shift of a resample is computed in whole numbers, its
+  variance in doubles from the least value of the resample, and a statistic close to the observed
+  one is compared in fractions. The p-value has to equal the evaluator's; it was a range before.
+
+**What a session does not find when it opens.** The stores as a whole of another unit with the same
+start document and arm (the session is not told the number or the seed of its unit); an episode
+after the last look that was exchanged for another of the same position or left out of both files; the
+last records of the journal when nothing was written after them; a failed look that is not a
+scheduled one, when journal and marks both went back to before it (a round it had asked can then be
+asked once more); an edit of the content of a
+journal record that keeps its place, where nothing else tells of it; the journal of another unit
+whose records have the same shape. A rule is told from another by its name, and a proposer by
+whether there is one. The receipts and the bodies of the looks keep their format. A digest of the
+journal in them would close part of this and is not asked for by the ADR.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24, asked to break each guarantee with a case it runs):
+three blocking findings on the first version of this correction, all three corrected.
+
+- An attempt that ran could still end in class A when its result was replaced by a complete refusal, or
+  by the answer for a call that was never attempted. The count was taken back on what the backend
+  said; it is now made where the attempt is. No registered backend was shown to do this.
+- Marks and pointer that went back to an earlier state together were accepted, and a scheduled look
+  was then never taken. No interruption leaves this.
+- The verifier's p-value differed from the evaluator's when the values of a start are large against
+  their spread, from about 2 x 10^7 on. No registered endpoint was shown to have such data.
+
+After the corrections the reviewer's probes were rerun by the main session: every fault raised after
+an attempt is of class B; the stores of the finding that went back together are refused; 117,477 random samples give
+the same p-value, estimate and reason in both codes; and no stop gave a false refusal or an error: one
+before each of the 2,281 durable writes of 33 made-up units, 424 of them again with a torn line, and
+1,008 pairs of stops in three of the units. The one difference after a stop is the one that the ADR
+states: a round that was asked is spent, and what it had registered is not in the journal.
+
+The targeted re-read has no blocking finding. It ran 1,544 more stops and 255 pairs, units of 500 and
+640 episodes among them, without a false refusal; compared 240,015 more samples without a
+difference; and counted 3,521 attempts for 3,521 results in 240 episodes of both domains, with
+results and states equal to those of an environment that is not wrapped. Its case of the failed
+look that is not scheduled is in the list above, and the error for a count that misses the attempts
+was added on its finding.
+
+Recorded, not changed:
+
+- `fixture=True` departs from the letter of decision 8, by which the verifier refuses every
+  deployment that is not `julia-bound`. It gives no verdict and is refused on validation and final data;
+  without it no real run of the tests could be verified. Open to the owner;
+- an incomplete row is accepted with nothing in it: it counts as an event in items 1 and 2 and makes no
+  other item fail by itself. A complete row of arm P that a fault affected is accepted without evidence;
+- the verifier does not check that a logged tested change holds splits and narrowings alone, and the
+  replay of a log applies what it holds. Both go to S8 with the second form of the open-loop changes;
+- in S8 a rule has to be a function with a name of its own, and the number and seed of the unit have to
+  be tied to its folder;
+- a backend that attempts nothing and refuses in another form than the contract's closes its unit;
+- the evaluator refuses samples with an overflow error that the verifier can compute, at spreads of
+  several thousand with 30 units.
+
+**Tests.** 25 are added, among them one for each reproduced failure. In two existing tests of the
+session the horizon with which a unit is opened again is now the one it ran with, and the name of the
+journal record `closed` became `fault`; in the tests of the verifier the made-up runs have the policy
+kind of the solver, and the run with test policies is verified as a fixture. The new checks
+were removed or weakened in 51 ways in a scratch copy, those that the reviewer found unnoticed
+among them, and a test fails for each. One weakening of the reviewer's is left: no test reaches the
+branch of `unions` for a group that applies only beside another one.
+The script of the independent review, on the corrected tree, is refused at R2 and R3, gives class B
+at R1, leaves the effect out at R5 and agrees with the evaluator at R7.
+

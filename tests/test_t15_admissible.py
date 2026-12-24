@@ -416,6 +416,32 @@ class TestGroups(unittest.TestCase):
         self.assertEqual((found.whole.groups, found.others), ((1,), ()))
         self.assertEqual(found.whole.operations, patch[2:])
 
+    def test_a_proposal_holds_splits_and_narrowings_alone(self) -> None:
+        """Each form of F1 and F2, admissible in stage F, is dropped from a proposal, alone and
+        beside a group that stays; a group that holds one is dropped whole. The pool of a sweep
+        has no such member."""
+        lit, good = LIT_X.predicate, P.NarrowCase(NODE, self.first, SOFT_X)
+        relax = (P.AddParameter("r", K.NEW_PRIOR), P.SetDistribution(
+            NODE, self.first, Bernoulli("r", "up", "down")))
+        effect = (P.AddEffect("Press", "down", True, lit),)
+        on_new = (P.AddParameter("r", K.NEW_PRIOR),
+                  P.SplitCase(NODE, self.last, SOFT_X, Deterministic("up")),
+                  P.SetDistribution(NODE, "new:1", Bernoulli("r", "up", "down")))
+        for forced in (relax, effect, on_new):
+            self.assertIsInstance(M.admit(self.lineage, forced), P.Applied)
+            alone = M.unions(self.lineage, forced)
+            self.assertEqual([g.refusal and g.refusal.kind for g in alone.groups],
+                             [M.FORCED_ONLY])
+            self.assertEqual((alone.whole, alone.others), (None, ()))
+        both = M.unions(self.lineage, (*effect, good))
+        self.assertEqual([g.refusal and g.refusal.kind for g in both.groups],
+                         [M.FORCED_ONLY, None])
+        assert both.whole is not None
+        self.assertEqual((both.whole.operations, both.others), ((good,), ()))
+        for base in BASES:
+            for c in M.pool(P.open_lineage(C.base_document(base))):
+                self.assertIsNone(M.tested_refusal(c.operations))
+
     def test_a_union_has_the_form_and_the_document_of_the_sweep(self) -> None:
         """A dropped group leaves no trace in the names: the new parameter is the first free
         one, so the document is, byte for byte, the one of the member of the pool."""

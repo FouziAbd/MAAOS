@@ -8,6 +8,7 @@ T15; ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, decision 6).
     pool             the members a sweep may weigh: the admissible splits and narrowings of a head
     forced_repair    the repair stage F takes (6.1): F1, a local stochastic relaxation, then F2,
                      an effect that makes a declared label give a post-state no label gives
+    tested_refusal   the operations of category T (6.1), the only ones a proposal may hold
     unions           the groups of a proposed patch and its admissible unions (6.4)
 
 A restriction (a form that takes a possibility from the model) is refused here whatever asks for
@@ -98,7 +99,9 @@ PARAMETER_RULE = "parameter rule"
 APPLICABILITY = "applicability"
 NOT_APPLIED = "not applied"      # `pomdp.patch.apply` refuses it
 CONTRADICTED = "contradicted"    # the evidence at registration contradicts it
-REFUSALS = (RESTRICTION, INERT, OUTSIDE, PARAMETER_RULE, APPLICABILITY, NOT_APPLIED, CONTRADICTED)
+FORCED_ONLY = "forced only"      # a form of F1 or F2: stage F takes it, stage T does not
+REFUSALS = (RESTRICTION, INERT, OUTSIDE, PARAMETER_RULE, APPLICABILITY, NOT_APPLIED, CONTRADICTED,
+            FORCED_ONLY)
 
 
 @dataclass(frozen=True)
@@ -179,6 +182,16 @@ def form_refusal(lineage: Lineage, operations: Sequence[Operation]) -> Optional[
         found = _named_refusal(i, op.distribution, declared)
         if found is not None:
             return found
+    return None
+
+
+def tested_refusal(operations: Sequence[Operation]) -> Optional[Refusal]:
+    """The first operation of an admissible patch that is not of category T (6.1; project owner,
+    2026-12-24): a tested change is a split or a narrowing, with the new parameters its cases
+    name. An effect or a relaxation is taken when a contradiction forces it, by stage F."""
+    for i, op in enumerate(operations):
+        if not isinstance(op, (AddParameter, SplitCase, NarrowCase)):
+            return Refusal(FORCED_ONLY, i, f"{op.NAME} is a forced repair and no tested change")
     return None
 
 
@@ -588,8 +601,9 @@ def dependency_groups(lineage: Lineage, operations: Sequence[Operation]) -> List
 
 def unions(lineage: Lineage, operations: Sequence[Operation]) -> Unions:
     """The groups and the admissible unions of a proposed patch on the lineage's document. A
-    group that holds an inadmissible operation, or whose document breaks the parameter rule, is
-    dropped with the reason; what is left is judged as complete documents."""
+    group that holds an inadmissible operation or one that is not of category T, or whose document
+    breaks the parameter rule, is dropped with the reason; what is left is judged as complete
+    documents."""
     names = frozenset(p["name"] for p in lineage.document()["domain"].get("parameters") or [])
     refused = _applies(lineage, operations)
     if refused is not None:
@@ -597,10 +611,11 @@ def unions(lineage: Lineage, operations: Sequence[Operation]) -> Unions:
         return Unions((Group(tuple(range(len(operations))), whole),), None, ())
     groups = []
     for members in dependency_groups(lineage, operations):
-        found = admit(lineage, select(operations, members, names))
+        patch = select(operations, members, names)
+        found = admit(lineage, patch)
         # a group that applies only beside another one is judged in the unions
         groups.append(Group(members, found if isinstance(found, Refusal)
-                            and found.kind != NOT_APPLIED else None))
+                            and found.kind != NOT_APPLIED else tested_refusal(patch)))
     left = [k for k, g in enumerate(groups) if g.refusal is None]
     parts: List[Part] = []
     for size in range(len(left), 0, -1):
@@ -614,9 +629,10 @@ def unions(lineage: Lineage, operations: Sequence[Operation]) -> Unions:
 
 
 __all__ = [
-    "APPLICABILITY", "CONTRADICTED", "F1", "F2", "Factor", "Group", "INERT", "NOT_APPLIED",
-    "OUTSIDE", "PARAMETER_RULE", "Part", "REFUSALS", "RESTRICTION", "Reader", "Refusal", "Repair",
-    "TESTED", "Unions", "WITHDRAWAL", "admit", "applicability_kept", "case_distributions",
-    "dependency_groups", "document_refusal", "effects", "forced_repair", "form_refusal",
-    "fresh_names", "operations_key", "pool", "record_text", "relaxations", "select", "sites", "unions",
+    "APPLICABILITY", "CONTRADICTED", "F1", "F2", "FORCED_ONLY", "Factor", "Group", "INERT",
+    "NOT_APPLIED", "OUTSIDE", "PARAMETER_RULE", "Part", "REFUSALS", "RESTRICTION", "Reader",
+    "Refusal", "Repair", "TESTED", "Unions", "WITHDRAWAL", "admit", "applicability_kept",
+    "case_distributions", "dependency_groups", "document_refusal", "effects", "forced_repair",
+    "form_refusal", "fresh_names", "operations_key", "pool", "record_text", "relaxations",
+    "select", "sites", "tested_refusal", "unions",
 ]

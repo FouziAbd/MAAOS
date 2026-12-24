@@ -22,14 +22,28 @@ stage. An error of the rule itself is a defect and is raised.
 What survives an interruption, and in which order it is written:
 
     1  the evidence, episode by episode (`pomdp.store.EvidenceStore`)
-    2  the journal of the unit: a fault that closes it, before the episode is stored; a round,
-       before it is asked; what the look registered, before its deployment is staged; a failure
+    2  the journal of the unit: what the unit is, when it is opened; a fault with its class,
+       before the episode is stored; a round, before it is asked; what the look registered,
+       before its deployment is staged; a failure
     3  the transaction, by the pointer of `pomdp.deployment.DeploymentStore`
 
 The log, the statuses, the boundary and the closures are read from the committed transactions
 alone, and the ledgers, the registrations, the rounds and the failures from the journal. A new
 session on the same stores continues from both: a look that was not published is decided again
 from the same evidence. A round that was asked for it stays spent and is not asked again.
+
+A session continues its own unit or none. On stores that are not empty it raises, before an
+episode, a policy or a round is asked for, when they are not what an interruption leaves
+(`_check_stores`): the start document, the arm, its weights, the settings, the mode or the horizon
+are others than the unit was opened with; the journal is missing, or a record of it that something
+else tells of; the evidence is not what the looks read, or ran under other deployments than the
+log has; a scheduled look was passed; or the deployment in force does not pass `check_deployment`
+in the mode of this session. What nothing else tells of is not found: the stores as a whole of
+another unit with the same start document and arm; an episode after the last look that was
+exchanged for another or left out of both files; the end of the journal when nothing was written
+after it; a failed look that is not a scheduled one, when journal and marks both went back to
+before it; or the content of a journal record edited in its place. A rule is told from another by
+its name, a proposer by whether there is one.
 
 Every transaction ends with one body that is no change: the record of the look, with what it read
 and what it leaves. Standard library, `shared` and `pomdp` only.
@@ -39,7 +53,19 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Mapping,
+    Optional,
+    Protocol,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from shared.versioning import ModelVersion
 
@@ -58,17 +84,21 @@ from pomdp.anytime import (
 from pomdp.bundle import planning_digest
 from pomdp.compile import Tables
 from pomdp.deployment import (
+    FITTED,
+    TRUE_VALUES,
     BlobStore,
     DeploymentStore,
     Policy,
     SolverSettings,
     Transaction,
     Values,
+    canonical,
     check_deployment,
     deployment_tables,
     fitted_values,
     load_policy,
     prior_values,
+    sha256,
     solver_input,
     written_form,
 )
@@ -83,6 +113,7 @@ from pomdp.store import (
     ObservationView,
     ObservedEpisode,
     PrivilegedEpisode,
+    StoreError,
     learning_episodes,
     missing_attempts,
 )
@@ -103,8 +134,13 @@ LOOK = "look"
 
 
 class SessionError(RuntimeError):
-    """The session was given something it did not ask for, or an episode that did not run under
-    the deployment in force."""
+    """The session was given something it did not ask for, an episode that did not run under the
+    deployment in force, or stores that are not those of its unit."""
+
+
+def _agree(ok: bool, message: str) -> None:
+    if not ok:
+        raise SessionError(f"these are not the stores the unit left: {message}")
 
 
 def kind_of(episode: int, explore: bool = True) -> str:
@@ -271,9 +307,45 @@ class Session:
         self._recover()
 
     # recovery
+    def _identity(self) -> Dict[str, Any]:
+        """What the unit is: everything a session is given that is not a store."""
+        arm, rule = self.arm, self.arm.rule
+        return {
+            "start": sha256(canonical(self.document)), "arm": arm.name,
+            "shares": [str(arm.shares.sweep), str(arm.shares.proposals)],
+            "rule": None if rule is None else getattr(rule, "__qualname__", type(rule).__name__),
+            "event_looks": arm.event_looks, "explore": arm.explore, "horizon": self.horizon,
+            "first": sha256(canonical(self._first.to_json())),
+            "true_document": None if self._true_document is None else sha256(self._true_document),
+            "settings": sha256(self.settings.dumps()), "final": self.final,
+            "proposals": self._propose is not None, "plan_classes": self._plan_classes}
+
+    def _write(self, record: Dict[str, Any]) -> None:
+        """A record of the journal, with its place in it."""
+        self.journal.append({"n": len(self.journal), **record})
+
+    def _opened(self) -> Tuple[Dict[str, Any], ...]:
+        """The journal after its first record, which says whose it is."""
+        mine = {"kind": "opened", **self._identity()}
+        if len(self.journal) == 0:
+            _agree(len(self.evidence) == 0 and self.deployments.pointed() is None,
+                   "the journal is missing")
+            self._write(mine)
+        records = self.journal.read()
+        _agree([r.pop("n", None) for r in records] == list(range(len(records))),
+               "a record of the journal is missing")
+        differ = sorted(k for k in {*records[0], *mine} if records[0].get(k) != mine.get(k))
+        _agree(not differ, f"the unit was opened with another {', '.join(differ)}")
+        return records[1:]
+
     def _recover(self) -> None:
         """The unit as the committed transactions and the journal have it."""
-        self._episodes = list(learning_episodes(self.evidence.view(), self.evidence.states()))
+        records = self._opened()
+        try:
+            self.evidence.verify()
+            self._episodes = list(learning_episodes(self.evidence.view(), self.evidence.states()))
+        except StoreError as error:
+            _agree(False, str(error))
         self._committed = list(self.deployments.history())
         unit = H.Unit.opened(self.arm.shares)
         bodies = [b for t in self._committed for b in t.events()]
@@ -285,22 +357,66 @@ class Session:
                            status=last["status"], first=_first_from_json(last["first"]))
         self._failures: List[Dict[str, Any]] = []
         self._asked: List[Dict[str, Any]] = []
-        for r in self.journal.read():
+        self._faults: Dict[int, str] = {}
+        self._registered: Set[int] = set()
+        for r in records:
             if r["kind"] == "registered":
+                self._registered.add(r["look"])
                 unit = replace(unit, ledgers=ledgers_from_json(r["ledgers"]), registrations=tuple(
                     H.Registration.from_json(x) for x in r["registrations"]))
             elif r["kind"] == "asked":
                 self._asked.append(r)
                 unit = replace(unit, ledgers=replace(
                     unit.ledgers, rounds=max(unit.ledgers.rounds, r["round"] + 1)))
-            elif r["kind"] == "closed":
-                unit = unit.close()
+            elif r["kind"] == "fault":
+                self._faults[r["episode"]] = r["class"]
+                unit = unit.close() if r["class"] == CLASS_B else unit
             elif r["kind"] == "failed":
                 self._failures.append(r)
                 if r["look"] is not None:
                     unit = replace(unit, failures=unit.failures + (H.Failure(
                         r["look"], r["reason"], r["changes"]),))
         self.unit = unit
+        self._check_stores()
+
+    def _check_stores(self) -> None:
+        """Each of the stores against what the others tell of it (module docstring)."""
+        n = len(self.evidence)
+        published = [b["number"] for b in self._looks]
+        over = published + [f["look"] for f in self._failures if f["look"] is not None]
+        _agree(sorted(over) == list(range(len(over))), f"the looks {sorted(over)} are recorded")
+        marks = {m.look: m for m in self.evidence.marks()}
+        _agree(set(over) <= set(marks) and all(b["mark"] == marks[b["number"]].to_json()
+                                               for b in self._looks), "a mark is another one")
+        asked = [a["look"] for a in self._asked]
+        _agree({*asked, *self._registered} <= set(marks), "a look of the journal has no mark")
+        _agree(all(m.episodes == n for look, m in marks.items() if look not in over),
+               "episodes follow a look whose end is not recorded")
+        _agree(self.arm.rule is None or {end for end in SCHEDULED if end < n} <= {*self._taken()},
+               "episodes follow a scheduled look that was not taken")
+        _agree(n == 0 or bool(self._committed), "episodes and no deployment")
+        ends = [b["end"] for b in self._looks]
+        _agree(all(v.model == self._committed[sum(end <= v.position for end in ends)]
+                   .receipt.sequence for v in self.evidence.view().episodes),
+               "an episode ran under another deployment than the log has in force there")
+        _agree(all(ROUNDS - b["rounds_left"] == sum(look <= b["number"] for look in asked)
+                   for b in self._looks), "the rounds are not those the looks spent")
+        _agree(set(asked) & set(over) <= self._registered, "a round without its registrations")
+        for view, states in zip(self.evidence.view().episodes, self.evidence.states()):
+            hidden = states.initial is None or len(states.complete) != len(states.steps)
+            _agree(view.end != FAULTED or self._faults.get(view.position) in (
+                (CLASS_B,) if hidden else (CLASS_A, CLASS_B)),
+                f"the fault of episode {view.position} is not recorded")
+        _agree(self.unit.closed or not any(b["closed_unit"] for b in self._looks),
+               "the fault that closed the unit is not recorded")
+        if self._committed:
+            here = self._committed[-1]
+            mode = here.deployment.values.mode
+            check_deployment(
+                self.deployments, here.receipt_digest,
+                evidence=self._episodes[:self._looks[-1]["episodes"]] if mode == FITTED else None,
+                true_document=self._true_document if mode == TRUE_VALUES else None,
+                replay=self._replay, final=self.final)
 
     # reading
     def in_force(self) -> InForce:
@@ -388,8 +504,11 @@ class Session:
                 or (report.fault is not None) != (view.end == FAULTED):
             raise SessionError(f"a fault of class {report.fault!r} with the end {view.end!r} and "
                                f"{'an incomplete' if hidden else 'a complete'} record")
-        if report.fault == CLASS_B and not self.unit.closed:
-            self.journal.append({"kind": "closed", "episode": view.position})
+        if report.fault is not None and self._faults.get(view.position) not in (
+                CLASS_B, report.fault):
+            self._write({"kind": "fault", "class": report.fault, "episode": view.position})
+            self._faults[view.position] = report.fault
+        if report.fault == CLASS_B:
             self.unit = self.unit.close()
         self.evidence.append(view, states)
         if states.initial is not None:
@@ -431,8 +550,11 @@ class Session:
                  propose=self._asking(number) if asks else None,
                  missing=[H.Missing(*m) for m in missing_attempts(self.evidence.states())],
                  planning=planning if self._plan_classes else None)
-        if t.ledgers != self.unit.ledgers or t.registrations != self.unit.registrations:
-            self.journal.append({
+        asked = any(a["look"] == number for a in self._asked)
+        if t.ledgers != self.unit.ledgers or t.registrations != self.unit.registrations \
+                or asked and number not in self._registered:
+            self._registered.add(number)
+            self._write({
                 "kind": "registered", "look": number, "ledgers": ledgers_to_json(t.ledgers),
                 "registrations": [r.to_json() for r in t.registrations]})
         now = H.statuses(t.log)
@@ -440,9 +562,9 @@ class Session:
         details = {
             "number": number, "end": end, "episodes": len(self._episodes),
             "mark": mark.to_json(), "triggered": triggered,
-            "asked": any(a["look"] == number for a in self._asked),
-            "rounds_left": ROUNDS - t.ledgers.rounds, "segment_closed": t.segment_closed,
-            "rolled_back": bool(rolled), "closed_unit": self.unit.closed,
+            "asked": asked, "rounds_left": ROUNDS - t.ledgers.rounds,
+            "segment_closed": t.segment_closed, "rolled_back": bool(rolled),
+            "closed_unit": self.unit.closed,
             "statuses": {str(n): s for n, s in sorted(now.items())},
             "contradicted": self.bench.score(t.projection.text, evidence).contradictions,
             "restored": [n for n in rolled if n is not None
@@ -459,7 +581,7 @@ class Session:
             record = {"kind": "asked", "look": number, "round": round_,
                       "rounds_left": ROUNDS - round_ - 1,
                       "head": structure_digest(lineage.document())}
-            self.journal.append(record)
+            self._write(record)
             self._asked.append(record)
             return propose(lineage, evidence, round_)
         return ask
@@ -496,7 +618,7 @@ class Session:
             self.unit = H.abort(self.unit, t, record["reason"])
             last = self.unit.failures[-1]
             record.update(look=last.look, changes=last.changes)
-        self.journal.append(record)
+        self._write(record)
         self._failures.append(record)
         self._pending = None
 

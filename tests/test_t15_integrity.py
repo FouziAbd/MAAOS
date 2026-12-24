@@ -12,7 +12,7 @@ import shutil
 import tempfile
 import unittest
 from fractions import Fraction as F
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from unittest import mock
@@ -116,7 +116,8 @@ def values(name: str, seed: Optional[int], count: int = 0) -> DP.Values:
             else DP.fitted_values(document(name), episodes(seed, count)))
 
 
-def chain(names: Sequence[str], seed: int, true: bool = False) -> List[DP.Transaction]:
+def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND
+          ) -> List[DP.Transaction]:
     """The committed transactions of a unit that deployed these documents: the first before any
     episode, one more at each look. A changed document has an event of its look."""
     out: List[DP.Transaction] = []
@@ -135,7 +136,7 @@ def chain(names: Sequence[str], seed: int, true: bool = False) -> List[DP.Transa
             lineage_digest="1" * 64, problem_digest="2" * 64, values=found,
             planning_digest="3" * 64, tables_sha256=DP.sha256(f"{name}/{i}/{seed}".encode()),
             settings_digest="4" * 64, policy_sha256=DP.sha256(f"p{name}/{i}/{seed}".encode()),
-            policy_kind=DP.TEST_QMDP, version=f"t15.r{i + 1}", parent=parent, restores=None,
+            policy_kind=kind(i), version=f"t15.r{i + 1}", parent=parent, restores=None,
             status="consistent")
         r = DP.Receipt(i + 1, receipt, root, now, tuple(DP.sha256(b) for b in data), d.digest())
         t = DP.Transaction(DP.sha256(r.dumps()), r, d, data)
@@ -145,10 +146,11 @@ def chain(names: Sequence[str], seed: int, true: bool = False) -> List[DP.Transa
 
 
 def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], quality: float,
-             complete: bool = True, failed: Sequence[Json] = ()) -> None:
+             complete: bool = True, failed: Sequence[Json] = (),
+             kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND) -> None:
     """Traces that reach the goal with a probability `quality`, sooner or later."""
     rng = random.Random(f"{unit}/{arm}")
-    transactions = chain(names, unit % 3)
+    transactions = chain(names, unit % 3, kind)
     looks = len(names) > 1 or bool(failed)
 
     def reported(t: DP.Transaction) -> Tuple[int, str, str]:
@@ -178,8 +180,10 @@ ARMS = ("START", "P", "S0", "S1", "S1h", "H1")
 
 
 def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop: int,
-              confirmatory: bool = False) -> Path:
-    """`null` units of null starts, and `injected` starts of each kind with `streams` units."""
+              confirmatory: bool = False, set_: str = "synthetic", idle: Sequence[str] = (),
+              kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND) -> Path:
+    """`null` units of null starts, and `injected` starts of each kind with `streams` units. The
+    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment."""
     starts = {"n0": ("null", "true"), **{f"e{i:02d}": ("E", REMOVALS[i % 3])
                                          for i in range(injected)},
               "b0": ("B", REMOVALS[1]), "b1": ("B", REMOVALS[2]), "o0": ("O", REMOVALS[2]),
@@ -192,7 +196,7 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                 units.append({"unit": len(units), "start": s, "stream": k,
                               "arms": list(ARMS) if k < 4 else list(ARMS[:4])})
     protocol = {
-        "set": "synthetic", "true": DP.sha256(DP.canonical(document("true"))), "budget": 50,
+        "set": set_, "true": DP.sha256(DP.canonical(document("true"))), "budget": 50,
         "looks": list(ENDS), "evaluation": {"10": 2, "20": 4}, "held_out": 30,
         "starts": {s: {"stratum": stratum, "gated": s[0] in "ebo", "null": s == "n0",
                        "relevant": s[0] in "eb" or s == "r0",
@@ -214,12 +218,12 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             elif unit in (3, 4) and arm in ("S1", "H1"):
                 names = [name, "wrong", name]
             quality = {"START": 0.2, "P": 0.4, "S0": 0.6}.get(arm, 0.95)
-            if arm == "START":
+            if arm == "START" or name == "true" and arm in idle:
                 names = names[:1]
             failed: List[Json] = []
             if unit == null + 1 and arm == "P":
                 names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none"}]
-            add_unit(writer, unit, arm, names, quality, failed=failed,
+            add_unit(writer, unit, arm, names, quality, failed=failed, kind=partial(kind, unit, arm),
                      complete=(unit, arm) not in ((5, "H1"), (4, "H1"), (null, "H1")))
         writer.held_out(unit, counted(100 + unit % 5, 30))
     for u in range(open_loop):
@@ -244,11 +248,13 @@ class TestTheGate(Case):
         """A run of a size at which every item has a verdict: the verifier finds the evaluator's
         numbers with its own code, with the raw files packed as with plain ones."""
         folder = synthetic(self.root / "run", null=200, injected=22, streams=30, open_loop=1_000,
-                           confirmatory=True)
+                           confirmatory=True, set_="final")
         results = evaluated(folder)
         report = I.verify(sealed(folder), stream)
         self.assertEqual(report["unit arms"], 600 + 26 * (4 * 30 + 2 * 4))
         items = results["items"]
+        self.assertEqual((report["set"], report["fixture"], report["gate"]),
+                         ("final", False, {i: x["verdict"] for i, x in items.items()}))
         self.assertEqual(set(items), {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11a",
                                       "11b", "12"})
         self.assertEqual({i: x["verdict"] for i, x in items.items() if x["verdict"] != V.MET},
@@ -259,6 +265,65 @@ class TestTheGate(Case):
                          ([f"e{i:02d}" for i in range(22)], [30] * 22))
         self.assertEqual(items["11a"]["incomplete"], 1)
         self.assertGreater(items["10"]["episodes"], 20 * 1_000)
+
+
+# ── a run that did not happen as registered ─────────────────────────────────────────────────
+class TestARunThatProvesNothing(Case):
+    """Files that agree with each other and do not show what the gate asks. The evaluator's table
+    can say `met` on them; the verifier refuses them, and only its report gives a verdict."""
+
+    def test_an_arm_that_never_learned(self) -> None:
+        """The null units of an arm without a look and an episode: no departure is to be found, and
+        item 1 is met on the evaluator's table."""
+        for idle, unit in ((("S1",), "unit 0, S1"), (("H1",), "unit 0, H1"), (("P",), "unit 0, P")):
+            folder = synthetic(self.root / idle[0], null=200, injected=1, streams=3, open_loop=4,
+                               idle=idle)
+            items = evaluated(folder)["items"]
+            self.assertEqual({items[i]["verdict"] for i in ("1", "10")}, {V.MET})
+            self.assertEqual(items["1"]["departures"], 0 if idle == ("S1",) else 2)
+            with self.assertRaisesRegex(I.IntegrityError, f"{unit}: a scheduled look is missing"):
+                I.verify(sealed(folder), stream)
+
+    def test_the_policies_are_those_of_the_solver(self) -> None:
+        """Decision 8: one policy of the tests anywhere, or all of them, is refused; a fixture is
+        accepted when it is called one, and never on registered data. Only a run on final data has
+        a verdict."""
+        def run(name: str, set_: str, kind: Callable[[int, str, int], str]) -> Path:
+            folder = synthetic(self.root / name, null=6, injected=1, streams=2, open_loop=4,
+                               set_=set_, kind=kind)
+            evaluated(folder)
+            return sealed(folder)
+
+        def one(at: int) -> Callable[[int, str, int], str]:
+            return lambda unit, arm, i: (DP.TEST_QMDP if (unit, arm, i) == (7, "S1", at)
+                                         else DP.JULIA_BOUND)
+
+        def every(unit: int, arm: str, i: int) -> str:
+            return DP.TEST_QMDP
+        for i, (kind, where) in enumerate((
+                (one(0), "unit 7, S1"), (one(1), "unit 7, S1"), (one(2), "unit 7, S1"),
+                (every, "unit 0, P"))):
+            for set_ in ("final", "validation", "development", "synthetic"):
+                folder = run(f"{i}-{set_}", set_, kind)
+                with self.assertRaisesRegex(I.IntegrityError,
+                                            f"{where}: a policy of the kind 'test-qmdp'"):
+                    I.verify(folder, stream)
+                if set_ == "synthetic" and i == 3:          # the name is taken as it is
+                    for other in ("Synthetic", " synthetic", ""):
+                        renamed = run(f"named-{other}", other, kind)
+                        with self.assertRaisesRegex(I.IntegrityError, "is not a fixture"):
+                            I.verify(renamed, stream, fixture=True)
+                if set_ in I.FIXTURES:
+                    report = I.verify(folder, stream, fixture=True)
+                    self.assertEqual((report["fixture"], report["gate"]), (True, None))
+                else:
+                    with self.assertRaisesRegex(I.IntegrityError, "is not a fixture"):
+                        I.verify(folder, stream, fixture=True)
+        for set_, verdicts in (("final", 13), ("validation", 0), ("development", 0),
+                               ("synthetic", 0), ("Final", 0)):
+            bound = I.verify(run(f"bound-{set_}", set_, lambda unit, arm, i: DP.JULIA_BOUND), stream)
+            self.assertEqual((bound["set"], bound["fixture"], len(bound["gate"] or ())),
+                             (set_, False, verdicts))
 
 
 # ── what is refused ─────────────────────────────────────────────────────────────────────────
@@ -317,7 +382,7 @@ class TestRefusals(Case):
         verifier.verify()
         mine, better = verifier.measured(), verifier.predicted()
         whole = json.loads((self.whole / "results.json").read_bytes())
-        found = 0
+        found = ps = 0
 
         def refused(results: Json, path: Tuple[Any, ...]) -> None:
             V.write_json(verifier.folder / "results.json", results, False)
@@ -332,11 +397,16 @@ class TestRefusals(Case):
             at[last] = (0.5 if value is None else value + 1 if isinstance(value, int)
                         else value + 0.01 if isinstance(value, float) else "1" + value)
             refused(results, path)
+            if last == "p" and value is not None:       # one resample more
+                at[last] = str(F(value) + F(1, 10_000))
+                refused(results, path)
+                ps += 1
             if isinstance(at, dict):
                 del at[last]
                 refused(results, path)
             found += 1
         self.assertGreater(found, 600)
+        self.assertGreater(ps, 3)
 
     def values(self, x: Any, path: Tuple[Any, ...] = ()) -> Iterable[Tuple[Tuple[Any, ...], Any]]:
         if isinstance(x, (dict, list)):
@@ -395,6 +465,27 @@ class TestRefusals(Case):
         def fewer(rows: List[Any]) -> None:
             arm(rows)["episodes"][0][3] -= 1
 
+        def negative(rows: List[Any]) -> None:
+            x = arm(rows)["episodes"]
+            x.append([*x[-1][:3], -1])          # the sum is what it was
+            x[0][3] += 1
+
+        def none(rows: List[Any]) -> None:
+            x = arm(rows)["episodes"]
+            x.append([*x[-1][:3], 0])
+
+        def shorter(rows: List[Any]) -> None:
+            arm(rows)["episodes"][0][3] -= 1
+
+        def longer(rows: List[Any]) -> None:
+            arm(rows)["episodes"][-1][3] += 1
+
+        def unlearned(rows: List[Any]) -> None:
+            arm(rows).update(looks=[], episodes=[], evidence=[])
+
+        def learned(rows: List[Any]) -> None:
+            arm(rows, "START")["looks"] = arm(rows)["looks"]
+
         def dropped(rows: List[Any]) -> None:
             rows.remove(arm(rows))
 
@@ -404,6 +495,9 @@ class TestRefusals(Case):
                 (trace, "measures at the looks"), (count, "evaluation episodes"),
                 (seeds, "other seeds"), (look, "scheduled look"), (evidence, "posterior mean"),
                 (initial, "records of a start"), (fewer, "episodes"),
+                (negative, "not positive"), (none, "not positive"),
+                (shorter, "S1: 19 episodes"), (longer, "S1: 21 episodes"),
+                (unlearned, "scheduled look"), (learned, "never learns"),
                 (dropped, "units or arms differ"), (ran_elsewhere, "item 10")):
             with self.subTest(change.__name__):
                 self.changed("unit_arms.jsonl", change, reason)
@@ -558,7 +652,7 @@ class TestAgreement(unittest.TestCase):
                 self.assertEqual(theirs.not_evaluable, mine.refused)
                 if theirs.p is not None and not mine.refused:
                     judged += 1
-                    self.assertTrue(mine.p[0] <= theirs.p <= mine.p[1], (item, k, theirs.p, mine))
+                    self.assertEqual(theirs.p, mine.p, (item, k))
                     self.assertAlmostEqual(theirs.t, mine.t, 6)
                     self.assertEqual(theirs.estimate, mine.estimate)
         self.assertGreater(judged, 40)
@@ -566,6 +660,85 @@ class TestAgreement(unittest.TestCase):
         self.assertEqual([I.Verifier.allowed(n) for n in (1_000, 990, 980, 59, 58)],
                          [T.largest_count(n, F(1, 20)) for n in (1_000, 990, 980, 59, 58)])
         self.assertEqual(I.Verifier.allowed(1_000), 38)
+
+    def test_differences_of_one_unit_of_the_lattice(self) -> None:
+        """Differences of 10^-9 are differences. Alternating 0 and 1 at that scale gives what it
+        gives at the scale 1, in both directions, with starts of unequal size, and where the shifts
+        of two starts cancel. By hand: of four pairs, 0 1 0 1, a resample draws four times 1 with
+        probability 1/16; it has no spread and lies above the mean, so it is infinite, and the
+        endpoint is not evaluable."""
+        shapes: Dict[str, List[List[int]]] = {
+            "four": [[0, 1, 0, 1]], "ten": [[0, 1] * 5], "unequal": [[0, 1] * 2, [1, 0, 0] * 3],
+            "cancels": [[0, 1] * 5, [0, -1] * 5], "one": [[0] * 9 + [1], [0, 1] * 5]}
+        judged = 0
+        for name, shape in shapes.items():
+            for item, sign in (("6", 1), ("6", -1), ("11a", 1), ("9", 1), ("5", -1)):
+                results = []
+                for scale in (1, 10 ** 9):
+                    sample = [[F(sign * x, scale) for x in s] for s in shape]
+                    label = ("test", "lattice", name, item, str(sign))
+                    theirs = T.analyse(T.sample_of(sample), T.ENDPOINTS[item],
+                                       T.generator(*label), 9_999)
+                    mine = I.tested(sample, item, 0, T.generator(*label), 9_999)
+                    self.assertEqual((theirs.not_evaluable, theirs.p, theirs.estimate, theirs.tails),
+                                     (mine.refused, mine.p, mine.estimate, tuple(
+                                         n for n, p in mine.sides if p <= F(1, 40))), name)
+                    results.append((mine.refused, mine.p))
+                    judged += 1
+                if I.ITEMS[item][5] == 0:           # a null value of 0 has no scale
+                    self.assertEqual(results[0], results[1], (name, item, sign))
+                if (name, item, sign) == ("four", "6", 1):
+                    self.assertIn("infinite", str(results[1][0]))
+        self.assertEqual(judged, 50)
+
+    def test_values_that_are_large_against_their_spread(self) -> None:
+        """Differences that agree to many digits, a start on each side of 0 and one with an
+        outlier: the variance of a resample keeps its digits."""
+        low, high = [F(k, 10 ** 9) for k in (-5, 85, 65, -5)], [
+            F(k, 10 ** 9) for k in (75, 85, 35, 65)]
+        shapes = [[[F(-49_999_998, 10 ** 9), F(-1, 20), F(-1, 20)]],
+                  [[10 + x for x in low], [-10 + x for x in high]],
+                  [[-10 + x for x in low], [10 + x for x in high]],
+                  [[F(-10), *(10 + x for x in low)], [F(10), *(-10 + x for x in high)]]]
+        judged = 0
+        for i, sample in enumerate(shapes):
+            for item in ("4", "5", "6", "9", "11a"):
+                for seed in range(5):
+                    label = ("test", "offset", str(i), item, str(seed))
+                    theirs = T.analyse(T.sample_of(sample), T.ENDPOINTS[item],
+                                       T.generator(*label), 9_999)
+                    mine = I.tested(sample, item, 0, T.generator(*label), 9_999)
+                    self.assertEqual((theirs.not_evaluable, theirs.p, theirs.estimate),
+                                     (mine.refused, mine.p, mine.estimate), label)
+                    judged += theirs.not_evaluable is None
+        self.assertGreater(judged, 40)
+        # an outlier in each start: the least value of the start would not do
+        sample = [[F(x) for x in s] for s in (
+            ("-2.999999963", "-2.999999981", "-3.000000082", "-2.999999993", "-2.999999921",
+             "-60003"),
+            ("20003.000000047", "20003.00000001", "20003.000000012", "20002.999999974",
+             "20002.999999954", "80003"))]
+        label = ("review2", "startmin", "case", "5", "5", "7")
+        found = I.tested(sample, "5", 0, T.generator(*label), 9_999).p
+        self.assertEqual((found, T.analyse(T.sample_of(sample), T.ENDPOINTS["5"],
+                                           T.generator(*label), 9_999).p), (F(1_051, 10_000),) * 2)
+
+    def test_a_tie_is_counted_once(self) -> None:
+        """Resamples whose statistic equals the observed one, with the same and with another
+        variance: one p-value, the evaluator's, at every seed."""
+        for rows in ([[-5, 85, 65, -5], [75, 85, 35, 65]], [[35, 105, 95, 5], [-5, 95, 95, 55]]):
+            sample, tied = [[F(x) for x in s] for s in rows], 0
+            for seed in range(40):
+                label = ("test", "tie", str(seed))
+                for item in ("6", "8", "11a"):
+                    theirs = T.analyse(T.sample_of(sample), T.ENDPOINTS[item],
+                                       T.generator(*label), 999)
+                    mine = I.tested(sample, item, 0, T.generator(*label), 999)
+                    if not mine.refused:
+                        self.assertEqual((theirs.p, theirs.estimate), (mine.p, mine.estimate))
+                    if len(mine.sides) == 2:        # both sides count a tie
+                        tied += int(sum(p for _, p in mine.sides) * 1_000) - 2 - 999
+            self.assertGreater(tied, 0)
 
     def test_the_registered_stream(self) -> None:
         """The same stream as the statistics register for the final analysis: its state is
@@ -628,7 +801,10 @@ class TestARealRun(Case):
         folder.mkdir()
         writer.write(folder, packed=True)
         results = evaluated(folder)
-        report = I.verify(sealed(folder), stream)
+        with self.assertRaisesRegex(I.IntegrityError, "test-qmdp"):
+            I.verify(sealed(folder), stream)
+        report = I.verify(sealed(folder), stream, fixture=True)
+        self.assertIsNone(report["gate"])
         self.assertEqual(report["episodes"], 2 * (2 * 40 + 3 * 20))
         self.assertEqual(results["items"]["10"]["violations"], 0)
         rows = {(r["unit"], r["arm"]): r for r in V.read_json(folder, "metrics.jsonl", True)}

@@ -575,7 +575,7 @@ class TestInterruption(Case):
                 (ALONE, TestAUnit.unrepairable(), World(TestAUnit.lost_effect()), 31))):
             kinds, whole = run(f"whole{case}", None, *given)
             total = len(kinds)
-            expected = {"asked", "registered", "closed"} if case == 0 else {"closed"}
+            expected = {"asked", "registered", "fault"} if case == 0 else {"fault"}
             self.assertLessEqual(expected, set(kinds))
             if case == 1:
                 self.assertEqual([b["end"] for b in self.session(
@@ -585,6 +585,8 @@ class TestInterruption(Case):
             for stop in sorted(i for i in stops if 1 <= i <= total):
                 name = f"stop{case}-{stop}"
                 _, found = run(name, stop, *given)
+                self.session(given[0], given[1], name=name, horizon=given[3] + 3,
+                             propose=Proposer() if case == 0 else None)      # it opens again
                 if kinds[stop - 1] == "registered" and kinds[stop - 2] == "asked":
                     spent += 1
                     self.assertNotEqual(found.pop("unit.jsonl"), whole["unit.jsonl"])
@@ -630,6 +632,345 @@ class TestInterruption(Case):
             self.assertEqual(propose.asked, [0], where)
             self.assertEqual([b["end"] for b in again.looks], [10])
             self.assertEqual(again.unit.ledgers.rounds, 1)
+            records = [r for r in again.journal.read() if r["kind"] in ("asked", "registered")]
+            self.assertEqual([(r["kind"], r["look"]) for r in records],
+                             [("asked", 0), ("registered", 0)], where)
+            self.session(WITH_LLM, name=where, propose=propose)
+
+    def test_a_round_that_was_spent_for_nothing_is_written_down(self) -> None:
+        """The look at 10 failed, and the process stops between the request of the next look and
+        its registrations. Decided again on the same head it has nothing to register but the
+        round. That is written, so the unit still opens after the look."""
+        propose, world, real = Proposer(), World(seed=1), S.Journal.append
+
+        def run(x: N.Session) -> N.Session:
+            while (wanted := x.next()) is not None:
+                if isinstance(wanted, N.PolicyWanted):
+                    if x._committed and not x.failures:
+                        x.failed("no solve")
+                    else:
+                        self.solve(x, wanted)
+                elif wanted.position == 24:
+                    break
+                else:
+                    x.receive(world.report(wanted, x.in_force()))
+            return x
+
+        def append(journal: S.Journal, record: Any) -> None:
+            if (record.get("kind"), record.get("look")) == ("registered", 1):
+                raise Crash
+            real(journal, record)
+        with mock.patch.object(S.Journal, "append", append), self.assertRaises(Crash):
+            run(self.session(WITH_LLM, propose=propose))
+        self.assertEqual(propose.asked, [0, 1])
+        before = self.session(WITH_LLM, propose=propose).unit
+        x = run(self.session(WITH_LLM, propose=propose))
+        self.assertEqual((propose.asked, x.unit.ledgers), ([0, 1], before.ledgers))
+        self.assertEqual([r["look"] for r in x.journal.read() if r["kind"] == "registered"],
+                         [0, 1])
+        self.assertEqual(self.session(WITH_LLM, propose=propose).unit, x.unit)
+
+
+# ── stores that are not the unit's ──────────────────────────────────────────────────────────
+class TestOtherStores(Case):
+    """A session continues its own unit or raises when it is opened: no episode, no policy and no
+    round is asked for. Each case is one that a session once continued."""
+
+    REFUSED = "these are not the stores the unit left: .*"
+
+    def lines(self, name: str, file: str = "unit.jsonl") -> List[Json]:
+        text = (self.root / name / file).read_text(encoding="utf-8")
+        return [json.loads(x) for x in text.splitlines()]
+
+    def rewrite(self, name: str, records: Sequence[Json], file: str = "unit.jsonl") -> None:
+        (self.root / name / file).write_text("".join(S.canonical_key(r) + "\n" for r in records),
+                                             encoding="utf-8")
+
+    def refused(self, reason: str, *given: Any, **more: Any) -> None:
+        with mock.patch.object(S.Journal, "append", side_effect=AssertionError("written")), \
+                self.assertRaisesRegex(N.SessionError, self.REFUSED + reason):
+            self.session(*given, **more)
+
+    def test_another_unit(self) -> None:
+        """Another start document, arm, share, schedule, mode, horizon, settings, or first
+        values, before the first look and after two; the same ones go on."""
+        true = DP.written_form(TRUE)
+        for until in (0, 21):
+            name = f"u{until}"
+            x = self.drive(self.session(name=name), World(), until=until)
+            for given, more, reason in (
+                    ((ALONE, true), {}, "another start"),
+                    ((dataclasses.replace(ALONE, name="S1h"),), {}, "another arm"),
+                    ((dataclasses.replace(ALONE, shares=A.S1H),), {}, "another shares"),
+                    ((dataclasses.replace(ALONE, rule=N.refit_only),), {}, "another rule"),
+                    ((dataclasses.replace(ALONE, event_looks=False),), {}, "another event_looks"),
+                    ((dataclasses.replace(ALONE, explore=False),), {}, "another explore"),
+                    ((), {"final": True}, "another final"),
+                    ((), {"horizon": 160}, "another horizon"),
+                    ((), {"propose": Proposer()}, "another proposals"),
+                    ((), {"first": dataclasses.replace(
+                        DP.prior_values(START), parameters=tuple(
+                            dataclasses.replace(p, value=Fraction(1, 3))
+                            for p in DP.prior_values(START).parameters))}, "another first")):
+                with self.subTest(reason=reason, until=until):
+                    self.refused(reason, *given, name=name, **more)
+            with mock.patch.object(DP, "QMDP_SETTINGS", dataclasses.replace(
+                    DP.QMDP_SETTINGS, max_steps=DP.QMDP_SETTINGS.max_steps + 1)):
+                self.refused("another settings", name=name)
+            again = self.session(name=name)
+            self.assertEqual((again.unit, again.next()), (x.unit, x.next()))
+
+    def test_a_policy_of_the_tests_is_not_in_force_in_a_final_run(self) -> None:
+        """Whatever the journal says the mode was, the deployment in force is checked in it."""
+        self.drive(self.session(), World(), until=0)
+        first, *others = self.lines("unit")
+        self.rewrite("unit", [{**first, "final": True}, *others])
+        with self.assertRaises(DP.DeploymentRefused) as caught:
+            self.session(final=True)
+        self.assertEqual(caught.exception.member, DP.POLICY_KIND)
+
+    def test_other_evidence(self) -> None:
+        """A row before a look changed in the public or in the privileged file, two rows lost,
+        and the marks lost."""
+        def kind(rows: List[Json]) -> None:
+            rows[0]["kind"] = S.EXPLORATION if rows[0]["kind"] == S.GREEDY else S.GREEDY
+
+        def state(rows: List[Json]) -> None:
+            post = rows[0]["steps"][-1]["post"]
+            rows[0]["steps"][-1]["post"] = post[:-1] if post else [["lit", ["i"]]]
+
+        def fewer(rows: List[Json]) -> None:
+            del rows[-2:]
+
+        def later(rows: List[Json]) -> None:
+            rows[-1]["model"] += 1
+
+        def before(rows: List[Json]) -> None:
+            rows[-1]["model"] -= 1
+        for i, (files, change, until) in enumerate((
+                (("observations",), kind, 11), (("states",), state, 11),
+                (("observations", "states"), fewer, 11), (("looks",), list.clear, 11),
+                (("observations",), fewer, 15), (("states",), fewer, 15),
+                (("observations",), later, 11), (("observations",), before, 11))):
+            with self.subTest(files=files, change=change, until=until):
+                name = f"e{i}"
+                self.drive(self.session(name=name), World(), until=until)
+                for file in files:
+                    rows = self.lines(name, f"learner/{file}.jsonl")
+                    change(rows)
+                    self.rewrite(name, rows, f"learner/{file}.jsonl")
+                self.refused("", name=name)
+
+    def test_stores_that_are_older_together(self) -> None:
+        """Stores that went back to an earlier state of the unit while the evidence went on: the
+        looks since then would never be taken. After a scheduled look and after an event look; the
+        marks and the pointer, with the journal and without it, and the pointer alone."""
+        files = ("learner/looks.jsonl", "deployments/current.json", "unit.jsonl")
+        unrepairable = (ALONE, TestAUnit.unrepairable(), World(TestAUnit.lost_effect()))
+        for i, ((arm, start, world), early, late, ends) in enumerate((
+                ((ALONE, START, World()), 15, 25, [10, 20]),
+                ((VALUES_ONLY, START, World()), 15, 25, [10, 20]),
+                (unrepairable, 25, 34, [10, 20, 30]))):
+            name = f"o{i}"
+            folder = self.root / name
+            self.drive(self.session(arm, start, name=name), world, until=early)
+            old = {f: (folder / f).read_bytes() for f in files}
+            x = self.drive(self.session(arm, start, name=name), world, until=late)
+            self.assertEqual([b["end"] for b in x.looks], ends)
+            new = {f: (folder / f).read_bytes() for f in files}
+            for back in (files[:2], files, files[1:2]):
+                with self.subTest(arm=arm.name, ends=ends, back=back):
+                    for f in files:
+                        (folder / f).write_bytes((old if f in back else new)[f])
+                    self.refused("", arm, start, name=name)
+            for f in files:
+                (folder / f).write_bytes(new[f])
+            self.assertEqual(self.session(arm, start, name=name).unit, x.unit)
+        # the evidence went back with them, and only the journal is ahead: the unit goes on
+        reference = self.drive(self.session(name="ref"), World())
+        x = self.drive(self.session(name="all"), World(), until=15)
+        old = {str(p): p.read_bytes() for p in sorted((self.root / "all").rglob("*"))
+               if p.suffix in (".jsonl", ".json") and "blobs" not in p.parts
+               and p.name != "unit.jsonl"}
+        self.drive(x, World(), until=25)
+        for path, data in old.items():
+            Path(path).write_bytes(data)
+        x = self.drive(self.session(name="all"), World())
+        self.assertEqual((x.unit, x.looks), (reference.unit, reference.looks))
+
+    def test_the_first_deployment_is_told_of(self) -> None:
+        """Before any episode, only the pointer tells that the unit was opened; after one, only
+        the evidence tells that it had a deployment."""
+        self.drive(self.session(), World(), until=0)
+        pointer = self.root / "unit" / "deployments" / "current.json"
+        records, held = self.lines("unit"), pointer.read_bytes()
+        self.rewrite("unit", [])
+        self.refused("the journal is missing")
+        self.rewrite("unit", records)
+        self.drive(self.session(), World(), until=3)
+        pointer.unlink()
+        self.refused("episodes and no deployment")
+        pointer.write_bytes(held)
+        self.assertEqual(len(self.session().evidence), 3)
+
+    def test_a_journal_that_lost_something(self) -> None:
+        """Missing; an older copy beside a newer pointer; any one record left out, with the
+        numbers as they were or counted again; and the end of it after episodes went on."""
+        propose, world = Proposer(), World(seed=1)
+
+        def run(name: str, until: int) -> N.Session:
+            x = self.session(WITH_LLM, name=name, propose=propose)
+            while (wanted := x.next()) is not None:
+                if isinstance(wanted, N.PolicyWanted):
+                    if x._committed and not x.looks and not x.failures:
+                        x.failed("no solve")                    # the look at 10
+                    else:
+                        self.solve(x, wanted)
+                elif wanted.position == until:
+                    break
+                elif wanted.position == 5:
+                    r = world.report(wanted, x.in_force(), fault=N.CLASS_A)
+                    x.receive(dataclasses.replace(r, view=dataclasses.replace(
+                        r.view, end=S.FAULTED)))
+                else:
+                    x.receive(world.report(wanted, x.in_force()))
+            return x
+        run("whole", 41)
+        records, asked = self.lines("whole"), len(propose.asked)
+        self.assertEqual([r["kind"] for r in records], [
+            "opened", "fault", "asked", "registered", "failed", "asked", "registered", "asked",
+            "registered"])
+        for i in range(len(records)):
+            left = records[:i] + records[i + 1:]
+            for counted in (left, [{**r, "n": n} for n, r in enumerate(left)]):
+                if counted == records[:i]:
+                    continue
+                self.rewrite("whole", counted)
+                with self.subTest(left_out=records[i]["kind"], at=i):
+                    self.refused("", WITH_LLM, name="whole", propose=propose)
+        for end in range(len(records)):                         # an older copy, none at all
+            self.rewrite("whole", records[:end])
+            with self.subTest(end=end):
+                self.refused("the journal is missing" if end == 0 else "", WITH_LLM,
+                             name="whole", propose=propose)
+        self.assertEqual(len(propose.asked), asked)
+        # a failed look with its mark gone, before a later look
+        marks = self.lines("whole", "learner/looks.jsonl")
+        self.rewrite("whole", [{**r, "n": n} for n, r in enumerate(
+            r for r in records if r["kind"] != "failed")])
+        self.rewrite("whole", marks[1:], "learner/looks.jsonl")
+        self.refused("the looks", WITH_LLM, name="whole", propose=propose)
+        self.rewrite("whole", records)                          # the mark alone
+        self.refused("a mark", WITH_LLM, name="whole", propose=propose)
+        self.rewrite("whole", marks, "learner/looks.jsonl")
+        twice = records[:5] + records[4:]                       # the end of a look twice
+        self.rewrite("whole", [{**r, "n": n} for n, r in enumerate(twice)])
+        self.refused("the looks", WITH_LLM, name="whole", propose=propose)
+        # with no look after the failed one: its end lost, and the round it spent lost before it
+        run("short", 12)
+        short = self.lines("short")
+        self.assertEqual([r["kind"] for r in short[2:]], ["asked", "registered", "failed"])
+        self.rewrite("short", short[:-1])
+        self.refused("episodes follow a look", WITH_LLM, name="short", propose=propose)
+        self.rewrite("short", short[:2] + short[-1:])
+        self.refused("a record of the journal", WITH_LLM, name="short", propose=propose)
+        self.rewrite("short", [], "learner/looks.jsonl")        # and its mark lost
+        self.rewrite("short", short[:-1])
+        self.refused("a look of the journal has no mark", WITH_LLM, name="short",
+                     propose=propose)
+        self.rewrite("short", short[:2])                        # nothing tells of it but the plan
+        self.refused("a scheduled look", WITH_LLM, name="short", propose=propose)
+        self.rewrite("whole", records)
+        self.assertEqual(self.session(WITH_LLM, name="whole", propose=propose).unit.ledgers.rounds,
+                         3)
+
+    def test_a_closed_unit_does_not_open_again(self) -> None:
+        """A class-B fault whose records are whole, one that hides an attempt, and one that hides
+        the reset; the journal lost, and its record of the fault lost."""
+        for i, whole in enumerate((True, False)):
+            for lost in ("journal", "record", "class"):
+                with self.subTest(whole=whole, lost=lost):
+                    name, world = f"c{i}-{lost}", World()
+                    x = self.drive(self.session(name=name), world, until=4)
+                    wanted, here = x.next(), x.in_force()
+                    assert isinstance(wanted, N.EpisodeWanted)
+                    report = world.broken(wanted, here)
+                    if whole:
+                        report = world.report(wanted, here, fault=N.CLASS_B)
+                        report = dataclasses.replace(report, view=dataclasses.replace(
+                            report.view, end=S.FAULTED))
+                    x.receive(report)
+                    self.assertTrue(self.session(name=name).unit.closed)
+                    records = self.lines(name)
+                    self.assertEqual(records[-1]["kind"], "fault")
+                    if lost == "class":
+                        records[-1]["class"] = N.CLASS_A
+                    self.rewrite(name, [] if lost == "journal" else records if lost == "class"
+                                 else records[:-1])
+                    if lost == "class" and whole:               # a look has to tell of it
+                        self.assertFalse(self.session(name=name).unit.closed)
+                        self.rewrite(name, [*records[:-1], {**records[-1], "class": N.CLASS_B}])
+                        self.drive(self.session(name=name), world, until=11)
+                        after = self.lines(name)
+                        after[len(records) - 1]["class"] = N.CLASS_A
+                        self.rewrite(name, after)
+                        self.refused("the fault that closed the unit", name=name)
+                    else:
+                        self.refused("", name=name)
+
+    def test_a_registered_look_without_its_mark(self) -> None:
+        """Stopped between the registrations of a look and its deployment, with the mark lost: the
+        look would be marked again on evidence that nothing compares."""
+        x = self.drive(self.session(), World(), until=9)
+        wanted = x.next()
+        assert isinstance(wanted, N.EpisodeWanted)
+        x.receive(World().report(wanted, x.in_force()))
+        self.assertIsInstance(x.next(), N.PolicyWanted)
+        self.assertEqual([r["kind"] for r in self.lines("unit")], ["opened", "registered"])
+        self.session()
+        self.rewrite("unit", [], "learner/looks.jsonl")
+        self.refused("a look of the journal has no mark")
+
+    def test_a_fault_that_comes_back_as_another(self) -> None:
+        """Stopped between the record of a fault and its episode. The episode runs again and ends in
+        a fault of another class: the unit is closed if one of the two was of class B, before and
+        after it is opened again."""
+        real = S.EvidenceStore.append
+        for first, then in ((N.CLASS_A, N.CLASS_B), (N.CLASS_B, N.CLASS_A), (N.CLASS_A, None)):
+            with self.subTest(first=first, then=then):
+                name, world = f"f{first}{then}", World()
+                x = self.drive(self.session(name=name), world, until=4)
+
+                def run(x: N.Session, fault: Optional[str]) -> None:
+                    wanted = x.next()
+                    assert isinstance(wanted, N.EpisodeWanted)
+                    r = world.report(wanted, x.in_force(), fault=fault)
+                    x.receive(r if fault is None else dataclasses.replace(
+                        r, view=dataclasses.replace(r.view, end=S.FAULTED)))
+                with mock.patch.object(S.EvidenceStore, "append", side_effect=Crash), \
+                        self.assertRaises(Crash):
+                    run(x, first)
+                x = self.session(name=name)
+                self.assertEqual(x.unit.closed, first == N.CLASS_B)
+                run(x, then)
+                self.assertEqual(x.unit.closed, N.CLASS_B in (first, then))
+                self.assertEqual(self.session(name=name).unit.closed, x.unit.closed)
+                self.assertIs(S.EvidenceStore.append, real)
+
+    def test_what_an_interruption_leaves_is_continued(self) -> None:
+        """The last line of each file torn, and episodes after the last look: the unit goes on and
+        ends as the one that ran through."""
+        reference = self.drive(self.session(name="ref"), World())
+        for file in ("unit.jsonl", "learner/observations.jsonl", "learner/states.jsonl",
+                     "learner/looks.jsonl"):
+            name = file.replace("/", "-")
+            self.drive(self.session(name=name), World(), until=23)
+            with open(self.root / name / file, "ab") as f:
+                f.write(b'{"torn":')
+            x = self.session(name=name)
+            self.assertEqual(len(x.evidence), 23)
+            self.drive(x, World())
+            self.assertEqual((x.unit, x.looks), (reference.unit, reference.looks))
 
 
 # ── the chain and its tampering ─────────────────────────────────────────────────────────────
@@ -641,7 +982,7 @@ class TestTheChain(Case):
         self.store = self.x.deployments
 
     def check(self) -> None:
-        store = self.session().deployments
+        store = self.session(horizon=320).deployments
         DP.check_deployment(store, str(store.pointed()), evidence=self.x._episodes,
                             true_document=None, replay=self.x._replay, final=False)
 
@@ -703,7 +1044,7 @@ class TestTheChain(Case):
         self.assertEqual(first.outside, (
             "the transaction holds 2 changes", "the change was forced and not tested",
             "the confirmation segment was restarted"))
-        self.assertEqual(self.session().unit, self.x.unit)
+        self.assertEqual(self.session(horizon=320).unit, self.x.unit)
 
     def test_a_restoration_names_the_deployment_it_restores(self) -> None:
         """The withdrawal of the repair is rolled back by a record that only the repair allows:

@@ -21,10 +21,13 @@ of the world, and is raised.
 
 Faults (decision 4). A fault is of class A when no outcome was drawn at it: a planner failure, a
 call that failed the grounding or validation gate, the loop's own guards against cycling, and a
-refusal of the backend before an attempt, which it marks with `refused:`. Every other fault is of
-class B, the unknown ones included. The attempt at which a class-B fault arose is complete only
-if its result and its observation had both been read before it; else it is a censored record.
-The loop halts on a fault, so no record of the episode follows it.
+refusal of the backend before an attempt. Every other fault is of class B, the unknown ones
+included. `Boundary` counts the calls that reached the backend and may have drawn: a call counts
+until the backend says by its typed contract that it attempted nothing (`refused_before_a_draw`).
+One that counts and has no result on the trace is of class B whatever the fault says of itself.
+The attempt at which a class-B fault arose is complete only if its result and its observation had
+both been read before it; else it is a censored record. The loop halts on a fault, so no record of
+the episode follows it.
 
 Watchdog. `Watchdog` ends a run that takes more than its share of the machine: more than 8 GiB
 resident in this process and its children, or less than 4 GiB available. The number of workers is
@@ -86,13 +89,32 @@ class HarnessError(AssertionError):
 
 
 # ── the backend's boundary ──────────────────────────────────────────────────────────────────
+def refused_before_a_draw(fault: InfrastructureFault) -> bool:
+    """Whether a fault raised by an attempt is the refusal that the contract of a backend puts
+    before the attempt (`shared.faults`, case (b); `kit.environment`): its kind, its prefix, and
+    no count of primitives, which every fault from inside an attempt carries."""
+    return (fault.kind is FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE
+            and fault.message.startswith(REFUSED) and CASE_C_KEY not in fault.detail)
+
+
 class Boundary:
     """The domain's environment, passed through, with its untyped escapes typed as faults (those
-    of `observe` the loop types itself). It keeps the state the reset led to."""
+    of `observe` the loop types itself). It keeps the state the reset led to, and in `drew` the
+    number of attempts at which an outcome may have been drawn. They are counted where the backend
+    makes them (`kit.EnvironmentBase._attempt`); in an environment without that method every call
+    is one. No answer and no fault takes one back."""
 
     def __init__(self, env: Any) -> None:
         self._env = env
         self.initial: Any = None
+        self.drew = 0
+        attempt = getattr(env, "_attempt", None)
+        self._counts_calls = attempt is None
+        if attempt is not None:
+            def counted(*given: Any) -> Any:
+                self.drew += 1
+                return attempt(*given)
+            env._attempt = counted
 
     def _typed(self, what: str, call: Callable[[], Any], detail: str = "") -> Any:
         try:
@@ -115,8 +137,9 @@ class Boundary:
         return state
 
     def execute_skill(self, call: Any, /) -> Any:
+        self.drew += self._counts_calls
         return self._typed("execute_skill", lambda: self._env.execute_skill(call),
-                           f"{CASE_C_KEY}=0")       # the attempt reached the executor
+                           f"{CASE_C_KEY}=0")             # the attempt reached the executor
 
     def observe(self) -> Any:
         return self._env.observe()
@@ -204,13 +227,14 @@ def channels_of(document: Dict[str, Any]) -> Tuple[str, ...]:
     return tuple(c["name"] for c in document["domain"]["observation_channels"])
 
 
-def fault_class(entry: Any) -> str:
-    """The class of the fault an entry of the trace carries."""
+def fault_class(entry: Any, hidden: bool) -> str:
+    """The class of the fault an entry of the trace carries. `hidden`: a call may have drawn an
+    outcome that the trace does not have; then the fault is of class B whatever it says."""
     fault = entry.faults[0]
-    if entry.execution is None:
+    if entry.execution is None and not hidden:
         guard = entry.selected_call is None and fault.source.startswith("runtime/loop.py::_run") \
             or entry.selected_call is None and fault.source == "runtime/loop.py::run"
-        if fault.kind in BEFORE_A_DRAW or guard or fault.message.startswith(REFUSED):
+        if fault.kind in BEFORE_A_DRAW or guard or refused_before_a_draw(fault):
             return CLASS_A
     return CLASS_B
 
@@ -247,8 +271,14 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
     faulted = [e for e in entries if e.faults]
     if len(faulted) > 1 or faulted and (faulted[0] is not entries[-1] or escaped is not None):
         raise HarnessError("the loop went on after a fault")
-    steps, censored = _read(setup, channels, entries, track.heard)
-    fault = CLASS_B if escaped is not None else fault_class(faulted[0]) if faulted else None
+    done = sum(e.execution is not None for e in entries)
+    if env.drew < done:                 # the count was put where the backend does not attempt
+        raise HarnessError(f"{done} results and {env.drew} counted attempts")
+    hidden = env.drew > done
+    fault = CLASS_B if escaped is not None else fault_class(faulted[0], hidden) if faulted else None
+    if hidden and fault != CLASS_B:
+        raise HarnessError("an attempt without its result and without a fault")
+    steps, censored = _read(setup, channels, entries, track.heard, fault)
     if (fault is not None) != (end == FAULTED) or (censored is not None and fault != CLASS_B):
         raise HarnessError(f"the end {end!r} with a fault of class {fault!r}")
     recorded = RecordedEpisode(
@@ -262,16 +292,17 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
 
 
 def _read(setup: DomainSetup, channels: Tuple[str, ...], entries: Sequence[Any],
-          heard: Sequence[Tuple[Any, Any, Any, Tuple[str, ...]]]
+          heard: Sequence[Tuple[Any, Any, Any, Tuple[str, ...]]], ended: Optional[str]
           ) -> Tuple[List[RecordedStep], Optional[Censored]]:
-    """The complete steps of a trace, and the attempt that a fault left incomplete."""
+    """The complete steps of a trace, and the attempt that a fault left incomplete. `ended` is
+    the class of the fault that ended the episode."""
     encoder, literal = setup.package.ENCODER, setup.literal_state
     steps: List[RecordedStep] = []
     waiting = list(heard)
     for entry in entries:
         fault = entry.faults[0] if entry.faults else None
         run = entry.execution
-        if run is None and (fault is None or fault_class(entry) == CLASS_A):
+        if run is None and (fault is None or ended == CLASS_A):
             continue                                 # a decision without an attempt
         if entry.selected_call is None:
             raise HarnessError("an attempt without its call")
@@ -389,4 +420,4 @@ class Watchdog:
 __all__ = ["AFTER_THE_RECORD", "Boundary", "EXPLORATION_OFFSET", "HarnessError", "Listening",
            "Offers", "OutOfMemoryBudget", "Ran", "SETUPS", "Use", "WORKERS", "Watchdog", "advance",
            "channels_of", "derived_twin", "fault_class", "memory_use", "observation_names",
-           "run_episode", "symbolic_literals"]
+           "refused_before_a_draw", "run_episode", "symbolic_literals"]
