@@ -548,17 +548,18 @@ class Ledger:
         return ((self.swept(document),) if in_pool else ()) + own
 
     def register(self, slot: Slot, look: int, start: int, union: Optional[UnionOf],
-                 others: Sequence[UnionOf]) -> "Ledger":
+                 others: Sequence[Optional[UnionOf]]) -> "Ledger":
         """Spend a slot: half of its share goes to `union`, the union of all the alternative's
         remaining groups, and half is divided evenly among `others`, its other admissible unions.
-        None, or no other, leaves that half void; both leave the whole slot void (a refused or an
-        absent alternative). A slot is spent once."""
+        A None among them is one that was refused at registration: its share is void and goes to
+        no other. None for the union, or no other, leaves that half void; both leave the whole
+        slot void (a refused or an absent alternative). A slot is spent once."""
         self._free(slot)
         if start < 0:
             raise LedgerError(f"an evidence start of {start}")
         half = self.shares.alternative / 2
         made = [] if union is None else [(union, half)]
-        made += [(u, half / len(others)) for u in others]
+        made += [(u, half / len(others)) for u in others if u is not None]
         entries = tuple(Entry(u.document, w, start, Provenance(PROPOSAL, look, slot, u.groups))
                         for u, w in made if w)
         return replace(self, entries=self.entries + entries, spent=self.spent + (slot,))
@@ -609,7 +610,7 @@ class Ledgers:
         return self.rounds, replace(self, rounds=self.rounds + 1)
 
     def register(self, head: str, slot: Slot, look: int, start: int, union: Optional[UnionOf],
-                 others: Sequence[UnionOf]) -> "Ledgers":
+                 others: Sequence[Optional[UnionOf]]) -> "Ledgers":
         """Register an alternative of a round that was asked, on the ledger of the head."""
         if slot.round >= self.rounds:
             raise LedgerError(f"round {slot.round} was not asked")

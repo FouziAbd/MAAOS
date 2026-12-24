@@ -7007,3 +7007,78 @@ changed:
 
 **Verification.** `tests.test_t15_order_c`: 11 tests, OK. The focused gate with
 `tests.test_t13_learn` and `tests.test_t13_score`: all rows PASS.
+
+### Subtask S2: admissibility, forced repairs, groups, the look
+
+Added: `pomdp/admissible.py`, `pomdp/changes.py`, `tests/test_t15_admissible.py` (24 tests),
+`tests/test_t15_changes.py` (59 tests). Changed: `pomdp/anytime.py` of S1, one argument (below),
+with its test. The suite-count pin moves from 2956 to 3039.
+
+**The witness of criterion 12** was built first. After a relaxation, the split that restores the
+true structure is not enough: the document with both is not the true one, and only the document
+without the relaxation is. The evidence can support replacing the relaxation, so the withdrawal
+of decision 7.6 is needed.
+
+**Counts of the admissible pool** (exact, pinned in a test): Wedge 3,007 = 1,243 + 1,463 + 301;
+Jam 2,464.
+
+**Readings of the ADR made in the code.** None changes a registered number; each is open to the
+owner before the protocol is frozen.
+
+1. Identified and ambiguous trials of a withdrawal are counted per parameter. A missing trial is
+   counted for a relaxed outcome case, not for a relaxed observation case: its count there is 0
+   by construction. The count decides nothing; it is reported.
+2. An LLM alternative may hold an operation of the form F1 or F2. It is then a tested change
+   (category T) and is never withdrawn under 7.6.
+3. A constant probability is refused as outside the table.
+4. A union that the evidence at registration contradicts holds no weight and its share is void.
+   An alternative whose whole union is contradicted is refused with all its unions.
+5. Registered operations are stored by the place of a case in its list, so a head with the same
+   document resumes its ledger although its identifiers differ.
+6. A closed change is recognised by its signature, or by its head and document.
+7. A withdrawal may open while the change it would remove is still provisional.
+8. A retry after a failed transaction that had adopted a change is outside the bound of C1.
+9. No admissible dependency was found that only `apply` shows, among about 33,000 pairs; the
+   path is tested with a mock.
+
+In Wedge the removal of the `jammed` split of CooperateOpen has no forced repair in stage F: the
+unit is reported as unresolved until a tested change or a proposal repairs it.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24): two blocking findings, both fixed; the targeted
+re-read has none.
+
+- A group of a union counted as needed when the union without it had been refused at
+  registration. ADR 6.4 asks for the comparison on the segment; the refused union is now kept
+  with the registration, without weight, and compared. In the reviewer's example the group
+  counted as needed and is not.
+- The share of a refused smaller union went to the other unions. ADR decision 2 makes it void.
+  `Ledger.register` now takes a refused holder as an empty place in the division.
+
+The test of the rule that nothing is withdrawn while a change depends on it could not fail; its
+evidence was changed, and it now fails when the rule is removed. Recorded, not changed:
+
+- the projection replays logged operations through `apply` alone. On a toy channel with three
+  symbols, a relaxation withdrawn and a second relaxation of the same case can meet in the
+  document that restores the first; an excluded-label record then does not roll the withdrawal
+  back, where one sentence of 7.6 says it should and the operational rule of 7.6 says it does
+  not. The two sentences disagree on that input; the code follows the second (question to the
+  owner). It was not seen on a door model;
+- the invariance of applicability is asserted when a change is adopted, not at a rollback, a
+  withdrawal or a restoration; no admitted operation touches a precondition;
+- a round is registered on the head of step 6, and step 7 can leave that head in the same look,
+  as 7.5 orders the steps;
+- three absent alternatives leave spent slots and no registration; more than three raise an
+  error, and an error inside the proposer loses the look (the caller's contract, S5);
+- an event has no field for the deployment and the log root before it (S4 holds them in the
+  receipt); the replacement reads three fields back from the event's details;
+- `unions` builds all 2^k - 1 unions of k groups: 0.82 s for 8 groups on Wedge. A proposal has at
+  most 6 operations;
+- the look's caches of projections, structures and pools are not bounded; a unit of 500 episodes
+  and 12 looks used 68 MB at its peak and at most 0.25 s in a look;
+- some assertions cannot fail or accept two outcomes (a log that is immutable by type, lists the
+  test itself holds, one status test), and the test that a head reached by another way resumes
+  its ledger would also pass with identifiers.
+
+**Verification.** `tests.test_t15_admissible` and `tests.test_t15_changes`: 83 tests, OK. The
+focused gate with `tests.test_t15_anytime`, `tests.test_t12_patch`, `tests.test_t13_candidates`
+and `tests.test_t14_hybrid_r1`: all rows PASS.

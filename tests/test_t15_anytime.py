@@ -711,6 +711,9 @@ class TestLedger(unittest.TestCase):
         self.assertEqual([e.weight for e in alone.entries], [share / 2])
         others = ledger.register(A.Slot(0, 0), 1, 3, None, [A.UnionOf("a", (0,))])
         self.assertEqual([e.weight for e in others.entries], [share / 2])
+        refused = ledger.register(A.Slot(0, 0), 1, 3, A.UnionOf("all", (0, 1)),
+                                  [None, A.UnionOf("a", (0,)), None])
+        self.assertEqual([e.weight for e in refused.entries], [F(1, 36), F(1, 108)])
         void = ledger.register(A.Slot(0, 0), 1, 3, None, [])
         self.assertEqual((void.entries, void.spent), ((), (A.Slot(0, 0),)))
         after = void.register(A.Slot(0, 1), 1, 3, A.UnionOf("all", (0,)), [])
