@@ -1,0 +1,44 @@
+{
+ "what": "stage 1 and its regenerations; times measured on this machine, not part of the byte-for-byte comparison",
+ "seeds": "PCG64 seeded with the first 16 bytes of sha256('t15|calibration|stage=<stage>|item=<item>|null=<null>|design=<starts>x<units>|block=<k>|use=<use>'), a block being 100 replications; uses: data, resample-<B>",
+ "runs": [
+  {
+   "sha256": "9c978802cbd9ea59e5d39567b4b4089c15c06836068e0b4826e54085f8ad0157",
+   "workers": 3,
+   "processor seconds": 1032.6,
+   "elapsed seconds": 343.5,
+   "machine": {
+    "processor": "Intel(R) Core(TM) Ultra 9 275HX",
+    "logical processors": 24,
+    "python": "3.12.3",
+    "numpy": "2.4.0"
+   }
+  },
+  {
+   "sha256": "9c978802cbd9ea59e5d39567b4b4089c15c06836068e0b4826e54085f8ad0157",
+   "workers": 3,
+   "processor seconds": 1121.7,
+   "elapsed seconds": 373.8,
+   "machine": {
+    "processor": "Intel(R) Core(TM) Ultra 9 275HX",
+    "logical processors": 24,
+    "python": "3.12.3",
+    "numpy": "2.4.0"
+   }
+  },
+  {
+   "sha256": "9c978802cbd9ea59e5d39567b4b4089c15c06836068e0b4826e54085f8ad0157",
+   "workers": 3,
+   "processor seconds": 1136.2,
+   "elapsed seconds": 378.4,
+   "machine": {
+    "processor": "Intel(R) Core(TM) Ultra 9 275HX",
+    "logical processors": 24,
+    "python": "3.12.3",
+    "numpy": "2.4.0"
+   }
+  }
+ ],
+ "identical bytes": true,
+ "processor-hours of all runs": 0.914
+}

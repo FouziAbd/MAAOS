@@ -1,0 +1,476 @@
+"""T15 S7b: `tests.t15_eval`, the return, the measures, the held-out prediction and the items (ADR
+T15, subtask S7b; decisions 11 and 14). Development data and hand-built data only."""
+from __future__ import annotations
+
+import collections
+import dataclasses
+import json
+import tempfile
+import unittest
+from fractions import Fraction as F
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, Optional, Sequence
+
+from pomdp import deployment as DP
+from pomdp import patch as P
+from pomdp import session as N
+from pomdp import store as S
+from shared.faults import FaultKind
+from shared.skill_ir import Bernoulli, Deterministic, LiftedLiteral, Predicate
+from tests import t12_corpus as C
+from tests import t13_eval as E
+from tests import t15_eval as V
+from tests import t15_loop as L
+from tests import t15_stats as T
+from tests.t13_injections import removals
+from tests.t8_data import SETUPS
+from tests.test_t13_score import FIRM, atom, one, toy, two
+from tests.test_t15_changes import FRESH, beta
+
+Json = Dict[str, Any]
+STEP, GOAL, SHAKE, D = F(-1, 50), F(2), F(-3, 20), F(49, 50)
+
+
+@lru_cache(maxsize=None)
+def rules() -> V.Rules:
+    return V.Rules.of(C.base_document("wedge"), 50)
+
+
+@lru_cache(maxsize=None)
+def truth() -> V.Truth:
+    return V.Truth(C.base_document("wedge"))
+
+
+def start(removal: str) -> Json:
+    return next(r for r in removals(C.base_document("wedge"))[0] if r.id == removal).document
+
+
+def patched(document: Json, *operations: P.Operation) -> Json:
+    applied = P.apply(P.open_lineage(document), operations)
+    assert isinstance(applied, P.Applied), applied
+    return applied.document()
+
+
+def literal(text: str) -> LiftedLiteral:
+    name, args = text[:-1].split("(")
+    return LiftedLiteral(Predicate(name, tuple(args.split(","))))
+
+
+# ── 1. returns ──────────────────────────────────────────────────────────────────────────────
+OPEN, CLOSED = frozenset({("open", ("door",))}), frozenset({("jammed", ("door",))})
+DONE = OPEN | {("at", ("A", "goal")), ("at", ("B", "goal"))}
+ALMOST = OPEN | {("at", ("A", "goal")), ("at", ("B", "hall"))}
+
+
+def step(call: str, pre: frozenset = CLOSED, post: Optional[frozenset] = None,
+         failure: Optional[str] = None) -> S.RecordedStep:
+    return S.RecordedStep((call,), call, pre, pre if post is None else post, frozenset(), (),
+                          "failure" if failure else "success", (), failure)
+
+
+def episode(steps: Sequence[S.RecordedStep], end: str = "halted_no_plan",
+            censored: Optional[S.Censored] = None) -> S.RecordedEpisode:
+    return S.RecordedEpisode(0, S.GREEDY, 1, CLOSED, tuple(steps), end, "u", 0, "s", 1, None, None,
+                             "", "", None, 0.0, censored)
+
+
+class TestReturn(unittest.TestCase):
+
+    def value(self, *steps: S.RecordedStep, **more: Any) -> F:
+        return V.episode_return(rules(), V.attempts_of(rules(), episode(steps, **more)))
+
+    def test_an_episode_of_step_costs(self) -> None:
+        """No goal, 50 steps: -(1 - 0.98^50) = -0.6358303."""
+        walked = self.value(*[step("Goto(A,handle_left)")] * 50, end="budget_exhausted")
+        self.assertEqual(walked, -(1 - D ** 50))
+        self.assertEqual(f"{float(walked):.7f}", "-0.6358303")
+
+    def test_a_halt_is_worth_its_idle_continuation(self) -> None:
+        """Stopping early does not raise the return, and a skill's cost lowers it."""
+        walk, shake = step("Goto(A,handle_left)"), step("ClearJam(A,handle_left,door)")
+        for prefix in ([], [walk], [walk, shake], [shake, shake, walk]):
+            halted = self.value(*prefix)
+            idle = self.value(*prefix, *[walk] * (50 - len(prefix)), end="budget_exhausted")
+            self.assertEqual(halted, idle)
+            by_hand = -(1 - D ** 50) + sum(
+                (D ** i * SHAKE for i, s in enumerate(prefix) if s is shake), F(0))
+            self.assertEqual(halted, by_hand)
+
+    def test_a_refused_call_costs_the_step(self) -> None:
+        refused = step("ClearJam(A,handle_left,door)", failure="rejected_before_transition")
+        failed = step("ClearJam(A,handle_left,door)", failure="unchanged")
+        partial = step("ClearJam(A,handle_left,door)", failure="partial_execution")
+        self.assertEqual(self.value(refused), -(1 - D ** 50))
+        for tried in (failed, partial):
+            self.assertEqual(self.value(tried), -(1 - D ** 50) + SHAKE)
+
+    def test_the_goal_at_the_first_a_middle_and_the_last_step(self) -> None:
+        walk, arrive = step("Goto(A,handle_left)"), step("Enter(B)", ALMOST, DONE)
+        for before in (0, 7, 49):
+            got = self.value(*[walk] * before, arrive, end="goal_reached")
+            self.assertEqual(got, sum((STEP * D ** i for i in range(before + 1)), F(0))
+                             + GOAL * D ** before)
+        self.assertEqual(self.value(arrive, end="goal_reached"), F(99, 50))
+        self.assertEqual(self.value(step("Enter(B)", ALMOST, DONE)), F(99, 50))    # not the label
+
+    def test_the_faults(self) -> None:
+        """Class A: nothing was drawn, and the steps left are charged. Class B: the hidden attempt
+        is an attempt, not known to be refused; its arrival counts when its state was read."""
+        shake = step("ClearJam(A,handle_left,door)")
+        self.assertEqual(self.value(shake, end=S.FAULTED), -(1 - D ** 50) + SHAKE)
+
+        def hidden(call: str, pre: frozenset, post: Optional[frozenset]) -> S.Censored:
+            return S.Censored(call, pre, post, str(FaultKind.BACKEND_API_EXCEPTION.value), "s", "m")
+        for post in (None, CLOSED):
+            got = self.value(shake, end=S.FAULTED, censored=hidden(shake.call, CLOSED, post))
+            self.assertEqual(got, -(1 - D ** 50) + SHAKE + D * SHAKE)
+        arrived = hidden("Enter(B)", ALMOST, DONE)
+        self.assertEqual(self.value(shake, end=S.FAULTED, censored=arrived),
+                         STEP + SHAKE + D * (STEP + GOAL))
+        self.assertEqual(self.value(end=S.FAULTED), -(1 - D ** 50))
+
+    def test_a_call_the_true_model_does_not_have(self) -> None:
+        """`Goto(A,goal)` in no table of the true model: refused it costs the step, walked it is
+        scored by the same rule, and it can arrive."""
+        call = "Goto(A,goal)"
+        self.assertNotIn(call, DP.deployment_tables(
+            C.base_document("wedge"), DP.prior_values(C.base_document("wedge"))).actions)
+        self.assertEqual(self.value(step(call, failure="rejected_before_transition")),
+                         -(1 - D ** 50))
+        before = frozenset({("at", ("B", "goal"))})
+        self.assertEqual(self.value(step(call, before, DONE)), F(99, 50))
+
+    def test_the_text_of_the_attempts(self) -> None:
+        attempts = (V.Attempt("ClearJam", False, False), V.Attempt("Goto", True, False),
+                    V.Attempt("CooperateOpen", False, False), V.Attempt("Enter", False, True))
+        self.assertEqual(rules().letters, ("ClearJam", "CooperateOpen", "Enter", "Goto", "Inspect"))
+        self.assertEqual(V.encode(rules(), attempts), "aDbc*")
+        self.assertEqual(V.decode(rules(), "aDbc*"), attempts)
+        self.assertEqual(V.decode(rules(), ""), ())
+        with self.assertRaises(ValueError):
+            V.episode_return(rules(), attempts * 13)
+
+    def test_on_the_real_executive(self) -> None:
+        """Episodes of a start whose gate offers calls the backend refuses: the return summed here
+        from the backend's own rewards of each skill, step by step."""
+        document = start("R2:Goto:+:handle(place)")
+        written = DP.written_form(document)
+        tables = DP.deployment_tables(written, DP.prior_values(written))
+        policy = DP.load_policy(DP.qmdp_policy(tables), DP.TEST_QMDP)
+        here = N.InForce(1, "0" * 64, written, DP.prior_values(written), tables, policy,
+                         P.LOAD_STAMP.version, "", "")
+        refused = arrived = 0
+        for e in range(40):
+            ran = L.run_episode(SETUPS["wedge"], here, position=e, kind=N.kind_of(e),
+                                seed=20_000_000 + e).recorded
+            total = F(0)
+            for i, s in enumerate(ran.steps):
+                turned_away = s.failure == "rejected_before_transition"
+                refused += turned_away
+                total += D ** i * (STEP + (SHAKE if s.call.startswith("ClearJam")
+                                           and not turned_away else 0))
+            if ran.end == "goal_reached":
+                arrived += 1
+                total += D ** (len(ran.steps) - 1) * GOAL
+            else:
+                total += sum((D ** i * STEP for i in range(len(ran.steps), 50)), F(0))
+            self.assertEqual(V.episode_return(rules(), V.attempts_of(rules(), ran)), total)
+        self.assertGreater(min(refused, arrived), 0)
+
+
+# ── 2. the measures ─────────────────────────────────────────────────────────────────────────
+class TestMeasures(unittest.TestCase):
+    REMOVAL = "R1:Goto/outcome:at(B,handle_left)"
+
+    def setUp(self) -> None:
+        """The restoring-split witness of S2: the start, the relaxation of its case, the split on
+        top of the relaxation, and the split alone."""
+        self.start = start(self.REMOVAL)
+        case = P.open_lineage(self.start).ids("Goto/outcome")[0]
+        relax = (P.AddParameter("learned_1", FRESH), P.SetDistribution(
+            "Goto/outcome", case, Bernoulli("learned_1", "arrived", "refused")))
+        split = P.SplitCase("Goto/outcome", case, dataclasses.replace(
+            literal("at(B,handle_left)"), positive=False), Deterministic("arrived"))
+        self.relaxed = patched(self.start, *relax)
+        lineage = P.open_lineage(self.start)
+        lineage = P.commit(lineage, P.apply(lineage, relax), P.PatchStamp("1", "t"))
+        self.both = P.apply(lineage, (split,)).document()
+        self.alone = patched(self.start, split)
+
+    def test_the_restoring_split(self) -> None:
+        """Criterion 4: on the evaluator's own path, only the split without the relaxation is the
+        true document, and the one with it is progress without recovery or none."""
+        look = {name: truth().look(self.start, d) for name, d in (
+            ("start", self.start), ("relaxed", self.relaxed), ("both", self.both),
+            ("alone", self.alone))}
+        self.assertEqual([x.recovered for x in look.values()], [False, False, False, True])
+        self.assertEqual((look["alone"].incorrect, look["alone"].distance, look["alone"].extra),
+                         (0, 0, 0))
+        self.assertIsNone(look["both"].extra)
+        self.assertFalse(look["start"].progress)
+        self.assertFalse(look["alone"].progress)                    # recovered is not partial
+
+    def test_a_sequence_of_deployments(self) -> None:
+        def course(*documents: Json) -> V.Course:
+            return V.Course((10, 20, 40, 80, 160)[:len(documents)], tuple(
+                truth().look(self.start, d) for d in documents))
+        x = course(self.start, self.relaxed, self.alone, self.relaxed, self.alone)
+        self.assertEqual((x.first_recovery, x.restricted_time, x.follow_up), (40, 40, 120))
+        self.assertEqual((x.at_risk, x.relapses, x.recovered), (True, (80,), True))
+        x = course(self.start, self.alone, self.alone)
+        self.assertEqual((x.at_risk, x.relapses, x.follow_up), (True, (), 20))
+        x = course(self.start, self.relaxed, self.alone)                 # at the last look alone
+        self.assertEqual((x.recovered, x.at_risk, x.follow_up), (True, False, 0))
+        x = course(self.start, self.start, self.relaxed)
+        self.assertEqual((x.first_recovery, x.restricted_time, x.follow_up, x.at_risk, x.relapses),
+                         (None, 40, None, False, ()))
+        x = course(self.alone, self.start, self.alone, self.start)
+        self.assertEqual(x.relapses, (20, 80))
+
+    def test_a_parameter_that_does_not_matter(self) -> None:
+        """At a site no reachable state gets to: recovered, and counted. At a site where the true
+        document has one label: not recovered."""
+        true = C.base_document("wedge")
+        case = P.open_lineage(true).ids("ClearJam/outcome")[2]
+        new = P.AddParameter("learned_1", FRESH)
+        unreachable = patched(true, new, P.SplitCase(
+            "ClearJam/outcome", case, literal("open(door)"),
+            Bernoulli("learned_1", "freed", "unchanged")))
+        x = truth().look(self.start, unreachable)
+        self.assertEqual((x.recovered, x.extra, x.incorrect), (True, 1, 0))
+        first = P.open_lineage(true).ids("Goto/outcome")[0]
+        reachable = patched(true, new, P.SetDistribution(
+            "Goto/outcome", first, Bernoulli("learned_1", "arrived", "refused")))
+        x = truth().look(self.start, reachable)
+        self.assertEqual((x.recovered, x.extra), (False, None))
+
+    def test_an_incorrect_dependency(self) -> None:
+        """A rule the world does not have, on a reachable state."""
+        true = C.base_document("wedge")
+        case = P.open_lineage(true).ids("Goto/outcome")[-1]
+        wrong = patched(true, P.AddParameter("learned_1", FRESH), P.SplitCase(
+            "Goto/outcome", case, literal("jammed(door)"),
+            Bernoulli("learned_1", "arrived", "refused")))
+        x = truth().look(true, wrong)
+        self.assertGreater(x.incorrect, 0)
+        self.assertEqual((x.introduced, x.recovered, x.progress), (x.incorrect, False, False))
+        self.assertEqual({e[2] for e in truth().edges_of(wrong) - truth().edges}, {"jammed(door)"})
+        course = V.Course((10, 20, 40), tuple(truth().look(true, d) for d in (true, wrong, true)))
+        self.assertTrue(course.ever_incorrect and course.ever_introduced)
+        self.assertEqual(course.relapses, (20,))
+
+    def test_a_start_can_have_an_incorrect_edge_of_its_own(self) -> None:
+        """The view reads the meaning: this removal gives the start an edge the true document does
+        not have. It counts as 14.1 says, and not as one a learner introduced."""
+        document = start("R1:Goto/outcome:agent=A")
+        x = truth().look(document, document)
+        self.assertEqual((x.incorrect, x.introduced), (1, 0))
+        counts = {r.id: truth().look(r.document, r.document) for r in
+                  removals(C.base_document("wedge"))[0]}
+        self.assertEqual(sum(x.incorrect > 0 for x in counts.values()), 9)
+        self.assertEqual({x.introduced for x in counts.values()}, {0})
+        self.assertEqual({x.progress for x in counts.values()}, {False})
+
+    def test_partial_progress(self) -> None:
+        """Two removals, one of them restored."""
+        both = json.loads(json.dumps(self.start))
+        other = start("R1:Goto/observation/status:at(agent,place)")
+        goto = next(s for s in both["domain"]["skills"] if s["name"] == "Goto")
+        goto["observation_cases"] = next(s for s in other["domain"]["skills"]
+                                         if s["name"] == "Goto")["observation_cases"]
+        for restored in (self.start, other):
+            x = truth().look(both, restored)
+            self.assertTrue(x.progress)
+            self.assertLess(x.distance, truth().look(both, both).distance)
+        self.assertFalse(truth().look(self.start, both).progress)
+
+    def test_the_exact_interval(self) -> None:
+        """Against the published table of the exact limits of 3 of 10, and the closed form at 0."""
+        low, high = V.exact_interval(3, 10)
+        self.assertAlmostEqual(low, 0.0667, 4)
+        self.assertAlmostEqual(high, 0.6525, 4)
+        low, high = V.exact_interval(0, 12)
+        self.assertEqual(low, 0.0)
+        self.assertAlmostEqual(high, 1 - 0.025 ** (1 / 12), 9)
+        self.assertEqual(V.exact_interval(12, 12)[1], 1.0)
+
+
+# ── 3. held-out prediction ──────────────────────────────────────────────────────────────────
+def pressed(up: bool, symbol: str = "lo", pre: frozenset = FIRM) -> E.Record:
+    post = pre | {("lit", ("i",))} if up else pre
+    return ("step", pre, "Press(i)", post, (symbol,))
+
+
+class TestPrediction(unittest.TestCase):
+    ONE = toy([([], two("p", "up", "down"))], [([], one("lo"))])
+
+    def counts(self, **more: int) -> "collections.Counter[E.Record]":
+        return collections.Counter({pressed(name == "up"): n for name, n in more.items()})
+
+    def test_by_hand(self) -> None:
+        """Beta(1,1) after two successes and a failure: 3/5, then 3/5 · 4/6, then the order does
+        not matter."""
+        x = V.Prediction(self.ONE, self.counts(up=2, down=1))
+        self.assertEqual(x.score(self.counts(up=1)), F(3, 5))
+        self.assertEqual(x.score(self.counts(up=2)), F(3, 5) * F(4, 6))
+        self.assertEqual(x.score(self.counts(up=1, down=1)), F(3, 5) * F(2, 6))
+        prior = toy([([], two("p", "up", "down"))], [([], one("lo"))],
+                    {"p": ("5/2", "1/2"), "q": ("1", "1")})
+        self.assertEqual(V.Prediction(prior, {}).score(self.counts(up=1, down=1)),
+                         F(5, 6) * F(1, 8))
+
+    def test_an_impossible_record_gives_zero(self) -> None:
+        certain = toy([([], one("up"))], [([], one("lo"))])
+        x, y = V.Prediction(certain, self.counts(up=5)), V.Prediction(self.ONE, self.counts(up=5))
+        held = self.counts(up=3, down=1)
+        self.assertEqual(x.score(held), 0)
+        self.assertEqual(V.HeldOut.of(x, y, held), V.HeldOut(-1, (1, 0), (
+            0.0, V.HeldOut.of(y, y, self.counts(up=3)).log_mean[0])))
+        self.assertEqual(V.HeldOut.of(x, x, held).better, 0)                 # two zeros: a tie
+        self.assertEqual(V.HeldOut.of(x, y, self.counts(up=3)).better, 1)
+
+    def test_a_learned_record_it_cannot_explain_is_not_counted(self) -> None:
+        split = toy([([atom("soft", "x")], one("up")), ([], two("p", "up", "down"))],
+                    [([], one("lo"))])
+        soft = frozenset({("soft", ("i",))})
+        learned = self.counts(up=1) + collections.Counter({pressed(False, pre=soft): 7})
+        self.assertEqual(V.Prediction(split, learned).score(self.counts(up=1)), F(2, 3))
+
+    def test_no_price_of_structure(self) -> None:
+        """A document with more parameters and the same predictions scores the same, exactly."""
+        both = [atom("lit", "x"), atom("soft", "x")]
+        wider = toy([(both, two("r", "up", "down")), ([], two("p", "up", "down"))],
+                    [([], one("lo"))], {**beta("p", "q", "r")})
+        learned, held = self.counts(up=4, down=2), self.counts(up=9, down=3)
+        x, y = V.Prediction(self.ONE, learned), V.Prediction(wider, learned)
+        self.assertEqual(x.score(held), y.score(held))
+        self.assertEqual(V.HeldOut.of(x, y, held).better, 0)
+
+    def test_the_comparison_is_exact(self) -> None:
+        """Two scores that agree in every digit of a double, and two below its range."""
+        many = 10 ** 20
+        x = V.Prediction(self.ONE, {pressed(True): many + 1})
+        y = V.Prediction(self.ONE, {pressed(True): many})
+        self.assertEqual(float(x.score(self.counts(up=1))), float(y.score(self.counts(up=1))))
+        self.assertEqual(V.HeldOut.of(x, y, self.counts(up=1)).better, 1)
+        self.assertEqual(V.HeldOut.of(y, x, self.counts(up=1)).better, -1)
+        held = self.counts(up=900, down=900)
+        x, y = V.Prediction(self.ONE, self.counts(up=1, down=1)), V.Prediction(self.ONE, {})
+        self.assertEqual((float(x.score(held)), float(y.score(held))), (0.0, 0.0))
+        self.assertEqual(V.HeldOut.of(x, y, held).better, 1)
+
+    def test_the_initial_records(self) -> None:
+        soft = frozenset({("soft", ("i",))})
+        x = V.Prediction(self.ONE, {("initial", soft): 3})
+        self.assertEqual(x.score({("initial", FIRM): 1, ("initial", soft): 1}), F(4, 5) * F(1, 6))
+
+
+# ── 4. the items ────────────────────────────────────────────────────────────────────────────
+def protocol(**more: Any) -> Json:
+    def entry(stratum: str, gated: bool, relevant: bool = False, null: bool = False) -> Json:
+        return {"stratum": stratum, "gated": gated, "relevant": relevant, "null": null}
+    return {"set": "synthetic", "starts": {
+        "e2": entry("E", True), "e1": entry("E", True, True), "b1": entry("B", True, True),
+        "o1": entry("O", True), "r1": entry("E", False, True),
+        "n1": entry("null", False, null=True)}, "units": [], "open_loop": 0, **more}
+
+
+def row(unit: int, arm: str, value: Any = 0, complete: bool = True, **more: Any) -> Json:
+    return {"unit": unit, "arm": arm, "complete": complete, "horizon_return": str(value),
+            "recovered": False, "ever_incorrect": False, "restricted_time": 640, "changed": False,
+            **more}
+
+
+class TestItems(unittest.TestCase):
+
+    def test_the_population_of_each_item(self) -> None:
+        """Strata, planning relevance, the starts that are not gated and the null starts."""
+        arms = ["P", "S0", "S1", "START", "S1h", "H1"]
+        starts = ["o1", "b1", "e1", "e2", "r1", "n1"]
+        p = protocol(units=[{"unit": 10 * k + i, "start": s, "stream": i, "arms": arms}
+                            for k, s in enumerate(starts) for i in range(2)])
+        rows = [row(u["unit"], arm) for u in p["units"] for arm in arms]
+        held = [{"unit": u["unit"], "better": 0} for u in p["units"]]
+        everything = ["b1", "e1", "e2", "o1"]
+        for item, expected in (("4", ["e1"]), ("5", ["b1", "e1", "e2"]), ("6", everything),
+                               ("7", ["e1", "e2"]), ("8", everything), ("9", everything),
+                               ("11a", everything), ("11b", ["e1", "e2"]), ("12", ["b1"])):
+            found, values, incomplete = V.differences(p, rows, held, item)
+            self.assertEqual((found, [len(v) for v in values], incomplete),
+                             (expected, [2] * len(expected), 0), item)
+
+    def test_the_direction_and_the_order_of_a_difference(self) -> None:
+        p = protocol(units=[{"unit": u, "start": s, "stream": 0, "arms": ["S1", "S0", "P"]}
+                            for u, s in ((3, "e1"), (1, "e2"), (2, "e1"))])
+        rows = [row(3, "S1", F(1, 2), recovered=True), row(3, "S0", F(1, 3)), row(1, "S1", 4),
+                row(1, "S0", 1), row(2, "S1", 0, ever_incorrect=True), row(2, "S0", 5)]
+        self.assertEqual(V.differences(p, rows, [], "5")[:2], (
+            ["e1", "e2"], [[F(-5), F(1, 6)], [F(3)]]))
+        self.assertEqual(V.differences(p, rows, [], "7")[1], [[F(0), F(1)], [F(0)]])
+        self.assertEqual(V.differences(p, rows, [], "8")[1], [[F(1), F(0)], [F(0)]])
+
+    def test_an_incomplete_unit_leaves_both_arms(self) -> None:
+        """It is counted, its start keeps its place, and a start left with one pair makes the item
+        not evaluable; no start is dropped or reweighted."""
+        p = protocol(units=[{"unit": u, "start": s, "stream": u, "arms": ["H1", "S1h"]}
+                            for u, s in ((0, "e1"), (1, "e1"), (2, "e2"), (3, "e2"))])
+        rows = [row(u, arm, u, complete=(u, arm) != (3, "H1")) for u in range(4)
+                for arm in ("H1", "S1h")]
+        starts, values, incomplete = V.differences(p, rows, [], "11a")
+        self.assertEqual((starts, [len(v) for v in values], incomplete), (["e1", "e2"], [2, 1], 1))
+        outcome = T.analyse(T.sample_of(values), T.ENDPOINTS["11a"], T.generator("test"), 99)
+        self.assertEqual(outcome.not_evaluable, T.TOO_FEW_PAIRS)
+        rows = [r for r in rows if r["unit"] != 2]                     # not run at all: missing
+        self.assertEqual(V.differences(p, rows, [], "11a")[2], 2)
+
+    def test_the_null_items(self) -> None:
+        """4 of 200 pass and 5 do not; a unit that departed and is incomplete is one event; a
+        smaller set does not give a verdict."""
+        def item(departed: Sequence[int], lost: Sequence[int], units: int = 200,
+                 which: str = "2") -> Json:
+            arm = "H1" if which == "2" else "S1"
+            p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": [arm]}
+                                for u in range(units)])
+            return V.null_item(p, [row(u, arm, changed=u in departed, complete=u not in lost)
+                                   for u in range(units)], which)
+        self.assertEqual(item([1, 2], [3, 4])["verdict"], V.MET)
+        self.assertEqual(item([1, 2, 3], [4, 5])["verdict"], V.MISSED)
+        x = item([1, 2, 3], [3, 4])
+        self.assertEqual((x["events"], x["both"], x["departures"], x["departures_at_most"],
+                          x["verdict"]), (4, 1, 3, 4, V.MET))
+        self.assertEqual(item([], [], 199)["verdict"], V.NOT_EVALUABLE)
+        self.assertEqual(item(range(5), [], which="1")["verdict"], V.MISSED)
+
+    def test_the_open_loop_item(self) -> None:
+        def item(events: int, refused: int = 0, units: int = 1_000) -> Json:
+            return V.open_loop_item({"open_loop": 1_000}, [
+                {"refused": u < refused, "changes": ["F1"] if units - u <= events else []}
+                for u in range(units)])
+        self.assertEqual([item(k)["verdict"] for k in (38, 39)], [V.MET, V.MISSED])
+        x = item(37, refused=20)
+        self.assertEqual((x["units"], x["refused"], x["limit"]), (980, 20, 37))
+        self.assertEqual(x["verdict"], V.MET)
+        self.assertEqual(item(0, units=999)["verdict"], V.NOT_EVALUABLE)
+
+
+class TestRawFiles(unittest.TestCase):
+
+    def test_a_record_and_a_file_are_read_back(self) -> None:
+        for record in (pressed(True, "hi"), ("initial", FIRM)):
+            self.assertEqual(V.record_from_json(json.loads(json.dumps(V.record_json(record)))),
+                             record)
+        with tempfile.TemporaryDirectory() as folder:
+            for packed in (False, True):
+                writer = V.RawWriter({"set": "x"}, [C.base_document("wedge")])
+                writer.held_out(3, {pressed(True): 2, pressed(False): 1})
+                writer.open_loop("G1", 0, False, ["F1"])
+                writer.write(Path(folder), packed)
+                run = V.RawRun.load(Path(folder))
+                self.assertEqual(run.counts(run.held_out[3]), {pressed(True): 2, pressed(False): 1})
+                self.assertEqual(list(run.texts.values()), [C.base_document("wedge")])
+            self.assertEqual(len(list(Path(folder).iterdir())), 13)
+
+
+if __name__ == "__main__":
+    unittest.main()

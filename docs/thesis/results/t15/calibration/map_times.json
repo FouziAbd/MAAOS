@@ -1,0 +1,11 @@
+{
+ "workers": 3,
+ "processor seconds": 1032.6,
+ "elapsed seconds": 343.5,
+ "machine": {
+  "processor": "Intel(R) Core(TM) Ultra 9 275HX",
+  "logical processors": 24,
+  "python": "3.12.3",
+  "numpy": "2.4.0"
+ }
+}

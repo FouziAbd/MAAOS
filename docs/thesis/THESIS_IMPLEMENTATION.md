@@ -7169,3 +7169,76 @@ After the read one type annotation was changed.
 
 **Verification.** `tests.test_t15_loop`: 19 tests, OK. The focused gate with
 `tests.test_t15_session` and `tests.test_t8_on_policy`: all rows PASS.
+
+### Subtask S7: the statistics, the evaluator and the verifier
+
+Added: `tests/t15_stats.py`, `tests/t15_eval.py`, `tests/t15_integrity.py`, their test modules
+(120, 27 and 13 tests, one of them opt-in) and `docs/thesis/results/t15/calibration/`
+(`benchmark.json`, `map.json`, `map_times.json`, `analysis.json`, `regeneration.json`). The
+suite-count pin moves from 3115 to 3275. Nothing is registered or frozen here: the map is
+diagnostic, stage 2 of the calibration was not run, and no stream of the registered analysis was
+drawn from.
+
+**The study so far.** Stage 1 is the map: 243 cells of 2,000 replications at B = 999, 50 of each
+checked at 9,999 as well. The stored
+map and two regenerations have one sha256 (`9c978802…d0157`). They took 0.914 processor-hours, and three
+runs made before the correction below took 0.863, so 1.78 of the ceiling of 8 are used. The
+study as a whole was forecast at 6.63, or about 7.2 with the excess measured over the forecast; with
+the three repeated runs that is 7.5 to 8.1. Whether the ceiling is kept is a decision of the
+project owner before stage 2.
+
+**Closing reads** (`thesis-reviewer`, 2026-12-24).
+
+*Statistics: one blocking finding, fixed.* Two equal values of t and t* whose variances differ can
+round to different doubles, and a tie was then read as a rejection. On the starts [-5, 85, 65, -5]
+and [75, 85, 35, 65] the exact p is 1652/65537 (0.0252) and the code gave 1604/65537 (0.0245). Every
+t* close to t is now compared with it in integers, and an equal one is entered as t. Three tests
+cover it; two of them fail without the comparison and one when a value is put on the wrong side.
+The targeted second read calls it resolved: 128 constructed ties on starts of unequal size, with
+null values other than 0, agree with the definitions in fractions. No test of the module covers
+unequal starts there.
+The map was made again with the correction. Three of its 243 cells differ, all of item 4 under the
+null C9: 91 rejections of 2,000 became 90 at 7 starts of 15 units and 68 became 67 at 30 of 10, and
+at 10 of 30 one of the 50 decisions checked at 9,999 now differs. No flag of a cell changed. The
+first map (`7f058d4d…bee4a`) is replaced.
+
+Recorded, not changed:
+
+- criterion 10 asks to reproduce the lower bounds of the ADR for C5 (9.80, 4.36, 4.22 and 4.03
+  percent). The ADR gives no derivation. An own analytical bound gives 10.21, 4.94, 4.25 and 4.04
+  percent, not below the ADR's in any row, with the same exclusions and the same candidates. This
+  confirms the figures and does not reproduce them;
+- a two-sided item is judged per tail, each against the one-sided standard, which is stricter than
+  one judgement of the total;
+- row (c) of 13.7 is used without the threshold of 0.005, which the table states for row (a) alone;
+- the label of a mixed design depends on the order in which its starts are listed; two functions
+  return values that are not yet serialisable; a few assertions compare literals.
+
+*Evaluator and verifier: no blocking finding.* Eleven returns computed by hand agree with the
+evaluator and the verifier as exact fractions. Recorded, for S8 and for the protocol freeze:
+
+- **the raw format.** The verifier starts from the letter text of an episode, which the evaluator's
+  own module writes. No second code checks the step from the trace of the executive to refused,
+  arrived or hidden. To be decided before S8 fixes the raw format;
+- **item 8** (an incorrect dependency or effect) is computed on the edges of a model's meaning, one of
+  three readings that 14.1 allows. In that view 9 of the 33 Wedge removals hold such edges
+  themselves, and on those starts the item measures how early they go. The edges that the start does
+  not have either are reported beside it. The reading has to be written down before the freeze;
+- **the benchmark manifest** (15.6) is not checked yet. Until it is, the verifier accepts what a run
+  declares of itself: the stratum of a start, an arm that learns without a look, one evaluation
+  episode where a hundred are registered. This is S8's;
+- an attempt hidden by a fault is charged as not refused, and its arrival counts only when its state
+  was read. Decision 11 does not define this case;
+- the results do not yet show the verdict on the priors of the comparison, nor the share of
+  fault-affected units per item (the 1 percent rule of decision 4);
+- relative differences of 5e-7 in t and in the ends of an interval are accepted; an extra key in a row
+  of the metrics is accepted; the held-out seeds of one test lie in no block of 15.5; some docstrings
+  say a little more than their code.
+
+*A test whose data depended on the hash seed.* The first gate run failed on one test of the
+verifier: its made-up run was drawn in the order of the text of a set, so the verdict of item 9 there
+changed from one process to another. The draw now has a fixed order, and the module passes under six
+hash seeds. The evaluator gave the same bytes from one set of raw files under three hash seeds.
+
+**Verification.** The three modules: 160 tests, OK (1 opt-in skipped). The focused gate with
+`tests.test_t13_eval` and `tests.test_t14_eval`: all rows PASS.
