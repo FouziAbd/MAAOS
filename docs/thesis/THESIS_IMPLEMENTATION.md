@@ -6975,3 +6975,35 @@ Recorded, not changed:
 **Verification.** `tests.test_t15_anytime`: 58 tests, OK, and once more with the opt-in horizons
 on the final code. The focused gate with `tests.test_t13_score` and `tests.test_t13_candidates`:
 all rows PASS.
+
+### Subtask S3: the contradiction order with any factor (arms S0 and S0-c)
+
+Added: `pomdp/order_c.py`, `tests/test_t15_order_c.py` (11 tests). No existing file changed;
+`pomdp/score.py` and `pomdp/learn.py` are held by their hashes in a test. The suite-count pin
+moves from 2945 to 2956.
+
+The module is T13's order and T13's forward search with the factor c as an argument, over the
+frozen functions that carry the price. At c = 1 and c = 19 it is compared with the frozen rule
+and the frozen search on 112,956 pairs of generated models and on 104 generated runs, patch by
+patch, and on one removal of each door document.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24): no blocking finding. The reviewer compared the
+sign of the order with an independent calculation in fractions on 812,742 pairs and found no
+difference, and ran twelve changed versions of the module: eleven fail a test. Recorded, not
+changed:
+
+- as in the frozen rule, logarithms decide when their difference is larger than the frozen
+  margin, and fractions decide inside it; above c = 10^6 only fractions decide. No input was
+  found where the two differ;
+- the twelfth version is a search that does not check its factor: the test of refused input
+  passes on it, because the empty document of that test is refused for another reason. An invalid
+  factor is still refused, after one sweep;
+- no pair of the data ties at c = 19, so a tie there is not compared with the frozen rule;
+- on the door documents the default test compares one patch; the reviewer compared the whole runs
+  (four, equal);
+- the search returns no measures and no classes, and its stamps name this module: a stored log of
+  arm S0 depends on which of the two searches S8 calls. The ADR names `pomdp.learn.learn`
+  (carried to S8).
+
+**Verification.** `tests.test_t15_order_c`: 11 tests, OK. The focused gate with
+`tests.test_t13_learn` and `tests.test_t13_score`: all rows PASS.
