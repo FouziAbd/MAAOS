@@ -619,3 +619,66 @@ carries the same decisions (`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decis
 | 6 | Carried forward | A cost for sharing a parameter, as a research hypothesis for a separately registered experiment: a new gate with a new name, registered before its run, on data not seen in T13 (`research-integrity.md`, rule 8). No phase is assigned to it by this decision |
 | 7 | Reopening T13 | The implementation is not reopened |
 | 8 | The next phase | T14 is not started |
+
+## Amendment 3 (2026-12-24): the verified path to the gate, after the independent audit
+
+Authorized by the project owner on 2026-12-24, with the acceptance of the independent repository
+audit (running record, "Owner decisions (2026-12-24, acceptance of the independent audit)"). It is
+a recorded correction to a delivered phase under the phase's own gate. It adds two files. It
+changes no frozen module, no protocol, no stored result, no threshold, no data set and no verdict:
+gate G-L is not met, and items 5b, 6 and 9 stay missed.
+
+**The weakness (audit finding D1-01; no recorded number is affected).** Gate G-L was read from
+strings stored in the result files. `tests.t13_eval.judge` collects the stored `verdict` of each
+clause and `tests.t13_runs.gate` returns that. The one default check summed the numerators and
+denominators of items 5a, 5b, 6, 7 and 9 again from the stored facts. It read no verdict, no
+threshold, no interval, not item 8 and not the raw rows of item 10. No sha256 of a T13 result file
+was pinned. With the stored verdicts of the three missed items rewritten as "met", the gate read
+met and the default tests passed. What protected the published verdicts was the Git history and
+the frozen path `docs/thesis/results/`, not a check of content. T14 has a verified path since its
+Amendment 6; T13 had none.
+
+**The verified path.** `tests/t13_integrity.py` imports the standard library only, so that the gate
+is computed by code that is independent of `tests/t13_eval.py`. The gate is read through it from
+now on:
+
+    python -B -m tests.t13_integrity
+
+`tests.t13_runs --gate` reads the stored blocks as they are and stays for the replay of the frozen
+protocol. The verified path compares the sha256 of the bytes of the six result files with the
+committed ones (`development.json` at `4d1aaa3`, `validation.json` at `b57b6f6`, `protocol.json`
+at `6fcb384`, the three evaluated files at `8bcd308`), the protocol with the clauses of "Gate G-L"
+above, which the module holds as its own constants, and the records with the protocol's design.
+It then computes every clause of items 5a to 10 again from the raw rows and the stored facts, and
+the items from those clauses, never from a stored verdict. The first difference is refused with
+the check, the file, the record and both values. The checks are listed in the module's docstring;
+what they compared on the published files is in the running record.
+
+**What it does not prove.** It replays no run and opens neither a true model nor a test episode.
+The facts of a run that need the truth or the test episodes (written back, the class, the family
+flag, the held-out measures, the labels) and the blocks beside the gate are protected by the
+published sha256 alone, when they are changed the same way in every place that holds them. That
+the facts follow from the truth and the runs from the code is shown by the regeneration
+(`MAAOS_T13_FULL=1`), not here. The module's docstring has the list.
+
+**The checkout (added 2026-12-24, a condition of the owner's acceptance).** The sha256 are of the
+bytes as committed, which have LF line endings. The strict verification needs a checkout that
+does not convert them. The check is not relaxed for a converted checkout, and a change for
+Windows is deferred (running record, DEBT-AUDIT-LF-CHECKOUT).
+
+**Added to the Scope**
+
+| Path | New or changed | Envelope line | Why |
+|---|---|---|---|
+| `tests/t13_integrity.py` | new | 2 | the verified path |
+| `tests/test_t13_integrity.py` | new | 2 | its tests: the published files, the audit's cases, corrupted verdicts and inconsistent records, generated cases against the frozen clause |
+
+Not changed: `pomdp/score.py`, `pomdp/candidates.py`, `pomdp/learn.py`, the four harness modules
+`tests/t13_*.py` that the protocol hashes, the existing `tests/test_t13_*.py`, `protocol.json` and
+every file under `docs/thesis/results/`. The alternative that adds no file, a longer
+`test_the_gate_is_the_facts` in `tests/test_t13_results.py`, was not taken: it would leave the
+gate computed by the code under check, and it would change a test of the delivered phase.
+
+**Gate item 4** (T13's default tests take at most 120 s) was judged at delivery and stays as
+judged. The new module's default tests count toward the same limit from now on; the measured time
+is in the running record, section "Independent repository audit: corrections (2026-12-24)".

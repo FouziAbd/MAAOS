@@ -395,6 +395,11 @@ is solved and run, rejected or not), with its discrepancies and halts.
     and skill keys are reported by the interface check);
   - a `hidden_prior` literal whose argument has the wrong type.
 
+  *Note added 2026-12-24 (independent audit, finding B-01; the text above is unchanged).* The
+  list is not complete: ten further classes pass the list checker and are refused by the IR. They
+  are named in the running record, "Independent repository audit: corrections (2026-12-24)",
+  limitation L3. Each is refused at acceptance, where the IR decides.
+
   The list checker was not extended: it stays the spike's rule set, whose agreement with the IR
   was measured on the recorded answers.
 

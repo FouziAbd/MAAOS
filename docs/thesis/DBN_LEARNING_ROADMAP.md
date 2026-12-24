@@ -177,6 +177,11 @@ hybrid showed no gain over the statistics alone. The result is in
 `docs/thesis/THESIS_IMPLEMENTATION.md`, section "Phase T14 — done 2026-12-23". The owner accepted
 the scientific results on that basis on 2026-12-23.
 
+Note (2026-12-24, wording corrected by the owner's decision after the independent audit): "showed
+no gain" means that T14 did not demonstrate a statistically significant improvement of the hybrid
+over the statistical learner on the primary comparison. With 0 and 3 differing units the test
+could not have rejected, and the statistical equivalence of the two arms was not established.
+
 ### T15: basic sequential closure in the real executive
 
 Objective: a model is revised from execution evidence, validated, committed, recompiled and
@@ -204,6 +209,16 @@ Carried from T14 by the owner's decision of 2026-12-23, both before T15 uses a s
 the price of a wildcard effect in the structure prior (DEBT-T14-WILDCARD-PRICE), decided in T15's ADR as
 a new scoring version; and the use of `pomdp/hybrid_r1.py` in place of the frozen `pomdp/hybrid.py` (ADR
 T14, Amendment 6).
+
+Carried from the independent audit by the owner's decision of 2026-12-24: the twelve conditions for
+the ADR of this phase, of which the rule that commits a model change, the null-control gate and
+the planning-performance gate with its baselines come first; and the direction of the design, a
+statistically defensible closed-loop adaptive learner. Both are in
+`docs/thesis/THESIS_IMPLEMENTATION.md`: "Owner decisions (2026-12-24, acceptance of the independent
+audit)" and "The twelve conditions for ADR T15". By the same decision T16 to T19 stay outside the
+implementation scope of this phase and the roadmap is not reduced to it: the target remains at
+least T17, subject to feasibility, the scientific results and the supervisor's agreement, and T18
+and T19 remain conditional.
 
 Planning inside the phase: the pure-Python QMDP planner (`pomdp/qmdp.py`) is acceptable for
 fast offline tests of integration and of model replacement. It does not replace belief-space
