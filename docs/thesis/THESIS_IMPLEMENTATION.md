@@ -6923,3 +6923,55 @@ library of Julia. The suite-count pin moves from 2817 to 2887.
 **Verification.** `tests.test_t15_deployment`: 70 tests, OK, 4 skipped. The four opt-in Julia
 tests were run once by the implementer: OK. Regression: `tests.test_t8_fitter` and
 `tests.test_t12_bundle`, 87 tests, OK. The focused gate on the subtask's tree: all rows PASS.
+
+### Subtask S1: the anytime-valid rule and its enumeration
+
+Added: `pomdp/anytime.py`, `tests/test_t15_anytime.py` (58 tests). No existing file changed. The
+suite-count pin moves from 2887 to 2945.
+
+**The exact enumerations** (toy models, all histories of the horizon by dynamic programming in
+fractions). Each number is the probability of the event the test names, under a true head; the
+bound is α, or α over the confirmation factor in test 7. They are given at (α = 1/5; α = 1/20)
+where a test runs both.
+
+| Test and its cases | Horizon of the default suite | `MAAOS_T15_FULL=1` |
+|---|---|---|
+| 1, an adversarial action policy, three values of θ | 32: (0.0530; 0.0116), (0.0524; 0.0128), (0.0501; 0.0116) | 60: (0.0601; 0.0141), (0.0592; 0.0151), (0.0572; 0.0144) |
+| 2, adaptive registration, and 4, failed deployments: θ = 1/2 at α = 1/5; θ = 4/5 at α = 1/20 | 12: 0.125; 0.0419 | 16: 0.125; 0.0419 |
+| 5, a correct head reached and left: four cases at α = 1/5, one at 1/20 | 12: 0.0075, 0.0046, 0.1090, 0.0376; 0.0134 | 16: 0.0208, 0.0170, 0.1177, 0.0437; 0.0144 |
+| 6, the unit closes at a fault that may hide a draw | 32: (0.0530; 0.0116) | 60: (0.0601; 0.0141) |
+| 6, the unit goes on testing (the variant that must be rejected) | 32: (0.9990; 0.9877) | 60: (1.0000; 1.0000) |
+| 7, a first adoption confirmed on one segment: bounds 0.05, 0.01, 0.01 and 0.0125 | 12: 0.0313, 0.0039, 0.0034, 0.0078 | 16: 0.0313, 0.0039, 0.0069, 0.0078 |
+
+Test 3 (support mismatch) has no crossing. The enumerations take 23 s in the default suite,
+under the ceiling of 60 s, and 258 s with the opt-in horizons.
+
+They are toy checks of the implementation. They are no evidence about the phase's domains.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24): one blocking finding, fixed, and two targeted
+re-reads. The comparison with a threshold decides by logarithms when their difference is larger
+than a margin, and by fractions otherwise. The margin did not cover (a) weights and thresholds
+whose integers have thousands of digits, (b) a maximum factor of a very lopsided count, (c) a
+prior below the range where a float has its full precision. In each case a shown input gave
+another verdict than the fractions. None is reached by the phase's sweeps or priors. The margin
+now covers all three, with a test for each that fails on the earlier code. The last re-read has
+no blocking finding.
+
+Recorded, not changed:
+
+- the enumeration that covers a returned slot cannot fail for it: the ledger has no operation
+  that returns a slot, so the rule is held by construction, and the path that could break it is
+  tested in S5 (a failed deployment and an interruption);
+- tests 2 and 4 register only the parameter-free documents of the toy, every fourth record, with
+  one round of two alternatives; the reviewer's own one-slot game over all seven documents at
+  horizon 12 gave 0.1348, and 0.1016 and 0.0419 at α = 1/5 and 1/20;
+- a docstring of test 3 says "every history" and covers one context and one start;
+- the closing of a unit is enforced in `Ledgers.crosses` alone, and the membership in the sweep
+  rests on a flag of the caller;
+- `predictor` treats a parameter without counts as one with no trial, without a warning;
+- a prior whose integer part is above 2^63 raises an error in the frozen exact code, and counts
+  of 10^7 near a threshold are not decided in practical time. Neither is a wrong verdict.
+
+**Verification.** `tests.test_t15_anytime`: 58 tests, OK, and once more with the opt-in horizons
+on the final code. The focused gate with `tests.test_t13_score` and `tests.test_t13_candidates`:
+all rows PASS.
