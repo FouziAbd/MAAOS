@@ -1,0 +1,392 @@
+"""Phase T15: one episode of the real executive for the session (not a test module).
+
+ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, decisions 4, 9 and 10, subtask S6.
+
+`run_episode` builds a fresh environment, a fresh twin, track and services and a fresh loop
+(`app.assembly.assemble_loop`) for one deployment and one pair of seeds, runs it, and reads the
+episode off the trace. Nothing in `runtime/`, `app/`, `shared/` or a domain package is changed:
+
+    services   `pomdp.PomdpServices` over `pomdp.twin.DerivedTwin`, which is derived from the
+               deployed document; its planner is the deployed policy (a greedy episode) or
+               `tests.t8_data.RandomPlanner` with the exploration seed (an exploration episode)
+    track      `pomdp.BeliefTrack` on the deployed tables, with the public observation of each
+               attempt kept as it arrived
+    policy     `runtime.policies.BeliefAwarePolicy`; no recovery and no comparator is used
+    backend    the domain's own, behind `Boundary`
+
+`Boundary` passes every call through. It does one thing: an exception that escapes the domain's
+environment at a reset, at a read of the state or at an attempt is not typed by the loop, and
+becomes a typed fault here. Any other exception that escapes `run()` is a defect of the code, not
+of the world, and is raised.
+
+Faults (decision 4). A fault is of class A when no outcome was drawn at it: a planner failure, a
+call that failed the grounding or validation gate, the loop's own guards against cycling, and a
+refusal of the backend before an attempt, which it marks with `refused:`. Every other fault is of
+class B, the unknown ones included. The attempt at which a class-B fault arose is complete only
+if its result and its observation had both been read before it; else it is a censored record.
+The loop halts on a fault, so no record of the episode follows it.
+
+Watchdog. `Watchdog` ends a run that takes more than its share of the machine: more than 8 GiB
+resident in this process and its children, or less than 4 GiB available. The number of workers is
+a constant.
+"""
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Set, Tuple, Type
+
+from app.assembly import assemble_loop
+from domains.cooperative_grid_wedge_po.types import HALL
+from kit.environment import CASE_C_KEY
+from kit.protocols import ground_by_identity
+from pomdp import BeliefTrack, PomdpServices, TableBinding
+from pomdp.compile import Number, observation_text
+from pomdp.ground import State
+from pomdp.session import (
+    CLASS_A,
+    CLASS_B,
+    EpisodeReport,
+    EpisodeWanted,
+    InForce,
+    PolicyWanted,
+    Session,
+)
+from pomdp.store import (
+    EXPLORATION,
+    FAULTED,
+    Censored,
+    RecordedEpisode,
+    RecordedStep,
+    ReplayRecord,
+    separate,
+)
+from pomdp.twin import DerivedTwin, NoRecovery
+from runtime.loop import ExecutiveLoopManager
+from runtime.policies import BeliefAwarePolicy
+from shared.faults import FaultKind, InfrastructureFault, InfrastructureFaultError
+from shared.orchestration_config import OrchestrationConfig
+from tests.t8_data import SETUPS, DomainSetup, RandomPlanner
+
+#: Exploration draws use the learning seed plus this (15.5).
+EXPLORATION_OFFSET = 100_000_000
+#: Kinds of fault at which nothing was drawn when no execution is recorded with them.
+BEFORE_A_DRAW = (FaultKind.PLANNER_COMPUTATION_FAILURE, FaultKind.MISSING_GROUNDING,
+                 FaultKind.MALFORMED_SKILL_CALL)
+#: The steps of the loop that come after the result and the observation were read.
+AFTER_THE_RECORD = ("runtime/loop.py::_monitor", "runtime/loop.py::_take_observation")
+REFUSED = "refused:"
+BOUNDARY = "tests/t15_loop.py::Boundary"
+
+
+class HarnessError(AssertionError):
+    """The trace and what the harness heard do not line up."""
+
+
+# ── the backend's boundary ──────────────────────────────────────────────────────────────────
+class Boundary:
+    """The domain's environment, passed through, with its untyped escapes typed as faults (those
+    of `observe` the loop types itself). It keeps the state the reset led to."""
+
+    def __init__(self, env: Any) -> None:
+        self._env = env
+        self.initial: Any = None
+
+    def _typed(self, what: str, call: Callable[[], Any], detail: str = "") -> Any:
+        try:
+            return call()
+        except InfrastructureFaultError:
+            raise
+        except Exception as error:
+            raise InfrastructureFaultError(InfrastructureFault(
+                kind=FaultKind.BACKEND_API_EXCEPTION, source=BOUNDARY, detail=detail,
+                message=f"{what} raised {type(error).__name__}: {error}")) from error
+
+    def reset(self, *, seed: Optional[int] = None) -> Any:
+        self.initial = None
+        return self._typed("reset", lambda: self._env.reset(seed=seed))
+
+    def export_full_state(self) -> Any:
+        state = self._typed("export_full_state", self._env.export_full_state)
+        if self.initial is None:
+            self.initial = state
+        return state
+
+    def execute_skill(self, call: Any, /) -> Any:
+        return self._typed("execute_skill", lambda: self._env.execute_skill(call),
+                           f"{CASE_C_KEY}=0")       # the attempt reached the executor
+
+    def observe(self) -> Any:
+        return self._env.observe()
+
+    def is_terminal(self) -> bool:
+        return bool(self._env.is_terminal())
+
+    def render(self) -> object:
+        return self._env.render()
+
+
+class Offers:
+    """The planner, with the calls it was offered last (`PomdpServices.plan` decides them)."""
+
+    def __init__(self, planner: Any) -> None:
+        self._planner = planner
+        self.last: Tuple[str, ...] = ()
+
+    @property
+    def states(self) -> Tuple[str, ...]:
+        return tuple(self._planner.states)
+
+    @property
+    def actions(self) -> Tuple[str, ...]:
+        return tuple(self._planner.actions)
+
+    def best_action(self, belief: Sequence[Number],
+                    allowed: Optional[Collection[int]] = None) -> int:
+        names = self.actions
+        self.last = names if allowed is None else tuple(names[i] for i in sorted(allowed))
+        return int(self._planner.best_action(belief, allowed))
+
+
+class Listening(BeliefTrack):
+    """`BeliefTrack`, keeping each public observation before the belief is updated on it."""
+
+    def __init__(self, binding: TableBinding, project: Callable[[Any], Any], offers: Offers
+                 ) -> None:
+        super().__init__(binding, project)
+        self._offers = offers
+        self.heard: List[Tuple[Any, Any, Any, Tuple[str, ...]]] = []
+
+    def record_observation(self, call: Any, outcome: Any, observation: Any, /) -> None:
+        self.heard.append((call, outcome, observation, self._offers.last))
+        super().record_observation(call, outcome, observation)
+
+
+# ── one episode ─────────────────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Ran:
+    """An episode that ran: what was recorded, the class of the fault that ended it, the version
+    label of every entry of the trace, and the deployment it ran under."""
+    recorded: RecordedEpisode
+    fault: Optional[str]
+    versions: Tuple[str, ...]
+    tables_sha256: str
+    policy_sha256: str
+
+    def report(self) -> EpisodeReport:
+        """What the session gets: the public and the privileged part, and no seed."""
+        view, states, _ = separate(self.recorded)
+        return EpisodeReport(view, states, self.versions, self.tables_sha256, self.policy_sha256,
+                             self.fault)
+
+    def replay(self) -> ReplayRecord:
+        return separate(self.recorded)[2]
+
+
+def symbolic_literals(symbolic: Any) -> State:
+    """The literals of a symbolic state of a door domain: the named places and the open door. An
+    agent in the hall is at no place."""
+    found: Set[Tuple[str, Tuple[str, ...]]] = {
+        ("at", (agent, place)) for agent, place in symbolic.at if place != HALL}
+    if symbolic.door_open:
+        found.add(("open", (symbolic.door,)))
+    return frozenset(found)
+
+
+def derived_twin(setup: DomainSetup, here: InForce) -> DerivedTwin:
+    return DerivedTwin(here.document, here.version, literals=symbolic_literals,
+                       action_name=setup.package.ENCODER.action_name, ground=ground_by_identity)
+
+
+def channels_of(document: Dict[str, Any]) -> Tuple[str, ...]:
+    return tuple(c["name"] for c in document["domain"]["observation_channels"])
+
+
+def fault_class(entry: Any) -> str:
+    """The class of the fault an entry of the trace carries."""
+    fault = entry.faults[0]
+    if entry.execution is None:
+        guard = entry.selected_call is None and fault.source.startswith("runtime/loop.py::_run") \
+            or entry.selected_call is None and fault.source == "runtime/loop.py::run"
+        if fault.kind in BEFORE_A_DRAW or guard or fault.message.startswith(REFUSED):
+            return CLASS_A
+    return CLASS_B
+
+
+def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, seed: int,
+                unit: str = "", stream: int = 0, start: str = "", path: str = "",
+                planner: Optional[Any] = None, config: Optional[OrchestrationConfig] = None,
+                loop_class: Type[ExecutiveLoopManager] = ExecutiveLoopManager) -> Ran:
+    """One episode of a deployment from its backend seed. `planner` replaces the deployed policy
+    or the random one, and `loop_class` injects faults: for tests alone."""
+    began = time.perf_counter()
+    explored = seed + EXPLORATION_OFFSET if kind == EXPLORATION else None
+    if planner is None:
+        planner = here.policy if explored is None else RandomPlanner(here.tables, explored)
+    channels = channels_of(here.document)
+    encoder = setup.package.ENCODER
+    binding = TableBinding(here.tables, encoder, channels)
+    offers = Offers(planner)
+    services = PomdpServices(derived_twin(setup, here), binding, offers,
+                             model_version=here.version)
+    track = Listening(binding, setup.package.MODEL.project, offers)
+    env = Boundary(setup.package.make_environment(seed=seed))
+    loop = assemble_loop(setup.package.DOMAIN, config=config, policy=BeliefAwarePolicy(),
+                         loop_class=loop_class, environment=env, domain=services,
+                         symbolic_track=track, recovery_provider=NoRecovery())
+    end, reason, escaped = FAULTED, "", None
+    try:
+        result = loop.run()
+        end, reason = str(result.outcome.value), result.reason
+    except InfrastructureFaultError as error:         # at the reset or at a read of the state
+        escaped = error.fault
+        reason = escaped.message
+    entries = loop.history.entries
+    faulted = [e for e in entries if e.faults]
+    if len(faulted) > 1 or faulted and (faulted[0] is not entries[-1] or escaped is not None):
+        raise HarnessError("the loop went on after a fault")
+    steps, censored = _read(setup, channels, entries, track.heard)
+    fault = CLASS_B if escaped is not None else fault_class(faulted[0]) if faulted else None
+    if (fault is not None) != (end == FAULTED) or (censored is not None and fault != CLASS_B):
+        raise HarnessError(f"the end {end!r} with a fault of class {fault!r}")
+    recorded = RecordedEpisode(
+        position=position, kind=kind, model=here.sequence,
+        initial=None if env.initial is None else setup.literal_state(env.initial),
+        steps=tuple(steps), end=end, unit=unit, stream=stream, start=start, backend_seed=seed,
+        exploration_seed=explored, deployment=here.digest, path=path, reason=reason,
+        returned=None, seconds=time.perf_counter() - began, censored=censored)
+    return Ran(recorded, fault, tuple(str(e.model_version) for e in entries),
+               here.tables_sha256, here.policy_sha256)
+
+
+def _read(setup: DomainSetup, channels: Tuple[str, ...], entries: Sequence[Any],
+          heard: Sequence[Tuple[Any, Any, Any, Tuple[str, ...]]]
+          ) -> Tuple[List[RecordedStep], Optional[Censored]]:
+    """The complete steps of a trace, and the attempt that a fault left incomplete."""
+    encoder, literal = setup.package.ENCODER, setup.literal_state
+    steps: List[RecordedStep] = []
+    waiting = list(heard)
+    for entry in entries:
+        fault = entry.faults[0] if entry.faults else None
+        run = entry.execution
+        if run is None and (fault is None or fault_class(entry) == CLASS_A):
+            continue                                 # a decision without an attempt
+        if entry.selected_call is None:
+            raise HarnessError("an attempt without its call")
+        name, pre = encoder.action_name(entry.selected_call), literal(entry.pre_state)
+        given = waiting.pop(0) if run is not None and waiting else None
+        whole = given is not None and (fault is None or fault.source in AFTER_THE_RECORD)
+        if not whole:
+            if fault is None:
+                raise HarnessError(f"{name}: no observation and no fault")
+            return steps, Censored(name, pre, None if run is None else literal(run.post_state),
+                                   str(fault.kind.value), fault.stage or fault.source.split("::")
+                                   [-1] or "execution", fault.message)
+        assert given is not None
+        call, outcome, observation, offered = given
+        if encoder.action_name(run.call) != name or call != run.call or outcome != run.outcome:
+            raise HarnessError(f"the trace executed {name}, the track heard {call}")
+        visible, symbols = encoder.encode(call, outcome, observation)
+        steps.append(RecordedStep(
+            offered=offered, call=name, pre=pre, post=literal(run.post_state),
+            visible=frozenset(visible), symbols=tuple((c, symbols[c]) for c in channels),
+            status=str(outcome.value),
+            discrepancies=tuple(str(d.kind.value) for d in entry.discrepancies),
+            failure=None if run.failure_class is None else str(run.failure_class.value),
+            messages=tuple(m for m in (run.detail, *(d.message for d in entry.discrepancies))
+                           if m)))
+    if waiting:
+        raise HarnessError(f"{len(waiting)} observations without an attempt")
+    return steps, None
+
+
+def observation_names(ran: Ran) -> Tuple[str, ...]:
+    """The canonical names of the observations of an episode, from its recorded parts."""
+    return tuple(observation_text(s.visible, [v for _, v in s.symbols], [c for c, _ in s.symbols])
+                 for s in ran.recorded.steps)
+
+
+# ── a unit ──────────────────────────────────────────────────────────────────────────────────
+def advance(session: Session, run: Callable[[EpisodeWanted, InForce], Ran],
+            keep: Callable[[Ran], None] = lambda _: None) -> Optional[PolicyWanted]:
+    """Run the episodes a session asks for until it wants a policy, or until it wants nothing
+    more. `keep` stores what no learner reads; it is called before the session gets the episode,
+    so that an interruption between the two leaves a replay record too many and not one too
+    few."""
+    while True:
+        wanted = session.next()
+        if wanted is None or isinstance(wanted, PolicyWanted):
+            return wanted
+        ran = run(wanted, session.in_force())
+        keep(ran)
+        session.receive(ran.report())
+
+
+# ── the machine ─────────────────────────────────────────────────────────────────────────────
+#: The workers of a run, fixed (the ADR allows three; a run beside other work uses fewer).
+WORKERS = 3
+MOST_RESIDENT = 8 * 1024 ** 3
+LEAST_AVAILABLE = 4 * 1024 ** 3
+
+
+class OutOfMemoryBudget(RuntimeError):
+    """The run is stopped before the machine stops it."""
+
+
+@dataclass(frozen=True)
+class Use:
+    """Bytes: resident in a process and its descendants, and available on the machine."""
+    resident: int
+    available: int
+
+
+def memory_use(root: Optional[int] = None, proc: Path = Path("/proc")) -> Use:
+    """Read from /proc: the resident memory of a process tree and the available memory."""
+    root = os.getpid() if root is None else root
+    parents: Dict[int, int] = {}
+    pages: Dict[int, int] = {}
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text()
+            rss = int((entry / "statm").read_text().split()[1])
+        except (OSError, IndexError):                # it ended while it was read
+            continue
+        parents[int(entry.name)] = int(stat.rpartition(")")[2].split()[1])
+        pages[int(entry.name)] = rss
+    tree = {root}
+    while more := {p for p, up in parents.items() if up in tree and p not in tree}:
+        tree |= more
+    size = os.sysconf("SC_PAGE_SIZE")
+    line = next(x for x in (proc / "meminfo").read_text().splitlines()
+                if x.startswith("MemAvailable:"))
+    return Use(sum(pages.get(p, 0) for p in tree) * size, int(line.split()[1]) * 1024)
+
+
+class Watchdog:
+    """Asked between pieces of work. It raises; the caller stops the programs it started."""
+
+    def __init__(self, measure: Callable[[], Use] = memory_use,
+                 most: int = MOST_RESIDENT, least: int = LEAST_AVAILABLE) -> None:
+        self._measure, self._most, self._least = measure, most, least
+        self.peak = Use(0, 1 << 62)
+
+    def check(self) -> Use:
+        now = self._measure()
+        self.peak = Use(max(self.peak.resident, now.resident),
+                        min(self.peak.available, now.available))
+        if now.resident > self._most or now.available < self._least:
+            raise OutOfMemoryBudget(
+                f"{now.resident / 1024 ** 3:.1f} GiB resident (at most "
+                f"{self._most / 1024 ** 3:.0f}), {now.available / 1024 ** 3:.1f} GiB available "
+                f"(at least {self._least / 1024 ** 3:.0f})")
+        return now
+
+
+__all__ = ["AFTER_THE_RECORD", "Boundary", "EXPLORATION_OFFSET", "HarnessError", "Listening",
+           "Offers", "OutOfMemoryBudget", "Ran", "SETUPS", "Use", "WORKERS", "Watchdog", "advance",
+           "channels_of", "derived_twin", "fault_class", "memory_use", "observation_names",
+           "run_episode", "symbolic_literals"]

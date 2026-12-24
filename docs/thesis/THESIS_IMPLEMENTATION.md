@@ -7127,3 +7127,45 @@ change must give the document that the withdrawal replaced, by its sha256. Recor
 
 **Verification.** `tests.test_t15_store` and `tests.test_t15_session`: 57 tests, OK. The focused
 gate with `tests.test_t12_bundle`: all rows PASS.
+
+### Subtask S6: one episode of the real executive for the session
+
+Added: `tests/t15_loop.py`, `tests/test_t15_loop.py` (19 tests). Nothing under `runtime/`,
+`shared/`, `app/`, `kit/` or a domain package changed. The suite-count pin moves from 3096 to
+3115.
+
+An episode runs in a fresh environment and a fresh loop, under the twin derived from the deployed
+document, and is read off its trace. A fault is of class A when nothing was drawn at it and of
+class B otherwise, unknown faults included.
+
+**Finding of the paired executions** (acceptance 7). For episodes with the same public history
+and another hidden state, the calls offered, the discrepancy codes and the ends agree step by
+step. The class of a failed attempt does not: in Wedge, after the same first pull that failed, it
+is `partial_execution` when the door is jammed and `unchanged` when it is not (93 and 14 of 107
+episodes in the reviewer's count). It is therefore not public. It is kept in the replay record and
+is not in the observation view.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24): no blocking finding. The reviewer gave each place
+of `runtime/loop.py` that makes a fault its class and found none where a draw may have happened
+and the class is A. Recorded, not changed:
+
+- the end of an episode is compared only in groups where every member ends at that step. A group in
+  which one member ends and another goes on would be passed over. The registered data have no such
+  group (43 and 34 groups were counted);
+- the class is read from the kind of the fault; a malformed or ungrounded call reported after some
+  primitives had run would be read as class A. The contract of the kit forbids it, and neither
+  door environment does it;
+- an error of the environment's own code at a reset, at a read or at an attempt becomes a fault of
+  class B, as the kit's convention has it. Its type and text are kept and its traceback is not;
+- when the monitor of a step did not run, the step is stored with no discrepancy, which reads as
+  "none" where it means "not evaluated";
+- the backend's own limit of primitive steps ends an episode as a fault of class A; the ADR's
+  examples do not name it;
+- the watchdog and the number of workers are defined and tested here and are used by S8;
+- three docstrings of the tests say a little more than their assertions, and the freshness of the
+  services and of the track is shown by reading and not by an assertion.
+
+After the read one type annotation was changed.
+
+**Verification.** `tests.test_t15_loop`: 19 tests, OK. The focused gate with
+`tests.test_t15_session` and `tests.test_t8_on_policy`: all rows PASS.
