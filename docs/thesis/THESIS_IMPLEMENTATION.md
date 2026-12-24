@@ -1178,6 +1178,32 @@ corrections (2026-12-24)". This section states what the owner decided.
   merged without approval.
 - T15 is not started.
 
+## Owner decisions (2026-12-24, acceptance of the corrective pull request)
+
+The owner reviewed pull request #55 and a second, independent review of it by another tool, made
+at the owner's request, and accepted both subject to the conditions below. No further general
+review and no change of implementation is required.
+
+1. **Scientific wording.** Decided: where the record and the audit report say how a false change
+   is reversed, the wording is: false changes can persist and accumulate under repeated
+   commitment; when contradiction counts are equal, reversing a change requires satisfying the
+   weight threshold; when they differ, the candidate with fewer contradictions takes precedence.
+   The earlier sentence, that the reversing evidence has to pass the same factor in the other
+   direction, described the first case only. Applied in limitation L5 and in the audit report.
+2. **Line endings.** Decided: the requirement of an LF checkout for the strict verification of the
+   result-file hashes is documented. Changes for Windows compatibility are deferred
+   (DEBT-AUDIT-LF-CHECKOUT). The hash verification is not weakened. Reference: "Remaining limits"
+   of the section "Independent repository audit: corrections (2026-12-24)"; ADR T13, Amendment 3.
+3. **The tests of the verified path.** Decided: the arrangement of the default tests and of the
+   tests behind `MAAOS_T13_FULL=1` is accepted as it is, with its documented limits of timing and
+   of verification.
+4. **What is preserved.** Decided: every frozen module, protocol, result and verdict stays as
+   committed.
+5. **Merge.** The pull request is merged by the owner, after CI passes on the corrected head.
+6. **What follows.** ADR T15 is prepared as a separate task after the merge. The research target
+   remains at least T17. The development target is 2026-12-31, and the final submission of the
+   thesis is due on 2027-02-28.
+
 ## Debt (owner-scheduled, each with a named cleanup)
 
 - DEBT-T3-REGISTRY: BoxPush's `DomainIR` keeps the frozen-registry identity check behind the
@@ -1368,6 +1394,11 @@ corrections (2026-12-24)". This section states what the owner decided.
     published row has such a form, and the published bytes are checked first. Cleanup: with the
     verified path of T15 (condition 12), compare the two rules on generated operations of the
     patch grammar and bring the new one into line.
+  - DEBT-AUDIT-LF-CHECKOUT (owner, 2026-12-24): the strict verification of the result-file hashes
+    needs a checkout that keeps the committed LF line endings, and the repository has no
+    `.gitattributes`. Compatibility with a Windows checkout that converts line endings is
+    deferred. Cleanup: on the owner's request, attributes that keep the hashed files byte for
+    byte, checked on such a checkout. The hash check itself is not relaxed.
 
 ## Phase T0 — done 2026-11-07 (branch `thesis/plan-docs`)
 
@@ -6518,10 +6549,12 @@ in the repository.
   3. Repeated looks with a commit at each. In the audit's simulation on a small constructed model
      (four settings, 60 streams each, a look every 5 episodes up to 150), the streams whose
      committed model was wrong at some look and still wrong at 150 episodes were 8 of 15, 17 of
-     19, 5 of 5 and 34 of 49. False changes can persist and accumulate under repeated commitment,
-     because the evidence that would reverse one has to pass the same factor in the other
-     direction. Some were reversed. The simulation does not establish that a false change is
-     never reversed, and it is not a measurement on the recorded data.
+     19, 5 of 5 and 34 of 49. False changes can persist and accumulate under repeated commitment.
+     When contradiction counts are equal, reversing a change requires satisfying the weight
+     threshold. When they differ, the candidate with fewer contradictions takes precedence
+     (`pomdp/learn.py`, `_Rule._order`). Some were reversed in the simulation. It does not
+     establish that a false change is never reversed, and it is not a measurement on the recorded
+     data.
 
   With finding C2-02 these bear on what T15 can show. They do not show that a stricter rule gives
   a better result: that is for T15 to measure.
@@ -6713,6 +6746,7 @@ Julia not run.
 | `ruff check` on the two files | passes |
 | Focused gates before the commit of the code (`2913ac6`) | all pass: guard tests, 243 OK; `tests.test_t13_integrity` with `tests.test_t14_integrity` in one process, 72 tests in 20.5 s, OK (skipped=16); ruff; mypy; both V1 demos byte-identical; `validate-domain` of the four domains; frozen paths unchanged against `b83ab00` |
 | Numbers audit (`numbers-auditor`), once, on this text and on the pull request description | 115 claims: 85 equal to the committed files, 26 without a committed source (timings, the counts of this session, the reviewer's and the audit's own figures), 1 not confirmed and then named (the six places of DEBT-AUDIT-TRACE-FALSY), 3 mismatches, all corrected: the tie of finding C2-01, the commits of the pinned files, and one sentence of the pull request description. Gate G-L recomputed with its own code: all 31 clauses equal in every key. It also asked for five sentences to be made exact (L6, L8, L10, L13 and the naming of the data sets), which was done |
+| `gates.sh --no-suite` for the two document-only commits after the full run: `75b95c1`, and the commit of the owner's final conditions | all pass: guard tests, 243 OK; ruff; mypy; both V1 demos byte-identical; `validate-domain` of the four domains; frozen paths unchanged against `b83ab00` |
 | Full gates on `d4376e6`, the tree of the code, the tests and the documents before this row | all pass: offline suite, 2,817 tests in 829 s, OK (skipped=45); ruff; mypy; both V1 demos byte-identical; `validate-domain` of the four domains; frozen paths unchanged against `b83ab00` |
 
 The full gates ran as one command with a limit of 8 GB of address space for each process. The
@@ -6730,8 +6764,17 @@ indication only.
   truth: see "What it does not prove" above.
 - Six of the fifteen named checks, and the cases of R1, R2 and R4, are exercised only with
   `MAAOS_T13_FULL=1`. The reason is the time limit: T13's default tests take 116.6 s of 120 s on
-  this machine, and no default test asserts a duration (limitation L12).
+  this machine, and no default test asserts a duration (limitation L12). The owner accepted this
+  arrangement with its limits on 2026-12-24.
 - R3 is open (DEBT-AUDIT-T13-NAMES-RULE).
+- **The strict verification of the hashes needs an LF checkout.** The six sha256 are of the bytes
+  as committed, which have LF line endings; the repository has no `.gitattributes`. A checkout
+  that converts line endings (Git for Windows with `core.autocrlf=true`) changes the bytes in the
+  working tree, and `check_published` then refuses a converted file, as it must. For the strict
+  verification use a checkout with `core.autocrlf` set to `false` or `input`, or Linux or WSL.
+  The check is not relaxed: no line ending is normalized before the hash. Other test modules of
+  T8 to T14 also hash bytes read from the working tree; which of them fail on a converted
+  checkout was not examined. A change for Windows is deferred (DEBT-AUDIT-LF-CHECKOUT).
 - Not built: a re-derivation of `class reported` and of the label totals from the stored reports,
   which the implementer proposed. Those facts stay protected by the sha256 alone.
 - The figures of the limitations L1 to L13 that name no committed file are the audit's own

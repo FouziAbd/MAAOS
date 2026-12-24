@@ -661,6 +661,11 @@ published sha256 alone, when they are changed the same way in every place that h
 the facts follow from the truth and the runs from the code is shown by the regeneration
 (`MAAOS_T13_FULL=1`), not here. The module's docstring has the list.
 
+**The checkout (added 2026-12-24, a condition of the owner's acceptance).** The sha256 are of the
+bytes as committed, which have LF line endings. The strict verification needs a checkout that
+does not convert them. The check is not relaxed for a converted checkout, and a change for
+Windows is deferred (running record, DEBT-AUDIT-LF-CHECKOUT).
+
 **Added to the Scope**
 
 | Path | New or changed | Envelope line | Why |
