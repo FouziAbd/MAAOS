@@ -1335,7 +1335,9 @@ corrections (2026-12-24)". This section states what the owner decided.
     that next edits those modules.
   - DEBT-AUDIT-TRACE-FALSY (finding A-04): `TraceEntry.canonical()` tests domain values for truth,
     so a state or a call that is falsy would be written as `null`. No shipped type is falsy.
-    Cleanup: `is not None` at the six places, under the byte-identity gate, before a domain with
+    Cleanup: `is not None` at the six places the audit names (`post_state`, `symbolic_result`,
+    `symbolic_proposal`, `nl_proposal`, `coverage`, `selected_call`), under the byte-identity gate,
+    before a domain with
     such a type; shared code, on the owner's request.
   - DEBT-T10-TWO-CHECKERS, extended (finding B-01): ten further classes of invalid document pass
     the list checker beyond the gaps that ADR T9 lists as pinned. The IR refuses each at
@@ -6405,7 +6407,7 @@ coordinating session ran every script again.
 | ID | Sev. | Finding | Where | Disposition |
 |---|---|---|---|---|
 | C2-02 | P2 | A property of the registered method, not a coding defect. The factor 19 is read against the current model only; when the model contradicts a record, rival explanations compete at factor 1, and a dependency can be committed that the report of the same run labels "not enough evidence" | `pomdp/learn.py`, `_Rule.best`; `choose` in `pomdp/hybrid.py` | Requirement for ADR T15, conditions 1 and 2. DEBT-AUDIT-COMMIT-RULE. T13's order and results stay |
-| C2-01 | P2 | An operation that no record concerns can ride inside an accepted multi-operation LLM alternative (arms LS, H, HT), in the frozen module and in revision 1. In the stored final runs of T14 no precondition operation was applied in LS, H or HT, and no multi-operation patch was applied in a tie in H or HT | `pomdp/hybrid.py`, `_pool` and `choose`; `pomdp/hybrid_r1.py` | Requirement for ADR T15, condition 4. DEBT-AUDIT-RIDER-OPERATION |
+| C2-01 | P2 | An operation that no record concerns can ride inside an accepted multi-operation LLM alternative (arms LS, H, HT), in the frozen module and in revision 1. In the stored final runs of T14 no precondition operation was applied in LS, H or HT, and no multi-operation patch with an LLM among its proposers was applied in a tie in H or HT (one multi-operation patch of the statistical proposer was, the same step in arms S, H and HT) | `pomdp/hybrid.py`, `_pool` and `choose`; `pomdp/hybrid_r1.py` | Requirement for ADR T15, condition 4. DEBT-AUDIT-RIDER-OPERATION |
 | A-01 | P2 | A second `run()` on the same loop is not an independent episode; the first result changes after it was returned. Every shipped runner and thesis harness builds one loop per episode | `runtime/loop.py`; `pomdp/track.py` | Deferred, condition 8. DEBT-AUDIT-RUN-TWICE |
 | D1-01 | P2 | Gate G-L was read from stored verdict strings; no default test tied them to the facts or the raw rows, and no hash of a T13 result file was pinned | `tests/t13_eval.py`, `judge`; `tests/t13_runs.py`, `gate` | **Corrected here**: ADR T13, Amendment 3; "What was built" below |
 | A-02 | P2 | A typed infrastructure fault from `env.reset()` or from the loop's world read leaves `run()` as an exception: no `FAULTED` result and no trace entry. The frozen backends do not fail at these seams | `runtime/loop.py` | Deferred, condition 12. DEBT-AUDIT-FAULT-AT-RESET |
@@ -6526,27 +6528,33 @@ in the repository.
 - **L6. T14: a rider operation is possible, and none was shown in the stored runs.** Finding
   C2-01. Of the applied patches of the final run, those with two or more operations are 439 in
   arm L, 245 in LS, 64 in H and 64 in HT. `remove_precondition` was applied 5 times, all in arm L,
-  which reads no score. The multi-operation patches of LS are structural groups by operation kind
-  (a split with its parameter, narrowings with their split, a parameter removed with the
-  distribution that used it); they were not tested operation by operation. The recorded numbers of
+  which reads no score. By operation kind, 111 of the 245 multi-operation patches of LS are
+  narrowings with a split, 56 a parameter added with its splits, 25 a parameter added with a
+  distribution, 22 effect operations only, 7 hold a `remove_parameter` and 24 are of other kinds.
+  None was tested operation by operation against its evidence. In H and HT no multi-operation
+  patch with an LLM among its proposers was applied in a tie. The recorded numbers of
   LS are measurements of the method as implemented. The verdict of G-H rests on items 8 and 11,
   not on LS.
 - **L7. G-H item 8: no improvement demonstrated, and equivalence not established.** On the primary
   comparison T14 did not demonstrate a statistically significant improvement of the hybrid over
-  the statistical learner: on A no stream differs, on B 3 models differ. With so few differing
-  units the test could not have rejected. The statistical equivalence of the two arms was not
-  tested and is not established. The sentence "the hybrid showed no gain over the statistics
-  alone" of the roadmap is read in this sense.
+  the statistical learner: on the final-evaluation set A no stream differs, on B 3 models differ.
+  With so few differing units the test could not have rejected. The statistical equivalence of the
+  two arms was not tested and is not established. The sentence "the hybrid showed no gain over the
+  statistics alone" of the roadmap is read in this sense.
 - **L8. T14: a damaged start document can show where it was damaged.** Two outcomes left with the
   same effects, or an outcome label that no case gives, are visible without a label: in 85 of 444
-  first requests on set A and 30 of 241 on set B. First answers were not better where such a tell
-  exists. It is a cue that the LLM arms see and the statistical arm does not use.
+  first requests on the final-evaluation set A and 30 of 241 on set B. The numerators are the
+  audit's counts. Of the 444, 45 are first requests on the nine known cases, which are regression
+  data. The audit did not find better first answers where such a tell exists. It gave no interval,
+  so this is an observation and not a tested absence of an effect. It is a cue that the LLM arms
+  see and the statistical arm does not use.
 - **L9. T13 item 7 and T14 item 6 on set A: one set of test streams.** The 20 training streams of
   a start are judged on the same 10 test streams. The units are independent in their training
   data only.
 - **L10. T8: two reasons share one report.** The fitter reports a parameter whose two outcomes have
-  equal effects everywhere as `no_data`, like a parameter that exploration never exercised. The
-  count is 0 in T8's data. For later phases the two cases are different evidence states.
+  equal effects everywhere as `no_data`, like a parameter that exploration never exercised. No
+  parameter of T8's data is of the first kind, so the `no_data` reports recorded there are not of
+  it. For later phases the two cases are different evidence states.
 - **L11. V1: the regression records prove unchanged, not right.** The acceptance traces, the
   golden digest and the demo baselines are regenerable records. Two of four behaviour mutants of
   the audit leave the four guard modules and both transcripts identical; the wider test modules
@@ -6563,7 +6571,7 @@ in the repository.
   | Claim | Supported by the committed evidence | Not supported |
   |---|---|---|
   | 1. Sample efficiency of a structured model | On CoopGrid-Wedge-PO, with parameters fitted from true states, the structured model reaches the true model's return within the registered margin and is above the tabular baseline (G-F); a generated structure does the same in 11 of 20 samples (G-G) | Learning from observations; a description that omits a mechanism; the inspection channel written from a description alone (L2); a second family of domains |
-  | 2. Evidence-driven repair | Typed and prose evidence, both built from true states of a controlled exploration, repair the omitted mechanism in most samples, and the public log in none (second run of G2: 18, 19 and 0 of 20) | The plan's wording that typed evidence repairs more reliably than free text (prose did as well); a repair without a pointer to the omitted predicate (L4); a pass at the first attempt (the first run missed item 5); evidence from the real monitor alone |
+  | 2. Evidence-driven repair | Typed and prose evidence, both built from true states of a controlled exploration, repair the omitted mechanism in most samples, and the public log in none (second run of G2: 18, 19 and 0 of 20) | The plan's wording that typed evidence repairs more reliably than free text (in the second run prose repaired 19 of 20 and typed evidence 18 of 20: counts, not a tested equality); a repair without a pointer to the omitted predicate (L4); a pass at the first attempt (the first run missed items 5 and 6); evidence from the real monitor alone |
   | 3. Planning benefit | Through the real loop the POMDP policy is above the hand-written recovery baseline on two door domains (G1, G-D) and above QMDP on the Wedge configuration that the design rule selected (G-D item 1) | A test registered before its run (L1); the LLM-only per-step baseline, which is not run (action 5) |
   | 4. Structure learning; the hybrid of LLM and statistics | High recall and precision of the statistical learner on injected single changes with privileged states (G-L item 5a) | A gain of the hybrid, and equally its equivalence with the statistical learner (L7); a false-change rate on correct models inside the registered thresholds (G-L item 9, G-H item 11); recovery from repairs (G-S); generality beyond one generator. No gate of this claim was met: G-S, G-L and G-H are each recorded as not met |
 
@@ -6579,7 +6587,7 @@ What the committed files record, per run. "Unknown" means that no committed file
 | T11 `t11dev1`, `t11test1` | 2026-12-20 | dspy 3.1.0; LiteLLM 1.80.11; Ollama daemon 0.40.22; model `gemma4:31b-cloud`, named in the rows of the manifest's plan (its `models` list is empty) | the same |
 | T14 development, validation and final run | none in the header (committed 2026-12-23) | dspy 3.1.0; Ollama daemon 0.40.22; model `gemma4:31b-cloud` | LiteLLM; the interpreter; the operating system; the revision of the model |
 | T13 (no LLM) | 2026-12-22 (commits) | the sha256 of the 19 modules, in `protocol.json` | the interpreter; the operating system |
-| Solved policies of T5 to T10 | — | NativeSARSOP 0.1.4 under Julia 1.10.13 in the `solver` block of the 60 committed files that have one: the versions of `julia/Manifest.toml` | the operating system. Julia is started as a process on the scripts of `julia/`; no Python bridge library is involved |
+| Solved policies of T5 to T10 | — | NativeSARSOP 0.1.4 under Julia 1.10.13 in the `solver` block of the 60 committed files that have one: the versions of `julia/Manifest.toml`. A 61st file, the Tiger policy of T4 under `tests/pomdp_artifacts/`, records the same versions | the operating system. Julia is started as a process on the scripts of `julia/`; no Python bridge library is involved |
 
 Beside the records, and not a record of any run: on 2026-12-24 the development environment has
 Python 3.12.3, dspy 3.1.0 and LiteLLM 1.80.11, whose package metadata is dated 2026-01-07, before
@@ -6658,7 +6666,9 @@ delivery and in part by the audit, and was not repeated here.
 One closing read by the `thesis-reviewer`, on the first version of the two files (25 tests, all in
 the default suite). **No blocking finding.** Its own checks, with scripts of its own:
 
-- the six pinned sha256 equal the committed files at the commits that added them;
+- the six pinned sha256 equal the committed files at the commits that Amendment 3 names (for the
+  three evaluated files `8bcd308`, which added their evaluation; their raw parts were first
+  committed at `5856666`, with other bytes);
 - 30 corruptions of the parsed files: each change that would move a verdict from one place was
   refused;
 - 2,160 generated clauses against the frozen `clause`, every key: 0 differing; 120 exact interval
@@ -6675,6 +6685,7 @@ Its recorded findings, and what was done with each:
 | R3 | The rule that reads whether a patch names the removed precondition is not the frozen `names_literal` outside the forms `pomdp/patch.py` writes: an operation with both a skill and a node, and a literal without `args` (13 of the reviewer's 40,000 generated operations). No published row has such a form | Recorded, not fixed. DEBT-AUDIT-T13-NAMES-RULE |
 | R4 | The docstring's list of what the sha256 alone protects did not name the start documents, nor the protocol's plans and run counts. With the three null starts of A made known cases in the protocol, the raw part and the stored clauses, the records agree and item 9 reads met; the published bytes refuse the file | Docstring completed in the reopening; the construction is a test |
 | R5 | Amendment 3 pointed to record text that was not yet written | This section |
+| R6 | Four checks beyond the brief, each declared by the implementer and tested: the order of the design, the text of a clause against the protocol's definition, the `stand-in` of the protocol, and the two places of a set C reading | Kept |
 | R7 | The time limit of gate item 4 had not been measured | Measured below; it was exceeded, which reopened the code |
 
 The reopening was decided by the main session on its own measurement, not by the closing read:
@@ -6689,7 +6700,8 @@ difference and repeated the runs below.
 
 ### Verification
 
-Every command under a memory limit of 4 GB, one process at a time, offline. No live LLM request;
+Every command under a limit on its address space (4 GB; 8 GB for the full gates), one process at a
+time, offline. No live LLM request;
 Julia not run.
 
 | Check | Result |
@@ -6700,6 +6712,12 @@ Julia not run.
 | T13's default tests, the eight `tests/test_t13_*.py` modules in one process (gate item 4: at most 120 s) | Ran 201 tests in 116.610 s; OK (skipped=17). With the first version of the new module: 190 tests in 122.943 s, above the limit |
 | `ruff check` on the two files | passes |
 | Focused gates before the commit of the code (`2913ac6`) | all pass: guard tests, 243 OK; `tests.test_t13_integrity` with `tests.test_t14_integrity` in one process, 72 tests in 20.5 s, OK (skipped=16); ruff; mypy; both V1 demos byte-identical; `validate-domain` of the four domains; frozen paths unchanged against `b83ab00` |
+| Numbers audit (`numbers-auditor`), once, on this text and on the pull request description | 115 claims: 85 equal to the committed files, 26 without a committed source (timings, the counts of this session, the reviewer's and the audit's own figures), 1 not confirmed and then named (the six places of DEBT-AUDIT-TRACE-FALSY), 3 mismatches, all corrected: the tie of finding C2-01, the commits of the pinned files, and one sentence of the pull request description. Gate G-L recomputed with its own code: all 31 clauses equal in every key. It also asked for five sentences to be made exact (L6, L8, L10, L13 and the naming of the data sets), which was done |
+| Full gates on `d4376e6`, the tree of the code, the tests and the documents before this row | all pass: offline suite, 2,817 tests in 829 s, OK (skipped=45); ruff; mypy; both V1 demos byte-identical; `validate-domain` of the four domains; frozen paths unchanged against `b83ab00` |
+
+The full gates ran as one command with a limit of 8 GB of address space for each process. The
+largest process of the run had a peak resident memory of 1.07 GB. The suite had 2,781 tests with
+29 skipped before this work; the 36 new tests and their 16 opt-in ones account for the difference.
 
 At delivery T13's default tests took 109 s. The seven original modules were measured once more on
 2026-12-24, 165 tests in 114.413 s, while another process ran on the machine; that number is an
