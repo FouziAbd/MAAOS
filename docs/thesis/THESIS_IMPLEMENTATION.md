@@ -7082,3 +7082,48 @@ evidence was changed, and it now fails when the rule is removed. Recorded, not c
 **Verification.** `tests.test_t15_admissible` and `tests.test_t15_changes`: 83 tests, OK. The
 focused gate with `tests.test_t15_anytime`, `tests.test_t12_patch`, `tests.test_t13_candidates`
 and `tests.test_t14_hybrid_r1`: all rows PASS.
+
+### Subtask S5: the stores, the session, the derived twin
+
+Added: `pomdp/store.py`, `pomdp/session.py`, `pomdp/twin.py`, `tests/test_t15_store.py` (23
+tests), `tests/test_t15_session.py` (34 tests). No existing file changed. The suite-count pin
+moves from 3039 to 3096.
+
+The session of a unit and arm stands above the executive. It asks for an episode of a kind or
+for a policy, and is given it: it holds no environment, no seed and no solver. The head changes
+between two episodes only. A crash is simulated at every step of a look, and the resumed unit
+ends as the uninterrupted one, with the exception below.
+
+**Readings of the ADR made in the code** (open to the owner before the protocol is frozen).
+
+1. A look that follows an event is opened by a contradicted head, a rollback or a restoration,
+   and its window starts again at every look that was taken, a failed one included.
+2. A round is written to the journal before it is asked. An interruption between the request and
+   the registration of its answers leaves the round spent with nothing registered. This is the
+   one difference between an interrupted unit and an uninterrupted one; the live protocol of S8
+   has to say how a stored answer is used after it.
+3. The class of a failed attempt is recorded and is not shown to the learner: in Wedge it tells
+   whether the door is jammed after a failed pull, which no agent observes.
+4. A unit whose first deployment fails is ended and counted incomplete. The ADR has no line for
+   this case.
+5. Arm P has no look that follows an event. A contradicted head of arm P is labelled
+   `refuted-unresolved`, although P searches no repair.
+
+**Closing read** (`thesis-reviewer`, 2026-12-24): no blocking finding. After it, three checks were
+made stricter: a report that ends in a fault must give the class of the fault, and the reverse; a
+report with fewer version labels than complete steps is refused; and a restoration with no later
+change must give the document that the withdrawal replaced, by its sha256. Recorded, not changed:
+
+- the journal is outside the chain of receipts and is not compared with the body of the last
+  look; a new journal's folder is not flushed to disk;
+- the test of the order "written, then asked" was missing in part, and the branch of an error
+  after the pointer has moved has no test;
+- the error text of a planning digest goes into the details of the event;
+- the observation view has no field for the attempt that a class-B fault cut off, and none for
+  what was visible at the reset; the visible literals are taken from the harness;
+- `status` in a deployment record is not derived again by its check;
+- the wall time and the path of a replay record differ between runs and are outside every byte
+  comparison; the replay store has no mark per look.
+
+**Verification.** `tests.test_t15_store` and `tests.test_t15_session`: 57 tests, OK. The focused
+gate with `tests.test_t12_bundle`: all rows PASS.
