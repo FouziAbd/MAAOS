@@ -659,7 +659,7 @@ The facts of a run that need the truth or the test episodes (written back, the c
 flag, the held-out measures, the labels) and the blocks beside the gate are protected by the
 published sha256 alone, when they are changed the same way in every place that holds them. That
 the facts follow from the truth and the runs from the code is shown by the regeneration
-(`MAAOS_T13_FULL=1`), not here. The module's docstring has the full list.
+(`MAAOS_T13_FULL=1`), not here. The module's docstring has the list.
 
 **Added to the Scope**
 

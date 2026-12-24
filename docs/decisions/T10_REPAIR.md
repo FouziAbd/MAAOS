@@ -293,6 +293,12 @@ the offline replay).
 - **A coarser structure can still pass**: one whose merged probabilities do not differ along
   any single ground literal.
 - 20 samples per row; the cloud models cannot be asked again.
+- **Note added 2026-12-24 (independent audit, finding D2-01; the text above is unchanged).** Rule
+  R5 of `REPAIR_INSTRUCTIONS` says that every predicate of the interface is real, also one the
+  description never mentioned. On the test domain the only such predicate is `wedged`. Beyond the
+  first limit above, the instructions therefore point at the omitted mechanism, in every arm. The
+  rule is in the first commit of the repair core, before any T10 answer was stored. Running
+  record, "Independent repository audit: corrections (2026-12-24)", limitation L4.
 
 ## Debt
 
