@@ -123,7 +123,7 @@ The labels (a), (b) and (c) are the ones earlier records cite.
 | (b) | The domain packages `domains/cooperative_grid_po/`, `domains/cooperative_grid_wedge_po/` (the harder door domain) and `domains/box_push_po_lite/` (granted and not built; future work since 2026-12-20) | project owner, 2026-11-07 and 2026-12-14; ADR T7 |
 | (c) | Runtime seams for those domains, added as opt-in paths that V1 domains do not take: a belief-holding track, a planner behind `DomainServices.plan`, an optional `observe()` path, a likelihood-based discrepancy in the monitor, a belief-aware failure policy registered next to the V1 policies | project owner, 2026-11-07; ADR T6 |
 
-### Delivered thesis phases (T0 to T12)
+### Delivered thesis phases (T0 to T14)
 
 Their code is the foundation of the phases that follow. It is not redesigned, generalized or
 extended without a need the current phase has shown. A delivered module changes only:
@@ -140,5 +140,6 @@ the experiments of T10 and T11 stay as they are.
 
 T16 to T20 of the roadmap, the supervisor's P7 and the extension packages X1 to X11 stay on
 the roadmap; none is removed and none is started without the owner's decision. T13 to T15 are
-judged by their scientific result; T15 is a possible end point of the MSc thesis, subject to
-the evidence of T13 to T15 and to the supervisor's approval (project owner, 2026-12-22).
+judged by their scientific result. The development target is at least T17, subject to
+feasibility, the results and the supervisor's agreement; no phase is a predetermined end point
+(project owner, 2026-12-24).
