@@ -3808,7 +3808,7 @@ class TestGuards(Case):
                             mock.patch.object(R, "committed", lambda paths: None), \
                             self.assertRaises(R.Refused if refused else Fired):
                         R.main(argv)
-                    if name == D.VALIDATION or command == "evaluate":
+                    if name == D.VALIDATION:
                         self.handed.assert_not_called()
                         self.verified.assert_not_called()
                     else:                       # the files behind the manifest, before the run

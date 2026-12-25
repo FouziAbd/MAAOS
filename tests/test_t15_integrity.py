@@ -1132,7 +1132,8 @@ class TestARunThatProvesNothing(Case):
         git("add", benchmark.name)
         git("commit", "-qm", "the benchmark")
         design = {"design": self.root / "design", "validation": self.root / "validation"}
-        for path in (*(design["design"] / n for n in (*I.SCREEN_FILES, I.STUDY_INPUT)),
+        for path in (*(design["design"] / n for n in (*I.SCREEN_FILES, I.STUDY_INPUT,
+                                                      I.STUDY_EVIDENCE)),
                      *(design["validation"] / n for kind, files in I.MANIFESTS.items()
                        for n in (*files, I.manifest_name(kind)))):
             with self.assertRaisesRegex(I.IntegrityError, "is not committed as it is"):

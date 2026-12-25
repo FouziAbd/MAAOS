@@ -2679,12 +2679,17 @@ def _development(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
 
 
 def _protocol(data: bytes, name: str) -> Json:
-    """The protocol of a registered set, on final data after the files behind its manifest, which
-    the runner and the verifier read each with its own code before anything of the set is made."""
+    """The protocol of a registered set, on final data after the files behind its manifest."""
+    _behind(data, name)
+    return protocol_of(data, name)
+
+
+def _behind(data: bytes, name: str) -> None:
+    """The files behind the manifest of the final run, which the runner and the verifier read each
+    with its own code before anything of the set is made or evaluated."""
     if name == D.FINAL:
         handed_over(data)
         I.check_handoff(json.loads(data), D.DESIGN, D.VALIDATION_RUN)
-    return protocol_of(data, name)
 
 
 def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
@@ -2816,7 +2821,7 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
     require(fixture != (given.open is not None),
             "an evaluation needs --open SET, or --fixture for a development run")
     if not fixture:
-        permit(given.open, given.open, given.benchmark, solver)
+        _behind(permit(given.open, given.open, given.benchmark, solver)[1], given.open)
     name = json.loads((raw / "protocol.json").read_bytes())["set"]
     require(name not in I.REGISTERED if fixture else name == given.open,
             f"a run on {name} data is not evaluated like this")
