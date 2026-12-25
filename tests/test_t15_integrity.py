@@ -61,7 +61,7 @@ from tests.t13_injections import removals
 from tests.t8_data import SETUPS
 from tests.test_t15_changes import FRESH
 from tests.test_t15_eval import literal
-from tests.test_t15_stats import evidence_with
+from tests.test_t15_stats import evidence_with, validation
 from shared.skill_ir import Bernoulli
 
 Json = Dict[str, Any]
@@ -3718,6 +3718,178 @@ class TestAgreement(unittest.TestCase):
             if n not in tree.body or isinstance(n, (ast.Import, ast.ImportFrom)):
                 continue
             self.assertEqual(ours(ast.walk(n)), inside.get(getattr(n, "name", ""), set()))
+
+
+# ── the power study, draw by draw (13.7; A.10, 7) ───────────────────────────────────────────
+def few_values() -> Json:
+    """An input of 24 starts of which two have two nonzero values each: of its 200 draws some have
+    only zeros and some have no population in the range, few enough for the rule of 13.7."""
+    differences = [[F(1, 2) if i in (3, 7) and k < 2 else F(0) for k in range(5)] for i in range(24)]
+    return T.input_json(T.Validation.of(differences, [F(1, 2)] * 23 + [F(0)], 4))
+
+
+class TestThePowerEvidence(unittest.TestCase):
+    """The runner's reader (`tests.t15_stats.judged`) and the verifier's (`selected`), each by itself,
+    on made-up evidence. No sample is drawn and nothing is tested."""
+    EMPTY = {"only zeros": 1, "infeasible": 7}
+
+    def designs(self, units: int) -> Dict[str, T.Design]:
+        return {**{item: (30,) * 24 for item in T.SECONDARY_NULLS}, "5": (units,) * 24}
+
+    def evidence(self, given: Optional[Json] = None) -> Json:
+        return dict(evidence_with(24, [(30, (), 400)], self.designs,
+                                  input=few_values() if given is None else given))
+
+    def both(self, evidence: Json) -> None:
+        mine = T.judged(evidence, 24, self.designs).selection
+        self.assertEqual((mine.units, mine.confirmatory), (30, True))
+        self.assertEqual(I.selected(evidence, 24), (30, True))
+
+    def refused(self, evidence: Json, mine: str, theirs: str) -> None:
+        with self.assertRaisesRegex(T.Malformed, mine):
+            T.judged(evidence, 24, self.designs)
+        with I.well_formed(), self.assertRaisesRegex(I.IntegrityError, theirs):
+            I.selected(evidence, 24)
+
+    def kinds(self, name: str = "a*", given: Optional[Json] = None) -> Tuple[str, ...]:
+        return T.kinds_of(T.input_of(few_values() if given is None else given), T.REGISTERED, name)
+
+    def test_what_is_whole(self) -> None:
+        """The made-up studies of the tests; one with draws of every kind; and one of whose draws
+        with a population one has no rejection."""
+        self.both(self.evidence(T.input_json(validation(24))))
+        evidence = self.evidence()
+        found = collections.Counter(self.kinds())
+        self.assertEqual({k: found[k] for k in I.NO_POPULATION}, self.EMPTY)
+        self.assertEqual(set(found), {*self.EMPTY, "scale"})
+        self.assertEqual(evidence["candidates"][0]["power"]["constructions"]["a*"]["draws"],
+                         dict(found))
+        self.both(evidence)
+        x = evidence["candidates"][0]["power"]["constructions"]["a*"]
+        x["rejections"][self.kinds().index("scale")] = 0
+        self.both(evidence)
+
+    def test_what_is_not(self) -> None:
+        """One thing changed at a time. What the percentiles, the totals and the rule follow from is
+        as it was, unless the case says it."""
+        kinds = self.kinds()
+        full = [i for i, k in enumerate(kinds) if k not in I.NO_POPULATION]
+        zeros, out = kinds.index("only zeros"), kinds.index("infeasible")
+
+        def rule(x: Json) -> Json:
+            return dict(x["candidates"][0]["power"]["constructions"]["a*"])
+
+        def swapped(at: int, name: str = "a*") -> Callable[[Json], None]:
+            def change(x: Json) -> None:
+                counts = x["candidates"][0]["power"]["constructions"][name]["rejections"]
+                self.assertEqual(counts[at], 0)
+                before = sorted(counts)
+                j = next(i for i, k in enumerate(counts) if k)
+                counts[at], counts[j] = counts[j], counts[at]
+                self.assertEqual(sorted(counts), before)
+            return change
+
+        def draws(name: str = "a*", **found: int) -> Callable[[Json], None]:
+            return lambda x: x["candidates"][0]["power"]["constructions"][name]["draws"].update(found)
+
+        def power(**fields: Any) -> Callable[[Json], None]:
+            return lambda x: x["candidates"][0]["power"].update(fields)
+
+        def compared(**fields: Any) -> Callable[[Json], None]:
+            return lambda x: x["candidates"][0]["power"]["agreement"].update(
+                {k.replace("_", " ").replace("9999", "9,999"): v for k, v in fields.items()})
+
+        def study(**fields: Any) -> Callable[[Json], None]:
+            return lambda x: x["candidates"][0]["power"]["constructions"]["a*"].update(
+                {k.replace("_", " "): v for k, v in fields.items()})
+
+        def zero(x: Json) -> None:                      # the counterexample of the third review
+            x["input"]["differences"] = [["0"] * 5 for _ in range(24)]
+
+        def unknown(x: Json) -> None:
+            found = x["candidates"][0]["power"]["constructions"]["a*"]["draws"]
+            found["another"] = found.pop("scale")
+
+        def fewer(x: Json) -> None:
+            x["candidates"][0]["power"]["constructions"]["a*"]["draws"].pop("only zeros")
+        empty = "a draw without a population"
+        self.assertEqual(len(full), 192)
+        for name, change, mine, theirs in (
+                ("an input of zeros under the same study", zero, empty, empty),
+                ("the count of a draw of zeros and of another change places", swapped(zeros), empty,
+                 empty),
+                ("the same for a draw out of the range", swapped(out), empty, empty),
+                ("the same in the sparse construction", swapped(zeros, "sparse"), empty, empty),
+                ("the same in the null check", swapped(zeros, "null check"), empty, empty),
+                ("the same under rare losses", swapped(zeros, "rare loss q=0.02 L=L_max"), empty,
+                 empty),
+                ("a kind that is none", unknown, "not what its draws give", "other kinds"),
+                ("another kind", draws(scale=191, shift=1), "not what its draws give", "other kinds"),
+                ("another kind of no population", draws(**{"only zeros": 2, "infeasible": 6}),
+                 "not what its draws give", "other kinds"),
+                ("a draw less in the totals", draws(scale=191), "not what its draws give",
+                 "other kinds"),
+                ("a draw more in the totals", draws(scale=193), "not what its draws give",
+                 "other kinds"),
+                ("a kind with no draw", draws(shift=0), "not what its draws give", "other kinds"),
+                ("a total without one kind", fewer, "not what its draws give", "other kinds"),
+                ("another median", study(median="399/400"), "not what its draws give",
+                 "another result"),
+                ("another 10th percentile", study(**{"10th_percentile": "399/400"}),
+                 "not what its draws give", "another result"),
+                ("fewer comparisons", compared(compared=1_999), "comparison with 9,999",
+                 "comparison with 9,999"),
+                ("more that differ than were compared", compared(differ=2_001),
+                 "comparison with 9,999", "no count|comparison"),
+                ("21 that differ and no second study", compared(differ=21), "do not agree",
+                 "comparison with 9,999"),
+                ("20 that differ and a second study", compared(differ=20, computed_again_at_9999=True),
+                 "do not agree", "comparison with 9,999"),
+                ("a sample of a draw without a population", study(not_evaluable_samples=1),
+                 "not evaluable", "no count"),
+                ("other loss sizes", power(**{"starts without a loss at L_floor": 0}),
+                 "do not agree", "other loss sizes"),
+                ("another rule", power(**{"meets the power rule": False}), "do not agree",
+                 "another result")):
+            evidence = self.evidence()
+            self.assertEqual(rule(evidence)["rejections"].count(0), 8)
+            change(evidence)
+            with self.subTest(name):
+                self.refused(evidence, mine, theirs)
+
+    def test_a_change_of_the_input_alone(self) -> None:
+        """An input that gives every draw the same kind is another one, and nothing in the study
+        shows it: the digest of the committed input does (`tests.test_t15_screen`)."""
+        evidence = self.evidence()
+        evidence["input"]["differences"][3][0] = "499/1000"
+        self.assertEqual(self.kinds(given=evidence["input"]), self.kinds())
+        self.both(evidence)
+
+    def test_the_kinds_of_generated_inputs(self) -> None:
+        """The two codes give every draw the same kind, over inputs that reach every kind of every
+        construction: small and large ranges, ties, values beyond the range, and losses of no size."""
+        rng, seen = random.Random(20_261_225), collections.Counter()
+        for i in range(14):
+            starts, share = rng.choice((1, 2, 3, 5, 17)), rng.random()
+            width, mean = F(rng.choice((1, 2, 7)), rng.choice((1, 5, 20))), rng.choice(
+                (F(0), F(1, 10), F(1, 50), F(-1, 50)))
+            values = [[F(0) if rng.random() < share else mean + width * F(rng.randint(-1_000, 1_000),
+                                                                          1_000)
+                       for _ in range(5)] for _ in range(starts)]
+            if i % 3 == 0:                                                  # ties of the starts
+                values = [[rng.choice((F(0), F(1, 20), F(1, 10))) for _ in range(5)]
+                          for _ in range(starts)]
+            given = T.Validation.of(values, [F(rng.randint(-300, 1_500), 1_000) for _ in values],
+                                    rng.choice((F(1, 10), F(1, 2), F(1), F(1_477, 200))))
+            mine = I.kinds_of(I.canonical(T.input_json(given)))
+            for name in T.CONSTRUCTIONS:
+                self.assertEqual(mine[name], T.kinds_of(given, T.REGISTERED, name), (i, name))
+                seen.update({(name.split(" q")[0], kind) for kind in mine[name]})
+        self.assertEqual(set(seen), {
+            *((name, kind) for name in ("a*", "sparse", "null check", "rare loss")
+              for kind in ("only zeros", "infeasible")), ("a*", "scale"), ("a*", "shift"),
+            ("sparse", "scale"), ("sparse", "shift"), ("null check", "shift"),
+            ("rare loss", "mixture")})
 
 
 # ── a real run ──────────────────────────────────────────────────────────────────────────────

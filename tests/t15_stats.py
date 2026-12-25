@@ -1512,7 +1512,8 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
             whole(all(k == 0 for k, kind in zip(counts, kinds) if kind in (ALL_ZERO, INFEASIBLE)),
                   f"{where}: {name}, a rejection of a draw without a population")
             idle = x["not evaluable samples"]
-            whole(type(idle) is int and 0 <= idle <= plan.draws * samples - sum(counts),
+            drawn = sum(kind not in (ALL_ZERO, INFEASIBLE) for kind in kinds)
+            whole(type(idle) is int and 0 <= idle <= drawn * samples - sum(counts),
                   f"{where}: {name}, samples that are not evaluable")
             due = summary(samples, [{"rejections": k, f"kind {kind}": 1}
                                     for k, kind in zip(counts, kinds)])

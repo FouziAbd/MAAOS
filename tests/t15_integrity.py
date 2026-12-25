@@ -1055,22 +1055,102 @@ def failures(rows: Sequence[Json], cells: Sequence[Tuple[str, str, Sequence[int]
                for item, x in over.items() if x}}
 
 
-def powered(row: Json, starts: int, units: int) -> bool:
-    """The rule of 13.7 on the rejections of the 200 outer draws of a stored power study, which has
-    to be whole: every construction with every draw, its percentiles, and the comparison with the
-    registered number of resamples."""
+Fives = Tuple[Tuple[Fraction, ...], ...]                  # five values of each start
+
+
+def moved(drawn: Fives, by: Callable[[Fraction], Fraction], limit: Fraction) -> Optional[Fives]:
+    """The nonzero values moved, or None when one of them leaves the range. A zero stays one."""
+    out = tuple(tuple(by(x) if x else x for x in d) for d in drawn)
+    return out if all(-limit <= x <= limit for d in out for x in d) else None
+
+
+def adjusted(drawn: Fives, target: Fraction, limit: Fraction, least: Optional[Fraction]
+             ) -> Tuple[str, Fives]:
+    """A draw whose nonzero values are brought to an equal-weight mean of `target` (13.7): scaled when
+    its own mean is positive and at least `least` and none leaves the range, else shifted; without a
+    `least` always shifted. The kind, and the values if there are any."""
+    count = sum(map(len, drawn))
+    total, nonzero = sum(map(sum, drawn), Fraction(0)), sum(x != 0 for d in drawn for x in d)
+    if not nonzero:
+        return "only zeros", ()
+    if least is not None and total > 0 and total >= least * count:
+        found = moved(drawn, lambda x: x * target * count / total, limit)
+        if found is not None:
+            return "scale", found
+    found = moved(drawn, lambda x: x + (target * count - total) / nonzero, limit)
+    return ("infeasible", ()) if found is None else ("shift", found)
+
+
+def kind_of(name: str, drawn: Fives, floors: Sequence[Fraction], limit: Fraction) -> str:
+    """What an outer draw is under a construction of 13.7."""
+    target = Fraction(1, 20)
+    if name == "null check":                     # a mean of 0 is reached by a shift alone
+        return adjusted(drawn, Fraction(0), limit, None)[0]
+    if name == "sparse":
+        some = [i for i, d in enumerate(drawn) if any(d)]
+        some.sort(key=lambda i: sum(drawn[i]), reverse=True)            # equal ones stay in order
+        kept = set(some[:math.ceil(len(some) / 4)])
+        return adjusted(tuple(d if i in kept else (Fraction(0),) * len(d)
+                              for i, d in enumerate(drawn)), target, limit, Fraction(0))[0]
+    kind, values = adjusted(drawn, target, limit, Fraction(1, 200))
+    if name == "a*" or not values:
+        return kind
+    said = re.fullmatch(r"rare loss q=(0\.\d+) L=(L_floor|L_max)", name)
+    assert said is not None
+    rate, gain, loss = Fraction(said[1]), Fraction(0), Fraction(0)
+    sizes = floors if said[2] == "L_floor" else [limit] * len(drawn)
+    for d, size in zip(values, sizes):
+        some_ = [x for x in d if x]
+        taken = rate if some_ and size > 0 else Fraction(0)
+        loss += taken * size
+        gain += (Fraction(len(some_), len(d)) - taken) * sum(some_) / len(some_) if some_ else 0
+        if taken and size > limit:
+            return "infeasible"
+    need = target * len(drawn) + loss
+    return "mixture" if gain > 0 and need > 0 and all(
+        abs(x) * need <= limit * gain for d in values for x in d) else "infeasible"
+
+
+@functools.lru_cache(maxsize=None)
+def kinds_of(given: bytes) -> Dict[str, Tuple[str, ...]]:
+    """Under every construction the kind of each of the 200 outer draws of an input of the study
+    (A.10, 7). The draws are made again from their registered seeds: five of the five values of each
+    start with replacement. The samples of a draw are not."""
+    stated = json.loads(given)
+    values = [[Fraction(x) for x in d] for d in stated["differences"]]
+    floors, limit = [Fraction(x) for x in stated["floors"]], Fraction(stated["largest"])
+    drawn: List[Fives] = []
+    for k in range(DRAWS):
+        seed = hashlib.sha256(f"t15|power|plan=registered|starts={len(values)}|draw={k}|use=outer"
+                              .encode()).digest()
+        rng = np.random.Generator(np.random.PCG64(int.from_bytes(seed[:16], "big")))
+        drawn.append(tuple(tuple(d[i] for i in rng.integers(0, 5, 5).tolist()) for d in values))
+    return {name: tuple(kind_of(name, d, floors, limit) for d in drawn) for name in STUDY}
+
+
+def powered(row: Json, starts: int, units: int, given: Json) -> bool:
+    """The rule of 13.7 on the rejections of the 200 outer draws of a stored power study of the input
+    `given`. It has to be whole: every construction with every draw, a draw without a population with
+    no rejection at its place, the kinds, the percentiles, and the comparison with the registered
+    number of resamples."""
     where, made = f"the power study of {starts}x{units}", row["constructions"]
     require((row["design"], row["plan"], row["target"], row["resamples"], {
         name: x["samples of a draw"] for name, x in made.items()}) == (
             f"{starts}x{units}", "registered", "1/20", STUDY_RESAMPLES, STUDY),
             f"{where}: another study")
+    require(whole_number(row["starts without a loss at L_floor"], starts, where)
+            == sum(Fraction(x) <= 0 for x in given["floors"]), f"{where}: other loss sizes")
     ranked = {}
     for name, x in made.items():
-        counts = sorted(whole_number(k, STUDY[name], where) for k in x["rejections"])
-        require(len(counts) == DRAWS, f"{where}: {len(counts)} draws")
-        whole_number(x["not evaluable samples"], DRAWS * STUDY[name] - sum(counts), where)
-        empty = sum(whole_number(x["draws"].get(kind, 0), DRAWS, where) for kind in NO_POPULATION)
-        require(not any(counts[:empty]), f"{where}: a rejection of a draw without a population")
+        listed = [whole_number(k, STUDY[name], where) for k in x["rejections"]]
+        require(len(listed) == DRAWS, f"{where}: {len(listed)} draws")
+        kinds = kinds_of(canonical(given))[name]
+        require(not any(k for k, kind in zip(listed, kinds) if kind in NO_POPULATION),
+                f"{where}: {name}, a rejection of a draw without a population")
+        require(canonical(x["draws"]) == canonical(collections.Counter(kinds)),
+                f"{where}: {name}, other kinds of its draws")
+        counts, empty = sorted(listed), sum(kind in NO_POPULATION for kind in kinds)
+        whole_number(x["not evaluable samples"], (DRAWS - empty) * STUDY[name] - sum(counts), where)
         if name == "a*":
             seen, differ = (whole_number(row["agreement"][k], COMPARED, where)
                             for k in ("compared", "differ"))
@@ -1078,8 +1158,7 @@ def powered(row: Json, starts: int, units: int) -> bool:
                     and row["agreement"]["computed again at 9,999"] is (100 * differ > seen),
                     f"{where}: the comparison with 9,999 resamples")
         require([Fraction(x[of]) for of in ("10th percentile", "median", "90th percentile")]
-                == [Fraction(counts[DRAWS * at // 10 - 1], STUDY[name]) for at in (1, 5, 9)]
-                and sum(whole_number(k, DRAWS, where) for k in x["draws"].values()) == DRAWS,
+                == [Fraction(counts[DRAWS * at // 10 - 1], STUDY[name]) for at in (1, 5, 9)],
                 f"{where}: another result than its draws give")
         ranked[name] = counts
     rule = ranked["a*"]
@@ -1114,7 +1193,7 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
         now = tried.pop(0)
         failed = failures(now["cells"], [("4", null, (units,) * starts) for null in NULLS["4"]])
         require(not failed or now["power"] is None, f"a power study of {units} units, which failed")
-        if not failed and powered(now["power"], starts, units):
+        if not failed and powered(now["power"], starts, units, given):
             require(not tried, "evidence for a candidate after the selected one")
             return units, True
     require(not tried, "evidence for a design that is no candidate")
