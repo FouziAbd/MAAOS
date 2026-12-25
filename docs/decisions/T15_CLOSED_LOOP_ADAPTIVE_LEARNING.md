@@ -264,9 +264,9 @@ measured excess, on top of the 1.807 used. The two regenerations that research-i
 asks for before a result is reported are not in the forecast of 13.5 and do not fit under the
 ceiling of 10 at those sizes. What the verifier establishes without them is in row 7. How the
 rejections are regenerated, and under which allowance, is decided before stage 2 begins; nothing is
-changed here.
+changed here. (A.11, 10 has the mechanism; the allowance is still open.)
 
-*Two readings of 13.7, to be confirmed with the approval of stage 2.* The code had them before this
+*Two readings of 13.7, to be confirmed with the approval of stage 2* (accepted since, A.11). The code had them before this
 amendment, and the verifier has them too. The population (c) is scaled from any positive mean, since
 the limit of 0.005 is written for (a) alone. A value that the shift of (a*) moves to exactly 0 counts
 as a zero in the mixture of (d). Neither has been used on data.
@@ -277,7 +277,7 @@ owner and not approved: no approval file exists.
 
 *The development archives.* The raw format of row 3 cannot hold the runs of `development_v2/`. Under
 A.9, 3 the same runs were made again by the same commands and seeds as `development_v3/`, and the two
-earlier versions stay as they were committed.
+earlier versions stay as they were committed. (Under A.11, 1 the same holds of `development_v4/`.)
 
 ### A.11 Amendments after the fourth independent review (2026-12-25)
 
@@ -304,11 +304,11 @@ The rows below carry the corrections out. They are put to the owner with the pul
 | 3 | **What a record can be.** An initial state is one of those of the fixed problem: its observable part with one of the hidden completions. Every other state consists of facts of the declared predicates and objects, every call is one of the model, every symbol one of its channel. The records of a collection form episodes: no state is left more often than it was reached, no step leaves the goal, and the arrivals are those that the lines of the episodes tell | 15.3, 14.1 | Nothing is asked of a record that a start could decide. A record that contradicts a start is the evidence that the learner is for, and is accepted. It is not asked either that the true model allows a step: the backend is the authority of what happened. A refused attempt, an episode without an attempt, and the complete prefix of an episode that a fault ended stay evidence |
 | 4 | **The attempts of an evaluation episode agree with its line**, at the index less the first index of the evaluation. An episode that a fault ended before its initial state has no attempt and the whole completion charge | 11, 14.1, 15.3 | It is checked when the evaluation is written, when the runner reads a run or a screen, by the verifier, and by both computations of the study input. A run that fails gives no study input |
 | 5 | **Two evaluations of a unit with the same document, tables file, policy file and seeds have the same episodes**, line by line, but for one that a fault ended in either | 8, 11 | The tables file holds the fitted values. The key of the cache (decision 8) is not changed: two arms whose deployments differ in their log are evaluated twice, and then compared |
-| 6 | **An evaluation is published whole or not at all.** The seals of the protocol, the raw files and the deployments are checked before anything is computed. The metrics are made in a folder of their own with a copy of the raw files, the verifier passes there, and only then the files are put beside the raw ones, the manifest of the metrics last. A run is evaluated when it has that manifest | S9d, S9e | A failure leaves the raw files ready for the next try, and what was made is kept under `failed/` with the reason. A published result is never replaced. On a registered set the raw files have to be, byte for byte, the ones committed for that set, and the stored answers have to be committed and their pass ended. An *original* evaluation finds no metrics there. A *regeneration* is asked for by name, finds them, and has to give the same bytes; its own files need no commit |
-| 7 | **A run is bound to the code that makes its evidence.** `implementation.json`, sealed with the protocol, has a digest of every group of source files that a run loads: the learner, admissibility, confirmation, the session, the harness, the evaluation, the arms of T14, the generator and sampler, the runtime, the domains with their backend, and the scripts of the solver; and the versions of Python and numpy | 9.2, 16.3, S9 | It is compared when a run begins and resumes, before a finished unit, the work of an unfinished one or a row of the open loop is used, by every worker when it starts, between the live pass and its replay, and before an evaluation. A difference stops the run and touches no file. The way on is the code of the commit that the file names, or the owner. Documents and tests are not in it, and neither is the verifier, which checks evidence and makes none. A test compares the list with the modules that a run loads. It is not part of the protocol, whose bytes do not change |
+| 6 | **An evaluation is published whole or not at all.** The seals of the protocol, the raw files and the deployments are checked before anything is computed. The metrics are made in a folder of their own with a copy of the raw files, the verifier passes there, and only then the files are put beside the raw ones, the manifest of the metrics last. A run is evaluated when it has that manifest | S9d, S9e | A failure, or a process that is killed in the middle of a write, leaves the raw files ready for the next try, and what was made is kept under `failed/` with the reason. A published result is never replaced. On a registered set the raw files have to be, byte for byte, the ones committed for that set, and the stored answers have to be committed and their pass ended. An *original* evaluation finds no metrics there. A *regeneration* is asked for by name, finds them, and has to give the same bytes; its own files need no commit |
+| 7 | **A run is bound to the code that makes its evidence.** `implementation.json`, sealed with the protocol, has a digest of every group of source files that a run loads: the learner, admissibility, confirmation, the session, the harness, the evaluation, the arms of T14, the generator and sampler, the runtime, the domains with their backend, and the scripts of the solver; and the versions of Python and numpy | 9.2, 16.3, S9 | It is compared when a run begins and resumes, before a finished unit, the work of an unfinished one or a row of the open loop is used, by every worker when it starts, between the live pass and its replay, and before an evaluation. A difference stops the run and touches no file. The way on is the code of the commit that the file names, or the owner. Since the file is one of the raw ones, a regeneration of the raw files from an empty cache is made at that commit too. Documents and tests are not in it, and neither is the verifier, which checks evidence and makes none. A test compares the list with the modules that a run loads. It is not part of the protocol, whose bytes do not change |
 | 8 | **The source is kept with what it made.** A run and a finished screen have the text of these files, the name of the commit they are of, and the git trees above the files, from the root of the repository down | 15.3, S9 | The name of a git tree is a digest of its content, so a reader recomputes, without the repository, that these are all the files of the list in the tree that is named, and that they have the stated digests. Where the repository has the commit, its tree has to be this one; a shallow clone, or a history that was squashed, can check a run without it, and the reader then says that the commit was not at hand. The commit object itself is not copied: it names a person. The comparison is with the tree of that commit, and never with the working tree. A development run on code that is not committed names no commit and is accepted as a fixture alone |
 | 9 | **The need of an owner's review is told where the verdict is told.** The results, the gates and the report of the verifier list every item with more than 1 percent of fault-affected units, with the numbers, and say of a gate whether it is *unconditional*: met, not qualified, and no item of it to be reviewed | decision 4, 14.3, Gate | Three statements stay three: the criterion, the adequacy of the implementation with its qualification, and the review. A review changes no verdict |
-| 10 | **The three passes of the study.** The original one and `regeneration 1` and `regeneration 2`; there is no other name. Each has its own kept batches, begins with none, and goes on after a cut from its own alone. All of them charge the one account under the one ceiling, and a breach ends all three. A regeneration needs an entry of its own in `approved.json`, with the digests of the study input and of the original evidence and the passes it allows. The entry `study` allows the original pass alone | 13.5, 13.7; A.10, 13 and 14 | A regeneration takes the committed input, the same source of the procedure and the same versions of Python and numpy, else it is not begun. Its evidence is a file of its own, and no pass writes over another. Everything in the evidence has to be equal but the processor-hours: the cells of stage 2, the kind of every outer draw, the rejections, the agreement counts, the selection, the designs. A difference is written down and is no success. The manifest of the final run is made when both agree. The command of the study input also prices one pass and three for the design that the screen gave. No study is run in this phase of the work |
+| 10 | **The three passes of the study.** The original one and `regeneration 1` and `regeneration 2`; there is no other name. Each has its own kept batches, begins with none, and goes on after a cut from its own alone. All of them charge the one account under the one ceiling, and a breach ends all three. A regeneration needs an entry of its own in `approved.json`, with the digests of the study input and of the original evidence and the passes it allows. The entry `study` allows the original pass alone | 13.5, 13.7; A.10, 13 and 14 | A regeneration takes the committed input, the same source of the procedure and the same versions of Python and numpy, else it is not begun. Its evidence is a file of its own, and no pass writes over another. Everything in the evidence has to be equal but the processor-hours: the cells of stage 2, the kind of every outer draw, the rejections, the agreement counts, the selection, the designs. A difference is written down and is no success. The manifest of the final run is made when both agree. The ceiling is a constant of the source of the procedure, and a regeneration takes the same source, so the allowance for the three passes is settled before the original one begins. The command of the study input also prices one pass and three for the design that the screen gave. No study is run in this phase of the work |
 
 *What a reader establishes, and what it does not.* From files alone: that the evidence is complete
 against what was counted at the boundary, consistent with the executive, and gives the stated values.
@@ -564,7 +564,8 @@ After a class-B fault:
 - R1 and forced repair continue, on trustworthy complete records only; refits and deployments
   continue;
 - the unit is marked fault-affected, analysed as it ran and reported apart. If more than
-  1 percent of the units of an item are fault-affected, the item needs the owner's review.
+  1 percent of the units of an item are fault-affected, the item needs the owner's review, which is
+  told beside the verdict (A.11, 9).
 
 *The backend's limit of 200 primitive steps* (A.8, 3) is not the executive's budget of 50
 attempts. When it is met between two calls, the next call is refused before a draw: class A. When
@@ -995,7 +996,8 @@ episode the session checks that every trace entry carries the deployment's versi
 that the policy's digests match the deployed tables.
 
 **9.2 Three stores**, append-only per unit, with a sha256 over the canonical content at each
-look.
+look. What the harness counts at the boundary of an episode, and what is compared with it, is in
+A.11, 1 to 4.
 
 | Store | Holds | Read by |
 |---|---|---|
@@ -1181,7 +1183,7 @@ the power procedure: about 2.7 × 10^9 resampled data sets with one candidate an
 two, before the secondary endpoints, against 1.08 × 10^10 for the literal proposal) has a ceiling of
 10 processor-hours in total (A.8, 4; first 8), enforced while the work runs (A.10, 10). The processor
 time of every worker and every run
-counts, and work that does not fit in what is left is not begun. If the benchmark predicts more, or
+counts, that of the three passes of the study as well (A.11, 10), and work that does not fit in what is left is not begun. If the benchmark predicts more, or
 the ceiling cannot be met, the phase stops for the owner. Larger designs resample more slowly than
 the one timed, which is why the benchmark comes first.
 
@@ -1251,7 +1253,8 @@ confidence statement.
 **13.7 Power, at the target effect and with its uncertainty** (after validation).
 
 Input: five validation differences for each planning-relevant start of stratum E, computed by a
-command from the committed validation run (A.10, 8). 200 outer
+command from the committed validation run (A.10, 8). A study has an original pass and two
+regenerations (A.11, 10). 200 outer
 draws resample the five units of each start. For each outer draw a population per start is
 built by a construction below, final samples of n units per start are drawn from it and tested
 with the procedure of 13.2 at B = 999 (400 samples for the rule's construction, 200 for the
@@ -1262,8 +1265,8 @@ others). Target: an equal-weight mean of 0.05. Exact zeros stay zeros in every c
 | (a) scale | nonzero values × 0.05/m, m the draw's estimate | m ≥ 0.005 and no scaled value leaves [−L_max, L_max] |
 | (b) shift | a constant added to every nonzero value | (a) is not used, the draw has a nonzero value, and no shifted value leaves the range |
 | (a*) | (a) if it is used, else (b) | the rule's construction |
-| (c) sparse | among the starts with a nonzero value, the quarter with the largest means (rounded up) keep their nonzero values, scaled to the target; the others are zero | always reported |
-| (d) rare loss | a probability mixture, and not a fraction of the observed units. In a start with a nonzero value a unit is −L with probability q in {0.005, 0.01, 0.02}; it is an exact zero with the start's share of zeros; otherwise it is one of the start's nonzero (a*) values, equally likely. The mass q is taken from the nonzero values, so the mass at zero is unchanged, and all nonzero values are scaled by one factor chosen so that the equal-weight mean is the target. At L = L_floor and at L = L_max | always reported |
+| (c) sparse | among the starts with a nonzero value, the quarter with the largest means (rounded up) keep their nonzero values, scaled to the target; the others are zero. Any strictly positive retained mean is scaled where the scaled values stay in the range, else the retained values are shifted; the limit of 0.005 is of (a) alone (A.11) | always reported |
+| (d) rare loss | a probability mixture, and not a fraction of the observed units. A value that the shift of (a*) moved to exactly 0 belongs to the mass at zero (A.11). In a start with a nonzero value a unit is −L with probability q in {0.005, 0.01, 0.02}; it is an exact zero with the start's share of zeros; otherwise it is one of the start's nonzero (a*) values, equally likely. The mass q is taken from the nonzero values, so the mass at zero is unchanged, and all nonzero values are scaled by one factor chosen so that the equal-weight mean is the target. At L = L_floor and at L = L_max | always reported |
 
 - *Edge rules.* A draw with only zeros: power 0 for every construction. A nonpositive mean:
   (b). An empty sparse subset: power 0. Scaling out of range: (b); if (b) is also out of range
@@ -1436,7 +1439,8 @@ stream's explorer evidence minus that of the start's structure fitted on the sam
 start is planning-relevant when the mean of the five gaps is at least 0.05; the five values
 are stored. All strata and the regression rows stay in the reported results. A stored row is used
 again only under the identity of the whole screen (A.8, 9), and when its contents follow from the
-evidence that it keeps (A.10, 4 and 5). It is handed over as committed files (A.10, 6).
+evidence that it keeps (A.10, 4 and 5; A.11, 1 to 4). It is handed over as committed files (A.10, 6),
+with the source that made it (A.11, 8).
 
 **15.4 Arms.** All deploy through the same checked deployment; "historical" refers to the rule
 that decides a structural change.
@@ -1663,9 +1667,10 @@ exploration, the measures of 14.1 not in an item, replacements and restorations,
 against provisional changes, rollbacks, classes, refuted-unresolved and fault-affected units,
 costs, and the operating characteristics on validation.
 
-**Verdicts beside the items** (A.8, 5 and 7). Implementation adequacy, with both conditions of A.10, 1, qualifies a pass of items 1
+**Verdicts beside the items** (A.8, 5 and 7; A.11, 9). Implementation adequacy, with both conditions of A.10, 1, qualifies a pass of items 1
 and 2. G-CP is passed when items 4 and 6 are met; item 4 needs a selected design and item 6 its
-own calibration.
+own calibration. An item that needs the owner's review is listed beside its verdict, and a gate is
+called unconditional when it is met, not qualified, and no item of it is to be reviewed.
 
 **Incomplete runs.** A failed solve or compile is an outcome. A live unit with a logical
 request unanswered after the policy of 16.4 is incomplete: an event in item 2, out of both
@@ -2267,10 +2272,10 @@ before anything reads it.
 | 9a development, offline | Jam and the Wedge regression cases on development seeds; an end-to-end pass at small scale; the bound reference policy of arm T and its comparison with the frozen one; the remeasured costs of "Workload and budgets"; opt-in Julia solves on development data; no live request | approved by the owner on 2026-12-24 (F3) |
 | **Checkpoint** | the full gates on the tree; a draft pull request; a dated record of the deterministic implementation. **Stop for the independent review and the owner's approval** | S0 to S8 and 9a |
 | 9b validation | the screen and the strata; planning relevance; the operating characteristics; the cost and request forecasts; the input of the study, computed from the committed files (A.10, 8) | the owner's approval after the checkpoint |
-| 9b, study | stage 2 of the calibration and the power study, on the committed input (A.10, 8) | the owner's approval, which names the digest of the input |
+| 9b, study | stage 2 of the calibration and the power study, on the committed input (A.10, 8): the original pass, then two regenerations (A.11, 10) | the owner's approval, which names the digest of the input; another for the regenerations, which also names that of the original evidence |
 | 9c protocol freeze | the result of stage 2 for the selected design; the choice of 13.6; the stream count; the unit list and seeds; measured costs; the prompt hash and versions; the live budget | the owner's approval of the protocol, and separately of the live expenditure |
 | 9d final run | once; gated rows first; raw outputs and stored answers committed before evaluation | 9c |
-| 9e evaluation | offline from the committed outputs; `tests/t15_integrity.py`; two regenerations from empty caches with solver outputs recomputed and provenance compared; `numbers-auditor` once on the final text; the dated summary with the gate judged as registered, a missed item first; the full gates on the final tree | 9d |
+| 9e evaluation | offline from the committed outputs and published whole (A.11, 6); `tests/t15_integrity.py`; two regenerations from empty caches with solver outputs recomputed and provenance compared; `numbers-auditor` once on the final text; the dated summary with the gate judged as registered, a missed item first; the full gates on the final tree | 9d |
 
 - **Reviewer questions for the protocol commit (9c).** (1) Is every measure, threshold, arm,
   budget, seed and stop rule committed before the final run? (2) Was anything chosen on
@@ -2381,8 +2386,9 @@ Decided by the owner on 2026-12-24:
 | F3 | Stage 9a | approved: offline development, opt-in Julia solves on development data included |
 
 Decided by the owner on 2026-12-25: the six amendments of A.7, the fifteen of A.8, the five of A.9 and
-N3 with the five readings (A.10, rows 1, 2 and 11). The other rows of A.10 are put to the owner with
-the pull request.
+N3 with the five readings (A.10, rows 1, 2 and 11); the technical direction of the other rows of A.10,
+subject to the corrections of A.11; and the two readings of 13.7. The rows of A.11 are put to the owner
+with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
