@@ -46,7 +46,7 @@ from pomdp.candidates import candidates
 from pomdp.fit import fitted_domain
 from pomdp.generation import accept
 from pomdp.policy import AlphaVectorPolicy
-from pomdp.repair import RepairRequest, repair_prompt_hash
+from pomdp.repair import RepairRequest, repair_messages_of, repair_prompt_hash
 from pomdp.score import AttemptEpisode
 from tests import t9_live
 from tests import t12_corpus as C
@@ -406,15 +406,16 @@ class Cut(BaseException):
 
 
 #: What the tests approve: 4 dollars for a million prompt tokens, 20 for a million tokens of an
-#: answer; an attempt costs 0.70 at most.
+#: answer; an attempt costs 0.76 at most. The requests of the starts have up to 20,000 bytes.
 AUTHORIZED: Json = {
     "approval": "test-1", "protocol": "0" * 64, "folder": "live", "logical requests": 5_376,
     "provider attempts": 16_137, "pauses": 3, "US dollars at most": "12.5",
     "US dollars for a million prompt tokens": "4",
     "US dollars for a million completion tokens": "20",
-    "prompt tokens of an attempt at most": 11_160,
-    "completion tokens of an attempt at most": 32_768, "set": "development", "benchmark": None}
-MOST_OF_AN_ATTEMPT = F(11_160 * 4 + 32_768 * 20, 10 ** 6)
+    "prompt tokens of an attempt at most": 24_000,
+    "completion tokens of an attempt at most": 32_768,
+    "template tokens of an attempt at most": 500, "set": "development", "benchmark": None}
+MOST_OF_AN_ATTEMPT = F(24_000 * 4 + 32_768 * 20, 10 ** 6)
 
 
 class TestSending(Case):
@@ -547,11 +548,12 @@ class TestSending(Case):
         x = self.sender(provider, most=2)
         for n in range(2):
             x.ask(question(0, n))
-        for _ in range(2):                                 # also in a new process
-            with self.assertRaises(R.CeilingReached):
-                x.ask(question(1, 7))
-            self.assertEqual(x.ask(question(0, 1))["answer"], nothing(None))
-            x = self.sender(provider, most=2)
+        self.assertEqual(x.ask(question(0, 1))["answer"], nothing(None))
+        with self.assertRaises(R.CeilingReached):
+            x.ask(question(1, 7))
+        self.assertEqual(self.events()[-1]["what"], ["requests"])
+        with self.assertRaisesRegex(R.CeilingReached, "not continued"):      # a new process
+            self.sender(provider, most=2)
         self.assertEqual(len(provider.records), 2)
         # the attempts alone: interrupted cycles count in full, and three are reserved
         ledger = R.Ledger(self.root / "attempts.jsonl", 1)
@@ -744,7 +746,7 @@ class TestSending(Case):
 
     def test_the_ledger_refuses_what_its_past_does_not_allow(self) -> None:
         key = question(0, 0)
-        sent = {"event": "sent", **key.row(), "run": "", "cycle": 1,
+        sent = {"event": "sent", **key.row(), "bytes": key.bytes, "run": "", "cycle": 1,
                 "left": {"rounds": 2, "requests": 5_375, "attempts": 16_134}}
         end = {"event": "cycle", "unit": 0, "request": key.sha256, "cycle": 1, "attempts": 3,
                "log": [], "ok": False, "billed": False, "interrupted": False,
@@ -815,8 +817,8 @@ class TestSending(Case):
                 q = question(0, i)
                 for cycle in (1, 2):
                     attempts -= 3
-                    lines += [{"event": "sent", **q.row(), "run": "", "cycle": cycle, "left": {
-                        "rounds": 2, "requests": 5_375 - i, "attempts": attempts}},
+                    lines += [{"event": "sent", **q.row(), "bytes": 9, "run": "", "cycle": cycle,
+                               "left": {"rounds": 2, "requests": 5_375 - i, "attempts": attempts}},
                         {"event": "cycle", "unit": 0, "request": q.sha256, "cycle": cycle,
                          "attempts": 3, "log": [], "ok": False, "billed": False,
                          "interrupted": False, "tokens": [None, None]}]
@@ -955,10 +957,10 @@ class TestAccount(Case):
                              ("sent", F("12.5") - n * cost - 3 * MOST_OF_AN_ATTEMPT))
 
     def test_the_limit_in_money(self) -> None:
-        """An attempt can cost 0.70 at most and 5 dollars are approved. The first request fails its
+        """An attempt can cost 0.76 at most and 5 dollars are approved. The first request fails its
         first cycle and is answered in the second: 3 attempts are set aside, the cost of the answer
-        is known. The third cycle fits, and it fails too; the fourth does not fit and is not sent,
-        also after a restart."""
+        is known. The third cycle fits, and it fails too; the fourth does not fit and is not sent.
+        The run is over then."""
         provider = Provider(lambda request, n: GARBAGE if n == 1 else None)
         x = self.sender(provider, changed={"US dollars at most": "5"})
         x.ask(question(0, 0))
@@ -968,12 +970,12 @@ class TestAccount(Case):
         self.assertEqual(x.ledger.counts()["US dollars"], {
             "known": float(known), "left": left,
             "set aside for attempts whose billing is not known": float(3 * MOST_OF_AN_ATTEMPT)})
-        for _ in range(2):
-            with self.assertRaisesRegex(R.CeilingReached, "a ceiling"):
-                x.ask(question(0, 1))
-            self.assertEqual(len(provider.records), 3)
-            self.assertEqual(sum(x.ledger.cost()), known + 6 * MOST_OF_AN_ATTEMPT)
-            x = self.sender(provider, changed={"US dollars at most": "5"})
+        with self.assertRaisesRegex(R.CeilingReached, "a ceiling .*US dollars"):
+            x.ask(question(0, 1))
+        self.assertEqual(len(provider.records), 3)
+        self.assertEqual(sum(x.ledger.cost()), known + 6 * MOST_OF_AN_ATTEMPT)
+        with self.assertRaisesRegex(R.CeilingReached, "not continued"):
+            self.sender(provider, changed={"US dollars at most": "5"})
 
     def test_an_interrupted_cycle_is_not_taken_for_free(self) -> None:
         """The process dies while a request is in flight. Whether it was billed is not known: all
@@ -992,11 +994,14 @@ class TestAccount(Case):
         most = len(GARBAGE) - 1
         given = {"completion tokens of an attempt at most": most}
         provider = Provider(lambda request, n: GARBAGE)
-        for _ in range(2):
-            x = self.sender(provider, changed=given)
-            self.assertEqual(x.ask(question(0, 0))["answer"], GARBAGE)
-            with self.assertRaises(R.CeilingReached):
-                x.ask(question(0, 1))
+        x = self.sender(provider, changed=given)
+        with self.assertRaisesRegex(R.CeilingReached, "completion tokens"):
+            x.ask(question(0, 0))
+        self.assertEqual(x.answers.stored(question(0, 0))["answer"], GARBAGE)    # it is kept
+        with self.assertRaises(R.CeilingReached):
+            x.ask(question(0, 1))
+        with self.assertRaises(R.CeilingReached):
+            self.sender(provider, changed=given)
         self.assertEqual(len(provider.records), 1)
         # the ledger that sent all the same is refused when it is read
         path, kept = self.root / "more.jsonl", self.place / "account.jsonl"
@@ -1005,13 +1010,13 @@ class TestAccount(Case):
         q = question(0, 1)
         left = str(F(lines[0]["left"]["US dollars"])
                    - F(7 * 4 + len(GARBAGE) * 20, 10 ** 6))
-        lines.append({"n": 2, "event": "sent", **q.row(), "run": lines[0]["run"], "cycle": 1,
-                      "left": {"rounds": 2, "requests": 5_374, "attempts": 16_137 - 1 - 3,
-                               "US dollars": left}})
+        lines.append({"n": 2, "event": "sent", **q.row(), "bytes": q.bytes, "run": lines[0]["run"],
+                      "cycle": 1, "left": {"rounds": 2, "requests": 5_374,
+                                           "attempts": 16_137 - 1 - 3, "US dollars": left}})
         head = kept.read_bytes().splitlines(keepends=True)[0]
         for place, first in ((path, b""), (kept, head)):
             place.write_bytes(first + b"".join(DP.canonical(e) + b"\n" for e in lines))
-        with self.assertRaisesRegex(R.Refused, "larger than the prices"):
+        with self.assertRaisesRegex(R.Refused, "goes on after a cycle above the approval: comp"):
             R.Ledger(path, 5_376, lines[0]["run"], R.Account(self.place, {**AUTHORIZED, **given}))
 
     # through `collect`
@@ -1023,6 +1028,20 @@ class TestAccount(Case):
         with mock.patch.object(R, "ACCOUNTS", self.root / accounts):
             return R.collect(run, R.Live(self.root / live), provider, {},
                              authorization=authorization)
+
+    def verifier(self) -> I.Verifier:
+        """The pass replayed where there is no account and evaluated, and what verifies it as a pass
+        of registered data."""
+        with mock.patch.object(R, "Account", side_effect=Fired):
+            R.replay(R.Run(self.root / "replay", small((("L",), ("L", "H1"))), R.qmdp()),
+                     R.Live(self.root / "live"))
+        evaluated(self.root / "replay" / "raw")
+        x = I.Verifier(self.root / "replay" / "raw", stream, True)
+        self.assertIsNone(x.check_live())
+        x.fixture, x.live, x.committed = False, self.root / "live", lambda path: None
+        x.budget = R.read_canonical(self.root / "live" / "header.json")["authorization"]
+        x.benchmark = {"live": {**D.LIVE, "set": D.DEVELOPMENT, "folder": x.budget["folder"]}}
+        return x
 
     def test_a_pass_under_an_authorization(self) -> None:
         """It ends, says what it cost, and is replayed where there is no account. Taken again it
@@ -1039,17 +1058,9 @@ class TestAccount(Case):
         self.assertEqual(header["ceilings"], {
             "logical requests": 5_376, "provider attempts": 16_137, "pauses": 3})
         self.assertEqual(header["authorization"]["approval"], "test-1")
-        with mock.patch.object(R, "Account", side_effect=Fired):
-            R.replay(R.Run(self.root / "replay", small((("L",), ("L", "H1"))), R.qmdp()),
-                     R.Live(self.root / "live"))
-        self.assertEqual(self.pass_("work", provider), said)
         # the verifier reads the same pass with its own code. It asks this of registered data alone
-        evaluated(self.root / "replay" / "raw")
-        x = I.Verifier(self.root / "replay" / "raw", stream, True)
-        self.assertIsNone(x.check_live())
-        x.fixture, x.live, x.committed = False, self.root / "live", lambda path: None
-        x.budget = header["authorization"]
-        x.benchmark = {"live": {**D.LIVE, "set": D.DEVELOPMENT, "folder": x.budget["folder"]}}
+        x = self.verifier()
+        self.assertEqual(self.pass_("work", provider), said)
         self.assertEqual(x.check_live(), {
             **{k: said[k] for k in ("logical requests", "provider attempts", "pauses")},
             "US dollars at most": round(said["US dollars"]["known"], 6)})
@@ -1078,6 +1089,458 @@ class TestAccount(Case):
         with R.alone(self.place), self.assertRaisesRegex(R.Refused, "another process works in"):
             self.pass_("work", mock.Mock(side_effect=Fired))
         self.assertFalse((self.root / "live").exists())
+
+
+class Told(Provider):
+    """`Provider`, whose n-th answer comes with these counts of tokens, and after so many failed
+    attempts."""
+
+    def __init__(self, say: Callable[[Any, int], Any], tokens: Dict[int, Tuple[Any, Any]],
+                 failed: Optional[Dict[int, int]] = None) -> None:
+        super().__init__(say)
+        self.tokens, self.failed = tokens, failed or {}
+
+    def _answer(self, request: Any, sample: int) -> str:
+        text, n = super()._answer(request, sample), len(self.records) - 1
+        if n in self.tokens:
+            self.records[-1].prompt_tokens, self.records[-1].completion_tokens = self.tokens[n]
+        for _ in range(self.failed.get(n, 0)):
+            attempt(self.records[-1], "ConnectionError")
+        return text
+
+
+class TestTheLimits(Case):
+    """The tokens and the money of the approval hold after every cycle, the last one too, and what
+    stops a run is the end of it (A.10, 9). Every case goes to the runner and to the verifier, which
+    read the ledger each with its own code."""
+    BYTES = question(0, 0).bytes                          # those of all requests of these tests
+    BUDGET: Json = {**AUTHORIZED, "US dollars at most": "3",
+                    "template tokens of an attempt at most": 40,
+                    "prompt tokens of an attempt at most": question(0, 0).bytes + 140}
+    PROMPT: int = BUDGET["prompt tokens of an attempt at most"]
+    COMPLETION: int = BUDGET["completion tokens of an attempt at most"]
+    LONG, WIDE, SENT, MONEY = ("prompt tokens", "completion tokens",
+                               "prompt tokens for the bytes sent", "US dollars")
+
+    def files(self, name: str, budget: Optional[Json] = None) -> Tuple[R.Ledger, R.Answers]:
+        budget = budget or self.BUDGET
+        return R.Live(self.root / name).open("0" * 64, R.asked_with({}), budget["logical requests"],
+                                             R.Account(self.root / f"{name}-account", budget))
+
+    def sender(self, provider: Provider, name: str = "live", budget: Optional[Json] = None
+               ) -> R.Sender:
+        clock = Clock()
+        return R.Sender(provider, *self.files(name, budget), clock=clock, sleep=clock.sleep)
+
+    def made(self, name: str, provider: Provider, requests: int = 3, budget: Optional[Json] = None
+             ) -> R.Ledger:
+        """A pass of so many requests, from its beginning to its end."""
+        x = self.sender(provider, name, budget)
+        for n in range(requests):
+            x.ask(question(0, n))
+        x.ledger.write("ended", answers=x.answers.digests())
+        return x.ledger
+
+    def lines(self, name: str) -> List[Json]:
+        return I.lines_of(self.root / name / "ledger.jsonl")
+
+    def events(self, name: str) -> List[str]:
+        return [e["event"] for e in self.lines(name)]
+
+    def written(self, name: str, lines: Sequence[Json], of: str) -> None:
+        """A live folder like another one, with this ledger."""
+        shutil.copytree(self.root / of, self.root / name)
+        (self.root / name / "ledger.jsonl").write_bytes(b"".join(
+            DP.canonical({**e, "n": n}) + b"\n" for n, e in enumerate(lines)))
+
+    def read(self, name: str, budget: Optional[Json] = None) -> Tuple[Json, Json]:
+        """What the runner and the verifier read in a pass that ended."""
+        ledger, _ = R.Live(self.root / name).read("0" * 64, False)
+        header = (self.root / name / "header.json").read_bytes()
+        return ledger.counts(), I.spending(self.lines(name), DP.sha256(header),
+                                           budget or self.BUDGET)[2]
+
+    def refused(self, name: str, runner: str, verifier: str, budget: Optional[Json] = None) -> None:
+        """By both, each for its own reason."""
+        with self.assertRaisesRegex(R.Refused, runner):
+            R.Live(self.root / name).read("0" * 64, False)
+        header = (self.root / name / "header.json").read_bytes()
+        with self.assertRaisesRegex(I.IntegrityError, verifier):
+            I.spending(self.lines(name), DP.sha256(header), budget or self.BUDGET)
+
+    def over(self, name: str, budget: Optional[Json] = None) -> None:
+        """The run is over: nothing is sent, resumed, shared or ended, and nothing is read of it."""
+        provider = Provider(Fired)
+        before = files(self.root / name)
+        with self.assertRaisesRegex(R.Refused, "not continued, replayed or evaluated"):
+            self.sender(provider, name, budget)
+        with self.assertRaisesRegex(R.Refused, "not continued, replayed or evaluated"):
+            R.Live(self.root / name).read("0" * 64, False)
+        ledger, answers = self.files(name, budget)
+        for event in ({"event": "ended", "answers": answers.digests()}, {"event": "resumed"},
+                      {"event": "shared", **question(0, 0, "L").row()},
+                      {"event": "stopped", "reason": R.CEILING}):
+            with self.assertRaisesRegex(R.Refused, "goes on after"):
+                ledger.write(**event)
+        shutil.copytree(self.root / f"{name}-account", self.root / f"{name}-2-account")
+        with self.assertRaises(R.Refused):                                  # a second folder
+            self.sender(provider, f"{name}-2", budget)
+        self.assertEqual((files(self.root / name), provider.records), (before, []))
+
+    @staticmethod
+    def careless() -> Any:
+        """A runner that does not compare what a cycle used with the approval."""
+        return mock.patch.object(R.Ledger, "_above", lambda *_: [])
+
+    def test_a_valid_pass(self) -> None:
+        """Three answers within the limits, and no request after the last one."""
+        self.made("live", Told(lambda request, n: GARBAGE, {}))
+        runner, verifier = self.read("live")
+        cost = float(3 * F(7 * 4 + len(GARBAGE) * 20, 10 ** 6))
+        self.assertEqual(runner["US dollars"], {
+            "known": cost, "set aside for attempts whose billing is not known": 0.0,
+            "left": float(3 - 3 * F(7 * 4 + len(GARBAGE) * 20, 10 ** 6))})
+        self.assertEqual(verifier, {"logical requests": 3, "provider attempts": 3, "pauses": 0,
+                                    "US dollars at most": round(cost, 6)})
+        self.assertEqual([e["bytes"] for e in self.lines("live") if e["event"] == "sent"],
+                         [self.BYTES] * 3)
+
+    def test_an_answer_above_the_approval(self) -> None:
+        """The first, the middle and the last answer. The run stops at that cycle, says what is
+        above the approval, and keeps the answer. The same pass by a runner that did not stop is
+        refused at that cycle by both readers, whether a stop follows, the end or nothing."""
+        wide = len(GARBAGE)
+        for k, (tokens, runner, verifier) in enumerate((
+                ((self.BYTES + 41, wide), [self.SENT], "tokens of the bytes"),
+                ((self.PROMPT + 1, wide), [self.LONG, self.SENT],
+                 "prompt tokens and tokens of the bytes"),
+                ((7, self.COMPLETION + 1), [self.WIDE], "completion tokens"),
+                ((None, self.COMPLETION + 1), [self.WIDE], "completion tokens"),
+                ((self.PROMPT + 1, None), [self.LONG, self.SENT],
+                 "prompt tokens and tokens of the bytes"),
+                ((900_000, wide), [self.LONG, self.SENT, self.MONEY],
+                 "prompt tokens and tokens of the bytes and US dollars"),
+                ((7, 200_000), [self.WIDE, self.MONEY], "completion tokens and US dollars"))):
+            for at in range(3):
+                with self.subTest(tokens=tokens, at=at):
+                    name = f"{k}-{at}"
+                    provider = Told(lambda request, n: GARBAGE, {at: tokens})
+                    with self.assertRaisesRegex(R.CeilingReached, ", ".join(runner)):
+                        self.made(name, provider)
+                    lines = self.lines(name)
+                    self.assertEqual((lines[-1]["event"], lines[-1]["reason"], lines[-1]["what"]),
+                                     ("stopped", "ceiling", runner))
+                    self.assertEqual((lines[-2]["event"], lines[-2]["tokens"]),
+                                     ("cycle", list(tokens)))
+                    self.assertEqual(len(provider.records), at + 1)
+                    kept = R.Answers(self.root / name / "answers").stored(question(0, at))
+                    self.assertEqual((kept["answer"], kept["tokens"]), (GARBAGE, list(tokens)))
+                    above = f"line {2 * at + 1}: above the approval in {verifier}$"
+                    self.refused(name, "a ceiling stopped this run", above)
+                    self.over(name)
+                    cut = f"{name}-cut"                   # between the cycle and its stop
+                    self.written(cut, lines[:-1], name)
+                    self.refused(cut, "a ceiling stopped this run", above)
+                    other = f"{name}-defect"              # a stop for another reason
+                    stop = {"event": "stopped", "reason": R.DEFECT}
+                    self.written(other, [*lines[:-1], stop], name)
+                    self.refused(other, "goes on after a cycle above the approval", above)
+        for at in (0, 2):                                 # a runner that went on to the end
+            name = f"careless-{at}"
+            with self.careless():
+                self.made(name, Told(lambda request, n: GARBAGE, {at: (self.PROMPT + 1, 1)}))
+            self.assertEqual(self.events(name)[-1], "ended")
+            self.refused(name, "after a cycle above the approval: prompt tokens, ",
+                         f"line {2 * at + 1}: above the approval in prompt tokens")
+
+    def test_token_counts_that_are_none(self) -> None:
+        """The pass stops with what the binding gave as a text, beside the completion. Nothing is
+        known of the cost, so all of the reservation is kept, and nothing is credited."""
+        for k, bad in enumerate((-1, -900_000, True, False, 7.0, 7.5, "7", [7], {}, float("nan"))):
+            for at, tokens in enumerate(((bad, 5), (5, bad))):
+                with self.subTest(tokens=tokens):
+                    name = f"{k}-{at}"
+                    provider = Told(lambda request, n: GARBAGE, {1: tokens})
+                    with self.assertRaisesRegex(R.Defect, "token counts that are none"):
+                        self.made(name, provider)
+                    last = self.lines(name)[-1]
+                    self.assertEqual((last["event"], last["reason"], last["completion"],
+                                      last["tokens"]), ("stopped", "defect", GARBAGE,
+                                                        [repr(x) for x in tokens]))
+                    self.assertIsNone(R.Answers(self.root / name / "answers").find(question(0, 1)))
+                    known, aside = self.files(name)[0].cost()
+                    most = R.Prices(self.BUDGET).largest
+                    self.assertEqual((known, aside),
+                                     (F(7 * 4 + len(GARBAGE) * 20, 10 ** 6), 3 * most))
+                    self.refused(name, "a defect of the binding stopped", "'stopped', 'defect'")
+                    self.over(name)
+        # the same counts in a line of the ledger, which no runner wrote
+        good = self.made("good", Provider(lambda request, n: GARBAGE))
+        self.assertEqual(sum(good.cost()), 3 * F(7 * 4 + len(GARBAGE) * 20, 10 ** 6))
+        lines = self.lines("good")
+        for k, listed in enumerate((
+                [-1, 5], [5, -900_000], [True, 5], [5, False], [7.0, 5], [5, 0.5], ["7", 5],
+                [[7], 5], [], [7], [7, 5, 0], [None], [None, None, None], None, 7, "75",
+                {"0": 7, "1": 5})):
+            for at in (3, 5):                             # the middle and the last cycle
+                with self.subTest(listed=listed, at=at):
+                    name = f"line-{k}-{at}"
+                    self.written(name, [e if n != at else {**e, "tokens": listed}
+                                        for n, e in enumerate(lines)], "good")
+                    self.refused(name, "token counts that are none", "is no usage of tokens")
+        for tokens in ([7.0, len(GARBAGE)], [7, None], [8, len(GARBAGE)]):     # of the answer
+            with self.subTest(answer=tokens):
+                name = f"answer-{tokens[0]}-{tokens[1]}"
+                self.written(name, lines, "good")
+                place = self.root / name / "answers" / "unit_0.jsonl"
+                rows = I.lines_of(place)
+                rows[-1]["tokens"] = tokens
+                place.write_bytes(b"".join(DP.canonical(e) + b"\n" for e in rows))
+                end = {**lines[-1], "answers": R.Answers(place.parent).digests()}
+                (self.root / name / "ledger.jsonl").write_bytes(b"".join(
+                    DP.canonical(e) + b"\n" for e in [*lines[:-1], end]))
+                with self.assertRaisesRegex(R.Refused, "the ledger and the answer differ"):
+                    R.Live(self.root / name).read("0" * 64, False)
+        for tokens in ([0, 0], [None, None], [7, None], [None, 5]):
+            self.assertTrue(R.counted(tokens))
+            self.assertEqual(I.usage(tokens), tuple(tokens))
+        self.assertFalse(R.counted((7, 5)))               # no file has a tuple
+
+    def test_tokens_that_are_not_known(self) -> None:
+        """They are no defect. The whole reservation of the attempt is kept, and the pass ends."""
+        most = R.Prices(self.BUDGET).largest
+        for k, tokens in enumerate(((None, None), (7, None), (None, 5))):
+            with self.subTest(tokens=tokens):
+                self.made(str(k), Told(lambda request, n: GARBAGE, {1: tokens, 2: tokens}), 2)
+                runner, verifier = self.read(str(k))
+                self.assertEqual(
+                    runner["US dollars"]["set aside for attempts whose billing is not known"],
+                    float(most))
+                self.assertEqual(verifier["US dollars at most"], round(float(
+                    most + F(7 * 4 + len(GARBAGE) * 20, 10 ** 6)), 6))
+
+    def test_a_request_that_is_made_again_costs_nothing(self) -> None:
+        """Another arm shares the answer, and a second process takes it from the file. After a
+        breach neither is given, and a ledger with it is refused at the breach."""
+        provider = Provider(lambda request, n: GARBAGE)
+        x = self.sender(provider)
+        line = x.ask(question(0, 0))
+        cost = x.ledger.cost()
+        self.assertEqual(x.ask(question(0, 0, "L")), line)               # shared
+        x = self.sender(provider)
+        self.assertEqual(x.ask(question(0, 0)), line)                    # reused
+        self.assertEqual((x.ledger.cost(), len(provider.records)), (cost, 1))
+        x.ledger.write("ended", answers=x.answers.digests())
+        self.assertEqual(self.events("live"), ["sent", "cycle", "shared", "ended"])
+        runner, verifier = self.read("live")
+        self.assertEqual((runner["logical requests"], verifier["logical requests"]), (1, 1))
+        x = self.sender(Told(lambda request, n: GARBAGE, {0: (self.PROMPT + 1, 1)}), "stopped")
+        with self.assertRaises(R.CeilingReached):
+            x.ask(question(0, 0))
+        for again in (question(0, 0), question(0, 0, "L")):
+            with self.assertRaisesRegex(R.CeilingReached, "not continued"):
+                x.ask(again)
+        with self.careless():
+            y = self.sender(Told(lambda request, n: GARBAGE, {0: (self.PROMPT + 1, 1)}), "careless")
+            for arm in ("H1", "L"):
+                y.ask(question(0, 0, arm))
+            y.ledger.write("ended", answers=y.answers.digests())
+        self.refused("careless", "after a cycle above the approval", "line 1: above the approval")
+
+    def interrupted(self, name: str, place: str, at: int, provider: Provider, after: bool = False,
+                    budget: Optional[Json] = None) -> None:
+        """The first request of a pass, whose process dies at a write of a file: the account, the
+        ledger or the answers of the unit."""
+        real, seen = S.Journal.append, [0]
+
+        def append(journal: S.Journal, record: Any) -> None:
+            seen[0] += journal.path.stem == place
+            now = journal.path.stem == place and seen[0] == at
+            if not now or after:
+                real(journal, record)
+            if now:
+                raise Cut
+        with mock.patch.object(S.Journal, "append", append), self.assertRaises(Cut):
+            self.sender(provider, name, budget).ask(question(0, 0))
+
+    def test_an_interrupted_request_is_resumed(self) -> None:
+        """The process dies while the request is in flight, or after its answer is stored and before
+        its cycle is closed. The next one goes on under the same authorization: it keeps the whole
+        reservation, sends again only what has no answer, and the pass ends."""
+        most, budget = R.Prices(self.BUDGET).largest, {**self.BUDGET, "US dollars at most": "9"}
+
+        def dying(request: Any, n: int) -> str:
+            if n == 0:
+                raise Cut
+            return GARBAGE
+        for name, say, sent in (("flight", dying, 2), ("stored", lambda request, n: GARBAGE, 1)):
+            with self.subTest(name):
+                provider = Provider(say)
+                # at the write of its cycle, if it gets there
+                self.interrupted(name, "account", 2, provider, budget=budget)
+                with self.assertRaisesRegex(R.Refused, "has not ended"):
+                    R.Live(self.root / name).read("0" * 64, False)
+                x = self.sender(provider, name, budget)
+                self.assertEqual(x.ledger.cost(), (0, 3 * most))
+                self.assertEqual(x.ask(question(0, 0))["answer"], GARBAGE)
+                x.ledger.write("ended", answers=x.answers.digests())
+                self.assertEqual(len(provider.records), sent)
+                runner, verifier = self.read(name, budget)
+                self.assertEqual((runner["interrupted cycles"], runner["provider attempts"]),
+                                 (1, 2 + sent))
+                self.assertEqual(verifier["US dollars at most"], round(float(sum(
+                    x.ledger.cost())), 6))
+
+    def test_a_cut_does_not_hide_a_breach(self) -> None:
+        """The process dies after the answer above the approval is stored, after its cycle, or while
+        the stop is written. The next one finds the breach, writes the stop and refuses to go on."""
+        for name, given, after, found in (
+                ("answer", ("unit_0", 1), True, ["sent"]),
+                ("in the account", ("ledger", 2), False, ["sent"]),
+                ("cycle", ("ledger", 2), True, ["sent", "cycle"]),
+                ("stop in the account", ("ledger", 3), False, ["sent", "cycle"])):
+            with self.subTest(name):
+                provider = Told(lambda request, n: GARBAGE, {0: (self.PROMPT + 1, 1)})
+                self.interrupted(name, *given, provider, after=after)
+                self.assertEqual(self.events(name), found)
+                with self.assertRaises(R.Refused):
+                    R.Live(self.root / name).read("0" * 64, False)
+                with self.assertRaises(R.CeilingReached):
+                    self.sender(provider, name)
+                self.assertEqual(self.events(name), ["sent", "cycle", "stopped"])
+                self.assertEqual(len(provider.records), 1)
+                self.refused(name, "a ceiling stopped this run", "line 1: above the approval")
+                self.over(name)
+
+    def test_nothing_follows_a_stop(self) -> None:
+        """Whatever stopped the run: its ledger with an end, a request, a reuse, a pause's end or
+        another cycle after the stop is refused, and so is one that ends with the stop."""
+        self.made("good", Provider(lambda request, n: GARBAGE))
+        *lines, end = self.lines("good")
+        x = self.sender(Provider(lambda request, n: GARBAGE), "more")
+        for n in range(4):
+            x.ask(question(0, n))
+        sent, cycle = self.lines("more")[-2:]
+        self.assertEqual(sent["run"], lines[0]["run"])
+        shared = {k: v for k, v in question(0, 0, "L").row().items() if k != "sample"}
+        for reason in (R.CEILING, R.DEFECT):
+            stop = {"event": "stopped", "reason": reason}
+            for what, after in {"ended": [end], "sent": [sent], "a request and its end": [
+                    sent, cycle, end], "shared": [{"event": "shared", **shared}],
+                    "resumed": [{"event": "resumed"}], "stopped twice": [stop]}.items():
+                with self.subTest(reason, after=what):
+                    self.written(f"{reason}-{what}", [*lines, stop, *after], "good")
+                    self.refused(f"{reason}-{what}", "goes on after the run was stopped",
+                                 f"line 6: 'stopped', '{reason}'")
+            self.written(reason, [*lines, stop], "good")
+            self.refused(reason, "stopped this run", f"line 6: 'stopped', '{reason}'")
+
+    def test_the_bytes_of_a_request(self) -> None:
+        """A request whose bytes and template fill the approved prompt is sent; one byte more, and
+        it is not sent and the run is over. The ledger that sent it all the same is refused."""
+        exact = {**self.BUDGET, "prompt tokens of an attempt at most": self.BYTES + 40}
+        self.made("exact", Told(lambda request, n: GARBAGE, {
+            n: (self.BYTES + 40, 1) for n in range(3)}), budget=exact)
+        self.read("exact", exact)
+        less = {**exact, "prompt tokens of an attempt at most": self.BYTES + 39}
+        provider = Provider(Fired)
+        with self.assertRaisesRegex(R.CeilingReached, "bytes of the request"):
+            self.made("less", provider, budget=less)
+        self.assertEqual((provider.records, [(e["event"], e["what"]) for e in self.lines("less")]),
+                         ([], [("stopped", ["bytes of the request"])]))
+        self.over("less", less)
+        with mock.patch.object(R.Ledger, "too_long", lambda *_: False):
+            self.made("careless", Provider(lambda request, n: GARBAGE), budget=less)
+        self.refused("careless", "can have more tokens than the approval", "line 0: .* bytes", less)
+        good = self.made("good", Provider(lambda request, n: GARBAGE))
+        self.assertIsNotNone(good.ended)
+        for k, size in enumerate((0, -5, True, 5.0, "5", None)):
+            with self.subTest(bytes=size):
+                self.written(str(k), [e if n != 4 else {**e, "bytes": size}
+                                      for n, e in enumerate(self.lines("good"))], "good")
+                self.refused(str(k), "can have more tokens than the approval", "line 4: .* bytes")
+        # what is counted is what the binding sends, to the byte, whatever the letters
+        x = R.Question(0, "H1", 10, 0, RepairRequest("é", "n", "m", "a", "e", "f", "h"))
+        content, = [m["content"] for m in repair_messages_of(x.request)]
+        self.assertEqual((x.bytes, x.bytes - len(content)), (len(content.encode("utf-8")), 1))
+        # a development run without an approval has no such limit, and says the bytes
+        plain = R.Sender(Provider(lambda request, n: GARBAGE), R.Ledger(self.root / "l.jsonl"),
+                         R.Answers(self.root / "a"))
+        plain.ask(question(0, 0))
+        self.assertEqual(plain.ledger.sent[0, question(0, 0).sha256]["bytes"], self.BYTES)
+
+    def test_a_pass_that_ends_at_its_limits(self) -> None:
+        """The last request is the last one approved, needs every attempt and has as many tokens as
+        an attempt can have: no money and no request is left, all work is done, and the pass ends.
+        With a millionth of a dollar or a request less it is stopped before the last request."""
+        most = self.BYTES + 40
+        each = F(7 * 4 + len(GARBAGE) * 20, 10 ** 6)
+        largest = F(most * 4 + self.COMPLETION * 20, 10 ** 6)
+        budget = {**self.BUDGET, "prompt tokens of an attempt at most": most, "logical requests": 3,
+                  "provider attempts": 18, "US dollars at most": str(float(2 * each + 3 * largest))}
+        self.assertEqual(F(budget["US dollars at most"]), 2 * each + 3 * largest)
+        ends = {2: (most, self.COMPLETION)}
+        ledger = self.made("exact", Told(lambda request, n: GARBAGE, ends, {2: 2}), budget=budget)
+        self.assertEqual(ledger.left((0, question(0, 2).sha256), 0)["requests"], 0)
+        runner, verifier = self.read("exact", budget)
+        self.assertEqual((runner["US dollars"]["left"], runner["provider attempts"]), (0.0, 5))
+        self.assertEqual(verifier["US dollars at most"], float(budget["US dollars at most"]))
+        less = str(float(F(budget["US dollars at most"]) - F(1, 10 ** 6)))
+        for name, changed, what in (("money", {"US dollars at most": less}, "US dollars"),
+                                    ("requests", {"logical requests": 2}, "requests")):
+            with self.subTest(name):
+                provider = Told(lambda request, n: GARBAGE, ends, {2: 2})
+                with self.assertRaisesRegex(R.CeilingReached, what):
+                    self.made(name, provider, budget={**budget, **changed})
+                self.assertEqual((len(provider.records), self.lines(name)[-1]["what"]), (2, [what]))
+                self.over(name, {**budget, **changed})
+
+    # through `collect`, the replay and the whole verifier
+    def test_the_last_answer_of_a_whole_pass(self) -> None:
+        """Three requests through the executive, and the counts of the last answer changed."""
+        I.budget_of({k: v for k, v in self.BUDGET.items() if k in I.BUDGET})
+        x = TestAccount("test_a_pass_under_an_authorization")
+        self.addCleanup(x.doCleanups)
+        for tokens, error, reason in (
+                ((7, 5), None, None), ((24_001, 5), R.CeilingReached, "ceiling"),
+                ((900_000, 5), R.CeilingReached, "ceiling"), ((-900_000, 5), R.Defect, "defect")):
+            with self.subTest(tokens=tokens):
+                x.setUp()
+                provider, given = Told(repaired, {2: tokens}), {"US dollars at most": "3"}
+                if error is None:
+                    said = x.pass_("work", provider, **given)
+                    self.assertGreater(said["US dollars"]["left"], 2.9)
+                    x.verifier().check_live()
+                    continue
+                for again in (False, True):
+                    with self.assertRaises(R.Refused if again and reason == "defect" else error):
+                        x.pass_("work", provider, **given)
+                self.assertEqual(len(provider.records), 3)
+                lines = I.lines_of(x.root / "live" / "ledger.jsonl")
+                self.assertEqual((lines[-1]["event"], lines[-1]["reason"]), ("stopped", reason))
+                with self.assertRaisesRegex(R.Refused, "not continued, replayed or evaluated"):
+                    x.verifier()
+                self.assertFalse((x.root / "replay" / "raw").exists())
+                # a runner that saw nothing: its pass ends, and the verifier refuses it by itself
+                x.setUp()
+                with self.careless(), mock.patch.object(R, "counted", lambda tokens: True):
+                    x.pass_("work", Told(repaired, {2: tokens}), **given)
+                    independent = x.verifier()
+                    with self.assertRaisesRegex(I.IntegrityError, "above the approval|no usage"):
+                        independent.check_live()
+
+    def test_a_replay_compares_the_bytes(self) -> None:
+        """The ledger says other bytes for a request than its messages have in the replay."""
+        protocol = small((("H1",),))
+        R.collect(R.Run(self.root / "work", protocol, R.qmdp(), live=True),
+                  R.Live(self.root / "live"), Provider(nothing), {})
+        lines = self.lines("live")
+        self.assertGreater(lines[0]["bytes"], 10_000)
+        self.written("other", [{**e, "bytes": e["bytes"] + 1} if n == 0 else e
+                               for n, e in enumerate(lines)], "live")
+        R.replay(R.Run(self.root / "same", protocol, R.qmdp()), R.Live(self.root / "live"))
+        with self.assertRaisesRegex(R.Refused, "other bytes for the request"):
+            R.replay(R.Run(self.root / "changed", protocol, R.qmdp()), R.Live(self.root / "other"))
 
 
 class TestAnswers(Case):
@@ -2669,8 +3132,12 @@ class TestProtocols(Case):
         idle = T.as_stored(T.cell_row(T.STANDARD, T.standard_cells(24, 30)[0], collections.Counter({
             "replications": 10_000, T.NO_VARIANCE: 10_000})))       # nothing was evaluable
         for value, path, mine, theirs in (
-                ("maaos-t15-calibration/2", ("format",), "calibration/1", "another procedure"),
+                ("maaos-t15-calibration/1", ("format",), "calibration/2", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
+                (10.5, ("processor-hours",), "the ceiling is 10", "10.5 processor-hours"),
+                (None, ("processor-hours",), "calibration/2", "does not have its form"),
+                ("0" * 63, ("prepared",), "no sha256", "does not name the file of its input"),
+                (None, ("prepared",), "calibration/2", "does not have its form"),
                 (evidence["input"]["floors"][1:], ("input", "floors"), "form|floor", "of 24 starts"),
                 (evidence["candidates"][1:], ("candidates",), "candidate", "candidate of 30"),
                 (evidence["candidates"][:1], ("candidates",), "candidate", "candidate of 40"),
@@ -2718,7 +3185,7 @@ class TestProtocols(Case):
                 (2_001, (*power, "agreement", "differ"), "9,999", "no count"),
                 ([0.5] * 24, ("input", "floors"), "form", "not in its form"),
                 ("2/2", ("input", "largest"), "form", "not in its form"),
-                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/1",
+                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/2",
                  "does not have its form|not in its form"),
                 (evidence["secondary"][1:], ("secondary",), "secondary|rows|cells", "rows of the"),
                 ([40] * 24, ("designs", "6"), "design", "other designs")):

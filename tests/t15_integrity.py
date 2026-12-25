@@ -209,14 +209,16 @@ def committed(path: Path) -> None:
         require(done.returncode == 0, f"{path.name} is not committed as it is")
 
 
-#: What the approval of a live budget says (A.8, 14 and 15): its name, the protocol and the folder it
-#: is for, the ceilings, the limit in money and the prices behind it.
+#: What the approval of a live budget says (A.8, 14 and 15; A.10, 9): its name, the protocol and the
+#: folder it is for, the ceilings, the limit in money and the prices behind it, and what the
+#: template of the provider adds to the messages at most.
 BUDGET = {"approval": str, "protocol": str, "folder": str, "logical requests": int,
           "provider attempts": int, "pauses": int, "US dollars at most": str,
           "US dollars for a million prompt tokens": str,
           "US dollars for a million completion tokens": str,
           "prompt tokens of an attempt at most": int,
-          "completion tokens of an attempt at most": int}
+          "completion tokens of an attempt at most": int,
+          "template tokens of an attempt at most": int}
 
 
 def budget_of(entry: Any) -> None:
@@ -234,7 +236,9 @@ def budget_of(entry: Any) -> None:
     require(0 < n <= MOST_REQUESTS and entry["pauses"] == SECOND_CYCLES
             and entry["provider attempts"] == CYCLE * (n + SECOND_CYCLES)
             and all(entry[f"{k} tokens of an attempt at most"] > 0 for k in ("prompt",
-                                                                             "completion")),
+                                                                             "completion"))
+            and 0 < entry["template tokens of an attempt at most"] < entry[
+                "prompt tokens of an attempt at most"],
             "the ceilings of a live budget are not those of 16.4")
 
 
@@ -988,6 +992,9 @@ STUDY = {"a*": SAMPLES, **{name: 200 for name in (
     "sparse", "null check", *(f"rare loss q={q} L={size}" for q in ("0.005", "0.01", "0.02")
                               for size in ("L_floor", "L_max")))}}
 STUDY_RESAMPLES, COMPARED = 999, 2_000
+#: The processor-hours that were used before the account of the study was kept, and its ceiling
+#: (A.8, 4; A.9, 5; A.10, 10).
+STUDY_USED, STUDY_CEILING = 1.807, 10
 NO_POPULATION = ("only zeros", "infeasible")
 
 
@@ -1085,9 +1092,14 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     """The first candidate, in ascending units, whose nine cells meet the standard and whose power
     study meets its rule, from the evidence of every candidate tried and of no other; 0 units and
     False when none does."""
-    require(evidence["format"] == "maaos-t15-calibration/1" and evidence["source"] == sha(
+    require(evidence["format"] == "maaos-t15-calibration/2" and evidence["source"] == sha(
         (Path(__file__).resolve().parent / "t15_stats.py").read_bytes()),
         "the evidence of the design is of another procedure")
+    hours, prepared = evidence["processor-hours"], evidence["prepared"]
+    require(type(hours) in (int, float) and STUDY_USED <= hours <= STUDY_CEILING,
+            f"the study used {hours!r} processor-hours, of {STUDY_USED} to {STUDY_CEILING}")
+    require(type(prepared) is str and re.fullmatch("[0-9a-f]{64}", prepared) is not None,
+            "the evidence does not name the file of its input")
     given = evidence["input"]
     require(len(given["differences"]) == len(given["floors"]) == starts
             and all(len(x) == 5 for x in given["differences"]),
@@ -1212,20 +1224,30 @@ class Fate:
         return len(self.cycles) == 2 or bool(self.cycles) and (self.answered or not self.again)
 
 
+def usage(stated: Any) -> Tuple[Optional[int], Optional[int]]:
+    """The tokens of the prompt and of the completion of a cycle, each a whole number that is not
+    negative, or None when it is not known. Anything else is no usage and is refused."""
+    require(type(stated) is list and [type(n) in (int, type(None)) for n in stated] == [True, True]
+            and min(n or 0 for n in stated) >= 0, f"{stated!r} is no usage of tokens")
+    return stated[0], stated[1]
+
+
 def spending(lines: Sequence[Json], run: str, budget: Json) -> Tuple[Dict[Asked, Fate], Json, Json]:
     """The ledger of a pass that ended, event by event against 16.4 and the approved budget: what
     became of every logical request, the event of the end, and what was spent. The first event that
-    its past does not give is refused."""
+    its past does not give is refused, and so is the first cycle after which the tokens or the money
+    are above the approval, and any stop."""
     each = [Fraction(budget[f"US dollars for a million {k} tokens"]) / 10 ** 6
             for k in ("prompt", "completion")]
     most = [budget[f"{k} tokens of an attempt at most"] for k in ("prompt", "completion")]
     limit, largest = Fraction(budget["US dollars at most"]), sum(
         (n * x for n, x in zip(most, each)), Fraction(0))
+    template, size = budget["template tokens of an attempt at most"], 0
     fates: Dict[Asked, Fate] = {}
     flight: Optional[Asked] = None                        # sent, and its cycle not over
     owed: Optional[Asked] = None                          # failed, and has to be given a pause
     paused: Optional[Asked] = None
-    attempts, pauses, cost, large, ended = 0, 0, Fraction(0), False, None
+    attempts, pauses, cost, ended = 0, 0, Fraction(0), None
     for n, e in enumerate(lines):
         what, key, where = e["event"], (e.get("unit", -1), e.get("request", "")), f"ledger, line {n}"
         require(e["n"] == n and ended is None, f"{where}: a line is missing, or one after the end")
@@ -1237,24 +1259,31 @@ def spending(lines: Sequence[Json], run: str, budget: Json) -> Tuple[Dict[Asked,
                     "requests": budget["logical requests"] - len(fates),
                     "attempts": budget["provider attempts"] - attempts - CYCLE,
                     "US dollars": str(limit - cost - CYCLE * largest)}
-            require(flight is None and paused is None and not large and e["run"] == run
+            require(flight is None and paused is None and e["run"] == run
                     and e["sample"] == e["unit"] and e["cycle"] == len(fate.cycles) + 1
                     and (not fate.cycles or not fate.over), f"{where}: a request that 16.4 does "
                                                             f"not give")
             require(e["left"] == left and all(Fraction(x) >= 0 for x in left.values()),
                     f"{where}: other budgets than {left}")
+            size = e.get("bytes", 0)
+            require(type(size) is int and 0 < size <= most[0] - template,
+                    f"{where}: {size!r} bytes, which can be more tokens than approved")
             fate.sent, flight = (e["arm"], e["end"], e["round"], e["kind"]), key
             fate.uses += [fate.sent] if fate.sent not in fate.uses else []
         elif what == "cycle":
             require(key == flight and e["cycle"] == len(fate.cycles) + 1
                     and type(e["attempts"]) is int and 1 <= e["attempts"] <= CYCLE
-                    and len(e["tokens"]) == 2
                     and e["attempts"] == (CYCLE if e["interrupted"] else len(e["log"])),
                     f"{where}: the end of another cycle")
-            known = e["ok"] and not e["interrupted"] and None not in e["tokens"]
+            used = usage(e["tokens"])
+            known = e["ok"] and not e["interrupted"] and None not in used
             cost += (e["attempts"] - known) * largest + (
                 sum((t * x for t, x in zip(e["tokens"], each)), Fraction(0)) if known else 0)
-            large = large or any(t is not None and t > m for t, m in zip(e["tokens"], most))
+            over = [name for name, n, m in (
+                ("prompt tokens", used[0], most[0]), ("completion tokens", used[1], most[1]),
+                ("tokens of the bytes", used[0], size + template), ("US dollars", cost, limit))
+                if n is not None and n > m]
+            require(not over, f"{where}: above the approval in {' and '.join(over)}")
             attempts, flight = attempts + e["attempts"], None
             fate.cycles.append(e)
             if not e["ok"] and len(fate.cycles) == 1 and pauses < SECOND_CYCLES:
@@ -1277,8 +1306,8 @@ def spending(lines: Sequence[Json], run: str, budget: Json) -> Tuple[Dict[Asked,
                     f"{where}: the end of a pass with a request that is not over")
             ended = e
         else:
-            require(what == "stopped" and e["reason"] == "ceiling", f"{where}: {what!r}, "
-                                                                    f"{e.get('reason')!r}")
+            require(False, f"{where}: {what!r}, {e.get('reason')!r}: a pass that was stopped is "
+                           f"not evaluated")
     require(ended is not None, "the live pass has not ended")
     assert ended is not None
     return fates, ended, {"logical requests": len(fates), "provider attempts": attempts,
@@ -1863,7 +1892,8 @@ def check_handoff(benchmark: Json, design: Path, run: Path,
                 and canonical(stated) + b"\n" == data,
                 "the manifest names another screen or another study input")
         rows = check_study_input(stated, benchmark, run, design, code)
-        require(canonical(after["calibration"]["input"]) == canonical(stated["input"]),
+        require(canonical(after["calibration"]["input"]) == canonical(stated["input"])
+                and after["calibration"]["prepared"] == sha(data),
                 "the evidence of the design is of another input")
         first = benchmark["strata before the screen"]
         totals = {}
@@ -2247,7 +2277,8 @@ class Verifier:
             last = fate.cycles[-1]
             require((line["arm"], line["end"], line["round"], line["kind"]) == fate.sent
                     and (line["answer"] is not None) == fate.answered == last["ok"]
-                    and line["cycles"] == len(fate.cycles) and line["tokens"] == last["tokens"]
+                    and line["cycles"] == len(fate.cycles)
+                    and usage(line["tokens"]) == usage(last["tokens"])
                     and line["attempts"] == [a for c in fate.cycles for a in c["log"]],
                     f"{where}: the ledger and the answer differ")
             text = line["answer"]

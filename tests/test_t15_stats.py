@@ -14,17 +14,24 @@ import inspect
 import itertools
 import json
 import math
+import multiprocessing
 import os
 import pathlib
+import pwd
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from collections import Counter
 from fractions import Fraction
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Sequence, Tuple
 from unittest import mock
 
 import numpy as np
 
+from tests import t15_integrity as I
 from tests import t15_stats as T
 
 F = Fraction
@@ -997,7 +1004,7 @@ class Calibration(unittest.TestCase):
                          T.secondary_cells, T.main):
             names = set(inspect.signature(function).parameters)
             self.assertLessEqual(names, {"job", "stage", "cells", "workers", "starts", "units",
-                                         "designs", "argv"})
+                                         "designs", "argv", "do"})
         self.assertEqual({f for f in T.Stage.__dataclass_fields__},
                          {"name", "replications", "resamples", "checked"})
 
@@ -1442,7 +1449,7 @@ def evidence_with(starts: int, tried: Any, designs: T.Designs, over: Any = (), *
     given = T.input_of(fields["input"]) if "input" in fields else validation(starts)
     chosen = next((units for units, failed, power in tried if not failed and power >= 320), 10)
     return {"format": T.EVIDENCE, "source": T.source(), "input": T.input_json(validation(starts)),
-            "candidates": [{
+            "prepared": "1" * 64, "processor-hours": 7.64, "candidates": [{
                 "units": units, "cells": stage_two(T.standard_cells(starts, units), [
                     ("4", null, T.UPPER) for null in failed]),
                 "power": None if failed else study_of(starts, units, power, given=given)}
@@ -1488,8 +1495,8 @@ class Evidence(unittest.TestCase):
         self.refused(self.evidence(()), "no evidence for the candidate of 30")
         # membership in the table of candidates selects nothing: no evidence, no design
         self.assertIn(30, T.candidates(25))
-        self.refused({}, "not maaos-t15-calibration/1")
-        self.refused(None, "not maaos-t15-calibration/1")
+        self.refused({}, "not maaos-t15-calibration/2")
+        self.refused(None, "not maaos-t15-calibration/2")
         # starts for which the table has no candidate: the fallback, and nothing may have been tried
         none = {**self.evidence(()), "input": T.input_json(validation(16))}
         got = T.judged(none, 16, self.designs).selection
@@ -1515,6 +1522,9 @@ class Evidence(unittest.TestCase):
                 ("not maaos", {"format": "x"}), ("not maaos", {"note": 1}),
                 ("other fields", {"candidates": [{**good["candidates"][0], "x": 1}]}),
                 ("not maaos", {"candidates": [{}]}), ("no rows", {"secondary": None}),
+                ("has no sha256", {"prepared": None}), ("has no sha256", {"prepared": "1" * 63}),
+                ("and the ceiling is 10", {"processor-hours": 10.000001}),
+                ("and the ceiling is 10", {"processor-hours": None}),
                 ("13 rows for 14", {"secondary": good["secondary"][1:]}),
                 ("which failed", {"candidates": [{**self.evidence(((30, ("C1",), 0),))[
                     "candidates"][0], "power": study_of(25, 30)}]}),
@@ -1731,25 +1741,619 @@ class Budget(unittest.TestCase):
         rate = T.rate_of(stored("benchmark.json")["rows"])
         asked: List[Any] = []
 
-        def cells_(stage: T.Stage, cells: Any, workers: int) -> Any:
+        def cells_(stage: T.Stage, cells: Any, workers: int, do: T.Doing) -> Any:
             asked.append((stage.name, cells[0].item, cells[0].design[0]))
             return stage_two(cells, {("4", "C5", T.UPPER)} if cells[0].design[0] == 30 else ())
 
-        def power(given: T.Validation, units: int, workers: int) -> Any:
+        def power(given: T.Validation, units: int, workers: int, do: T.Doing) -> Any:
             asked.append(("power", units))
             return study_of(25, units)
         with mock.patch.object(T, "run_cells", cells_), mock.patch.object(T, "power_study", power):
-            got = json.loads(json.dumps(T.study(given_, Evidence().designs, self.account, rate)))
+            got = json.loads(json.dumps(T.study(given_, Evidence().designs, self.account, rate,
+                                                "2" * 64)))
             self.assertEqual(asked, [("standard", "4", 30), ("standard", "4", 40), ("power", 40),
                                      ("standard", "5", 40)])
             said = T.judged(got, 25, Evidence().designs)
             self.assertEqual((said.selection.units, said.uncalibrated), (40, {}))
-            self.assertEqual([line["kind"] for line in self.account.lines()],
-                             ["reserved", "used"] * 4)
+            self.assertEqual((got["prepared"], got["processor-hours"]),
+                             ("2" * 64, self.account.used()))
+            # the pieces have no batch here; what is left is the time of the study itself
+            self.assertEqual([line["kind"] for line in self.account.lines()], ["reserved", "used"])
             tight = T.Account(self.account.path.with_name("tight.jsonl"))
             tight._append("reserved", "another", T.CEILING_HOURS - 2.0)
             with self.assertRaises(T.OverBudget):
-                T.study(given_, Evidence().designs, tight, rate)
+                T.study(given_, Evidence().designs, tight, rate, "2" * 64)
+            with self.assertRaisesRegex(T.Malformed, "no sha256"):
+                T.study(given_, Evidence().designs, self.account, rate, "2" * 63)
+
+
+# ── the account of the study (A.10, 10) ─────────────────────────────────────────────────────
+def burn(seconds: float) -> "Counter[str]":
+    """A job that uses so many processor seconds, in a worker."""
+    began = time.process_time()
+    while time.process_time() - began < seconds:
+        pass
+    return Counter({"done": 1})
+
+
+def nap(seconds: float) -> "Counter[str]":
+    time.sleep(seconds)
+    return Counter({"done": 1})
+
+
+def threads(job: int) -> "Counter[str]":
+    return Counter({os.environ.get("OPENBLAS_NUM_THREADS", "as many as it likes"): 1})
+
+
+def broken(job: int) -> "Counter[str]":
+    if job == 3:
+        raise ZeroDivisionError("the fourth job")
+    return Counter({"done": job})
+
+
+def leaves(job: int) -> "Counter[str]":
+    os._exit(7)
+
+
+def largest(high: float, holds: Callable[[float], bool]) -> float:
+    """The largest number at which something holds, between 0, where it does, and `high`, where it
+    does not. The next number above it is the first at which it does not hold."""
+    low = 0.0
+    while math.nextafter(low, high) < high:
+        middle = (low + high) / 2
+        low, high = (middle, high) if holds(middle) else (low, middle)
+    return low
+
+
+class Accounting(unittest.TestCase):
+    """What the study used, with a clock of the tests: `self.now` is the processor time of this
+    process and its workers, in seconds. Real workers sleep, and the last tests let them work."""
+    START, REAL = 1.807, staticmethod(T.consumed)
+
+    def setUp(self) -> None:
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.path = pathlib.Path(held.name) / "study" / "account.jsonl"
+        self.now = 0.0
+        self.clock(lambda: self.now)
+        for name, value in (("POLL", 0.02), ("STOP", 0.4)):
+            self.patched(T, name, value)
+        self.patched(T.os, "fsync", lambda place: None)
+
+    def patched(self, target: Any, name: str, value: Any) -> None:
+        patch = mock.patch.object(target, name, value)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def clock(self, read: Callable[[], float]) -> None:
+        self.patched(T, "consumed", read)
+
+    def account(self) -> T.Account:
+        """As another process opens it."""
+        return T.Account(self.path)
+
+    def works(self, hours: float, gives: Any = "ok") -> Callable[[], Any]:
+        def work() -> Any:
+            self.now += hours * 3600
+            return gives
+        return work
+
+    def kinds(self) -> List[str]:
+        return [line["kind"] for line in self.account().lines()]
+
+    def over(self) -> None:
+        """The account is over, once and for every launch, and nothing more is done."""
+        before = self.path.read_bytes()
+        self.assertEqual(self.kinds().count("overrun"), 1)
+        rate = T.rate_of(stored("benchmark.json")["rows"])
+        for launch in (
+                lambda: self.account().run("nothing", 0.0, self.fail),
+                lambda: self.account().batches("nothing", lambda job: 0.0, 1)(nap, [0.0]),
+                lambda: T.study(validation(), Evidence().designs, self.account(), rate, "2" * 64)):
+            with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+                launch()
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_there_is_one_account(self) -> None:
+        """In the home of the user as the system has it, whatever the environment says."""
+        home = pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
+        self.assertEqual(T.ACCOUNT, home / ".local/state/maaos-t15/study/account.jsonl")
+        elsewhere = {**os.environ, "HOME": str(self.path.parent), "XDG_STATE_HOME": "/nowhere"}
+        self.assertEqual(subprocess.run(
+            [sys.executable, "-B", "-c", "from tests import t15_stats as T; print(T.ACCOUNT)"],
+            cwd=pathlib.Path(T.__file__).parents[1], env=elsewhere, capture_output=True, text=True,
+            check=True).stdout.strip(), str(T.ACCOUNT))
+        self.patched(T, "ACCOUNT", self.path)
+        self.assertEqual(T.Account().path, self.path)
+
+    def test_ordinary_batches(self) -> None:
+        """Reserved with the excess and the margin before the work, charged with what was used."""
+        account, seen = self.account(), []
+
+        def work() -> str:
+            seen.append(self.account().lines())
+            self.now += 720
+            return "ok"
+        self.assertEqual(account.run("a", 0.1, work, workers=3), "ok")
+        margin = 4 * (0.02 + 0.4) / 3600
+        reserved = {"kind": "reserved", "what": "a", "processor-hours": 0.1 * 1.147,
+                    "margin": margin}
+        self.assertEqual(seen, [[reserved]])
+        self.assertEqual(account.lines(), [reserved, {"kind": "used", "what": "a",
+                                                      "processor-hours": 0.2}])
+        self.assertAlmostEqual(account.used(), self.START + 0.2)
+        # what this process does between two batches is of the next one, and of the total at the end
+        with account.alone():
+            self.now += 36
+            account.run("b", 0.0, lambda: None)
+            self.now += 72
+            self.assertAlmostEqual(account.total(), self.START + 0.2 + 0.01 + 0.02)
+        self.assertEqual(self.kinds(), ["reserved", "used"] * 3)
+
+    def test_an_account_with_charges(self) -> None:
+        """What earlier launches used counts, and is added to what was used before the account."""
+        self.account().run("a", 1.0, self.works(2.0))
+        self.account().run("b", 1.0, self.works(1.5))
+        self.assertAlmostEqual(self.account().used(), self.START + 3.5)
+        with self.assertRaisesRegex(T.OverBudget, "5.31 of 10 used"):
+            self.account().run("c", 4.2, self.fail)
+        self.assertEqual(self.kinds(), ["reserved", "used"] * 2)
+        self.account().run("c", 4.0, self.works(4.0))
+        self.assertAlmostEqual(self.account().used(), self.START + 7.5)
+
+    def test_the_last_batch_above_the_ceiling(self) -> None:
+        """The counterexample of the review: one hour is forecast, nine are used, and nothing comes
+        after it. The result is not returned, and the account is over."""
+        self.clock(self.REAL)
+        with mock.patch.object(T, "processor_seconds", side_effect=[0, 9 * 3600]), \
+                mock.patch.object(T, "running_seconds", return_value=0.0), \
+                self.assertRaisesRegex(T.OverBudget, "10.807 of 10 processor-hours used"):
+            self.account().run("fake", 1, lambda: "ok")
+        self.assertEqual([(line["kind"], round(line["processor-hours"], 3))
+                          for line in self.account().lines()],
+                         [("reserved", 1.147), ("used", 9.0), ("overrun", 10.807)])
+        self.over()
+
+    def test_an_overrun_that_nobody_wrote_down(self) -> None:
+        """The process dies between the charge and the line of the overrun: the next launch finds
+        it, also when it has nothing to do, writes it and is refused."""
+        real = T.Account._append
+
+        def cut(account: T.Account, kind: str, *given: Any) -> None:
+            if kind == "overrun":
+                raise KeyboardInterrupt
+            real(account, kind, *given)
+        with mock.patch.object(T.Account, "_append", cut), self.assertRaises(KeyboardInterrupt):
+            self.account().run("a", 1.0, self.works(9.0))
+        self.assertEqual(self.kinds(), ["reserved", "used"])
+        with self.assertRaises(T.OverBudget), self.account().alone():
+            self.fail("a launch began")
+        self.assertEqual(self.kinds(), ["reserved", "used", "overrun"])
+        self.over()
+
+    def test_the_exact_ceiling(self) -> None:
+        """A total of exactly the ceiling is within it; the next number above is not. The same for
+        what is admitted, and for a reading against the ceiling less the margin."""
+        most = largest(36_000, lambda x: self.START + x / 3600 <= 10)
+        for name, seconds, fits in (("at", most, True),
+                                    ("above", math.nextafter(most, 1e9), False)):
+            self.path, self.now = self.path.parents[1] / name / "a.jsonl", 0.0
+            if fits:
+                self.assertEqual(self.account().run("a", 1.0, self.works(0.0)), "ok")
+                self.path = self.path.with_name("b.jsonl")
+            hours: List[float] = []
+
+            def work() -> str:
+                self.now = seconds
+                hours.append(1.0)
+                return "ok"
+            if fits:
+                self.assertEqual(self.account().run("a", 1.0, work), "ok")
+                self.assertEqual(self.account().used(), 10.0)
+                self.assertEqual(self.kinds(), ["reserved", "used"])
+            else:
+                with self.assertRaises(T.OverBudget):
+                    self.account().run("a", 1.0, work)
+                self.over()
+        margin = T.unseen(2)
+        most = largest(10, lambda x: self.START + x * T.EXCESS + margin <= 10)
+        self.path = self.path.parents[1] / "admitted" / "a.jsonl"
+        with self.assertRaises(T.OverBudget):
+            self.account().run("a", math.nextafter(most, 9), self.fail, workers=2)
+        self.assertFalse(self.path.exists())
+        self.account().run("a", most, lambda: None, workers=2)
+        for workers in (1, 2):                            # one worker more has a larger margin
+            limit = 10 - T.unseen(workers)
+            most = largest(36_000, lambda x: self.START + x / 3600 <= limit)
+            for seconds, fits in ((most, True), (math.nextafter(most, 1e9), False)):
+                self.path, self.now = self.path.parents[1] / f"{workers}{fits}" / "a.jsonl", 0.0
+                account = self.account()
+
+                def reading() -> None:
+                    self.now = seconds
+                    account._read("a", workers)
+                if fits:
+                    account.run("a", 1.0, reading, workers=workers)
+                    self.assertEqual(self.kinds(), ["reserved", "seen", "used"])
+                else:
+                    with self.assertRaises(T.OverBudget):
+                        account.run("a", 1.0, reading, workers=workers)
+                    self.assertLessEqual(self.account().used(), 10)
+                    self.assertEqual(self.kinds(), ["reserved", "seen", "used", "overrun"])
+                    self.over()
+
+    def test_what_earlier_launches_used_counts_in_a_reading(self) -> None:
+        """Two hours are charged. A batch that comes between the ceiling less the margin and the
+        ceiling is stopped by its reading, and not by the total at its end."""
+        self.account().run("a", 1.0, self.works(2.0))
+        account, margin = self.account(), T.unseen(2)
+
+        def work() -> None:
+            self.now += (10 - self.START - 2.0 - margin / 2) * 3600
+            account._read("b", 2)
+            self.fail("it was not stopped")
+        with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+            account.run("b", 1.0, work, workers=2)
+        self.assertLess(self.account().used(), 10)
+        self.over()
+
+    def test_a_clock_that_goes_back(self) -> None:
+        """The system counts a worker that runs and one that ended with two clocks, which can differ
+        by a tick. No reading and no charge is below the one before it."""
+        account = self.account()
+
+        def work() -> None:
+            for seconds in (50.0, 49.99):
+                self.now = seconds
+                account._read("a", 1)
+        account.run("a", 0.0, work, workers=1)
+        self.assertEqual([x["processor-hours"] for x in self.account().lines()[1:]],
+                         [50 / 3600] * 3)
+
+    def test_a_batch_is_stopped_while_it_runs(self) -> None:
+        """Two workers that sleep, and a clock that runs a quarter of an hour at every reading. They
+        are stopped at the reading that comes too close to the ceiling, and not when they end."""
+        def read() -> float:
+            self.now += 900
+            return self.now
+        self.clock(read)
+        account, began = self.account(), time.monotonic()
+        with self.assertRaisesRegex(T.OverBudget, "the study is over: 10.307 of 10"):
+            account.batches("naps", lambda job: 0.01, 2)(nap, [60.0, 60.0])
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(multiprocessing.active_children(), [])
+        lines = self.account().lines()
+        # 1.807 and 32 readings are 9.807; the one after it is above 10 less the margin, and what is
+        # charged is read once more when the workers are stopped
+        self.assertEqual([line["kind"] for line in lines],
+                         ["reserved"] + ["seen"] * 33 + ["used", "overrun"])
+        self.assertEqual([line["processor-hours"] for line in lines[1:34]],
+                         [k / 4 for k in range(1, 34)])
+        self.over()
+
+    def test_interrupted_work(self) -> None:
+        """A launch that ended within a batch is charged the larger of the reservation and the last
+        reading with the margin, by every reader; and it stays so when the next launch goes on."""
+        margin = T.unseen(3)
+        for seen, due in (((), 0.1 * T.EXCESS), ((0.01,), 0.1 * T.EXCESS),
+                          ((0.2, 0.5), 0.5 + margin),
+                          ((0.1 * T.EXCESS - margin / 2,), 0.1 * T.EXCESS + margin / 2)):
+            self.path, self.now = self.path.parents[1] / f"{len(seen)}{due}" / "a.jsonl", 0.0
+            account = self.account()
+
+            def work() -> None:
+                for hours in seen:
+                    self.now = hours * 3600
+                    account._read("a", 3)
+                raise KeyboardInterrupt
+            with self.subTest(seen=seen), self.assertRaises(KeyboardInterrupt):
+                account.run("a", 0.1, work, workers=3)
+            self.assertAlmostEqual(self.account().used(), self.START + due, places=12)
+            self.account().run("b", 0.1, self.works(0.3))
+            self.assertAlmostEqual(self.account().used(), self.START + due + 0.3, places=12)
+            self.assertEqual(self.kinds(), ["reserved", *["seen"] * len(seen), "reserved", "used"])
+
+    def test_an_interrupted_batch_that_ends_the_study(self) -> None:
+        """Its last reading was within the ceiling, and with what nobody saw it may not be."""
+        T.Account(self.path)._append("reserved", "a", 1.0, margin=0.01)
+        T.Account(self.path)._append("seen", "a", 8.19)
+        self.assertGreater(self.account().used(), 10)
+        with self.assertRaises(T.OverBudget):
+            self.account().run("b", 0.0, self.fail)
+        self.assertEqual(self.kinds(), ["reserved", "seen", "overrun"])
+        self.over()
+
+    def test_failed_work(self) -> None:
+        """It is charged what it used, and what failed is raised; above the ceiling it is over."""
+        def fails(hours: float) -> Callable[[], None]:
+            def work() -> None:
+                self.now += hours * 3600
+                raise ZeroDivisionError("x")
+            return work
+        with self.assertRaises(ZeroDivisionError):
+            self.account().run("a", 0.1, fails(0.5))
+        self.assertAlmostEqual(self.account().used(), self.START + 0.5)
+        do = self.account().batches("in a worker", lambda job: 0.01, 2)
+        with self.assertRaisesRegex(RuntimeError, "(?s)in a worker, batch 1 of 2.*the fourth job"):
+            do(broken, range(6))
+        with self.assertRaisesRegex(RuntimeError, "a worker died"):
+            do(leaves, [1])
+        self.assertEqual(multiprocessing.active_children(), [])
+        self.assertAlmostEqual(self.account().used(), self.START + 0.5)
+        self.assertEqual([k for k in self.kinds() if k != "seen"], ["reserved", "used"] * 3)
+        with self.assertRaises(T.OverBudget):
+            self.account().run("b", 0.1, fails(9.0))
+        self.over()
+
+    def test_a_second_launch_is_refused(self) -> None:
+        """While one has the account, also between two of its batches; it does not wait, and writes
+        nothing."""
+        first = self.account()
+        with first.alone():
+            for _ in range(2):
+                before = self.path.read_bytes() if self.path.exists() else b""
+                for launch in (lambda: self.account().run("b", 0.1, self.fail),
+                               lambda: T.study(validation(), Evidence().designs, self.account(),
+                                               lambda *_: 1.0, "2" * 64)):
+                    with self.assertRaises(T.AnotherLaunch):
+                        launch()
+                self.assertEqual(self.path.read_bytes() if self.path.exists() else b"", before)
+                first.run("a", 0.1, lambda: self.assertRaises(
+                    T.AnotherLaunch, self.account().run, "b", 0.1, self.fail))
+        self.account().run("b", 0.1, lambda: None)
+        self.assertEqual(self.kinds(), ["reserved", "used"] * 3)
+
+    def test_what_a_file_of_the_account_can_say(self) -> None:
+        """A line that its past does not give is refused, and so is every launch on such a file."""
+        def line(kind: str, what: str, hours: Any, **more: Any) -> Dict[str, Any]:
+            return {"kind": kind, "what": what, "processor-hours": hours, **(
+                {"margin": 0.1} if kind == "reserved" else {}), **more}
+        reserved, seen, used = (line(k, "a", 0.5) for k in ("reserved", "seen", "used"))
+        over = line("overrun", "the study", 9.0)
+        self.path.parent.mkdir()
+        for listed in ([reserved, seen, seen, used, over], [reserved, over], [reserved, seen, over],
+                       [reserved, seen, reserved, used], [over]):
+            self.path.write_text("".join(json.dumps(x) + "\n" for x in listed))
+            self.assertEqual(self.account().lines(), listed)
+        for name, bad in {
+                "a reading of nothing": [seen], "used after used": [reserved, used, used],
+                "a reading after its end": [reserved, used, seen],
+                "a reading of another batch": [reserved, line("seen", "b", 0.5)],
+                "a reading that goes back": [reserved, seen, line("seen", "a", 0.4)],
+                "less than was read": [reserved, seen, line("used", "a", 0.4)],
+                "work after the end": [reserved, used, over, reserved],
+                "over twice": [over, over], "no margin": [{k: v for k, v in reserved.items()
+                                                           if k != "margin"}],
+                "a margin of a reading": [reserved, line("seen", "a", 0.5, margin=0.1)],
+                "a negative margin": [line("reserved", "a", 0.5, margin=-0.1)],
+                "negative hours": [reserved, line("used", "a", -0.5)],
+                "hours that are none": [reserved, line("used", "a", float("nan"))],
+                "a whole number": [reserved, line("used", "a", 1)],
+                "another kind": [reserved, line("free", "a", 0.5)]}.items():
+            with self.subTest(name):
+                self.path.write_text("".join(json.dumps(x) + "\n" for x in bad))
+                with self.assertRaises(T.Malformed):
+                    self.account().run("b", 0.0, self.fail)
+
+    def test_the_batches_change_no_result(self) -> None:
+        """Small calibrations and a small power study, in batches of several sizes and with one to
+        three workers: the bytes of the plain run. No batch is forecast above the bound."""
+        tiny = T.Stage("test", 150, 39, 3)
+        cells = [T.Cell("4", "C8", (4,) * 5), T.Cell("4", "C4", (5,) * 4),
+                 T.Cell("8", "P25", (6,) * 4)]
+        plan = T.Plan("test", 10, 2, 1, 4, 39)
+
+        def both(do: Any, workers: int = 1) -> bytes:
+            return json.dumps(T.as_stored([T.run_cells(tiny, cells, workers, do),
+                                           T.power_study(GOOD, 6, plan, workers, do)])).encode()
+        due = both(None)
+        self.assertEqual(both(None, 2), due)
+        for bound, workers, count in ((1.0, 1, 1), (0.05, 3, 1), (0.03, 2, 2)):
+            with self.subTest(bound=bound, workers=workers), \
+                    mock.patch.object(T, "BATCH_HOURS", bound):
+                self.path = self.path.parents[1] / f"{bound}" / "a.jsonl"
+                do = self.account().batches("small", lambda job: 0.007, workers)
+                self.assertEqual(both(do), due)
+                reserved = [x for x in self.account().lines() if x["kind"] == "reserved"]
+                self.assertTrue(all(x["processor-hours"] <= bound * T.EXCESS for x in reserved))
+                self.assertEqual(sum(x["what"].endswith(f" of {count}") for x in reserved[:count]),
+                                 count)
+        with self.assertRaisesRegex(T.Malformed, "a job of 0.060"):
+            self.account().batches("large", lambda job: 0.06, 1)(nap, [0.0])
+        with self.assertRaises(ValueError):
+            self.account().batches("nobody", lambda job: 0.0, 0)
+        with mock.patch.dict(os.environ):                  # the margin counts one thread for each
+            os.environ.pop("OPENBLAS_NUM_THREADS", None)
+            self.assertEqual(self.account().batches("threads", lambda job: 0.0, 2)(
+                threads, [0, 1]), [Counter({"1": 1})] * 2)
+
+    def whole_study(self, after: Callable[[Any], None] = lambda job: None, workers: int = 3) -> Any:
+        """A study at its registered sizes whose jobs do nothing: each gives made-up counts here, in
+        the place of a worker. The candidate of 30 units fails under C5, and that of 40 passes."""
+        given_, self.done = validation(), []
+
+        def block(job: T.Job) -> "Counter[str]":
+            self.done.append(job)
+            after(job)
+            fails = job[1].null == "C5" and job[1].design[0] == 30
+            return Counter({"replications": T.BLOCK, "rejections upper": 5 * fails})
+
+        def draw(job: T.PowerJob) -> "Counter[str]":
+            self.done.append((job.name, job.draw, job.resamples))
+            kind = T.kinds_of(job.given, job.plan, job.name)[job.draw]
+            return Counter({f"kind {kind}": 1, "checked": job.checked, "checked, differ": 0,
+                            "rejections": 0 if kind in (T.ALL_ZERO, T.INFEASIBLE) else job.samples})
+        with mock.patch.object(T, "run_block", block), mock.patch.object(T, "power_draw", draw), \
+                mock.patch.object(T.Account, "_watched", lambda account, what, work, jobs, count: [
+                    work(job) for job in jobs]):
+            return T.as_stored(T.study(given_, Evidence().designs, self.account(), self.rate(),
+                                       "2" * 64, workers))
+
+    @staticmethod
+    def rate() -> T.Rate:
+        return T.rate_of(stored("benchmark.json")["rows"])
+
+    def test_a_whole_study_in_batches(self) -> None:
+        """Every job of the registered procedure is done once, in batches within the bound whose
+        forecasts add up to that of the study, and the evidence is the one that is judged."""
+        got = self.whole_study()
+        said = T.judged(got, 25, Evidence().designs)
+        self.assertEqual((said.selection.units, said.uncalibrated), (40, {}))
+        others = T.secondary_cells(Evidence().designs(40))
+        self.assertEqual(self.done, [
+            *((T.STANDARD, cell, b) for units in (30, 40) for cell in T.standard_cells(25, units)
+              for b in range(100)),
+            *((name, draw, 999) for name in T.CONSTRUCTIONS for draw in range(200)),
+            *((T.STANDARD, cell, b) for cell in others for b in range(100))])
+        lines = self.account().lines()
+        reserved = [x["processor-hours"] for x in lines if x["kind"] == "reserved"]
+        self.assertGreater(len(reserved), 50)
+        self.assertLessEqual(max(reserved), T.BATCH_HOURS * T.EXCESS)
+        rate = self.rate()
+        self.assertAlmostEqual(sum(reserved) / T.EXCESS, sum(
+            T.hours_of_cells(rate, cells) for cells in (
+                T.standard_cells(25, 30), T.standard_cells(25, 40), others))
+            + T.hours_of_power(rate, (40,) * 25)[0], places=9)
+        self.assertEqual((got["processor-hours"], self.kinds()[-1]), (self.START, "used"))
+
+    def test_an_overrun_of_the_last_batch_of_a_study(self) -> None:
+        """Nothing is left to do after it, and there is no evidence."""
+        last = T.secondary_cells(Evidence().designs(40))[-1]
+
+        def after(job: Any) -> None:
+            self.now += 9 * 3600 * (job[1:] == (last, 99))
+        with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+            self.whole_study(after)
+        self.assertEqual(self.done[-1][1:], (last, 99))
+        self.over()
+
+    def test_a_piece_that_does_not_fit_is_not_begun(self) -> None:
+        """What is left holds the first candidate and not the second, or the second and not its
+        power study: no batch of that piece begins. The account is not over by that."""
+        rate = self.rate()
+
+        def after(job: T.Job) -> None:
+            self.now += T.hours_of_block(rate, job) * T.EXCESS * 3600
+        for held, refused in (((30,), "stage 2, item 4, 25x40"), ((30, 40), "power, 25x40")):
+            with self.subTest(refused):
+                self.path, self.now = self.path.parents[1] / refused / "a.jsonl", 0.0
+                due = sum(T.hours_of_cells(rate, T.standard_cells(25, n)) for n in held) * T.EXCESS
+                self.account().run("before", 0.0, self.works(10 - self.START - due - 0.05))
+                with self.assertRaisesRegex(T.OverBudget, f"^{refused}: .* reserved"):
+                    self.whole_study(after)
+                self.assertEqual([job[1].design[0] for job in self.done],
+                                 [n for n in held for _ in range(900)])
+                self.assertNotIn("overrun", self.kinds())
+
+    def test_the_time_of_live_and_ended_workers(self) -> None:
+        """A worker is counted while it runs, and counted once after it ended."""
+        self.clock(self.REAL)
+        before = T.consumed()
+        worker = multiprocessing.get_context("spawn").Process(target=burn, args=(1.0,))
+        worker.start()
+        live, ended = 0.0, T.processor_seconds()
+        while worker.is_alive() and live < 0.5:
+            time.sleep(0.02)
+            live = T.running_seconds()
+        self.assertGreaterEqual(live, 0.5)                # seen before it ended
+        # /proc counts in ticks and this process in microseconds: they differ by a tick for each count
+        self.assertGreaterEqual(T.consumed() - before, 0.5 - 4 / os.sysconf("SC_CLK_TCK"))
+        self.assertLess(T.processor_seconds() - ended, 0.5)
+        worker.join()
+        after = T.consumed() - before
+        self.assertGreaterEqual(after, 1.0 - 4 / os.sysconf("SC_CLK_TCK"))
+        self.assertLess(after, 4.0)
+
+    def test_workers_that_work_are_stopped_below_the_ceiling(self) -> None:
+        """Real ones: two workers for a minute each, and eight processor seconds are left. They are
+        stopped, and what they used in all, by the count of the system, is below the ceiling."""
+        self.clock(self.REAL)
+        self.patched(T, "POLL", 0.1)
+        self.patched(T, "CEILING_HOURS", self.START + 8 / 3600)
+        before = T.consumed()
+        with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+            self.account().batches("burning", lambda job: 1e-6, 2)(burn, [60.0, 60.0])
+        self.assertEqual(multiprocessing.active_children(), [])
+        used = T.consumed() - before
+        self.assertLessEqual(used, 8)
+        self.assertGreater(used, 8 - 3600 * T.unseen(2) - 1)
+        charged = self.account().lines()[-2]
+        self.assertAlmostEqual(charged["processor-hours"] * 3600, used, delta=0.5)
+        self.over()
+
+    def test_a_launch_that_is_killed(self) -> None:
+        """The process of a study is killed. Its workers end with it, the next launch gets the
+        account, and what was used is charged by the last reading."""
+        code = ("import pathlib, sys\nfrom tests import t15_stats as T, test_t15_stats as X\n"
+                "T.POLL = 0.1\n"
+                "T.Account(pathlib.Path(sys.argv[1])).batches('killed', lambda job: 1e-6, 2)("
+                "X.burn, [60.0, 60.0])")
+        launch = subprocess.Popen([sys.executable, "-B", "-c", code, str(self.path)],
+                                  cwd=pathlib.Path(T.__file__).parents[1])
+        self.addCleanup(launch.wait)
+        self.addCleanup(launch.kill)
+
+        def children() -> List[int]:
+            out = []
+            for place in pathlib.Path("/proc").glob("[0-9]*/stat"):
+                try:
+                    said = place.read_bytes().rpartition(b")")[2].split()
+                except OSError:
+                    continue
+                if int(said[1]) == launch.pid:
+                    out.append(int(place.parent.name))
+            return out
+
+        def lines() -> int:
+            return len(self.path.read_bytes().splitlines()) if self.path.exists() else 0
+        self.until(lambda: lines() > 8)
+        with self.assertRaises(T.AnotherLaunch):
+            self.account().run("b", 0.0, self.fail)
+        workers = children()
+        self.assertGreaterEqual(len(workers), 2)
+        launch.send_signal(signal.SIGKILL)
+        launch.wait()
+        self.until(lambda: not any(pathlib.Path(f"/proc/{pid}").exists() for pid in workers))
+        reserved, *_, last = self.account().lines()
+        self.assertEqual(last["kind"], "seen")
+        self.assertEqual(self.account().used(), self.START + max(
+            reserved["processor-hours"], last["processor-hours"] + reserved["margin"]))
+        self.account().run("b", 0.0, lambda: None)
+
+    def until(self, holds: Callable[[], bool]) -> None:
+        end = time.monotonic() + 60
+        while not holds():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+
+    def test_a_result_above_the_ceiling_is_refused_by_both_readers(self) -> None:
+        """`judged` and the verifier, each by its own code; what a study within it states passes."""
+        self.assertEqual((I.STUDY_USED, I.STUDY_CEILING), (T.before_the_account(), T.CEILING_HOURS))
+        good = Evidence().evidence()
+        for hours in (1.807, 7, 7.64, 10, 10.0):
+            stated = {**good, "processor-hours": hours}
+            self.assertEqual(Evidence().judged(stated).selection.units, 30)
+            self.assertEqual(I.selected(stated, 25), (30, True))
+        for hours in (math.nextafter(10, 11), 10.807, 11, math.inf, -math.inf, math.nan, 0, 1.8069,
+                      -5.0, True, "7.64", None, [7.64]):
+            stated = {**good, "processor-hours": hours}
+            with self.subTest(hours=hours):
+                with self.assertRaisesRegex(T.Malformed, "processor-hours, and the ceiling"):
+                    Evidence().judged(stated)
+                with self.assertRaisesRegex(I.IntegrityError, "processor-hours, of 1.807 to 10"):
+                    I.selected(stated, 25)
+        for prepared in ("1" * 63, "1" * 65, "G" * 64, "1" * 64 + "\n", 5, None, ""):
+            stated = {**good, "prepared": prepared}
+            with self.subTest(prepared=prepared):
+                with self.assertRaisesRegex(T.Malformed, "no sha256"):
+                    Evidence().judged(stated)
+                with self.assertRaisesRegex(I.IntegrityError, "does not name the file"):
+                    I.selected(stated, 25)
+        for name in ("processor-hours", "prepared"):
+            stated = {k: v for k, v in good.items() if k != name}
+            self.assertRaises(T.Malformed, Evidence().judged, stated)
+            with self.assertRaises(I.IntegrityError), I.well_formed():
+                I.selected(stated, 25)
 
 
 # ── the committed results ───────────────────────────────────────────────────────────────────

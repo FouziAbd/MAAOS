@@ -625,7 +625,8 @@ class TestHandoff(unittest.TestCase):
                  "strata": {r["start"]: r["stratum"] for r in cls.rows
                             if strata[r["start"]] == D.WITH_R2}}
         return dict(json.loads(DP.canonical(evidence_with(
-            RELEVANT, [(40, (), 400)], R.designs_at(cls.benchmark, after), input=given))))
+            RELEVANT, [(40, (), 400)], R.designs_at(cls.benchmark, after), input=given,
+            prepared=DP.sha256(cls.input)))))
 
     def setUp(self) -> None:
         holder = tempfile.TemporaryDirectory()
@@ -824,6 +825,8 @@ class TestHandoff(unittest.TestCase):
                 ("the episodes", after("episodes", lambda x: {}), "'episodes' is not"),
                 ("evidence of another input", after("calibration", lambda x: {
                     **x, "input": T.input_json(validation(RELEVANT))}), "of another input"),
+                ("evidence of another file", after("calibration", lambda x: {
+                    **x, "prepared": "0" * 64}), "of another input"),
                 ("another screen", lambda b: b[R.HANDED_OVER].update(screen="0" * 64),
                  "another screen"),
                 ("another study input", lambda b: b[R.HANDED_OVER].update({"study input": "0" * 64}),
@@ -852,6 +855,8 @@ class TestHandoff(unittest.TestCase):
         with self.assertRaisesRegex(R.Refused, "of another input"):
             R.designed(self.manifest, self.design, self.input, self.evidence_of(
                 T.input_json(validation(RELEVANT))))
+        with self.assertRaisesRegex(R.Refused, "of another input"):
+            R.designed(self.manifest, self.design, self.input, {**self.evidence, "prepared": "0" * 64})
         with self.assertRaisesRegex(R.Refused, "other code than that of the commit"), \
                 mock.patch.object(R, "code_of", lambda commit: {}):
             R.designed(self.manifest, self.design, self.input, self.evidence)

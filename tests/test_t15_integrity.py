@@ -1442,6 +1442,9 @@ class TestTheLivePass(Case):
                                            "the ledger and the answer differ"),
                 "other tokens, and the end": (unit(answer(tokens=[1, 1]), True),
                                               "the ledger and the answer differ"),
+                "tokens that are no numbers of them, and the end": (unit(
+                    lambda rows: rows[-1].update(tokens=[7.0, rows[-1]["tokens"][1]]), True),
+                                                                    "no usage of tokens"),
                 "a cut answer, and the end": (unit(answer(cut=True), True), "another outcome"),
                 "a length, and the end": (unit(answer(finish="length"), True), "another outcome"),
                 "sent by another, and the end": (unit(answer(end=10), True),
@@ -1453,6 +1456,40 @@ class TestTheLivePass(Case):
                                           "not of the same requests")}.items():
             with self.subTest(name):
                 self.live(change, reason)
+
+    def test_the_tokens_and_the_money_of_the_last_cycles(self) -> None:
+        """The last answered cycle of the whole pass, after which nothing is sent that a check
+        before a request could refuse; and a stop in the place of the end, or before it."""
+        budget = json.loads((live_of(self.whole) / "header.json").read_bytes())["authorization"]
+        prompt, completion, template = (budget[f"{k} tokens of an attempt at most"]
+                                        for k in ("prompt", "completion", "template"))
+        rows = [json.loads(x) for x in (live_of(self.whole) / "ledger.jsonl").read_bytes(
+            ).splitlines()]
+        at = max(n for n, e in enumerate(rows) if e["event"] == "cycle" and e["ok"])
+        size = next(e["bytes"] for e in rows if e["event"] == "sent"
+                    and e["request"] == rows[at]["request"])
+        ledger = partial(self.lines, "ledger.jsonl")
+        for tokens, reason in (
+                ([size + template + 1, 5], "in tokens of the bytes$"),
+                ([prompt + 1, 5], "in prompt tokens and tokens of the bytes$"),
+                ([7, completion + 1], "in completion tokens$"),
+                ([None, completion + 1], "in completion tokens$"),
+                ([7, 450_000_000], "in completion tokens and US dollars$"),
+                ([-900_000, 5], "no usage"), ([True, 5], "no usage"), ([7, 5.0], "no usage"),
+                ([7, 5, 5], "no usage"), ([7], "no usage"), ("75", "no usage"),
+                (None, "no usage")):
+            with self.subTest(tokens=tokens):
+                self.live(ledger(lambda rows: rows[at].update(tokens=tokens)),
+                          f"line {at}: .*{reason}" if reason.startswith("in") else reason)
+        self.live(ledger(lambda rows: next(
+            e for e in rows if e["event"] == "sent").update(bytes=prompt - template + 1)),
+            "line 0: .* bytes, which can be more tokens than approved")
+        for reason in ("ceiling", "defect"):
+            stop = {"event": "stopped", "reason": reason, "n": len(rows) - 1}
+            for after in ([], [{**rows[-1], "n": len(rows)}]):
+                with self.subTest(reason, ended=bool(after)):
+                    self.live(ledger(lambda rows: [*rows[:-1], stop, *after]),
+                              f"line {len(rows) - 1}: 'stopped', '{reason}': a pass that was st")
 
     def test_the_budget_is_the_approved_one(self) -> None:
         """A pass within its ceilings; one whose money or requests do not reach is refused, also
@@ -1468,7 +1505,11 @@ class TestTheLivePass(Case):
                 ({"folder": "elsewhere"}, "another protocol or folder"),
                 ({"logical requests": 10}, "are not those of 16.4"),
                 ({"pauses": 4, "provider attempts": 16_140}, "are not those of 16.4"),
-                ({"US dollars at most": 9000}, "other entries"), ({"x": 1}, "other entries")):
+                ({"US dollars at most": 9000}, "other entries"), ({"x": 1}, "other entries"),
+                ({"template tokens of an attempt at most": 501}, "another run or budget"),
+                ({"template tokens of an attempt at most": 0}, "are not those of 16.4"),
+                ({"template tokens of an attempt at most": 24_000}, "are not those of 16.4"),
+                ({"template tokens of an attempt at most": 500.0}, "other entries")):
             beside(folder, "approved").write_bytes(DP.canonical({
                 **approved, "live": {"final": {**entry, **change}}}) + b"\n")
             with self.subTest(change=change), self.assertRaisesRegex(I.IntegrityError, reason):

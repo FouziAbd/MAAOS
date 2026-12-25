@@ -27,6 +27,8 @@ What is on the disk, and in which order:
                  unit's file, `cycle` in the ledger. A `sent` without its `cycle` is an interrupted
                  cycle: it is closed as failed with three attempts, each at the most it can cost.
                  When its answer is there, nothing is sent again
+    a stop       at a ceiling, above the approval or for a defect: the last line of the ledger. The
+                 run is not continued, replayed or evaluated, and its files stay (A.10, 9)
     a reuse      `shared` in the ledger, by the arm, look and round that makes the request again
     an event     of an approved budget is in the account before it is in the ledger. The account is
                  outside of the live folder; the ledger is what it says, or one event behind
@@ -114,7 +116,13 @@ from pomdp import store as S
 from pomdp.compile import Tables
 from pomdp.generation import canonical_key
 from pomdp.policy import AlphaVectorPolicy
-from pomdp.repair import AnyRepairRequest, RepairReviseRequest, RepairWriter, repair_prompt_hash
+from pomdp.repair import (
+    AnyRepairRequest,
+    RepairReviseRequest,
+    RepairWriter,
+    repair_messages_of,
+    repair_prompt_hash,
+)
 from pomdp.score import AttemptEpisode, Evidence
 from tests import t9_live
 from tests import t14_runs
@@ -409,6 +417,7 @@ class Prices:
         self.most = [int(approval[f"{kind} tokens of an attempt at most"])
                      for kind in ("prompt", "completion")]
         self.largest = self.of(self.most)
+        self.template = int(approval["template tokens of an attempt at most"])
 
     def of(self, tokens: Sequence[int]) -> Fraction:
         return sum((n * each for n, each in zip(tokens, self._each)), Fraction(0))
@@ -420,6 +429,14 @@ class Prices:
         known = cycle["ok"] and not cycle["interrupted"] and None not in cycle["tokens"]
         return (self.of(cycle["tokens"]) if known else Fraction(0),
                 (cycle["attempts"] - known) * self.largest)
+
+
+def counted(tokens: Any) -> bool:
+    """What a cycle can say of its tokens: those of the prompt and those of the completion, each a
+    whole number from 0 up, or None when the provider did not say it. Nothing else is a count, so
+    nothing else is ever turned into money."""
+    return type(tokens) is list and len(tokens) == 2 and all(
+        n is None or type(n) is int and n >= 0 for n in tokens)
 
 
 @dataclass(frozen=True)
@@ -435,6 +452,12 @@ class Question:
     def sha256(self) -> str:
         return repair_prompt_hash(self.request)
 
+    @property
+    def bytes(self) -> int:
+        """Of the messages that the binding sends. A token stands for one byte at least, so the
+        prompt has at most so many tokens and those of the provider's template."""
+        return sum(len(m["content"].encode("utf-8")) for m in repair_messages_of(self.request))
+
     def row(self) -> Json:
         return {"unit": self.unit, "arm": self.arm, "end": self.end, "round": self.round,
                 "kind": "revise" if isinstance(self.request, RepairReviseRequest) else "request",
@@ -445,16 +468,21 @@ class Ledger:
     """The events of a live run, append-only and numbered, and what follows from them. An event is
     checked against the ones before it, when it is written and again when it is read.
 
-        sent      a cycle begins: the request, the cycle's number, the budgets left when all of its
-                  attempts are made and each costs the most. This is what reserves them
+        sent      a cycle begins: the request, the bytes of its messages, the cycle's number, the
+                  budgets left when all of its attempts are made and each costs the most. This is
+                  what reserves them
         cycle     it ended: the attempts, whether there is an answer, whether it is billed, its
                   tokens
         pause     after a failed first cycle, for the whole run: the unit and arm it hit
         resumed   the pause is over: that request has its second cycle
         shared    another arm or look of the unit makes a request that is over: it has the same
                   outcome, an answer or none
-        stopped   a ceiling, or a defect of the binding
+        stopped   a ceiling, with what reached it, or a defect of the binding. Nothing follows it
         ended     every unit of the pass is finished: the sha256 of the answers of each
+
+    A cycle whose tokens, or whose cost with everything before it, are above the approval is a
+    `breach`. It follows from the cycles, so a cut before its `stopped` does not hide it, and
+    nothing but that `stopped` follows it.
 
     `run` is the sha256 of the header of the live run; every `sent` names it. With an `account` an
     event is written there first, and the file has to be what the account says: it is behind by the
@@ -465,7 +493,8 @@ class Ledger:
         self._journal, self._account = S.Journal(path), account
         self.most, self.run = requests, run
         self.prices = None if account is None else Prices(account.authorization)
-        self.large: Optional[Key] = None                 # its answer has more tokens than assumed
+        self.breach: List[str] = []                      # what a cycle is above the approval in
+        self._money = Fraction(0), Fraction(0)           # `cost` of the cycles that ended
         self.sent: Dict[Key, Json] = {}                  # the last `sent` of every request
         self.cycles: Dict[Key, List[Json]] = {}          # the cycles that ended
         self.open: Optional[Key] = None                  # sent, and not ended
@@ -475,7 +504,7 @@ class Ledger:
         self.uses: Dict[Key, List[Tuple[str, int, int]]] = {}     # the arm, look and round of each
         self.pauses = 0
         self._pause: Dict[Key, int] = {}                 # the pause that a request brought
-        self.defect: Optional[Json] = None
+        self.stopped: Optional[Json] = None
         self.ended: Optional[Json] = None
         lines = self._journal.read()
         if account is not None:
@@ -516,12 +545,9 @@ class Ledger:
     def cost(self) -> Tuple[Fraction, Fraction]:
         """In US dollars, under the prices of the approval: what is known, and what is set aside for
         the attempts whose billing is not known."""
-        if self.prices is None:
-            return Fraction(0), Fraction(0)
-        each = [self.prices.cost(c) for listed in self.cycles.values() for c in listed]
-        return (sum((known for known, _ in each), Fraction(0)),
-                sum((aside for _, aside in each), Fraction(0))
-                + (CYCLE * self.prices.largest if self.open is not None else 0))
+        known, aside = self._money
+        return known, aside + (CYCLE * self.prices.largest if self.prices is not None
+                               and self.open is not None else 0)
 
     def counts(self) -> Json:
         """The counts of 16.4, apart. The provider may have billed any attempt that has no answer
@@ -564,11 +590,38 @@ class Ledger:
                                     - CYCLE * self.prices.largest)
         return out
 
+    def too_long(self, size: int) -> bool:
+        """Whether a prompt of so many bytes can have more tokens than the approval assumes."""
+        return self.prices is not None and size + self.prices.template > self.prices.most[0]
+
+    def _above(self, key: Key, tokens: Sequence[Optional[int]]) -> List[str]:
+        """What is above the approval once a cycle of the request ended with these tokens."""
+        if self.prices is None:
+            return []
+        (prompt, completion), most = tokens, self.prices.most
+        size = self.sent[key]["bytes"] + self.prices.template
+        return [what for what, n, limit in (
+            ("prompt tokens", prompt, most[0]), ("completion tokens", completion, most[1]),
+            ("prompt tokens for the bytes sent", prompt, size),
+            ("US dollars", sum(self.cost()), self.prices.limit)) if n is not None and n > limit]
+
+    def check_going(self) -> None:
+        """Refuse a run that is over without its end: one that was stopped, or one with a breach
+        whose stop a cut kept from the file."""
+        if self.stopped is not None and self.stopped["reason"] == DEFECT:
+            raise Refused("a defect of the binding stopped this run: it is not continued, replayed "
+                          "or evaluated")
+        if self.stopped is not None or self.breach:
+            raise CeilingReached("a ceiling stopped this run: it is not continued, replayed or "
+                                 "evaluated")
+
     def _take(self, e: Json) -> None:
         key: Key = (e["unit"], e["request"]) if "request" in e else (-1, "")
         event, done = e["event"], self.cycles.get(key, [])
-        require(self.defect is None, "the ledger goes on after a defect stopped the run")
+        require(self.stopped is None, "the ledger goes on after the run was stopped")
         require(self.ended is None, "the ledger goes on after the end of the pass")
+        require(not self.breach or event == "stopped" and e["reason"] == CEILING,
+                f"the ledger goes on after a cycle above the approval: {', '.join(self.breach)}")
         if event == "sent":
             require(self.open is None, "a request is sent while another one is in flight")
             require(self.paused is None, "a request is sent in a pause")
@@ -578,19 +631,22 @@ class Ledger:
                     f"unit {key[0]}: a cycle that 16.4 does not give")
             left = self.left(key, e["round"])
             require(e["left"] == left and enough(left), f"other budgets than {left}")
-            require(self.large is None, "a request is sent after an answer that is larger than the "
-                                        "prices of the approval assume")
+            size = e.get("bytes")
+            require(type(size) is int and size > 0 and not self.too_long(size),
+                    "a request is sent that can have more tokens than the approval assumes")
             self.sent[key], self.open, self.last = e, key, key
             if (e["arm"], e["end"], e["round"]) not in self.uses.setdefault(key, []):
                 self.uses[key].append((e["arm"], e["end"], e["round"]))
         elif event == "cycle":
             require(key == self.open, "a cycle ends that was not sent")
             require(1 <= e["attempts"] <= CYCLE, f"{e['attempts']} attempts in a cycle")
+            require(counted(e["tokens"]), f"token counts that are none: {e['tokens']!r}")
             self.cycles.setdefault(key, []).append(e)
             self.open = None
-            if self.prices is not None and any(
-                    n is not None and n > most for n, most in zip(e["tokens"], self.prices.most)):
-                self.large = key
+            if self.prices is not None:
+                (known, aside), (more, held) = self._money, self.prices.cost(e)
+                self._money = known + more, aside + held
+            self.breach = self._above(key, e["tokens"])
         elif event == "pause":
             require(key == self.last and self.open is None and self.paused is None
                     and len(done) == 1 and not self.answered(key) and key not in self.resumed
@@ -612,7 +668,7 @@ class Ledger:
             self.ended = e
         else:
             require(event == "stopped" and e["reason"] in (CEILING, DEFECT), f"an event {event!r}")
-            self.defect = e if e["reason"] == DEFECT else None
+            self.stopped = e
 
 
 def enough(left: Json) -> bool:
@@ -676,6 +732,7 @@ class Answers:
 
     def __init__(self, folder: Path, model: str = MODEL) -> None:
         self.folder, self.model = folder, model
+        self.sent: Optional[Mapping[Key, Json]] = None    # of the ledger, in a replay
         self._units: Dict[int, Dict[str, Json]] = {}
 
     def path(self, unit: int) -> Path:
@@ -723,11 +780,16 @@ class Answers:
         return {str(unit): self.digest(unit) for unit in self.units()}
 
     def stored(self, question: Question) -> Json:
-        """The `ask` of a replay: it sends nothing."""
+        """The `ask` of a replay: it sends nothing. The request that the replay made has the bytes
+        that the ledger says were sent."""
         line = self.find(question)
         if line is None:
             raise NotStored(f"unit {question.unit}, {question.arm}, the look at {question.end}: no "
                             f"stored answer to the request {question.sha256[:12]}")
+        require(self.sent is None
+                or self.sent[question.unit, question.sha256]["bytes"] == question.bytes,
+                f"unit {question.unit}: the ledger has other bytes for the request "
+                f"{question.sha256[:12]} than its messages")
         return line
 
 
@@ -742,7 +804,7 @@ def agree(ledger: Ledger, answers: Answers) -> None:
                 and line["cycles"] == len(cycles)
                 and all(line[k] == sent[k] for k in ("arm", "end", "round", "kind"))
                 and line["attempts"] == [a for c in cycles for a in c["log"]]
-                and line["tokens"] == cycles[-1]["tokens"],
+                and canonical_key(line["tokens"]) == canonical_key(cycles[-1]["tokens"]),
                 f"unit {key[0]}: the ledger and the answer differ")
     require(ledger.ended is None or ledger.ended["answers"] == answers.digests(),
             "an answer is not what it was at the end of the pass")
@@ -777,9 +839,19 @@ def encodable(text: Optional[str]) -> Optional[str]:
     return None if text is None else text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+def as_told(value: Any) -> str:
+    """What the binding gave in the place of a count, as a text for the ledger."""
+    try:
+        return encodable(repr(value)[:200]) or ""
+    except Exception:
+        return type(value).__name__
+
+
 class Sender:
     """The one place that sends. A request that has a stored line is not sent. Opened on the files
-    of an interrupted run it first ends what was under way: the open cycle, then its pause."""
+    of an interrupted run it first ends what was under way: the open cycle, then its pause. It is
+    not opened on those of a run that was stopped. After every cycle the tokens and the money are
+    compared with the approval; a check after an answer does not undo what the provider charged."""
 
     def __init__(self, binding: Binding, ledger: Ledger, answers: Answers, *,
                  meanwhile: Optional[Meanwhile] = None, clock: Callable[[], float] = time.monotonic,
@@ -793,7 +865,9 @@ class Sender:
 
     def _recover(self) -> None:
         x = self.ledger
-        require(x.defect is None, "a defect of the binding stopped this run: it is not continued")
+        if x.stopped is None:
+            self._stop(x.breach)
+        x.check_going()
         if x.open is not None:
             line = self.answers.of(x.open[0]).get(x.open[1])
             log = [] if line is None else line["attempts"]
@@ -812,6 +886,7 @@ class Sender:
         if not self._flight.acquire(blocking=False):
             raise Overlap("a second request while one is in flight")
         try:
+            self.ledger.check_going()
             while (line := self.answers.find(question)) is None:
                 self._cycle(question)
             x, row = self.ledger, question.row()
@@ -821,15 +896,21 @@ class Sender:
         finally:
             self._flight.release()
 
+    def _stop(self, what: Sequence[str]) -> None:
+        """End the run for good when something is above the approval, or would be."""
+        if what:
+            self.ledger.write("stopped", reason=CEILING, what=list(what))
+            raise CeilingReached(f"a ceiling of 16.4 is reached: {', '.join(what)}")
+
     def _cycle(self, question: Question) -> None:
         """One cycle, and what 16.4 makes of its end."""
-        x, row = self.ledger, question.row()
+        x, row, size = self.ledger, question.row(), question.bytes
         key: Key = (question.unit, row["request"])
         left = x.left(key, question.round)
-        if not enough(left) or x.large is not None:
-            x.write("stopped", reason=CEILING)
-            raise CeilingReached(f"a ceiling of 16.4 is reached: {x.counts()}")
-        x.write("sent", **row, run=x.run, cycle=len(x.cycles.get(key, [])) + 1, left=left)
+        self._stop([name for name in left if not enough({name: left[name]})]
+                   + ["bytes of the request"] * x.too_long(size))
+        x.write("sent", **row, bytes=size, run=x.run, cycle=len(x.cycles.get(key, [])) + 1,
+                left=left)
         before, answer = len(self._binding.records), None
         try:
             try:
@@ -837,13 +918,17 @@ class Sender:
             except t9_live.TransportError:
                 pass
             record = self._last(before)
+            if not counted([record.prompt_tokens, record.completion_tokens]):
+                raise Defect("the binding gave token counts that are none")
         except Exception as error:
             made = self._binding.records[before:]
             x.write("stopped", reason=DEFECT, unit=question.unit, request=row["request"],
                     error=error_said(f"{type(error).__name__}: {error}"),
                     attempts=len(getattr(made[-1], "attempts", ())) if made else None,
                     completion=encodable(getattr(made[-1], "raw_completion", None)) if made
-                    else None)
+                    else None,
+                    tokens=[as_told(getattr(made[-1], f"{kind}_tokens", None))
+                            for kind in ("prompt", "completion")] if made else None)
             raise Defect(f"unit {question.unit}, {question.arm}: {type(error).__name__}: {error}"
                          ) from error
         log = self._log(record, key)
@@ -872,6 +957,7 @@ class Sender:
         self.ledger.write("cycle", unit=sent["unit"], request=sent["request"], cycle=sent["cycle"],
                           attempts=CYCLE if interrupted else len(log), log=log, ok=ok,
                           billed=billed, interrupted=interrupted, tokens=list(tokens))
+        self._stop(self.ledger.breach)
 
     def _store(self, row: Json, answer: Optional[str], record: Any, log: List[Json]) -> None:
         key = (row["unit"], row["request"])
@@ -1900,8 +1986,8 @@ class Live:
 
     def read(self, protocol: str, closed: bool) -> Tuple[Ledger, Answers]:
         """The files of a pass that ended, for its replay: an outcome of a live unit is not made
-        while a request can still be sent. `closed`: of a set that is not development data; its
-        files are committed before anything reads them (16.5)."""
+        while a request can still be sent, nor from a pass that was stopped. `closed`: of a set that
+        is not development data; its files are committed before anything reads them (16.5)."""
         require(self.header.is_file(), "no live run: the header is missing")
         if closed:
             committed(p for p in sorted(self.folder.rglob("*")) if p.is_file())
@@ -1910,8 +1996,10 @@ class Live:
         ledger, answers = self._files(
             header["ceilings"]["logical requests"], None if header["authorization"] is None
             else Closed(header["authorization"], self.folder / "ledger.jsonl"))
+        ledger.check_going()
         require(ledger.ended is not None, "the live pass has not ended")
         agree(ledger, answers)
+        answers.sent = ledger.sent
         return ledger, answers
 
 
@@ -2348,8 +2436,9 @@ def designed(data: bytes, screen: Path, given: bytes, evidence: Any) -> bytes:
     """The manifest after the screen, from the files of the screen, the bytes of the study input and
     the evidence of the study, which has to be of this input."""
     stated = json.loads(given)
-    require(isinstance(evidence, dict) and DP.canonical(evidence.get("input"))
-            == DP.canonical(stated["input"]), "the evidence of the design is of another input")
+    require(isinstance(evidence, dict) and (DP.canonical(evidence.get("input")), evidence.get(
+        "prepared")) == (DP.canonical(stated["input"]), DP.sha256(given)),
+        "the evidence of the design is of another input")
     return screened(data, read_screen(screen, data), evidence, {
         "screen": DP.sha256((screen / D.SCREEN_HEADER).read_bytes()),
         "study input": DP.sha256(given)})

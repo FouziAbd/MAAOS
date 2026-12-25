@@ -36,6 +36,8 @@ Stage 2 (`STANDARD`) is code and has no command: it belongs to the protocol free
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import functools
 import hashlib
 import itertools
@@ -45,17 +47,23 @@ import multiprocessing
 import os
 import pathlib
 import platform
+import pwd
+import re
 import resource
 import sys
+import threading
 import time
+import traceback
 from collections import Counter
 from dataclasses import dataclass
 from fractions import Fraction
+from multiprocessing.connection import Connection, wait
 from typing import (
     Any,
     Callable,
     Dict,
     Iterable,
+    Iterator,
     List,
     Mapping,
     Optional,
@@ -1047,21 +1055,21 @@ def cell_row(stage: Stage, cell: Cell, count: Mapping[str, int]) -> Json:
     return row
 
 
-def run_cells(stage: Stage, cells: Sequence[Cell], workers: int = 1) -> List[Json]:
+#: How a list of jobs is done: a function of one job, the jobs, and their counts in the order of the
+#: jobs. Without another one it is `_mapped`; a study gives the one of its account.
+Doing = Callable[[Callable[[Any], "Counter[str]"], Sequence[Any]], List["Counter[str]"]]
+
+
+def run_cells(stage: Stage, cells: Sequence[Cell], workers: int = 1, do: Optional[Doing] = None
+              ) -> List[Json]:
     """The rows of the cells, in their order. A block is a function of its label and counts are
     added, so the number of workers and the order of completion change nothing."""
     blocks = -(-stage.replications // BLOCK)
     jobs = [(stage, cell, b) for cell in cells for b in range(blocks)]
     counts: Dict[Cell, "Counter[str]"] = {cell: Counter() for cell in cells}
-    if workers == 1:
-        for job in jobs:
-            counts[job[1]].update(run_block(job))
-    else:
-        with multiprocessing.get_context("spawn").Pool(workers) as pool:
-            for job, count in zip(jobs, pool.imap(run_block, jobs)):
-                counts[job[1]].update(count)
-            pool.close()
-            pool.join()
+    done = _mapped(run_block, jobs, workers) if do is None else do(run_block, jobs)
+    for job, count in zip(jobs, done):
+        counts[job[1]].update(count)
     return [cell_row(stage, cell, counts[cell]) for cell in cells]
 
 
@@ -1405,7 +1413,7 @@ def holds(powers: Sequence[Fraction]) -> bool:
             and percentile(powers, Fraction(1, 10)) >= Fraction(1, 2))
 
 
-def _mapped(work: Callable[[PowerJob], "Counter[str]"], jobs: Sequence[PowerJob],
+def _mapped(work: Callable[[Any], "Counter[str]"], jobs: Sequence[Any],
             workers: int) -> List["Counter[str]"]:
     if workers == 1:
         return [work(job) for job in jobs]
@@ -1436,7 +1444,8 @@ def summary(samples: int, counts: Sequence[Mapping[str, int]]) -> Json:
             "not evaluable samples": sum(count.get("not evaluable", 0) for count in counts)}
 
 
-def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers: int = 1) -> Json:
+def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers: int = 1,
+                do: Optional[Doing] = None) -> Json:
     """The power of a design under every construction, the agreement of the cheaper setting with the
     registered one, and the rule. A draw that gives no population has power 0. When more than one
     percent of the compared decisions differ, the rule's power is computed again, on the same
@@ -1444,6 +1453,8 @@ def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers:
     starts = len(given.differences)
     if plan == REGISTERED:
         admitted(starts, units)
+    if do is None:
+        do = functools.partial(_mapped, workers=workers)
     draws = range(plan.draws)
     ready = [population(RULE, outer_draw(plan, given, i), given).laws is not None for i in draws]
     also = agreement_samples(ready, plan.rule_samples, plan.agreement)
@@ -1453,17 +1464,16 @@ def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers:
                  "constructions": {}}
     for name in CONSTRUCTIONS:
         samples = plan.rule_samples if name == RULE else plan.other_samples
-        counts = _mapped(power_draw, [PowerJob(plan, given, units, name, i, samples, plan.resamples,
-                                               also[i] if name == RULE else 0) for i in draws],
-                         workers)
+        counts = do(power_draw, [PowerJob(plan, given, units, name, i, samples, plan.resamples,
+                                          also[i] if name == RULE else 0) for i in draws])
         out["constructions"][name] = summary(samples, counts)
         if name == RULE:
             compared = sum(count["checked"] for count in counts)
             differ = sum(count["checked, differ"] for count in counts)
             again = bool(compared) and Fraction(differ, compared) > AGREEMENT_LIMIT
             if again:
-                counts = _mapped(power_draw, [PowerJob(plan, given, units, name, i, samples,
-                                                       B_REGISTERED) for i in draws], workers)
+                counts = do(power_draw, [PowerJob(plan, given, units, name, i, samples,
+                                                  B_REGISTERED) for i in draws])
                 out["constructions"][name] = summary(samples, counts)
             out["agreement"] = {"compared": compared, "differ": differ,
                                 "computed again at 9,999": again}
@@ -1528,12 +1538,16 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
 
 
 # ── the evidence of a protocol (13.6; A.8, 5 and 6) ─────────────────────────────────────────
-EVIDENCE = "maaos-t15-calibration/1"
+EVIDENCE = "maaos-t15-calibration/2"
 
 
 def source() -> str:
     """The procedure that made the evidence: the sha256 of this file."""
     return hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
+
+
+def is_digest(stated: Any) -> bool:
+    return type(stated) is str and re.fullmatch("[0-9a-f]{64}", stated) is not None
 
 
 def input_json(given: Validation) -> Json:
@@ -1565,11 +1579,17 @@ def judged(evidence: Any, starts: int, designs: Designs) -> Judged:
     """The order of 13.6 applied again to the stored evidence. `starts` is S_rel of the screen and
     `designs` what the units give; neither is taken from the evidence. It holds the candidates that
     were tried, in ascending order: the nine cells of each, the power study of each that met the
-    standard, and none after the one that is selected."""
+    standard, and none after the one that is selected. It names the file of its input, and says what
+    the whole study used, which is not above the ceiling."""
     try:
-        whole(set(evidence) == {"format", "source", "input", "candidates", "designs", "secondary"}
+        whole(set(evidence) == {"format", "source", "input", "prepared", "candidates", "designs",
+                                "secondary", "processor-hours"}
               and evidence["format"] == EVIDENCE, f"not {EVIDENCE}")
         whole(evidence["source"] == source(), "evidence of another procedure than this one")
+        whole(is_digest(evidence["prepared"]), "the file of the input has no sha256")
+        hours = evidence["processor-hours"]
+        whole(type(hours) in (int, float) and before_the_account() <= hours <= CEILING_HOURS,
+              f"a study of {hours!r} processor-hours, and the ceiling is {CEILING_HOURS}")
         given = input_of(evidence["input"])
         whole(len(given.differences) == starts,
               f"evidence for {len(given.differences)} starts, and the screen gives {starts}")
@@ -1610,6 +1630,15 @@ CHARGED = (("stage 0: two runs of the timing", 0.030),
 #: What stage 1 took over what was forecast for it, 0.9140 against 0.7971 processor-hours, rounded up:
 #: later work is reserved at its forecast times this.
 EXCESS = 1.147
+#: The one account of the study: outside of the repository, in the home directory that the system
+#: has for the user, whatever the environment says. Every launch of every checkout spends from it.
+ACCOUNT = (pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "state" / "maaos-t15"
+           / "study" / "account.jsonl")
+#: The most that a batch of the study is forecast to take, in processor-hours.
+BATCH_HOURS = 0.05
+#: Seconds from one reading of a running batch to the next, and what writing a reading down and
+#: stopping the workers can take.
+POLL, STOP = 1.0, 1.0
 #: The largest sizes the populations of decision 15.5 allow, for the forecast only.
 E_LARGEST, B_STRATUM = (40,) * 30, (10,) * 8 + (5,) * 10
 FORECAST_DESIGNS: Dict[str, Design] = {
@@ -1632,57 +1661,274 @@ def processor_seconds() -> float:
     return sum(u.ru_utime + u.ru_stime for u in used)
 
 
+def running_seconds() -> float:
+    """Of the live descendants of this process, and of the children that those waited for."""
+    up: Dict[int, int] = {}
+    ticks: Dict[int, int] = {}
+    for name in os.listdir("/proc"):
+        if name.isdigit():
+            try:
+                with open(f"/proc/{name}/stat", "rb") as f:
+                    said = f.read().rpartition(b")")[2].split()
+            except OSError:                               # it ended in the meantime
+                continue
+            up[int(name)], ticks[int(name)] = int(said[1]), sum(map(int, said[11:15]))
+    total, these = 0, {os.getpid()}
+    while these:
+        these = {pid for pid, parent in up.items() if parent in these}
+        total += sum(ticks[pid] for pid in these)
+    return total / os.sysconf("SC_CLK_TCK")
+
+
+def consumed() -> float:
+    """The processor seconds of this process and of all its workers, ended or not."""
+    return processor_seconds() + running_seconds()
+
+
+def before_the_account() -> float:
+    return sum(hours for _, hours in CHARGED)
+
+
+def unseen(workers: int) -> float:
+    """The most processor-hours between two readings and until the workers are stopped: this process
+    and each worker, with one thread each, at work all that time."""
+    return (workers + 1) * (POLL + STOP) / 3600
+
+
 class OverBudget(RuntimeError):
-    """A piece of work that does not fit in what is left of the ceiling. It is not begun, and the
-    phase stops for the owner."""
+    """Work that does not fit in what is left of the ceiling, and is not begun; or a study that is
+    over, since its total is above the ceiling or was about to be. The phase stops for the owner."""
+
+
+class AnotherLaunch(RuntimeError):
+    """The account is in the hands of another process."""
+
+
+def _labour(pipe: Connection, work: Callable[[Any], Any], jobs: Sequence[Any]) -> None:
+    """A worker: its jobs one after the other, then what they gave, or the text of what failed. It
+    does not outlive the process that reads its time."""
+    main = multiprocessing.parent_process()
+
+    def end() -> None:
+        assert main is not None
+        main.join()
+        os._exit(1)
+    if main is not None:
+        threading.Thread(target=end, daemon=True).start()
+    try:
+        pipe.send([work(job) for job in jobs])
+    except Exception:
+        pipe.send(traceback.format_exc())
 
 
 class Account:
-    """The processor time of the study in a file of JSON lines that is only appended to. Work is
-    reserved before it begins, at its forecast with the measured excess, and charged when it is over
-    with what this process and its workers used. Work that was interrupted has no charge line: it
-    stays charged at its reservation."""
+    """The processor time of the study: one file of JSON lines, only appended to (A.10, 10).
 
-    def __init__(self, path: pathlib.Path) -> None:
-        self.path = path
+        reserved  a batch may begin: its forecast with the measured excess, and the margin of it
+        seen      what the batch has used until now, by this process and its workers
+        used      the batch is over, or it failed: what it used
+        overrun   the study is over: its total. No launch does anything after it
+
+    A batch without its `used` was interrupted. It is charged the larger of its reservation and its
+    last reading with the margin.
+
+    The ceiling is not a physical limit. While a batch runs, the processor time is read every `POLL`
+    seconds, and the workers are stopped when the total comes closer to the ceiling than the margin.
+    Between two readings and until the workers are stopped nobody sees what they use: it is at most
+    one processor for this process and for each worker, `unseen`, and that is the margin. If this
+    process is held up for longer than that, the total can pass the ceiling before it is read. It is
+    then written down and the study is over all the same; it is found late, and not prevented.
+
+    A process holds the account alone. The file protects against accidents, and not against somebody
+    who removes it or sets it back."""
+
+    def __init__(self, path: Optional[pathlib.Path] = None) -> None:
+        self.path = ACCOUNT if path is None else path
+        self._since: Optional[float] = None               # of a launch: charged up to here
+        self._before = self._seen = 0.0                   # of a batch: the total, its last reading
 
     def lines(self) -> List[Json]:
         if not self.path.exists():
             return []
         out = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()]
+        last: Json = {"kind": "used", "what": None}
         for i, line in enumerate(out):
-            hours = line.get("processor-hours")
-            whole(set(line) == {"kind", "what", "processor-hours"} and type(hours) is float
-                  and hours >= 0 and (line["kind"] == "reserved" or line["kind"] == "used" and i > 0
-                                      and out[i - 1]["kind"] == "reserved"
-                                      and out[i - 1]["what"] == line["what"]),
-                  f"line {i + 1} of {self.path.name}")
+            kind, hours = line.get("kind"), line.get("processor-hours")
+            running = last["kind"] in ("reserved", "seen") and last["what"] == line.get("what")
+            whole(set(line) == {"kind", "what", "processor-hours", *(
+                ("margin",) if kind == "reserved" else ())} and type(hours) is float and hours >= 0
+                and last["kind"] != "overrun" and (
+                    kind == "reserved" and type(line["margin"]) is float and line["margin"] >= 0
+                    or kind in ("seen", "used") and running and (
+                        last["kind"] == "reserved" or hours >= last["processor-hours"])
+                    or kind == "overrun"), f"line {i + 1} of {self.path.name}")
+            last = line
         return out
 
     def used(self) -> float:
-        lines, total = self.lines(), sum(hours for _, hours in CHARGED)
-        for line, after in zip(lines, [*lines[1:], None]):
-            if line["kind"] == "used" or after is None or after["kind"] != "used":
-                total += line["processor-hours"]
-        return total
+        total, reserved, margin, batch = before_the_account(), 0.0, 0.0, 0.0
+        for line in self.lines():
+            kind, hours = line["kind"], line["processor-hours"]
+            if kind == "reserved":
+                total, reserved, margin = total + batch, hours, line["margin"]
+                batch = max(reserved, margin)
+            elif kind == "seen":
+                batch = max(reserved, hours + margin)
+            elif kind == "used":
+                total, batch = total + hours, 0.0
+        return total + batch
 
-    def _append(self, kind: str, what: str, hours: float) -> None:
+    def _append(self, kind: str, what: str, hours: float, margin: float = 0.0) -> None:
+        new = not self.path.exists()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"kind": kind, "what": what, "processor-hours": float(hours)}) + "\n")
+            f.write(json.dumps({"kind": kind, "what": what, "processor-hours": float(hours), **(
+                {"margin": float(margin)} if kind == "reserved" else {})}) + "\n")
             f.flush()
             os.fsync(f.fileno())
+        if new:
+            place = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(place)
+            finally:
+                os.close(place)
 
-    def run(self, what: str, hours: float, work: Callable[[], Any]) -> Any:
-        used, reserved = self.used(), hours * EXCESS
-        if used + reserved > CEILING_HOURS:
+    @contextlib.contextmanager
+    def alone(self) -> Iterator[None]:
+        """A launch of the study: no other process has the account until it is over. A second launch
+        is refused, and so is one after the study is over."""
+        if self._since is not None:
+            yield
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        place = os.open(self.path.parent, os.O_RDONLY)
+        try:
+            try:
+                fcntl.flock(place, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                raise AnotherLaunch(f"another launch of the study has {self.path.name}") from error
+            self._settle()
+            self._since = consumed()
+            try:
+                yield
+            finally:
+                self._since = None
+        finally:
+            os.close(place)
+
+    def _settle(self, stopped: bool = False) -> None:
+        """Refuse to go on once the total is above the ceiling, or a batch was stopped before it. It
+        is written down once, and holds for every later launch."""
+        used, lines = self.used(), self.lines()
+        over = bool(lines) and lines[-1]["kind"] == "overrun"
+        if (stopped or used > CEILING_HOURS) and not over:
+            self._append("overrun", "the study", used)
+        if stopped or over or used > CEILING_HOURS:
+            raise OverBudget(f"the study is over: {used:.3f} of {CEILING_HOURS} processor-hours "
+                             f"used, and it has no result")
+
+    def fits(self, what: str, hours: float, workers: int = 0) -> None:
+        """Refuse work whose forecast does not fit in what is left."""
+        used, reserved, margin = self.used(), hours * EXCESS, unseen(workers)
+        if used + reserved + margin > CEILING_HOURS:
             raise OverBudget(f"{what}: {reserved:.2f} processor-hours reserved, {used:.2f} of "
-                             f"{CEILING_HOURS} used")
-        self._append("reserved", what, reserved)
-        began = processor_seconds()
-        done = work()
-        self._append("used", what, (processor_seconds() - began) / 3600)
-        return done
+                             f"{CEILING_HOURS} used, {margin:.4f} kept free")
+
+    def run(self, what: str, hours: float, work: Callable[[], Any], workers: int = 0) -> Any:
+        """One batch: reserved before it begins, charged with what was used since the last one."""
+        with self.alone():
+            self.fits(what, hours, workers)
+            self._before, self._seen = self.used(), 0.0
+            self._append("reserved", what, hours * EXCESS, unseen(workers))
+            try:
+                done = work()
+            except Exception as error:
+                self._charge(what, isinstance(error, OverBudget))
+                raise
+            self._charge(what)
+            return done
+
+    def _charge(self, what: str, stopped: bool = False) -> None:
+        assert self._since is not None
+        now = consumed()
+        self._append("used", what, max((now - self._since) / 3600, self._seen))
+        self._since = now
+        self._settle(stopped)
+
+    def total(self) -> float:
+        """What the study used in all, with what this launch used since its last batch."""
+        self._before, self._seen = self.used(), 0.0
+        self._append("reserved", "between the batches", 0.0)
+        self._charge("between the batches")
+        return self.used()
+
+    def batches(self, what: str, hours: Callable[[Any], float], workers: int) -> Doing:
+        """How a study does its jobs: in batches of at most `BATCH_HOURS` by the forecast of each
+        job, one after the other, each in its own worker processes. What a job gives does not depend
+        on the batch or the worker."""
+        if workers < 1:
+            raise ValueError("a batch runs in at least one worker process")
+
+        def do(work: Callable[[Any], "Counter[str]"], jobs: Sequence[Any]) -> List["Counter[str]"]:
+            cut: List[List[Any]] = []
+            free, out = 0.0, []
+            for job in jobs:
+                each = hours(job)
+                whole(each <= BATCH_HOURS, f"{what}: a job of {each:.3f} processor-hours")
+                if not cut or each > free:
+                    cut.append([])
+                    free = BATCH_HOURS
+                cut[-1].append(job)
+                free -= each
+            for i, batch in enumerate(cut):
+                name = f"{what}, batch {i + 1} of {len(cut)}"
+                out += self.run(name, sum(map(hours, batch)), functools.partial(
+                    self._watched, name, work, batch, workers), workers)
+            return out
+        return do
+
+    def _watched(self, what: str, work: Callable[[Any], Any], jobs: Sequence[Any], workers: int
+                 ) -> List[Any]:
+        """The jobs in worker processes, whose time is read while they run."""
+        os.environ["OPENBLAS_NUM_THREADS"] = "1"          # one thread, as the margin assumes
+        start, count = multiprocessing.get_context("spawn"), min(workers, len(jobs))
+        out: List[Any] = [None] * len(jobs)
+        hired: Dict[Connection, Tuple[int, Any]] = {}
+        try:
+            for i in range(count):
+                mine, theirs = start.Pipe(duplex=False)
+                process = start.Process(target=_labour, args=(theirs, work, jobs[i::count]),
+                                        daemon=True)
+                process.start()
+                theirs.close()
+                hired[mine] = i, process
+            waiting = list(hired)
+            while waiting:
+                for pipe in wait(waiting, POLL):
+                    assert isinstance(pipe, Connection)
+                    waiting.remove(pipe)
+                    try:
+                        said = pipe.recv()
+                    except (EOFError, OSError) as error:
+                        raise RuntimeError(f"{what}: a worker died") from error
+                    if isinstance(said, str):
+                        raise RuntimeError(f"{what}: {said}")
+                    out[hired[pipe][0]::count] = said
+                self._read(what, workers)
+            return out
+        finally:
+            for pipe, (_, process) in hired.items():
+                process.kill()
+                process.join()
+                pipe.close()
+
+    def _read(self, what: str, workers: int) -> None:
+        """Write down what the batch used until now, and stop it before the ceiling."""
+        assert self._since is not None
+        self._seen = max((consumed() - self._since) / 3600, self._seen)
+        self._append("seen", what, self._seen)
+        if self._before + self._seen > CEILING_HOURS - unseen(workers):
+            raise OverBudget(f"{what}: stopped")
 
 
 def machine() -> Json:
@@ -1732,6 +1978,18 @@ def hours_of_power(rate: Rate, design: Design) -> Tuple[float, float]:
             hours_of(rate, design, ruled, B_REGISTERED))
 
 
+def hours_of_block(rate: Rate, job: Job) -> float:
+    """A block of a cell of stage 2."""
+    return hours_of(rate, job[1].design, BLOCK, B_REGISTERED)
+
+
+def hours_of_draw(rate: Rate, job: PowerJob) -> float:
+    """An outer draw of a power study under one construction."""
+    design = (job.units,) * len(job.given.differences)
+    return (hours_of(rate, design, job.samples, job.resamples)
+            + hours_of(rate, design, job.checked, B_REGISTERED))
+
+
 def rate_of(rows: Sequence[Json]) -> Rate:
     """From the rows of stage 0. The rate of a design that is not timed is the rate per resampled
     unit of the timed design nearest in units, at the same B."""
@@ -1743,31 +2001,42 @@ def rate_of(rows: Sequence[Json]) -> Rate:
     return rate
 
 
-def study(given: Validation, designs: Designs, account: Account, rate: Rate, workers: int = 1
-          ) -> Json:
+def study(given: Validation, designs: Designs, account: Account, rate: Rate, prepared: str,
+          workers: int = 1) -> Json:
     """Stage 2 and the power study, in the order of 13.6, as the evidence that `judged` reads; then
-    the secondary endpoints, at the units that the selected design gives them. Every piece is reserved in the account before it begins; one that does not fit stops the study. Not
-    run before the protocol freeze, and never on data that is not the registered validation run."""
-    starts, tried, chosen = len(given.differences), [], FALLBACK_UNITS
-    for units in candidates(starts):
-        cells, design = standard_cells(starts, units), (units,) * starts
-        name = design_name(design)
-        rows = as_stored(account.run(f"stage 2, item 4, {name}", hours_of_cells(rate, cells),
-                                     lambda: run_cells(STANDARD, cells, workers)))
-        power = None
-        if meets_standard(rows, starts, units):
-            power = as_stored(account.run(f"power, {name}", sum(hours_of_power(rate, design)),
-                                          lambda: power_study(given, units, workers=workers)))
-        tried.append({"units": units, "cells": rows, "power": power})
-        if power is not None and stored_power(power, given, units):
-            chosen = units
-            break
-    others = secondary_cells(designs(chosen))
-    return {"format": EVIDENCE, "source": source(), "input": input_json(given),
-            "candidates": tried, "designs": {i: list(d) for i, d in designs(chosen).items()},
-            "secondary": as_stored(account.run(
-                "stage 2, the secondary endpoints", hours_of_cells(rate, others),
-                lambda: run_cells(STANDARD, others, workers)))}
+    the secondary endpoints, at the units that the selected design gives them. `prepared` is the
+    sha256 of the committed file that `given` was read from. A piece that does not fit in what is
+    left of the ceiling is not begun; one that is begun is done in batches of the account. When the
+    total is above the ceiling there is no result, also when nothing is left to do. It is run after
+    the owner's approval of this input and before the protocol freeze, whose manifest holds its
+    result (A.10, 8), and never on data that is not the registered validation run."""
+    whole(is_digest(prepared), "the file of the input has no sha256")
+
+    def cells_of(what: str, cells: Sequence[Cell]) -> Any:
+        account.fits(what, hours_of_cells(rate, cells), workers)
+        return as_stored(run_cells(STANDARD, cells, workers, account.batches(
+            what, functools.partial(hours_of_block, rate), workers)))
+    with account.alone():
+        starts, tried, chosen = len(given.differences), [], FALLBACK_UNITS
+        for units in candidates(starts):
+            design = (units,) * starts
+            name = design_name(design)
+            rows, power = cells_of(f"stage 2, item 4, {name}", standard_cells(starts, units)), None
+            if meets_standard(rows, starts, units):
+                account.fits(f"power, {name}", sum(hours_of_power(rate, design)), workers)
+                power = as_stored(power_study(given, units, workers=workers, do=account.batches(
+                    f"power, {name}", functools.partial(hours_of_draw, rate), workers)))
+            tried.append({"units": units, "cells": rows, "power": power})
+            if power is not None and stored_power(power, given, units):
+                chosen = units
+                break
+        others = designs(chosen)
+        evidence = {
+            "format": EVIDENCE, "source": source(), "input": input_json(given),
+            "prepared": prepared, "candidates": tried,
+            "designs": {item: list(d) for item, d in others.items()},
+            "secondary": cells_of("stage 2, the secondary endpoints", secondary_cells(others))}
+        return {**evidence, "processor-hours": account.total()}
 
 
 def forecast(rate: Rate) -> Json:
