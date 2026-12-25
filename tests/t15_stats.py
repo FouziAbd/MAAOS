@@ -1111,6 +1111,8 @@ def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
         return int(value)
     out: "Counter[str]" = Counter(replications=number(
         "the number of replications", row["replications"], stage.replications))
+    whole(out["replications"] == stage.replications,
+          f"{where}: {row['replications']} replications and not {stage.replications}")
     whole(isinstance(row["not evaluable"], dict) and isinstance(row["rejections"], dict)
           and set(row["rejections"]) == set(tails), f"{where}: not the sides {', '.join(tails)}")
     left = stage.replications

@@ -131,8 +131,9 @@ FORMS = {"T": {"add_parameter", "split_case", "narrow_case"},
 FORCED = ("F1", "F2")
 #: The informative trials that make a withdrawal permanent (7.6), and the most changes of a look.
 TRIALS, MOST_CHANGES = 59, 12
-#: What a look can say of its head.
-STATUSES = ("consistent", "refuted-unresolved")
+#: What a look can say of its head: "repair pending" when it made all the changes that a look can
+#: hold and its head is still contradicted.
+STATUSES = ("consistent", "repair pending", "refuted-unresolved")
 #: The fields of a logical request in the raw rows.
 ROW = {"unit", "arm", "end", "round", "kind", "request", "reused", "answer", "usable", "attempts"}
 #: The live protocol (decision 16.4).
@@ -175,7 +176,7 @@ def well_formed() -> Iterator[None]:
     """A file without the form it should have is refused like one with another content."""
     try:
         yield
-    except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as e:
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as e:
         raise IntegrityError(f"a file does not have its form: {e!r}") from e
 
 
@@ -931,6 +932,12 @@ STAGE_2: Json = {"stage": "standard", "replications": REPLICATIONS, "resamples":
 #: The outer draws, the samples of a draw under the rule's construction, and the rejections that the
 #: 100th and the 20th smallest draw need: 0.80 and 0.50 of the samples (13.7).
 DRAWS, SAMPLES, MEDIAN, LOW = 200, 400, 320, 200
+#: Every construction of a power study with the samples of a draw, and the samples on which the
+#: cheaper setting is compared with the registered one.
+STUDY = {"a*": SAMPLES, **{name: 200 for name in (
+    "sparse", "null check", *(f"rare loss q={q} L={size}" for q in ("0.005", "0.01", "0.02")
+                              for size in ("L_floor", "L_max")))}}
+COMPARED = 2_000
 
 
 @functools.lru_cache(maxsize=None)
@@ -991,16 +998,28 @@ def failures(rows: Sequence[Json], cells: Sequence[Tuple[str, str, Sequence[int]
 
 
 def powered(row: Json, starts: int, units: int) -> bool:
-    """The rule of 13.7 on the rejections of the 200 outer draws of a stored power study."""
-    where, rule = f"the power study of {starts}x{units}", row["constructions"]["a*"]
-    require((row["design"], row["plan"], row["target"], rule["samples of a draw"])
-            == (f"{starts}x{units}", "registered", "1/20", SAMPLES), f"{where}: another study")
-    counts = sorted(whole_number(x, SAMPLES, where) for x in rule["rejections"])
-    require(len(counts) == DRAWS, f"{where}: {len(counts)} draws")
-    meets = counts[DRAWS // 2 - 1] >= MEDIAN and counts[DRAWS // 10 - 1] >= LOW
-    require(row["meets the power rule"] is meets
-            and Fraction(rule["median"]) == Fraction(counts[DRAWS // 2 - 1], SAMPLES),
-            f"{where}: another result than its draws give")
+    """The rule of 13.7 on the rejections of the 200 outer draws of a stored power study, which has
+    to be whole: every construction with every draw, its percentiles, and the comparison with the
+    registered number of resamples."""
+    where, made = f"the power study of {starts}x{units}", row["constructions"]
+    require((row["design"], row["plan"], row["target"], {
+        name: x["samples of a draw"] for name, x in made.items()}) == (
+            f"{starts}x{units}", "registered", "1/20", STUDY), f"{where}: another study")
+    ranked = {}
+    for name, x in made.items():
+        counts = sorted(whole_number(k, STUDY[name], where) for k in x["rejections"])
+        require(len(counts) == DRAWS, f"{where}: {len(counts)} draws")
+        whole_number(x["not evaluable samples"], DRAWS * STUDY[name] - sum(counts), where)
+        require([Fraction(x[of]) for of in ("10th percentile", "median", "90th percentile")]
+                == [Fraction(counts[DRAWS * at // 10 - 1], STUDY[name]) for at in (1, 5, 9)]
+                and sum(whole_number(k, DRAWS, where) for k in x["draws"].values()) == DRAWS,
+                f"{where}: another result than its draws give")
+        ranked[name] = counts
+    whole_number(row["agreement"]["differ"], whole_number(
+        row["agreement"]["compared"], COMPARED, where), where)
+    rule = ranked["a*"]
+    meets = rule[DRAWS // 2 - 1] >= MEDIAN and rule[DRAWS // 10 - 1] >= LOW
+    require(row["meets the power rule"] is meets, f"{where}: another result than its draws give")
     return meets
 
 
@@ -1015,6 +1034,9 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     require(len(given["differences"]) == len(given["floors"]) == starts
             and all(len(x) == 5 for x in given["differences"]),
             f"the evidence of the design is not of {starts} starts")
+    require(all(type(x) is str and str(Fraction(x)) == x for x in itertools.chain(
+        *given["differences"], given["floors"], [given["largest"]])),
+        "the validation input of the evidence is not in its form")
     tried = list(evidence["candidates"])
     for units in DESIGNS.get(starts, ()):
         require(bool(tried) and type(tried[0]["units"]) is int and tried[0]["units"] == units,
@@ -1566,7 +1588,8 @@ class Verifier:
             check_tally(tally, self.protocol["held_out"], f"unit {unit}, held out")
             # An episode that a fault ended at its reset has no record of its start.
             lost = self.protocol["held_out"] - n
-            require(0 <= lost <= sum(s["class"] == "B" for s in tally["stops"]),
+            require(0 <= lost <= sum(s["class"] == "B" and not s["primitive"]
+                                     for s in tally["stops"]),
                     f"unit {unit}: {n} held-out episodes")
         of = collections.Counter(r["arm"] for r in self.open_loop)
         once = {(r["model"], r["stream"], r["arm"]) for r in self.open_loop}
@@ -2328,7 +2351,8 @@ class Verifier:
                 "policies": len(self.policies),
                 "policy files read": 0 if self.files is None else len(self.policies),
                 "gate": None if self.fixture or self.protocol["set"] != JUDGED else {
-                    item: x["verdict"] for item, x in results["items"].items()},
+                    item: x["verdict"] + ", qualified" * x.get("qualified", False)
+                    for item, x in results["items"].items()},
                 "gates": None if self.fixture or self.protocol["set"] != JUDGED
                 else results["gates"],
                 "files": sum(map(len, MANIFESTS.values())), "unit arms": len(self.rows),

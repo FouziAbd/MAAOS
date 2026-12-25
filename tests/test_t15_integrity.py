@@ -763,6 +763,7 @@ class TestTheGate(Case):
                           for i in "12"], [(V.MET, True, 200), (V.MET, False, 200)])
         self.assertEqual(report["gates"], {"G-CN": {"verdict": V.MET, "qualified": True},
                                            "G-CP": {"verdict": V.NOT_EVALUABLE, "qualified": False}})
+        self.assertEqual([report["gate"][i] for i in "12"], ["met, qualified", V.MET])
         self.assertEqual({i for i, x in items.items() if x["verdict"] == V.NOT_EVALUABLE},
                          {"5", "6", "11a"})
         self.assertEqual([items[i]["entered_p"] for i in ("5", "11a")], ["1", "1"])
@@ -1558,6 +1559,19 @@ class TestRefusals(Case):
             rows[0]["records"][0][1] -= 1       # sorted: the initial records come first
         self.changed("held_out.jsonl", held_fewer, "29 held-out episodes")
 
+        def lost(primitive: int, kind: str = "B") -> Callable[[List[Any]], None]:
+            def change(rows: List[Any]) -> None:
+                held_fewer(rows)
+                rows[0]["tally"]["most"] = 5
+                rows[0]["tally"]["stops"] = [{
+                    "episode": 3, "end": "faulted", "reason": "x", "primitive": primitive,
+                    "limit": False, "hidden": kind == "B", "class": kind}]
+            return change
+        # a fault of class B at the reset alone can cost an episode the record of its start
+        self.changed("held_out.jsonl", lost(0), "another held-out comparison")
+        self.changed("held_out.jsonl", lost(5), "29 held-out episodes")
+        self.changed("held_out.jsonl", lost(0, "A"), "29 held-out episodes")
+
         def unit(rows: List[Any]) -> None:
             rows[0]["units"].pop()
         self.changed("protocol.json", unit, "units or arms differ")
@@ -2120,6 +2134,37 @@ class TestRefusals(Case):
                                             "without its reason|no record against it"):
                     verify(faulted_at(folder, 3, at) if at else folder)
 
+    def test_the_looks_at_which_an_arm_has_to_ask(self) -> None:
+        """16.4 on rows written by hand: a trigger since the look before, at most three rounds, and
+        for H1 a head that is not contradicted and no class-B fault before the look. L and H0 test
+        nothing and ask at every triggered look."""
+        verifier = I.Verifier(self.copy(), stream, True, generator=generator)
+        ends, fine = (10, 20, 30, 40, 50), "consistent"
+        verifier.horizon = ends[-1]
+
+        def due(arm: str, deviations: Sequence[int], statuses: Sequence[str] = (fine,) * 5,
+                faults: Any = ()) -> List[int]:
+            return verifier.due(arm, {
+                "unit": 0, "deviations": list(deviations), "episodes": [[1, "", "", 50]],
+                "faults": [list(f) for f in faults],
+                "looks": [{"end": e, "status": s} for e, s in zip(ends, statuses)]})
+        every = [0, 10, 29, 39, 49]
+        for arm in ("L", "H0", "H1"):
+            self.assertEqual(due(arm, []), [])
+            self.assertEqual(due(arm, [9]), [10])                  # the last episode before a look
+            self.assertEqual(due(arm, [10, 11, 19]), [20])         # the first one after it
+            self.assertEqual(due(arm, [0, 45]), [10, 50])
+            self.assertEqual(due(arm, every), [10, 20, 30])        # three rounds
+        for status in ("refuted-unresolved", "repair pending"):
+            statuses = (fine, status, fine, status, fine)
+            self.assertEqual(due("H1", every, statuses), [10, 30, 50])
+            self.assertEqual([due(a, every, statuses) for a in ("L", "H0")], [[10, 20, 30]] * 2)
+        for faults, asks in (([(25, "B")], [10, 20]), ([(20, "B")], [10, 20]),
+                             ([(19, "B")], [10]), ([(25, "A")], [10, 20, 30])):
+            self.assertEqual(due("H1", every, faults=faults), asks)
+            self.assertEqual([due(a, every, faults=faults) for a in ("L", "H0")],
+                             [[10, 20, 30]] * 2)
+
     def test_a_change_that_a_failed_look_did_not_deploy(self) -> None:
         """It is no departure of item 1, whose measure is a deployment. The raw row says it, the
         results list the unit, and the verifier holds the two against each other."""
@@ -2139,6 +2184,20 @@ class TestRefusals(Case):
                 if value is not None:
                     evaluated(folder)
                 with self.assertRaisesRegex(I.IntegrityError, "did not deploy"):
+                    verify(sealed(folder))
+        # a failed look can say of its head whatever a look can say, and nothing else
+        self.assertEqual(set(I.STATUSES), {H.CONSISTENT, H.REPAIR_PENDING, H.UNRESOLVED})
+        for status in (*I.STATUSES, "pending", None):
+            rows = [json.loads(line) for line in whole.splitlines()]
+            next(r for r in rows if (r["unit"], r["arm"]) == (2, "S1"))["looks"][1][
+                "status"] = status
+            V.write_json(folder / "unit_arms.jsonl", rows, True)
+            evaluated(folder)
+            with self.subTest(status=status):
+                if status in I.STATUSES:
+                    verify(sealed(folder))
+                    continue
+                with self.assertRaisesRegex(I.IntegrityError, "the status at the look at 20"):
                     verify(sealed(folder))
         (folder / "unit_arms.jsonl").write_bytes(whole)
         results = evaluated(folder)
@@ -2813,6 +2872,14 @@ class TestTheBenchmark(Case):
                 (22, 30, [(30, *good), (40, *good)], "after the selected one")):
             with self.assertRaisesRegex(I.IntegrityError, reason):
                 I.expected(evidenced(screened(starts, streams), tried), "final")
+        # a power study of a candidate whose calibration did not meet the standard
+        c = evidenced(screened(22, 40), [(30, *failed), (40, *good)])
+        first, second = c["after the screen"]["calibration"]["candidates"]
+        self.assertIsNone(first["power"])
+        I.expected(c, "final")
+        first["power"] = second["power"]
+        with self.assertRaisesRegex(I.IntegrityError, "a power study of 30 units, which failed"):
+            I.expected(c, "final")
         for starts, units, reason in ((17, 30, "no evidence for the candidate of 40"),
                                       (16, 40, "no candidate")):
             c = evidenced(screened(starts, units), [])

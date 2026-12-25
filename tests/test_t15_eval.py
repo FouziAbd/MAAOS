@@ -707,6 +707,19 @@ class TestRawFiles(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "of another format"):
                     V.RawRun.load(Path(folder))
 
+    def test_the_episodes_that_give_a_trigger(self) -> None:
+        """16.4: one with a discrepancy, whoever chose its calls, or a greedy one that did not reach
+        the goal."""
+        good = step("Inspect(A,door)")
+        odd = dataclasses.replace(good, discrepancies=("observation_mismatch",))
+        for kind, end, steps, gives in (
+                (S.GREEDY, N.GOAL, [good, good], False), (S.GREEDY, N.GOAL, [good, odd], True),
+                (S.GREEDY, "budget_exhausted", [good], True), (S.GREEDY, S.FAULTED, [], True),
+                (S.EXPLORATION, "budget_exhausted", [good], False),
+                (S.EXPLORATION, "budget_exhausted", [odd, good], True)):
+            e = dataclasses.replace(episode(steps, end), kind=kind)
+            self.assertIs(V.deviates(e), gives, (kind, end))
+
     def test_the_fault_flag_is_for_class_b(self) -> None:
         for faults, flag in (((), False), (((3, "A"),), False), (((3, "B"),), True),
                              (((3, "A"), (5, "B")), True)):

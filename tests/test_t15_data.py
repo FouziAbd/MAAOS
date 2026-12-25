@@ -989,7 +989,7 @@ class TestPlanningRelevance(unittest.TestCase):
             with mock.patch.dict(D.SCREEN, {D.VALIDATION: dataclasses.replace(
                     D.SCREEN[D.VALIDATION], base=1)}):
                 others["collection, evaluation"] = D.screen_identity("b", place, start, solver)
-            with mock.patch.object(D, "_module_sha256", return_value="0" * 64):
+            with mock.patch.object(D, "code_sha256", return_value="0" * 64):
                 others["code"] = D.screen_identity("b", place, start, solver)
             for name, other in others.items():
                 with self.subTest(name), self.assertRaisesRegex(ValueError, f"another .*{name}"):
@@ -1021,6 +1021,32 @@ class TestPlanningRelevance(unittest.TestCase):
                            "at the limit without a fault": 10, "class A": 0, "class B": 0},
             "evaluation": {"episodes": 10_000, "most primitive steps": 9, "at the limit": 20,
                            "at the limit without a fault": 20, "class A": 0, "class B": 0}})
+
+    def test_the_code_of_a_screen_is_all_that_makes_a_row(self) -> None:
+        """Every file of the repository that is loaded for the episodes and the solves of a screen
+        belongs to its code, apart from harnesses of earlier phases that are imported for a name;
+        and a file that is changed, added or renamed gives another digest."""
+        made = subprocess.run(
+            [sys.executable, "-B", "-c", "import json, sys\nfrom tests import t15_data as D, "
+             "t15_loop as L, t15_runs\nD.collect_screen(L.SETUPS['jam'], D.jam_starts()[0], "
+             "[20_000_000])\nprint(json.dumps([m.__file__ for m in sys.modules.values() if "
+             "getattr(m, '__file__', None)]))"], cwd=D.ROOT, capture_output=True, text=True, check=True)
+        code = {p for files in D.SCREEN_CODE for p in D.ROOT.glob(files)}
+        packages = [D.ROOT / name for name in (
+            "pomdp", "shared", "runtime", "kit", "app", "domains", "domain", "nl", "symbolic",
+            "functional_layer")]
+        loaded = {Path(f) for f in json.loads(made.stdout)}
+        mine = {p for p in loaded if any(at in p.parents for at in packages)}
+        self.assertGreater(len(mine), 60)
+        self.assertEqual(mine - code, set())
+        self.assertTrue(all(list(D.ROOT.glob(files)) for files in D.SCREEN_CODE))
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(D, "ROOT", Path(root)):
+            seen = [D.code_sha256("*.py")]
+            for name, text in (("a.py", "1"), ("a.py", "2"), ("b.py", "2")):
+                (Path(root) / name).write_text(text)
+                seen.append(D.code_sha256("*.py"))
+            (Path(root) / "b.py").rename(Path(root) / "c.py")
+            self.assertEqual(len({*seen, D.code_sha256("*.py")}), 5)
 
     def test_a_policy_of_other_tables_is_refused(self) -> None:
         document = D.jam_starts()[0].document

@@ -1563,6 +1563,10 @@ class Evidence(unittest.TestCase):
             for wrong_ in (x[1:], x[:-1], x + x[:1], [x[1], *x[1:]], x[::-1], [], None, {}, [None]):
                 with self.assertRaises(T.Malformed):
                     T.stored_cells(wrong_, cells[name])
+        for n in (1, 9_999):                # whole rows of another size than registered
+            with self.assertRaisesRegex(T.Malformed, f"{n} replications and not 10000"):
+                T.stored_cells(T.as_stored([T.cell_row(T.STANDARD, c, Counter(replications=n))
+                                            for c in cells["primary"]]), cells["primary"])
         self.assertRaises(ValueError, T.meets_standard, rows["primary"], 21, 30)  # excluded
 
     def test_a_cell_on_which_nothing_was_evaluable_is_not_calibrated(self) -> None:
@@ -1572,6 +1576,16 @@ class Evidence(unittest.TestCase):
                 "replications": 10_000, T.NO_VARIANCE: idle * (c.null == "C2")})) for c in cells])
             self.assertEqual(T.meets_standard(rows, 22, 30), meets)
         self.assertIn("no evaluable replication under C2", T.shortcoming(rows) or "")
+
+    def test_each_side_of_a_two_sided_endpoint_counts(self) -> None:
+        cells = T.secondary_cells(self.DESIGNS)
+        two = [c for c in cells if len(T.ENDPOINTS[c.item].tails) == 2]
+        self.assertTrue(two)
+        for c in two:
+            for side in ("lower", "upper"):
+                found = T.uncalibrated(stage_two(cells, [(c.item, c.null, side)]), self.DESIGNS)
+                self.assertEqual(set(found), {c.item})
+                self.assertIn(f"{c.null} {side}: {MOST + 1} of 10000", found[c.item])
 
     def test_a_population_without_a_start(self) -> None:
         """When the screen puts no start into stratum B, item 12 has no design and no cell: it is not
@@ -1605,6 +1619,8 @@ class Evidence(unittest.TestCase):
             ("median", "9/10"), ("10th percentile", 1), ("samples of a draw", 200),
             ("draws", {"scale": 199}), ("draws", {"x": 200}), ("draws", {T.INFEASIBLE: 200}),
             ("not evaluable samples", 1), ("more", 1))]
+        wrong += [put(x, "constructions", name, key) for name in T.CONSTRUCTIONS for key, x in (
+            ("median", "9/10"), ("90th percentile", "1/7"), ("draws", {"scale": 199}))]
         wrong += [put("22x30", "design"), put("small", "plan"), put("1/10", "target"),
                   put(False, "meets the power rule"), put(1, "meets the power rule"),
                   put({}, "constructions"), put(1_999, "agreement", "compared"),

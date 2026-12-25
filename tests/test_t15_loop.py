@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Collection, Dict, List, Optional, Sequence, Set, Tuple, Type
@@ -583,6 +583,23 @@ class TestFaults(Case):
                          (N.CLASS_A, S.FAULTED, None))
         self.assertIn(L.REFUSED, ran.recorded.reason)
         self.assertGreater(len(ran.recorded.steps), 2)
+
+    def test_an_episode_that_ends_at_the_limit(self) -> None:
+        """A.8, 3: the backend's limit is met by the last step of an episode that ends as others do.
+        It is reported as at the limit and has no fault, and one step less is not reported."""
+        run = partial(L.run_episode, SETUPS["wedge"], self.deployed("wedge"), position=0,
+                      kind=S.GREEDY, seed=SEED)
+        whole = run()
+        self.assertEqual((whole.fault, whole.stop()), (None, None))
+        self.assertGreater(whole.primitive, 0)
+        with mock.patch.object(L, "BACKEND_STEPS", whole.primitive + 1):
+            self.assertIsNone(run().stop())
+        with mock.patch.object(L, "BACKEND_STEPS", whole.primitive):
+            ran = run()
+            self.assertEqual(ran.recorded.steps, whole.recorded.steps)
+            self.assertEqual(ran.stop(), {
+                "episode": 0, "end": whole.recorded.end, "reason": whole.recorded.reason,
+                "primitive": whole.primitive, "limit": True, "hidden": False, "class": None})
 
 
 # ── exploration ─────────────────────────────────────────────────────────────────────────────

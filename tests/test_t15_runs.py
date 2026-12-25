@@ -8,6 +8,7 @@ closed set, and a registered analysis stream, raise `Fired`. `MAAOS_T15_FULL=1` 
 """
 from __future__ import annotations
 
+import collections
 import argparse
 import contextlib
 import dataclasses
@@ -1197,6 +1198,11 @@ class TestRounds(Case):
             asked = [k["end"] for k in looks[name] if k["asked"]]
             self.assertTrue(set(asked) <= {k["end"] for k in looks[name] if k["triggered"]})
             self.assertEqual([end for end, _, kind in ask.of(name) if kind == "request"], asked)
+        for m in x.members:                          # the raw data hold what triggered each look
+            since = 0
+            for k in m.session.looks:
+                self.assertEqual(k["triggered"], any(since <= e < k["end"] for e in m.deviations))
+                since = k["end"]
         self.assertFalse(any(e.kind == H.CHANGE for e in x.members[0].session.unit.log))
 
     def test_without_a_trigger_nothing_is_asked(self) -> None:
@@ -2631,6 +2637,12 @@ class TestProtocols(Case):
             return dict(out)
         first, rule = ("candidates", 0), ("power", "constructions", "a*")
         cells, power = (*first, "cells", 0), (*first, "power")
+        sparse = (*power, "constructions", T.SPARSE)
+        # a whole row of a calibration with fewer replications than registered
+        few = T.as_stored(T.cell_row(T.STANDARD, T.standard_cells(24, 30)[0],
+                                     collections.Counter(replications=100)))
+        idle = T.as_stored(T.cell_row(T.STANDARD, T.standard_cells(24, 30)[0], collections.Counter({
+            "replications": 10_000, T.NO_VARIANCE: 10_000})))       # nothing was evaluable
         for value, path, mine, theirs in (
                 ("maaos-t15-calibration/2", ("format",), "calibration/1", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
@@ -2643,7 +2655,12 @@ class TestProtocols(Case):
                 ("5", (*cells, "item"), "C1, 24x30: the row", "another cell"),
                 ("C2", (*cells, "null"), "C1, 24x30: the row", "another cell"),
                 ("24x40", (*cells, "design"), "C1, 24x30: the row", "another cell"),
-                (2_000, (*cells, "replications"), "C1, 24x30: the row", "another cell or size"),
+                (2_000, (*cells, "replications"), "2000 replications", "another cell or size"),
+                (0, (*cells, "replications"), "0 replications", "another cell or size"),
+                (few, cells, "C1, 24x30: 100 replications", "another cell or size"),
+                ([], cells, "not a row of the calibration", "does not have its form"),
+                (idle, cells, "which failed", "which failed"),
+                ([], (*cells, "not evaluable"), "C1, 24x30", "does not have its form"),
                 (999, (*cells, "resamples"), "C1, 24x30: the row", "another cell or size"),
                 ("screening", (*cells, "stage"), "C1, 24x30: the row", "another cell or size"),
                 (0, (*cells, "rejections", "upper"), "cell|counts", "other results"),
@@ -2657,6 +2674,20 @@ class TestProtocols(Case):
                 ([319] * 199, (*first, *rule, "rejections"), "power|draws", "199 draws"),
                 (300, (*first, *rule, "samples of a draw"), "power|samples", "another study"),
                 ("trial", (*power, "plan"), "power|plan", "another study"),
+                (None, (*sparse,), "constructions", "another study"),
+                (400, (*sparse, "samples of a draw"), "sparse", "another study"),
+                (201, (*sparse, "rejections", 0), "sparse", "no count"),
+                ([200] * 199, (*sparse, "rejections"), "sparse", "199 draws"),
+                ("1/7", (*sparse, "90th percentile"), "sparse", "another result"),
+                ({"scale": 199}, (*sparse, "draws"), "sparse", "another result"),
+                (-1, (*sparse, "not evaluable samples"), "sparse", "no count"),
+                (None, (*power, "agreement"), "agreement", "does not have its form"),
+                (2_001, (*power, "agreement", "compared"), "9,999", "no count"),
+                (2_001, (*power, "agreement", "differ"), "9,999", "no count"),
+                ([0.5] * 24, ("input", "floors"), "form", "not in its form"),
+                ("2/2", ("input", "largest"), "form", "not in its form"),
+                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/1",
+                 "does not have its form|not in its form"),
                 (evidence["secondary"][1:], ("secondary",), "secondary|rows|cells", "rows of the"),
                 ([40] * 24, ("designs", "6"), "design", "other designs")):
             with self.subTest(path=path, value=str(value)[:40]):
@@ -2853,7 +2884,7 @@ class TestProtocols(Case):
         refused("another .*start", mock.patch.object(D, "manifest_bytes", benchmark),
                 mock.patch.object(D, "starts", lambda: (starts[1], starts[0], *starts[2:])))
         refused("another code", mock.patch.object(D, "manifest_bytes", benchmark),
-                mock.patch.object(D, "_module_sha256", lambda name: "0" * 64))
+                mock.patch.object(D, "code_sha256", lambda files: "0" * 64))
 
     def test_a_row_that_is_missing_doubled_or_spoiled(self) -> None:
         run_, asked, rows = self.screening()

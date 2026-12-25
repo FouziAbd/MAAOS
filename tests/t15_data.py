@@ -758,10 +758,19 @@ class Screened:
                 "tally": {name: list(found) for name, found in self.tally.items()}}
 
 
-#: The modules that make a row of the screen, beside the generator of the starts, which their
-#: digests stand for.
-SCREEN_CODE = ("t15_data", "t15_eval", "t15_loop", "t15_runs")
+#: The code that makes a row of the screen: the harness, the learning core, the runtime with the
+#: domains and their backend, and the solver's scripts. The starts are in the identity themselves.
+SCREEN_CODE = ("tests/t8_data.py", "tests/t15_data.py", "tests/t15_eval.py", "tests/t15_loop.py",
+               "tests/t15_runs.py", "pomdp/*.py", "shared/**/*.py", "runtime/*.py", "kit/*.py",
+               "app/*.py", "domains/__init__.py", "domains/cooperative_grid_*po/*.py",
+               "functional_layer/custom_env/cooperative_grid/*.py", "julia/*.jl")
 SCREEN_FORMAT = "maaos-t15-screen/1"
+
+
+def code_sha256(files: str) -> str:
+    """The digest of the names and the bytes of the files of the repository that a pattern gives."""
+    return sha256(canonical([[p.relative_to(ROOT).as_posix(), sha256(p.read_bytes())]
+                             for p in sorted(ROOT.glob(files))]))
 
 
 def screen_identity(benchmark: str, place: int, start: Start, solver: Tuple[str, str],
@@ -781,7 +790,7 @@ def screen_identity(benchmark: str, place: int, start: Start, solver: Tuple[str,
         "streams": VALIDATION_STREAMS, "collection": seeds(collected),
         "evaluation": seeds(evaluated), "episodes": [len(collected), len(evaluated)],
         "policy kind": solver[0], "settings": solver[1],
-        "code": {module: _module_sha256(module) for module in SCREEN_CODE}}
+        "code": {files: code_sha256(files) for files in SCREEN_CODE}}
 
 
 def read_screened(row: Any, identity: Json, start: Start) -> Screened:
