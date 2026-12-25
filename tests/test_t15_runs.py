@@ -13,6 +13,7 @@ import argparse
 import contextlib
 import dataclasses
 import functools
+import gzip
 import hashlib
 import io
 import json
@@ -3970,6 +3971,36 @@ class TestCommands(Case):
             self.assertEqual(I.STATED ^ set(json.loads(there["protocol.json"])), missing)
             with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
                 I.verify(folder, fixture=True)
+
+    def test_the_third_development_runs(self) -> None:
+        """The same runs on the code after A.10. The metrics of the raw files have the same bytes when
+        they are computed again, and the verifier takes the run as a fixture. What the second runs
+        hold on models, policies and evidence has not changed: those files have the same bytes, and
+        the records are the same ones in another order. The arm T of the benchmark's domain deployed
+        the registered policy."""
+        metrics = {"metrics.jsonl", "held_out_metrics.jsonl", "results.json",
+                   I.manifest_name("metrics")}
+        for domain in (D.JAM, D.WEDGE):
+            there = files(D.PROTOCOL.parent / "development_v3" / domain)
+            second = files(D.PROTOCOL.parent / "development_v2" / domain)
+            self.assertEqual(set(there), set(second))
+            for name in ("deployments.jsonl.gz", "held_out_metrics.jsonl", "open_loop.jsonl.gz",
+                         "policies.jsonl.gz", "requests.jsonl.gz", "texts.jsonl.gz"):
+                self.assertEqual(there[name], second[name], name)
+            self.assertEqual(*(sorted(gzip.decompress(x["records.jsonl.gz"]).splitlines())
+                               for x in (there, second)))
+            again = self.root / domain
+            again.mkdir()
+            for name in set(there) - metrics:
+                (again / name).write_bytes(there[name])
+            R.evaluate(again)
+            self.assertEqual(files(again), there)
+            said = I.verify(again, fixture=True)
+            self.assertEqual((said["set"], said["gate"], said["unit arms"]),
+                             (D.DEVELOPMENT, None, 33))
+        deployed = {x["record"]["policy_sha256"] for x in V.RawRun.load(again).deployments
+                    if x["arm"] == "T"}
+        self.assertEqual(deployed, {json.loads(D.MANIFEST.read_bytes())["reference policy"]["sha256"]})
 
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):
