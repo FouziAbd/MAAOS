@@ -97,7 +97,7 @@ def setUpModule() -> None:
     put(D, "generated_document", of_closed_set)
     for module in (D, L):
         put(module, "run_episode", lambda *_, **named: closed_seed(named["seed"]))
-    put(T, "analysis_stream", lambda *_: True)
+    put(T, "analysis_stream", lambda item, data=D.FINAL: data in I.REGISTERED)
     # no test needs a disk that survives a power cut; the order of the writes is tested apart
     quick = mock.patch("os.fsync", lambda _: None)
     quick.start()
@@ -2437,6 +2437,24 @@ class TestCommands(Case):
             R.main(["evaluate", "--out", str(out), "--fixture"])
         self.assertEqual(given, [(out / "raw", {"fixture": True, "benchmark": None,
                                                 "policies": out / "blobs"})])
+
+    def test_the_committed_development_runs(self) -> None:
+        """Stage 9a. The metrics of the committed raw files have the same bytes when they are
+        computed again, on the stream of development data, and the verifier takes the run."""
+        metrics = {"metrics.jsonl", "held_out_metrics.jsonl", "results.json",
+                   I.manifest_name("metrics")}
+        for domain in (D.JAM, D.WEDGE):
+            there = files(D.PROTOCOL.parent / "development" / domain)
+            self.assertTrue(metrics < set(there))
+            again = self.root / domain
+            again.mkdir()
+            for name in set(there) - metrics:
+                (again / name).write_bytes(there[name])
+            R.evaluate(again)
+            self.assertEqual(files(again), there)
+            said = I.verify(again, fixture=True)
+            self.assertEqual((said["set"], said["gate"], said["unit arms"]),
+                             (D.DEVELOPMENT, None, 33))
 
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):
