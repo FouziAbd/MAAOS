@@ -2798,6 +2798,60 @@ class Verifier:
         starts = sorted(out)
         return starts, [out[s] for s in starts], incomplete, self.faulted(count, affected)
 
+    def missing(self, item: str, mine: Mapping[Tuple[int, str], Json]) -> Optional[Json]:
+        """What the incomplete pairs of a live item could change (A.10, 11). An estimate is a plain sum
+        over the registered units, each with one over the units of its start and the starts."""
+        first, second, name, strata, *_ = ITEMS[item]
+        by: Dict[str, List[int]] = collections.defaultdict(list)
+        for unit, u in sorted(self.units.items()):
+            s = self.protocol["starts"][u["start"]]
+            if s["gated"] and s["stratum"] in strata and {first, second} <= set(u["arms"]):
+                by[u["start"]].append(unit)
+        if not by:
+            return None
+        gone = {u for units in by.values() for u in units
+                if not all(self.rows[u, arm]["complete"] for arm in (first, second))}
+        gap = {u: Fraction(mine[u, first][name]) - Fraction(mine[u, second][name])
+               for units in by.values() for u in units}
+        calm = {u: Fraction(mine[u, second][name]) for u in gap}
+        weight = {u: Fraction(1, len(units) * len(by)) for units in by.values() for u in units}
+        base = sum((gap[u] * weight[u] for u in gap if u not in gone), Fraction(0))
+        share = sum((weight[u] for u in gone), Fraction(0))
+        least, most = range_of(self.reward)
+        ends = self.protocol["looks"]
+        end = (most - least if name == "return" else ends[-1] - ends[0]) * share
+
+        def average(values: Iterable[Fraction]) -> Optional[Fraction]:
+            listed = list(values)
+            return Fraction(sum(listed)) / len(listed) if listed else None
+
+        def text(x: Optional[Fraction]) -> Optional[str]:
+            return x if x is None else str(x)
+        whole = {s: [u for u in units if u not in gone] for s, units in by.items()}
+        both = [s for s in by if whole[s] and len(whole[s]) < len(by[s])]
+        return {
+            "complete and registered pairs by start": {
+                s: [len(whole[s]), len(units)] for s, units in by.items()},
+            "incomplete units": [{
+                "unit": u, "start": self.units[u]["start"], "as it ran": str(gap[u]),
+                second: str(calm[u]), "without an answer": [
+                    [r["end"], r["round"], r["kind"]] for r in self.requests.get((u, first), [])
+                    if r["answer"] is None]} for u in sorted(gone)],
+            "estimate": {
+                "of the complete pairs": text(average(
+                    Fraction(sum(gap[u] for u in units)) / len(units) for units in whole.values())
+                    if all(whole.values()) else None),
+                "with the others as they ran": str(sum(gap[u] * weight[u] for u in gap)),
+                "least": str(base - end), "greatest": str(base + end)},
+            "difference of every missing pair at an estimate of 0":
+                str(-base / share) if gone else None,
+            f"{second} on the complete units": text(average(
+                calm[u] for u in calm if u not in gone)),
+            f"{second} on the incomplete units": text(average(calm[u] for u in gone)),
+            f"{second}, incomplete less complete within a start": text(average(
+                Fraction(sum(calm[u] for u in by[s] if u in gone), len(by[s]) - len(whole[s]))
+                - Fraction(sum(calm[u] for u in whole[s]), len(whole[s])) for s in both))}
+
     @staticmethod
     def faulted(units: int, affected: int) -> Json:
         """Above 1 percent an item needs the owner's review (decision 4)."""
@@ -2809,7 +2863,7 @@ class Verifier:
         results, = rows_of(self.folder, "results.json")
         items = results["items"]
         require(set(results) == {"set", "items", "gates", "recovery", "open loop", "incomplete",
-                                 "episodes"}
+                                 "missing pairs", "episodes"}
                 and results["set"] == self.protocol["set"], "other results than registered")
         require(set(items) == {"1", "2", "3", "10", *ITEMS}, "other items than registered")
         for item, arm in (("1", "S1"), ("2", "H1")):
@@ -2928,6 +2982,9 @@ class Verifier:
             "by arm": collections.Counter(arm for _, arm in without),
             "units with more than one": sorted(u for u, n in twice.items() if n > 1)},
             "the incomplete units")
+        require(results["missing pairs"] == {item: self.missing(item, mine)
+                                             for item in ITEMS if ITEMS[item][-1]},
+                "what the missing pairs could change")
 
     def check_episodes(self, table: Sequence[Json]) -> None:
         """The table of the episodes at the limit or ended by a fault, counted again."""

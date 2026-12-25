@@ -916,6 +916,10 @@ class TestTheGate(Case):
         self.assertEqual((items["4"]["starts"], items["4"]["units"]),
                          ([f"e{i:02d}" for i in range(22)], [30] * 22))
         self.assertEqual(items["11a"]["incomplete"], 1)
+        away = results["missing pairs"]["11a"]                # of the first unit after the null ones
+        self.assertEqual([(x["unit"], len(x["without an answer"])) for x in away["incomplete units"]],
+                         [(200, 1)])
+        self.assertLess(F(away["estimate"]["least"]), F(items["11a"]["estimate"]))
         self.assertGreater(items["10"]["episodes"], 20 * 1_000)
         met = {"verdict": V.MET, "qualified": False}
         self.assertEqual((report["gates"], results["gates"]), ({"G-CN": met, "G-CP": met},) * 2)

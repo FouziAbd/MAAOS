@@ -949,6 +949,78 @@ def outages(protocol: Json, rows: Sequence[Json]) -> Json:
             "units with more than one": sorted(u for u, arms in lost.items() if len(arms) > 1)}
 
 
+#: The paired items of which an answer that never came can leave units out (16.4).
+LIVE_ITEMS = ("11a", "11b")
+
+
+def missing_pairs(protocol: Json, rows: Sequence[Json], requests: Sequence[Json], item: str,
+                  returns: Tuple[Fraction, Fraction]) -> Optional[Json]:
+    """What the pairs that a live item leaves out could change (A.10, 11): where they are and at
+    which requests their answers were lost; the estimate with them as they ran, and between which ends
+    it lies whatever they were, every start with the weight of its registered units; and the arm that
+    asks nothing on the units that are left out beside the others, since a difference there shows that
+    the lost units are not like the rest. Descriptive: no verdict reads it, and that few pairs are
+    missing does not show that an estimate is without bias. None for a set without the item."""
+    first, second, name, *_ = PAIRED[item]
+    of, found = units_of(protocol, item), {(r["unit"], r["arm"]): r for r in rows}
+    if not of:
+        return None
+    lost: Dict[int, List[List[Any]]] = collections.defaultdict(list)
+    for r in requests:
+        if r["arm"] == first and r["answer"] is None:
+            lost[r["unit"]].append([r["end"], r["round"], r["kind"]])
+    width = (returns[1] - returns[0] if name == "horizon_return"
+             else Fraction(protocol["looks"][-1] - protocol["looks"][0]))
+
+    def value(unit: int, arm: str) -> Fraction:
+        return Fraction(found[unit, arm][name])
+
+    def mean_of(values: Sequence[Fraction]) -> Optional[Fraction]:
+        return sum(values, Fraction(0)) / len(values) if values else None
+    pairs: Dict[str, List[int]] = {}
+    out: List[Json] = []
+    inside: List[Fraction] = []
+    kept: List[Optional[Fraction]] = []
+    sums = {"complete": Fraction(0), "as they ran": Fraction(0), "missing": Fraction(0)}
+    quiet: Dict[bool, List[Fraction]] = {True: [], False: []}
+    for start, units in of.items():
+        ids = {whole: [u["unit"] for u in units if all(
+            found[u["unit"], arm]["complete"] for arm in (first, second)) is whole]
+            for whole in (True, False)}
+        gaps = {whole: [value(u, first) - value(u, second) for u in mine]
+                for whole, mine in ids.items()}
+        still = {whole: [value(u, second) for u in mine] for whole, mine in ids.items()}
+        pairs[start] = [len(ids[True]), len(units)]
+        kept.append(mean_of(gaps[True]))
+        for key, add in (("complete", sum(gaps[True])), ("as they ran", sum(gaps[False])),
+                         ("missing", len(ids[False]))):
+            sums[key] += Fraction(add) / len(units) / len(of)
+        for whole, mine in still.items():
+            quiet[whole] += mine
+        a, b = mean_of(still[False]), mean_of(still[True])
+        if a is not None and b is not None:
+            inside.append(a - b)
+        out += [{"unit": u, "start": start, "without an answer": lost[u], "as it ran": str(gap),
+                 second: str(value(u, second))} for u, gap in zip(ids[False], gaps[False])]
+    whole_, share = sums["complete"], sums["missing"]
+
+    def said(x: Optional[Fraction]) -> Optional[str]:
+        return None if x is None else str(x)
+    return {
+        "complete and registered pairs by start": pairs,
+        "incomplete units": sorted(out, key=lambda x: x["unit"]),
+        "estimate": {
+            "of the complete pairs": said(mean_of([x for x in kept if x is not None])
+                                          if None not in kept else None),
+            "with the others as they ran": str(whole_ + sums["as they ran"]),
+            "least": str(whole_ - share * width), "greatest": str(whole_ + share * width)},
+        "difference of every missing pair at an estimate of 0": said(
+            -whole_ / share if share else None),
+        f"{second} on the complete units": said(mean_of(quiet[True])),
+        f"{second} on the incomplete units": said(mean_of(quiet[False])),
+        f"{second}, incomplete less complete within a start": said(mean_of(inside))}
+
+
 def open_loop_item(protocol: Json, rows: Sequence[Json]) -> Json:
     """Item 3, of S1. A model that the generator's own check refuses leaves the denominator, and
     the count allowed is then the largest whose exact one-sided 95 percent upper bound is below
@@ -1108,7 +1180,10 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
                     {i: x for i, x in reasons.items() if i in T.FAMILY}):
         items[h.item].update(entered_p=str(h.p), threshold=str(h.threshold), verdict=(
             NOT_EVALUABLE if h.reason else MET if h.rejected else MISSED))
+    returns = return_range(Rules.of(run.texts[p["true"]], p["budget"]))
     return {"set": p["set"], "items": items, "gates": gates(items),
+            "missing pairs": {item: missing_pairs(p, rows, run.requests, item, returns)
+                              for item in LIVE_ITEMS},
             "recovery": recovery_table(p, rows),
             "open loop": open_loop_table(p, run.open_loop), "incomplete": outages(p, rows),
             "episodes": tally_table(run)}

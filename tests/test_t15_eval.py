@@ -574,6 +574,60 @@ class TestItems(unittest.TestCase):
         x = V.null_item(p, rows, "2")
         self.assertEqual((x["incomplete"], x["events"], x["events by start"]), (1, 1, {"n1": 1}))
 
+    def test_what_the_missing_pairs_could_change(self) -> None:
+        """By hand: three starts, of 4, 2 and 2 units; H1 lost an answer on one unit of the first and
+        on both of the third. A start has a third of the weight, however many pairs it lost."""
+        starts = ["e1"] * 4 + ["e2"] * 2 + ["b1"] * 2
+        p = protocol(units=[{"unit": u, "start": s, "stream": u, "arms": ["H1", "S1h"]}
+                            for u, s in enumerate(starts)])
+        h1, s1h, lost = [4, 3, 2, 9, 1, 1, 0, 6], [1, 1, 1, 2, 1, 1, 2, 2], {3, 6, 7}
+        rows = [r for u in range(8) for r in (
+            row(u, "H1", h1[u], complete=u not in lost, restricted_time=[640, 40][u == 0]),
+            row(u, "S1h", s1h[u], restricted_time=[640, 80][u == 5]))]
+        requests = [{"unit": 3, "arm": "H1", "end": 40, "round": 0, "kind": "request", "answer": None},
+                    {"unit": 3, "arm": "L", "end": 20, "round": 0, "kind": "request", "answer": None},
+                    {"unit": 6, "arm": "H1", "end": 10, "round": 0, "kind": "request", "answer": "x"},
+                    {"unit": 6, "arm": "H1", "end": 10, "round": 0, "kind": "revise", "answer": None}]
+        got = V.missing_pairs(p, rows, requests, "11a", (F(-5), F(2)))
+        # sums over 4, 2 and 2: complete 6/4 + 0 + 0; as they ran 7/4 and (-2 + 4)/2; missing 1/4 + 1
+        self.assertEqual(got, {
+            "complete and registered pairs by start": {"b1": [0, 2], "e1": [3, 4], "e2": [2, 2]},
+            "incomplete units": [
+                {"unit": 3, "start": "e1", "without an answer": [[40, 0, "request"]],
+                 "as it ran": "7", "S1h": "2"},
+                {"unit": 6, "start": "b1", "without an answer": [[10, 0, "revise"]],
+                 "as it ran": "-2", "S1h": "2"},
+                {"unit": 7, "start": "b1", "without an answer": [], "as it ran": "4", "S1h": "2"}],
+            "estimate": {"of the complete pairs": None,
+                         "with the others as they ran": str(F(6 + 7, 12) + F(2, 6)),
+                         "least": str(F(1, 2) - F(5, 12) * 7),
+                         "greatest": str(F(1, 2) + F(5, 12) * 7)},
+            "difference of every missing pair at an estimate of 0": str(-F(1, 2) / F(5, 12)),
+            "S1h on the complete units": "1", "S1h on the incomplete units": "2",
+            "S1h, incomplete less complete within a start": "1"})
+        assert got is not None
+        zero = F(got["difference of every missing pair at an estimate of 0"])
+        self.assertEqual(F(1, 2) + F(5, 12) * zero, 0)
+
+        times = V.missing_pairs(p, rows, requests, "11b", (F(-5), F(2)))       # of E alone
+        assert times is not None
+        self.assertEqual(times["complete and registered pairs by start"], {"e1": [3, 4], "e2": [2, 2]})
+        self.assertEqual(times["estimate"], {
+            "of the complete pairs": str((F(-600, 3) + F(560, 2)) / 2),
+            "with the others as they ran": str((F(-600, 4) + F(560, 2)) / 2),
+            "least": str((F(-600, 4) + F(560, 2)) / 2 - F(630, 8)),
+            "greatest": str((F(-600, 4) + F(560, 2)) / 2 + F(630, 8))})
+
+        whole = V.missing_pairs(p, [{**r, "complete": True} for r in rows], [], "11a", (F(-5), F(2)))
+        assert whole is not None
+        self.assertEqual(set(whole["estimate"].values()), {str(F(6 + 7, 12) + F(2, 6))})
+        self.assertEqual((whole["incomplete units"], whole["S1h on the incomplete units"], whole[
+            "difference of every missing pair at an estimate of 0"], whole[
+                "S1h, incomplete less complete within a start"]), ([], None, None, None))
+        self.assertIsNone(V.missing_pairs(protocol(units=[
+            {"unit": 0, "start": "e1", "stream": 0, "arms": ["S1", "P"]}]), [], [], "11a",
+            (F(-5), F(2))))
+
     def test_failed_looks_are_counted_beside_the_verdict(self) -> None:
         """A unit whose looks all failed has no departure: item 1 is met, and the count of such
         units stands beside it."""
@@ -713,10 +767,12 @@ class TestItems(unittest.TestCase):
         arms = ["P", "S0", "S1", "START", "S1h", "H1"]
         p = protocol(units=[{"unit": u, "start": ("e1", "e2")[u % 2], "stream": u, "arms": arms}
                             for u in range(40)],
-                     selection={"starts": 1, "units": 20, "confirmatory": True}, open_loop_arms=[])
+                     selection={"starts": 1, "units": 20, "confirmatory": True}, open_loop_arms=[],
+                     true="the true one", budget=50)
         rows = [row(u, arm, F(1 + (7 * u + 3 * k) % 5, 100) + (arm in ("S1", "H1")), recovered=arm
                     == "S1" and u % 5 > 0, start=("e1", "e2")[u % 2]) for u in range(40) for k, arm in enumerate(arms)]
-        run = mock.Mock(protocol=p, open_loop=[], deployments=[], unit_arms=[], held_tallies={})
+        run = mock.Mock(protocol=p, open_loop=[], deployments=[], unit_arms=[], held_tallies={},
+                        requests=[], texts={"the true one": C.base_document("wedge")})
 
         def items(**reasons: str) -> Json:
             run.protocol = {**p, "uncalibrated": {i[1:]: x for i, x in reasons.items()}}
