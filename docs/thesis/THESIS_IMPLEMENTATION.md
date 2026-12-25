@@ -7437,8 +7437,9 @@ on it.
 | 18 | the list of operating characteristics | 2 | the measures of 14.1 by arm and stratum | reported numbers only |
 
 Readings 6, 7, 8 and 17 are put to the owner before the protocol freeze: they decide what is drawn
-and the denominator of item 3, and no data was seen under any of them. Item 9 has no value on
-validation data, for which no held-out set is registered.
+and the denominator of item 3, and no validation or final data was seen under any of them;
+development data were. Item 9 has no value on validation data, for which no held-out set is
+registered.
 
 **The review** (one closing read, then a targeted re-read). The first read found three blocking
 defects, each with a forged run that passed: the step budget was compared with nothing, the flag
@@ -7476,17 +7477,17 @@ repair, can be any record of the unit, of any time; that the repair explains it 
 The order of the steps inside a look is not checked either, nor that a confirmation waits for what
 it rests on. The regeneration covers these. The four manifests show agreement and not the order in
 which they were written; the commits show the order. The raw files hold no seed: a run is tied to
-its seeds by the runner and by the regeneration. If every look of a unit failed, items 1 to 3
-count no event for it; the number of such units is printed beside each verdict. The interim values
-of a head (between looks) are compared at run time only. The witness search cannot end on the real
-pool within its limits (18,208 candidates at the first step); it was not needed. A policy
-directory without a file that a run names ends in an error of the file system and not of the
-verifier; no verdict comes out. A key written twice in the approval file counts as its last value.
-The functions of the verifier take the path of the approval from the caller, for the tests; the
-command line does not. The figure of 4 doubles in A.7 comes from a probe and has no committed
-source. A correct repair of one removal of a double can uncover an incorrect edge that the other
-removal had hidden: 2 of 60 cases of the drawn doubles, 11 of 306 of all pairs. Item 8 then counts
-it for every arm alike.
+its seeds by the runner and by the regeneration. If every look of a unit failed, items 1 and 2
+count no event for it; the results print beside them the number of units with at least one failed
+look. The interim values of a head (between looks) are compared at run time only. The witness
+search cannot end on the real pool within its limits (18,208 candidates at the first step); it was
+not needed. A policy directory without a file that a run names ends in an error of the file system
+and not of the verifier; no verdict comes out. A key written twice in the approval file counts as
+its last value. The functions of the verifier take the path of the approval from the caller, for
+the tests; the command line does not. The figure of 4 doubles in A.7 comes from a probe and has no
+committed source. A correct repair of one removal of a double can uncover an incorrect edge that
+the other removal had hidden: 2 of 60 cases of the drawn doubles, 11 of 306 of all pairs. Item 8
+then counts it for every arm alike.
 
 ### T15, subtask S8, part 2: the arms, the live protocol and the runner (2026-12-25)
 
@@ -7613,7 +7614,8 @@ files have their sha256, and the runs regenerate them. The returns, the events a
 `results.json` are of three units on development data. They are no evidence on a method and no
 statement on the gate, and nothing was chosen from them.
 
-**Costs of a unit**, from the `times_raw.json` of the two runs, with three workers side by side:
+**Costs of a unit**, from the committed `times_raw.json`, with three workers side by side and
+other work on the machine:
 
 | | Jam (three units) | Wedge (three units) |
 |---|---|---|
@@ -7627,7 +7629,9 @@ The memory is of earlier runs of the same six units, each in a process of its ow
 arms that deploy the same model at a look, so a unit has more evaluations than it runs: 53,580
 episodes are in the raw files of each run, and 42,080 (Jam) and 44,280 (Wedge) were run.
 
-**Other costs**, each measured alone on the machine; the outputs are in `development/costs.json`:
+**Other costs**; the outputs are in `development/costs.json`. The first and the last three rows
+were measured with nothing else running. The other four were measured beside other runs; measured
+again alone, they differed by at most 13 percent, most of them lower.
 
 | What | Measured |
 |---|---|
@@ -7638,18 +7642,22 @@ episodes are in the raw files of each run, and 42,080 (Jam) and 44,280 (Wedge) w
 | a transaction: staged, checked, receipt, pointer | 0.09 s |
 | an open-loop unit to 640 episodes, six units | 0.08 to 0.18 s (S1), 0.13 to 0.34 s (the historical factors) |
 | the screen of a start | 42 s in both domains, of which 7 s (Jam) and 11 s (Wedge) are its 10 solves |
-| evaluator and verifier at the size of the final set: 1,000 open-loop units, 9,999 resamples, synthetic files | 3.3 s and 3.9 s, 243 MiB |
+| evaluator and verifier on synthetic files with 980 short units (two looks, 2 and 4 evaluation episodes), 1,000 open-loop units and 9,999 resamples | 3.3 s and 3.9 s, 243 MiB |
 
 So a Wedge model in a large batch costs about half a second, after about five and a half seconds
 for the process. The ADR's figures of earlier phases were 1 s for a Wedge solve, 2.2 ms for an
 evaluation episode and 3.5 ms for a learning episode: an episode now costs 1.3 to 3.3 times as
-much, in the executive with its checks, and a solve in a large batch costs less. The workload is
-fixed at the protocol freeze.
+much, in the executive with its checks, and a solve in a large batch costs less. The synthetic
+files say what the resampling and the open loop cost and not what the final run will: on one unit
+at the full schedule the evaluator took 0.06 to 0.41 s and the verifier 0.09 to 1.25 s, so for the
+663 units of the final set or more both are expected to take minutes, which is an extrapolation.
+The workload is fixed at the protocol freeze.
 
 **The step limit of the backend.** Both domains end an episode after 200 primitive steps. In the
-86,360 learning and evaluation episodes of the six units the largest count is 112. The held-out
-episodes and those of the screen were not counted. The limit was not met in what was counted; that
-is no evidence for a policy that was not run here.
+86,360 learning and evaluation episodes of the six units the largest count is 112; they were
+counted in earlier runs of the same units, and an episode that several arms have counts for each.
+The held-out episodes and those of the screen were not counted. The limit was not met in what was
+counted; that is no evidence for a policy that was not run here.
 
 ### Dispositions of the independent review of S0 to S7 (2026-12-25)
 
@@ -7660,7 +7668,7 @@ is no evidence for a policy that was not run here.
 | R3 the verifier accepted an arm that never learned, and compared a run with no benchmark | corrected in two steps | `b391caa` (the rule for arms), `4c35eb5` (units, arms, strata, looks, seeds, budget, settings, open loop against the manifest) | `tests/test_t15_integrity.py`, classes `TestRefusals` and `TestTheBenchmark` | nothing |
 | R4 a policy that is not of the pinned solver | corrected; the fixture mode is an amendment of the owner (A.7) | `b391caa`, `4c35eb5` | `TestRefusals`, `TestTheBenchmark` | nothing |
 | R5 a proposed effect was tested in stage T | corrected by owner decision: excluded by category | `b391caa` | `tests/test_t15_admissible.py`, `tests/test_t15_changes.py`; the verifier checks the operations of every logged change (`4c35eb5`) | the prompt of T14 still allows `add_effect`; its share is void |
-| R6 the protocol binds no thresholds yet | not a defect of S7 | none | none | an obligation of the protocol freeze (9c), with the uncalibrated member of the Holm family |
+| R6 the protocol binds no thresholds yet | not a defect of S7 | none | none | an obligation of the protocol freeze (9c), with the rule for a member of the Holm family that is not calibrated |
 | R7 the verifier refused a right p-value | corrected | `b391caa` | `tests/test_t15_integrity.py`, class `TestAgreement` | nothing |
 | R8 a censored attempt did not say whether it was refused | corrected | `4c35eb5` | `tests/test_t15_store.py`, `tests/test_t15_loop.py` (every attempt is read twice) | an attempt that the harness cannot read counts as not refused |
 | R9 the forecast of the statistical study exceeds its ceiling | open | none | none | an owner decision before stage 2: 7.62 processor-hours forecast, 8.43 at the excess of stage 1, 1.78 used, ceiling 8 |
@@ -7682,7 +7690,7 @@ not exist.
 
 | Subtask | Commit | Closing read | Tests in the suite |
 |---|---|---|---|
-| S0 the ADR | `d5372cd` | owner's acceptance | |
+| S0 the ADR | `d5372cd` | no blocking finding; the owner's acceptance | |
 | S1 the rule R-AV | `24c3825` | no blocking finding left | `test_t15_anytime` |
 | S2 admissible changes, the look | `f303a1f` | the same | `test_t15_admissible`, `test_t15_changes` |
 | S3 the order at any factor | `bdd00b8` | the same | `test_t15_order_c` |
@@ -7693,22 +7701,23 @@ not exist.
 | corrections after that review | `b391caa` | the same | in the modules above |
 | S8, part 1: benchmark, raw format, verifier | `4c35eb5` | first read three blocking findings, second read one; a re-check without one | `test_t15_data`, `test_t15_integrity` |
 | S8, part 2: arms, live protocol, runner | `ddf5983` | no blocking finding; five others closed, with a re-check | `test_t15_runs` |
-| stage 9a | `d01dbc4` | its first text was audited: three statements were wrong and five had no stored output; they were corrected, or measured again with the output in `development/costs.json` | `test_t15_runs` |
+| stage 9a | `d01dbc4` | no closing read of its one test; the numbers of this text and of the checkpoint were audited twice and corrected | `test_t15_runs` |
 
 **The full gates** ran on `d01dbc4`, a clean tree, and passed: the offline suite 3,523 tests OK
 (55 skipped, opt-in), ruff, mypy, both V1 demos byte for byte, `validate-domain` for the four
 domains without a failure, and the frozen paths unchanged against `b5ad347`. Only documents were
-committed after it. The suite took 1,230 s on the development machine; before T15 it took about
-ten minutes. The opt-in classes of the runner passed on `ddf5983`, with the pinned solver and with
-the long runs; those of the earlier subtasks are reported with their subtasks and were not
-repeated.
+committed after it. The suite took 1,230 s on the development machine, against 829 s for 2,817
+tests on `d4376e6` before the code of T15. The opt-in classes of the runner passed on `ddf5983`,
+with the pinned solver and with the long runs; the opt-in witness search of S8 passed at the
+checkpoint. Those of the earlier subtasks were not repeated.
 
 **For the project owner**, none decided here:
 
 1. Four readings that decide what is drawn or the denominator of item 3: the labels `E` and
    `mixed` in the text of the draw (6), the big-endian byte order of a seed (7), one draw of the
    parameter values for a generated model (8), and `pomdp.score.start_model` as the generator's
-   own validity check (17). Recommended: as implemented. No data was seen under any of them.
+   own validity check (17). Recommended: as implemented. No validation or final data was seen
+   under any of them.
 2. The backend ends an episode after 200 primitive steps. An episode that meets the limit can be
    read as a fault, of class A or B by where the limit falls; a class-B fault closes the tests of
    its unit. The largest count in 86,360 development episodes is 112. One sentence in the ADR is
@@ -7717,10 +7726,11 @@ repeated.
 3. The statistical study (R9): the whole of it is forecast at 7.62 processor-hours, and at 8.43
    with the excess that stage 1 showed, against a ceiling of 8; 1.78 are used. Stage 2 needs a
    decision on the ceiling or on its size.
-4. The protocol does not bind its thresholds and analysis yet, and one member of the Holm family
-   is uncalibrated (R6): both at the freeze.
-5. Items 1 to 3 count no event for a unit in which every look failed. The number of such units is
-   printed beside each verdict.
+4. The protocol does not bind its thresholds and analysis yet, no member of the Holm family has
+   been calibrated, and what happens to one that fails its calibration has no place in the
+   evaluator (R6): all at the freeze.
+5. Items 1 and 2 count no event for a unit in which every look failed. The number of units with at
+   least one failed look is printed beside each verdict.
 6. Every arm that made a failed request is incomplete, H1 too when it made the same request as L
    (A.7, row 3).
 7. The development sample of at most 60 live requests keeps its own approval.
