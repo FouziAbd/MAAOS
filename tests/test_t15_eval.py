@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import dataclasses
+import itertools
 import json
 import tempfile
 import unittest
@@ -711,8 +712,11 @@ class TestItems(unittest.TestCase):
                     self.assertEqual(adequacy["units without a scheduled deployment"], [])
                     gate = V.gates({**{i: {"verdict": V.MET, "qualified": False}
                                        for i in ("1", "2", "3", "4", "6")}, item: x})
-                    self.assertEqual(gate["G-CN"], {"verdict": verdict, "qualified": qualified})
-                    self.assertEqual(gate["G-CP"], {"verdict": V.MET, "qualified": False})
+                    self.assertEqual(gate["G-CN"], {
+                        "verdict": verdict, "qualified": qualified, "review_required": [],
+                        "unconditional": verdict == V.MET and not qualified})
+                    self.assertEqual(gate["G-CP"], {"verdict": V.MET, "qualified": False,
+                                                    "review_required": [], "unconditional": True})
 
     def test_what_is_a_structural_decision(self) -> None:
         """A.10, 2: an adoption, a withdrawal, and a status after which the document is another one.
@@ -760,6 +764,30 @@ class TestItems(unittest.TestCase):
                 self.assertEqual(said(**{item: how}), due)
         self.assertEqual(said(_4=out, _6=no)[1], (V.MISSED, False))
         self.assertEqual(said(_1={"qualified": True}, _3=no)[0], (V.MISSED, False))
+
+    def test_the_review_stands_beside_the_verdict(self) -> None:
+        """A.11, 9. The criterion, the qualification and the review are three statements: none of
+        them changes another, and a gate is unconditional with the first alone."""
+        for verdict, qualified, review in itertools.product(
+                (V.MET, V.MISSED, V.NOT_EVALUABLE), (False, True), (False, True)):
+            items = {i: {"verdict": V.MET, "qualified": False, **V.faulted(200, 2)} for i in "12"}
+            items.update({"3": {"verdict": V.MET}, "4": {"verdict": V.MET, **V.faulted(660, 6)},
+                          "6": {"verdict": V.MET, **V.faulted(660, 6)},
+                          "11a": {"verdict": V.MISSED, **V.faulted(100, 2)},
+                          "9": {"verdict": V.MET, **V.faulted(50, 1)}})
+            items["2"] = {"verdict": verdict, "qualified": qualified,
+                          **V.faulted(200, 3 if review else 2)}
+            with self.subTest(verdict, qualified=qualified, review=review):
+                got = V.gates(items)
+                self.assertEqual(got["G-CN"], {
+                    "verdict": verdict, "qualified": verdict == V.MET and qualified,
+                    "review_required": ["2"] * review,
+                    "unconditional": verdict == V.MET and not qualified and not review})
+                self.assertTrue(got["G-CP"]["unconditional"])
+                self.assertEqual(V.review_required(items), [
+                    *[{"item": "2", "fault_affected": 3, "units": 200}] * review,
+                    {"item": "9", "fault_affected": 1, "units": 50},
+                    {"item": "11a", "fault_affected": 2, "units": 100}])
 
     def test_an_endpoint_without_its_calibration(self) -> None:
         """A.8, 5. It keeps its numbers, says why, and is not judged: a member of the family with
@@ -809,8 +837,8 @@ class TestRawFiles(unittest.TestCase):
             for packed in (False, True):
                 writer = V.RawWriter({"set": "x", "format": V.RAW_FORMAT},
                                      [C.base_document("wedge")])
-                tally = {"episodes": 3, "most": 9, "stops": []}
-                writer.held_out(3, {pressed(True): 2, pressed(False): 1}, tally)
+                tally = {"episodes": 3, "most": 9, "stops": [], "lines": "n1.1.9 n1.1.0 n1.1.0"}
+                writer.held_out(3, {pressed(True): 2, pressed(False): 1}, tally, "the sum")
                 whole = {"refused": None, "start": C.base_document("wedge"), "seed": 5,
                          "values": "v", "episodes": 640, "heads": [[10, "a", "x"], [20, "b", "y"]],
                          "changes": [{"look": 1}]}
@@ -824,14 +852,14 @@ class TestRawFiles(unittest.TestCase):
                 writer.write(Path(folder), packed)
                 run = V.RawRun.load(Path(folder))
                 self.assertEqual(run.counts(run.held_out[3]), {pressed(True): 2, pressed(False): 1})
-                self.assertEqual(run.held_tallies, {3: tally})
+                self.assertEqual((run.held_tallies, run.held_sums), ({3: tally}, {3: "the sum"}))
                 self.assertEqual(list(run.texts.values()), [C.base_document("wedge")])
                 start, = run.texts
                 self.assertEqual(run.open_loop, [
                     {"model": "G1", "stream": 0, "arm": "S1", **whole, "start": start},
                     {"model": "G2", "stream": 0, "arm": "S0", **nothing}])
             self.assertEqual(len(list(Path(folder).iterdir())), 17)
-            for format_ in ({}, {"format": "maaos-t15-raw/1"}, {"format": "maaos-t15-raw/2"}):
+            for format_ in ({}, *({"format": f"maaos-t15-raw/{n}"} for n in (1, 2, 3))):
                 # files of the older forms
                 V.write_json(Path(folder) / "protocol.json", {"set": "x", **format_}, False)
                 (Path(folder) / "protocol.json.gz").unlink(missing_ok=True)
@@ -854,12 +882,12 @@ class TestRawFiles(unittest.TestCase):
     def test_the_fault_flag_is_for_class_b(self) -> None:
         for faults, flag in (((), False), (((3, "A"),), False), (((3, "B"),), True),
                              (((3, "A"), (5, "B")), True)):
-            tally = {"episodes": 9, "most": 200, "stops": [
-                {"episode": e, "class": c} for e, c in (*faults, (8, None))]}
+            tally = L.Tally(9, 200, [{"episode": e, "class": c} for e, c in (*faults, (8, None))],
+                            ["n0.0.0"] * 9, [0] * 9)
             row_ = V.unit_part(0, "S1", transactions=(), failed=(), episodes=(), evaluations=(),
                                learned=(), policies=lambda _: b"", tally=tally)["row"]
             self.assertEqual((row_["fault_affected"], row_["faults"], row_["tally"]),
-                             (flag, [list(f) for f in faults], tally))
+                             (flag, [list(f) for f in faults], tally.to_json()))
 
     def test_a_policy_is_read_from_its_file(self) -> None:
         """What the solver wrote is taken from the file; other bytes are refused, and so is a

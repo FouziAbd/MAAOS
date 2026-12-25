@@ -10,6 +10,8 @@ form of the changes in the event log, and the traces.
     Truth, Look, Course                  14.1: the measures of a deployed model, of a unit
     Prediction                           14.2: the prospective predictor on held-out records
     unit_part, RawWriter, RawRun         the raw files of a run, written and read
+    Checks                               A.11, 1 to 5: the records and the attempts that are stored
+                                         against what was counted at the boundary of every episode
     measure, evaluate                    raw files -> metrics; metrics -> the items of the gate
 
 The attempts of an evaluation episode. A letter per attempt, by the place of the skill among the
@@ -35,6 +37,7 @@ start hid. Such an edge counts as introduced (`tests/test_t15_eval.py` lists the
 from __future__ import annotations
 
 import collections
+import functools
 import gzip
 import itertools
 import json
@@ -67,9 +70,12 @@ from pomdp.generation import accept, canonical_key
 from pomdp.ground import Grounding, State
 from pomdp.patch import LOAD_STAMP
 from pomdp.session import GOAL
-from pomdp.store import GREEDY, RecordedEpisode
+from pomdp.store import FAULTED, GREEDY, RecordedEpisode
+from pomdp.reference import ReferenceModel
 from pomdp.structure import EdgeSet, edge_set
+from shared.skill_ir import WILDCARD
 from tests import t13_eval as E
+from tests import t15_loop as L
 from tests import t15_stats as T
 
 Json = Dict[str, Any]
@@ -77,6 +83,8 @@ Json = Dict[str, Any]
 LOOK = "look"
 #: The class the backend gives an attempt it refused before any transition.
 REFUSED = "rejected_before_transition"
+#: The skills whose accepted attempt is one primitive step. The others walk.
+ONE_STEP = frozenset(("ClearJam", "CooperateOpen", "Inspect"))
 
 
 # ── 1. the return of an episode (decision 11) ───────────────────────────────────────────────
@@ -423,8 +431,9 @@ RAW_FILES = {"protocol.json": False, "texts.jsonl": True, "records.jsonl": True,
              "unit_arms.jsonl": True, "deployments.jsonl": True, "policies.jsonl": True,
              "requests.jsonl": True, "held_out.jsonl": True, "open_loop.jsonl": True}
 #: /1 had neither the evidence of an open-loop unit nor the tallies of the episodes; /2 had neither
-#: the evidence of every look, nor its status, nor what a look that failed had decided.
-RAW_FORMAT = "maaos-t15-raw/3"
+#: the evidence of every look, nor its status, nor what a look that failed had decided; /3 had no
+#: line for an episode and no sum for the records of a look.
+RAW_FORMAT = "maaos-t15-raw/4"
 
 
 def write_json(path: Path, value: Any, lines: bool) -> None:
@@ -486,7 +495,8 @@ class RawRun:
                  "evaluations" [{"end", "sequence", "tables", "policy", "first", "traces",
                  "tally"}],
                  "evidence", for every look the records since the look before it, [[record, count],
-                 ...]; "sequences", for an arm that asks, for every learning episode its records in
+                 ...]; "sums", for every look the sum of the digests of these records as the harness
+                 counted it (`tests.t15_loop.Tally.total`); "sequences", for an arm that asks, for every learning episode its records in
                  their order, none for one whose initial state was not recorded, else null
     deployments  one row per deployment: "unit", "arm", "receipt", "bodies", and "record", the
                  record with its document and its lineage replaced by the digests of their
@@ -500,7 +510,7 @@ class RawRun:
                  and not empty, so that a proposer read it; "reused", whether another arm or look
                  sent the request; "attempts" at the provider, of the one that sent it
     held_out     one row per unit: "unit", "records" [[record, count], ...]; its "tally" is in
-                 `held_tallies`
+                 `held_tallies` and its "sum" in `held_sums`
     open_loop    one row per unit and arm: "model", "stream", "arm", "refused", null or the rule
                  of the generator that the model breaks; "start", the digest of the model's own
                  document; "seed" of the sampler stream; "values", the digest of the true values;
@@ -518,6 +528,7 @@ class RawRun:
     held_out: Dict[int, List[Tuple[int, int]]]
     open_loop: List[Json]
     held_tallies: Dict[int, Json] = field(default_factory=dict)
+    held_sums: Dict[int, str] = field(default_factory=dict)
 
     @staticmethod
     def load(folder: Path) -> "RawRun":
@@ -530,7 +541,8 @@ class RawRun:
                       got["requests.jsonl"],
                       {r["unit"]: r["records"] for r in got["held_out.jsonl"]},
                       got["open_loop.jsonl"],
-                      {r["unit"]: r["tally"] for r in got["held_out.jsonl"]})
+                      {r["unit"]: r["tally"] for r in got["held_out.jsonl"]},
+                      {r["unit"]: r["sum"] for r in got["held_out.jsonl"]})
 
     def counts(self, rows: Iterable[Sequence[int]]) -> Records:
         out: Records = collections.Counter()
@@ -541,6 +553,199 @@ class RawRun:
     def evidence(self, row: Json) -> Records:
         """All the evidence of a unit under one arm."""
         return self.counts(x for part in row["evidence"] for x in part)
+
+
+@functools.lru_cache(maxsize=None)
+def record_number(record: E.Record) -> int:
+    """The sha256 of a record in its canonical text, as a number."""
+    return int(sha256(canonical(record_json(record))), 16)
+
+
+class Checks:
+    """What the stored episodes of a problem have to give (A.11, 1 to 5). A check says what is
+    wrong, or None. The model is the true document: its interface, its initial states and its reward
+    rule. Whether a model allows a step is not asked."""
+
+    def __init__(self, document: Mapping[str, Any], budget: int) -> None:
+        self.rules, self.model = Rules.of(document, budget), ReferenceModel(
+            Grounding(*accept(document, LOAD_STAMP)))
+        g = self.model.g
+        self._initial = {state for state, _ in g.initial_support()}
+        self._facts = {fact for name, p in g.predicates.items() if g.is_state_predicate(name)
+                       for fact in g.all_groundings(name, (WILDCARD,) * len(p.param_types))}
+        self._calls = {a.name for a in E.typed_calls(g)}
+        self._symbols = [set(c.symbols) for c in self.model.channels]
+        self._known: Dict[E.Record, bool] = {}
+
+    def known(self, record: E.Record) -> bool:
+        """An initial state of the fixed problem, or a step in the words of the interface."""
+        if record not in self._known:
+            if record[0] == "initial":
+                self._known[record] = record[1] in self._initial
+            else:
+                _, pre, call, post, symbols = record
+                self._known[record] = (pre | post <= self._facts and call in self._calls
+                                       and len(symbols) == len(self._symbols) and all(
+                                           s in some for s, some in zip(symbols, self._symbols)))
+        return self._known[record]
+
+    def tally(self, said: Any, episodes: int, first: int = 0) -> Optional[str]:
+        return L.tally_problem(said, episodes, self.rules.budget, first)
+
+    def evidence(self, records: Mapping[E.Record, int], tally: Json, total: Any,
+                 begin: int = 0, end: Optional[int] = None) -> Optional[str]:
+        """The counts of the records of the episodes from `begin` to `end` of a sound tally, and the
+        sum of their digests."""
+        words = L.words_of(tally)[begin:end]
+        mine = [s for s in tally["stops"] if begin <= s["episode"] < begin + len(words)]
+        lines = [x for x in map(L.line_of, words) if x is not None]
+        begun = len(words) - sum(not s["began"] for s in mine)
+        if not all(type(n) is int and n > 0 for n in records.values()):
+            return "a count that is none"
+        if sum(n for r, n in records.items() if r[0] == "initial") != begun:
+            return "the records of other episodes than its tally"
+        complete = sum(x.complete for x in lines)
+        if sum(n for r, n in records.items() if r[0] != "initial") != complete:
+            return f"other steps than the {complete} that its episodes completed"
+        if not all(map(self.known, records)):
+            return "a record that is none of this problem"
+        if type(total) is not str or total != f"{sum(record_number(r) * n for r, n in records.items()) % L.MODULUS:064x}":
+            return "other records than its episodes had"
+        stand: Counter[State] = collections.Counter()
+        arrived = moved = 0
+        for r, n in records.items():
+            if r[0] == "initial":
+                stand[r[1]] += n
+                continue
+            _, pre, _, post, _ = r
+            stand[pre] -= n
+            stand[post] += n
+            moved += n * (pre != post)
+            arrived += n * self.rules.is_goal(post)
+            if self.rules.is_goal(pre):
+                return "a step after the goal"
+        if any(n < 0 for n in stand.values()):
+            return "a step from where no episode was"
+        goals = sum(x.end == L.LETTERS[GOAL] for x in lines)
+        if not goals <= arrived <= goals + sum(s["class"] == L.CLASS_B for s in mine):
+            return "other arrivals at the goal than its episodes have"
+        if moved > sum(x.primitive for x in lines):
+            return "more changes of the state than primitive steps"
+        return None
+
+    def sequences(self, episodes: Sequence[Sequence[E.Record]], tally: Json) -> Optional[str]:
+        """The records of every episode in their order, against its line."""
+        lines = [L.line_of(word) for word in L.words_of(tally)]
+        if len(episodes) != len(lines):
+            return "the records of other episodes than its tally"
+        hidden = {s["episode"] for s in tally["stops"] if s["class"] == L.CLASS_B}
+        for i, (records, line) in enumerate(zip(episodes, lines)):
+            assert line is not None
+            steps = [r for r in records if r[0] != "initial"]
+            arrived = bool(steps) and self.rules.is_goal(steps[-1][3])
+            if len(steps) != line.complete or sum(
+                    r[1] != r[3] for r in steps) > line.primitive or (
+                    arrived != (line.end == L.LETTERS[GOAL]) and not (arrived and i in hidden)):
+                return f"episode {i}: the records of another episode than its line"
+        return None
+
+    def attempts(self, traces: Any, tally: Json, first: int = 0) -> Optional[str]:
+        """The attempts of the episodes of a sound tally (A.11, 4)."""
+        words = L.words_of(tally)
+        if type(traces) is not list or len(traces) != len(words):
+            return "the attempts of other episodes than its tally"
+        fault = {s["episode"] - first: s["class"] for s in tally["stops"]}
+        seen = {}
+        for i, (word, text) in enumerate(zip(words, traces)):
+            seen.setdefault((word, text, fault.get(i)), i)
+        for (word, text, kind), i in seen.items():
+            problem = self._attempts(word, text, kind)
+            if problem is not None:
+                return f"episode {first + i}, {word}, {text!r}: {problem}"
+        return None
+
+    @functools.lru_cache(maxsize=None)
+    def _attempts(self, word: str, text: Any, kind: Optional[str]) -> Optional[str]:
+        line = L.line_of(word)
+        assert line is not None
+        try:
+            made = decode(self.rules, text)
+        except ValueError as error:
+            return str(error)
+        if len(made) != line.attempts:
+            return f"{len(made)} attempts, and its line has {line.attempts}"
+        arrived = bool(made) and made[-1].arrived
+        if arrived != (line.end == L.LETTERS[GOAL]) and not (arrived and kind == L.CLASS_B):
+            return "the goal, and an end without it, or the reverse"
+        # A refused attempt takes no primitive step; of one whose result is missing nothing is known.
+        accepted = [a.skill in ONE_STEP for a in made[:line.complete] if not a.refused]
+        lost = [a.skill in ONE_STEP for a in made[line.complete:] if not a.refused]
+        least = sum(accepted) + (arrived and made[-1].skill not in ONE_STEP)
+        most = sum(1 if one else L.LONGEST_WALK for one in (*accepted, *lost))
+        return None if least <= line.primitive <= most else (
+            "primitive steps that these attempts do not make")
+
+    def evaluation(self, said: Json, episodes: int) -> Optional[str]:
+        """One evaluation of a raw row: its tally, then its attempts."""
+        return self.tally(said["tally"], episodes, said["first"]) or self.attempts(
+            said["traces"], said["tally"], said["first"])
+
+    def part(self, part: Json) -> None:
+        """Refuse the raw rows of a unit under one arm, as `unit_part` writes them out."""
+        row = part["row"]
+        self._row(row, [{record_from_json(r): n for r, n in w} for w in row["evidence"]],
+                  None if row["sequences"] is None else [
+                      [record_from_json(r) for r in e] for e in row["sequences"]])
+
+    def _row(self, row: Json, evidence: Sequence[Mapping[E.Record, int]],
+             sequences: Optional[Sequence[Sequence[E.Record]]]) -> None:
+        def need(problem: Optional[str], what: str = "") -> None:
+            if problem is not None:
+                raise ValueError(f"unit {row['unit']}, {row['arm']}{what}: {problem}")
+        ends = [k["end"] for k in row["looks"]]
+        need(self.tally(row["tally"], (ends or [0])[-1]))
+        need(None if len(evidence) == len(row["sums"]) == len(ends) else "the evidence of other looks")
+        for before, end, records, total in zip([0, *ends], ends, evidence, row["sums"]):
+            need(self.evidence(records, row["tally"], total, before, end), f", the look at {end}")
+        if sequences is not None:
+            need(self.sequences(sequences, row["tally"]))
+        for e in row["evaluations"]:
+            need(self.evaluation(e, len(e["traces"])), f", the evaluation at {e['end']}")
+
+    def run(self, run: RawRun) -> None:
+        """Refuse a run whose stored episodes are not what was counted, or in which two evaluations
+        of one unit with the same model, policy and seeds differ (A.11, 5)."""
+        document = {(d["unit"], d["arm"], d["receipt"]["sequence"]): d["record"]["document"]
+                    for d in run.deployments}
+        same: Dict[Any, Tuple[str, Json]] = {}
+        for x in run.unit_arms:
+            self._row(x, [run.counts(part) for part in x["evidence"]],
+                      None if x["sequences"] is None else [
+                          [run.records[i] for i in e] for e in x["sequences"]])
+            for e in x["evaluations"]:
+                where = f"unit {x['unit']}, {x['arm']}, the evaluation at {e['end']}"
+                key = (x["unit"], e["first"], len(e["traces"]), e["tables"], e["policy"],
+                       document[x["unit"], x["arm"], e["sequence"]])
+                there, other = same.setdefault(key, (where, e))
+                if differ(e, other):
+                    raise ValueError(f"{where} differs from {there}, of the same model, policy and "
+                                     f"seeds")
+        for unit, records in run.held_out.items():
+            tally = run.held_tallies[unit]
+            problem = self.tally(tally, run.protocol["held_out"]) or self.evidence(
+                run.counts(records), tally, run.held_sums[unit])
+            if problem is not None:
+                raise ValueError(f"unit {unit}, held out: {problem}")
+
+
+def differ(first: Json, second: Json) -> bool:
+    """Whether two evaluations on the same seeds have an episode that no fault ended in either and
+    that is another one. Each has its "tally" and its "traces"."""
+    if (first["traces"], first["tally"]) == (second["traces"], second["tally"]):
+        return False
+    fault = L.LETTERS[FAULTED]
+    return any(a != b and fault not in (a[0][0], b[0][0]) for a, b in zip(*(
+        zip(L.words_of(x["tally"]), x["traces"]) for x in (first, second))))
 
 
 def bound_block(digest: str, kind: str, read: Callable[[str], bytes]) -> Json:
@@ -566,16 +771,16 @@ def ordered(records: Mapping[E.Record, int]) -> List[List[Any]]:
 def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
               failed: Sequence[Mapping[str, Any]], episodes: Sequence[Tuple[int, str, str]],
               evaluations: Sequence[Json], learned: Sequence[Sequence[E.Record]],
-              policies: Callable[[str], bytes], tally: Json, requests: Sequence[Json] = (),
+              policies: Callable[[str], bytes], tally: L.Tally, requests: Sequence[Json] = (),
               deviations: Optional[Sequence[int]] = None) -> Json:
     """The raw rows of one unit under one arm as JSON, with its texts and records written out, so
     that they can be stored alone: from its committed transactions, the failed looks of its journal,
     for every learning episode the deployment the loop reported and its records in their order
-    (`learned`, none for one without a recorded initial state), the tally of them, its evaluations
-    and its requests. `deviations`: for an arm that asks, the positions of the episodes that
+    (`learned`, none for one without a recorded initial state), the tally that the harness kept of
+    them, its evaluations and its requests. `deviations`: for an arm that asks, the positions of the episodes that
     `deviates` says of; None for another one. `policies` gives the bytes of a policy file by its
     sha256."""
-    faults = [[s["episode"], s["class"]] for s in tally["stops"] if s["class"]]
+    faults = [[s["episode"], s["class"]] for s in tally.stops if s["class"]]
     looks = [{"end": f["end"], "failed": f["reason"], "stage": f["stage"], "status": f["status"],
               "decided": f["decided"]} for f in failed if f["look"] is not None]
     rows, solved = [], {}
@@ -603,10 +808,11 @@ def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
         "requests": [{"unit": unit, "arm": arm, **r} for r in requests],
         "row": {
             "unit": unit, "arm": arm, "complete": all(r["answer"] for r in requests),
-            "tally": tally, "faults": faults, "fault_affected": any(c == "B" for _, c in faults),
+            "tally": tally.to_json(), "faults": faults, "fault_affected": any(c == "B" for _, c in faults),
             "looks": looks, "evaluations": list(evaluations),
             "deviations": None if deviations is None else list(deviations),
             "evidence": [ordered(collections.Counter(r for e in w for r in e)) for w in windows],
+            "sums": [tally.total(a, b) for a, b in zip([0, *ends], ends)],
             "sequences": None if deviations is None else [
                 [record_json(r) for r in e] for e in learned],
             "episodes": [[*key, len(list(same))] for key, same in itertools.groupby(episodes)]}}
@@ -661,9 +867,10 @@ class RawWriter:
         """`unit_part`, added."""
         self.add(unit_part(unit, arm, **given))
 
-    def held_out(self, unit: int, records: Mapping[E.Record, int], tally: Json) -> None:
+    def held_out(self, unit: int, records: Mapping[E.Record, int], tally: Json, total: str
+                 ) -> None:
         self._rows["held_out.jsonl"].append({"unit": unit, "records": self._counts(records),
-                                             "tally": tally})
+                                             "tally": tally, "sum": total})
 
     def open_loop(self, model: str, stream: int, arm: str, row: Json) -> None:
         """A unit of the open loop under one arm: `refused`, the reason, for a model that the
@@ -804,7 +1011,8 @@ TOO_MANY_EVENTS = "more events than the limit"
 def faulted(units: int, affected: int) -> Json:
     """The fault-affected units of an item. Above 1 percent the item needs the owner's review
     (decision 4); it is judged as it ran."""
-    return {"fault_affected": affected, "needs_review": 100 * affected > units}
+    return {"fault_affected": affected, "fault_units": units,
+            "needs_review": 100 * affected > units}
 
 
 def units_of(protocol: Json, item: str) -> Dict[str, List[Json]]:
@@ -1149,7 +1357,9 @@ GATES = {"G-CN": ("1", "2", "3"), "G-CP": ("4", "6")}
 
 def gates(items: Mapping[str, Json]) -> Json:
     """A gate is met when each of its items is. One item missed misses it; otherwise an item that
-    is not evaluable or not calibrated leaves it without a verdict, and it is not passed."""
+    is not evaluable or not calibrated leaves it without a verdict, and it is not passed. Beside the
+    verdict stand its qualification and the items of the gate that need the owner's review; it is
+    unconditional when it is met and there is neither (A.11, 9)."""
     out: Json = {}
     for name, mine in GATES.items():
         said = [items[i]["verdict"] for i in mine]
@@ -1157,7 +1367,18 @@ def gates(items: Mapping[str, Json]) -> Json:
                      NOT_EVALUABLE if NOT_EVALUABLE in said else MET}
         out[name]["qualified"] = out[name]["verdict"] == MET and any(
             items[i].get("qualified", False) for i in mine)
+        out[name]["review_required"] = [i for i in mine if items[i].get("needs_review")]
+        out[name]["unconditional"] = out[name]["verdict"] == MET and not (
+            out[name]["qualified"] or out[name]["review_required"])
     return out
+
+
+def review_required(items: Mapping[str, Json]) -> List[Json]:
+    """The items of which more than 1 percent of the units are fault-affected (decision 4). The
+    owner looks at each before anything is built on it, whatever its verdict."""
+    return [{"item": i, "fault_affected": items[i]["fault_affected"], "units": items[i]["fault_units"]}
+            for i in sorted(items, key=lambda i: (int(i.rstrip("ab")), i)) if items[i].get(
+                "needs_review")]
 
 
 def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
@@ -1190,6 +1411,7 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
             NOT_EVALUABLE if h.reason else MET if h.rejected else MISSED))
     returns = return_range(Rules.of(run.texts[p["true"]], p["budget"]))
     return {"set": p["set"], "items": items, "gates": gates(items),
+            "review_required": review_required(items),
             "missing pairs": {item: missing_pairs(p, rows, run.requests, item, returns)
                               for item in LIVE_ITEMS},
             "recovery": recovery_table(p, rows),
@@ -1198,8 +1420,10 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
 
 
 def write_evaluation(folder: Path) -> Json:
-    """Evaluate the raw files of a folder and write the metrics and the results beside them."""
+    """Evaluate the raw files of a folder and write the metrics and the results beside them. The
+    stored episodes are checked before anything is computed from them."""
     run = RawRun.load(folder)
+    Checks(run.texts[run.protocol["true"]], run.protocol["budget"]).run(run)
     rows, held = measure(run)
     results = evaluate(run, rows, held)
     write_json(folder / "metrics.jsonl", rows, True)

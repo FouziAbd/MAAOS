@@ -64,11 +64,13 @@ from tests.t8_data import SETUPS
 from tests.test_t14_hybrid_r1 import all_go_out, deletion, with_reset
 from tests.test_t14_proposals import as_written
 from tests.test_t15_loop import MonitorFails, PlannerFails
-from tests.test_t15_screen import whole_rows
+from tests.test_t15_screen import coded, files_of, snapshot, source_now, whole_rows
 from tests.test_t15_stats import evidence_with
 from tests.test_t14_search import GARBAGE, as_text, document_of, written_back
 
 Json = Dict[str, Any]
+#: The name of the implementation that this process has loaded.
+CODE = R.running_code()
 FULL = os.environ.get("MAAOS_T15_FULL") == "1"
 
 
@@ -879,7 +881,7 @@ class TestAccount(Case):
                ) -> R.Sender:
         authorization, clock = {**AUTHORIZED, **(changed or {})}, Clock()
         ledger, answers = R.Live(self.root / folder).open(
-            "0" * 64, R.asked_with({}), authorization["logical requests"],
+            "0" * 64, CODE, R.asked_with({}), authorization["logical requests"],
             R.Account(self.place, authorization))
         return R.Sender(provider, ledger, answers, clock=clock, sleep=clock.sleep)
 
@@ -1133,8 +1135,9 @@ class TestTheLimits(Case):
 
     def files(self, name: str, budget: Optional[Json] = None) -> Tuple[R.Ledger, R.Answers]:
         budget = budget or self.BUDGET
-        return R.Live(self.root / name).open("0" * 64, R.asked_with({}), budget["logical requests"],
-                                             R.Account(self.root / f"{name}-account", budget))
+        return R.Live(self.root / name).open(
+            "0" * 64, CODE, R.asked_with({}), budget["logical requests"],
+            R.Account(self.root / f"{name}-account", budget))
 
     def sender(self, provider: Provider, name: str = "live", budget: Optional[Json] = None
                ) -> R.Sender:
@@ -1164,7 +1167,7 @@ class TestTheLimits(Case):
 
     def read(self, name: str, budget: Optional[Json] = None) -> Tuple[Json, Json]:
         """What the runner and the verifier read in a pass that ended."""
-        ledger, _ = R.Live(self.root / name).read("0" * 64, False)
+        ledger, _ = R.Live(self.root / name).read("0" * 64, CODE, False)
         header = (self.root / name / "header.json").read_bytes()
         return ledger.counts(), I.spending(self.lines(name), DP.sha256(header),
                                            budget or self.BUDGET)[2]
@@ -1172,7 +1175,7 @@ class TestTheLimits(Case):
     def refused(self, name: str, runner: str, verifier: str, budget: Optional[Json] = None) -> None:
         """By both, each for its own reason."""
         with self.assertRaisesRegex(R.Refused, runner):
-            R.Live(self.root / name).read("0" * 64, False)
+            R.Live(self.root / name).read("0" * 64, CODE, False)
         self.unverified(name, verifier, budget)
 
     def unverified(self, name: str, verifier: str, budget: Optional[Json] = None) -> None:
@@ -1187,7 +1190,7 @@ class TestTheLimits(Case):
         with self.assertRaisesRegex(R.Refused, "not continued, replayed or evaluated"):
             self.sender(provider, name, budget)
         with self.assertRaisesRegex(R.Refused, "not continued, replayed or evaluated"):
-            R.Live(self.root / name).read("0" * 64, False)
+            R.Live(self.root / name).read("0" * 64, CODE, False)
         ledger, answers = self.files(name, budget)
         for event in ({"event": "ended", "answers": answers.digests()}, {"event": "resumed"},
                       {"event": "shared", **question(0, 0, "L").row()},
@@ -1316,7 +1319,7 @@ class TestTheLimits(Case):
                 (self.root / name / "ledger.jsonl").write_bytes(b"".join(
                     DP.canonical(e) + b"\n" for e in [*lines[:-1], end]))
                 with self.assertRaisesRegex(R.Refused, "the ledger and the answer differ"):
-                    R.Live(self.root / name).read("0" * 64, False)
+                    R.Live(self.root / name).read("0" * 64, CODE, False)
         for tokens in ([0, 0], [None, None], [7, None], [None, 5]):
             self.assertTrue(R.counted(tokens))
             self.assertEqual(I.usage(tokens), tuple(tokens))
@@ -1395,7 +1398,7 @@ class TestTheLimits(Case):
                 # at the write of its cycle, if it gets there
                 self.interrupted(name, "account", 2, provider, budget=budget)
                 with self.assertRaisesRegex(R.Refused, "has not ended"):
-                    R.Live(self.root / name).read("0" * 64, False)
+                    R.Live(self.root / name).read("0" * 64, CODE, False)
                 x = self.sender(provider, name, budget)
                 self.assertEqual(x.ledger.cost(), (0, 3 * most))
                 self.assertEqual(x.ask(question(0, 0))["answer"], GARBAGE)
@@ -1420,7 +1423,7 @@ class TestTheLimits(Case):
                 self.interrupted(name, *given, provider, after=after)
                 self.assertEqual(self.events(name), found)
                 with self.assertRaises(R.Refused):
-                    R.Live(self.root / name).read("0" * 64, False)
+                    R.Live(self.root / name).read("0" * 64, CODE, False)
                 with self.assertRaises(R.CeilingReached):
                     self.sender(provider, name)
                 self.assertEqual(self.events(name), ["sent", "cycle", "stopped"])
@@ -2427,11 +2430,13 @@ def stream(item: str) -> Tuple[Any, int]:
     return T.generator("test", "runs", item), 399
 
 
-def evaluated_by(evaluate: Callable[[Path], Json]) -> Callable[[Path], Json]:
-    def evaluated_(folder: Path) -> Json:
+def evaluated_by(evaluate: Callable[..., Json]) -> Callable[..., Json]:
+    """With the stream of the tests, for the evaluator and for the verifier that it asks."""
+    def evaluated_(folder: Path, check: Any = lambda place: I.verify(place, stream, fixture=True),
+                   reference: Optional[Path] = None) -> Json:
         with mock.patch.object(T, "analysis_stream", lambda item, data: stream(item)[0]), \
                 mock.patch.object(T, "B_REGISTERED", 399):
-            return evaluate(folder)
+            return evaluate(folder, check, reference)
     return evaluated_
 
 
@@ -2529,7 +2534,7 @@ class TestAWholeRun(unittest.TestCase):
         included. No unit is computed again that is finished."""
         other = self.new("two")
         live = R.Live(self.root / "live")
-        other.answers = live.read(other.sha256, False)[1]
+        other.answers = live.read(other.sha256, CODE, False)[1]
         other.begin()
         other.run(other.answers.stored, units=other.units[::-1], workers=2, team=1)
         with mock.patch.object(R, "Hired", side_effect=Fired):
@@ -2556,7 +2561,7 @@ class TestAWholeRun(unittest.TestCase):
         sent = {(r["unit"], r["request"]): r for r in run.requests if not r["reused"]}
         self.assertEqual(len(sent), self.said["logical requests"])
         self.assertEqual(sum(r["attempts"] for r in run.requests), self.provider.attempts)
-        ledger = R.Live(self.root / "live").read(self.one.sha256, False)[0]
+        ledger = R.Live(self.root / "live").read(self.one.sha256, CODE, False)[0]
         self.assertEqual(
             sorted((r["unit"], r["request"], r["arm"], r["end"], r["round"]) for r in run.requests),
             sorted((*key, *use) for key, uses in ledger.uses.items() for use in uses))
@@ -2684,22 +2689,25 @@ class TestAWholeRun(unittest.TestCase):
         with self.assertRaisesRegex(R.Refused, "another protocol"):
             R.Run(self.root / "bound", other, R.qmdp()).begin()
         with self.assertRaisesRegex(R.Refused, "another protocol"):
-            R.Live(self.root / "live").read(R.Run(self.root / "x", other, R.qmdp()).sha256, False)
+            R.Live(self.root / "live").read(R.Run(self.root / "x", other, R.qmdp()).sha256, CODE,
+                                            False)
 
     def test_a_live_folder_is_of_one_run(self) -> None:
         live, asked = R.Live(self.root / "live"), R.asked_with({"dspy": "0"})
-        live.open(self.one.sha256, asked, R.MOST_REQUESTS)
-        for given in ((("0" * 64), asked, R.MOST_REQUESTS), (self.one.sha256, asked, 100),
-                      (self.one.sha256, R.asked_with({"dspy": "1"}), R.MOST_REQUESTS)):
+        live.open(self.one.sha256, CODE, asked, R.MOST_REQUESTS)
+        for given in ((("0" * 64), CODE, asked, R.MOST_REQUESTS),
+                      (self.one.sha256, "0" * 64, asked, R.MOST_REQUESTS),
+                      (self.one.sha256, CODE, asked, 100),
+                      (self.one.sha256, CODE, R.asked_with({"dspy": "1"}), R.MOST_REQUESTS)):
             with self.assertRaisesRegex(R.Refused, "another live run"):
                 live.open(*given)
         for ceiling in (0, R.MOST_REQUESTS + 1):
             with self.assertRaisesRegex(R.Refused, "at most"):
-                R.Live(self.root / "new").open(self.one.sha256, asked, ceiling)
+                R.Live(self.root / "new").open(self.one.sha256, CODE, asked, ceiling)
         (self.root / "strange").mkdir()
         (self.root / "strange" / "ledger.jsonl").write_bytes(b"")
         with self.assertRaisesRegex(R.Refused, "without its header"):
-            R.Live(self.root / "strange").open(self.one.sha256, asked, 100)
+            R.Live(self.root / "strange").open(self.one.sha256, CODE, asked, 100)
         # the prompt is the one of T14's protocol, unchanged
         t14 = json.loads((D.ROOT / "docs/thesis/results/t14/protocol.json").read_bytes())
         self.assertEqual((asked["prompt"], asked["prompt_sha256"]),
@@ -2730,10 +2738,10 @@ class TestAWholeRun(unittest.TestCase):
         live = R.Live(self.root / "live")
         with mock.patch.object(R, "read_canonical", side_effect=Fired), \
                 self.assertRaisesRegex(R.Refused, "is not committed"):
-            live.read(self.one.sha256, True)
+            live.read(self.one.sha256, CODE, True)
         asked: List[str] = []
         with mock.patch.object(R, "committed", lambda paths: asked.extend(p.name for p in paths)):
-            live.read(self.one.sha256, True)
+            live.read(self.one.sha256, CODE, True)
         self.assertEqual(sorted(asked), ["header.json", "ledger.jsonl", "unit_0.jsonl",
                                          "unit_1.jsonl"])
 
@@ -2744,6 +2752,458 @@ class TestAWholeRun(unittest.TestCase):
                 R.collect(R.Run(self.root / "ceiling", protocol, R.qmdp(), live=True),
                           R.Live(self.root / "few"), provider, {}, requests=1)
         self.assertEqual(len(provider.records), 1)
+
+
+def in_git(place: Path, *words: str) -> str:
+    """In a repository of the test alone."""
+    return subprocess.run(["git", "-C", str(place), "-c", "user.name=t", "-c", "user.email=t@t",
+                           "-c", "commit.gpgsign=false", *words], check=True,
+                          capture_output=True).stdout.decode()
+
+
+class TestPublication(Case):
+    """An evaluation is published whole or not at all, and a run stays ready for the next try
+    (A.11, 6). The run has a unit with two arms, held-out episodes and a unit of the open loop."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        place = tempfile.TemporaryDirectory(prefix="t15-published-")
+        cls.addClassCleanup(place.cleanup)
+        cls.whole = Path(place.name) / "whole"
+        run = R.Run(cls.whole, small((("P", "S1"),), held_out=2, open_loop_units=1), R.qmdp())
+        R.replay(run)
+        cls.before = files(cls.whole / "raw")
+        shutil.copytree(cls.whole, Path(place.name) / "published")
+        cls.results = evaluated(Path(place.name) / "published" / "raw")
+        cls.after = files(Path(place.name) / "published" / "raw")
+
+    def setUp(self) -> None:
+        super().setUp()
+        shutil.copytree(self.whole, self.root / "run")
+        self.raw = self.root / "run" / "raw"
+        # nothing of an evaluation collects or learns
+        for target, name in ((L, "run_episode"), (R, "Hired"), (R, "Team")):
+            there = mock.patch.object(target, name, side_effect=Fired(name))
+            there.start()
+            self.addCleanup(there.stop)
+
+    def failed(self) -> List[Path]:
+        return sorted((self.raw.parent / "failed").glob("*"))
+
+    def published(self) -> None:
+        """The next try gives what a run without a failure gives."""
+        self.assertEqual(evaluated(self.raw), self.results)
+        self.assertEqual(files(self.raw), self.after)
+        self.assertEqual([p.name for p in self.raw.parent.iterdir() if p.name.startswith(
+            "evaluation")], [])
+
+    def test_a_published_result(self) -> None:
+        self.assertEqual(set(self.after) - set(self.before), {
+            I.manifest_name("metrics"), *I.MANIFESTS["metrics"]})
+        self.assertEqual({n: self.after[n] for n in self.before}, self.before)
+        self.published()
+        self.assertEqual(self.failed(), [])
+        with self.assertRaisesRegex(R.Refused, "a published result is not replaced"):
+            evaluated(self.raw)
+        self.assertEqual(files(self.raw), self.after)
+        # and not when one of its files is lost: that is not a run without a result
+        (self.raw / "results.json").unlink()
+        with self.assertRaisesRegex(R.Refused, "a published result is not replaced"):
+            evaluated(self.raw)
+        self.assertFalse((self.raw / "results.json").exists())
+
+    def test_damaged_files_give_no_results(self) -> None:
+        """C4-03. Every manifest and every file before the metrics, by one byte, one after another;
+        nothing is computed, and with the file as it was the evaluation goes on."""
+        with mock.patch.object(V, "write_evaluation", side_effect=Fired):
+            for name in sorted(self.before):
+                path = self.raw / name
+                for data in (self.before[name] + b" ", None):
+                    if data is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(data)
+                    there = files(self.raw)
+                    with self.subTest(name, lost=data is None), self.assertRaises(
+                            (I.IntegrityError, R.Refused, FileNotFoundError)):
+                        evaluated(self.raw)
+                    self.assertEqual(files(self.raw), there)
+                    path.write_bytes(self.before[name])
+            (self.raw / "more.json").write_bytes(b"{}")
+            with self.assertRaisesRegex(I.IntegrityError, "more.json"):
+                evaluated(self.raw)
+            (self.raw / "more.json").unlink()
+        self.assertEqual(self.failed(), [])
+        self.published()
+
+    def test_a_manifest_that_was_made_again(self) -> None:
+        """Each manifest names the ones before it: a changed protocol under a new manifest of its
+        own does not follow."""
+        for kind, name in (("protocol", "protocol.json"), ("raw", "unit_arms.jsonl.gz")):
+            for n, data in self.before.items():
+                (self.raw / n).write_bytes(data)
+            (self.raw / name).write_bytes(self.before[name] + b"\n")
+            (self.raw / I.manifest_name(kind)).write_bytes(I._sealed(self.raw, kind))
+            with self.subTest(kind), self.assertRaisesRegex(I.IntegrityError, "does not follow"):
+                evaluated(self.raw)
+        self.assertEqual(self.failed(), [])
+
+    def test_a_failure_after_the_metrics(self) -> None:
+        """In the evaluation, at its seal and in the verifier: the results stay in `failed/` with the
+        reason, and nothing of them is beside the raw files."""
+        def no(place: Path) -> None:
+            self.assertEqual(files(place), self.after)            # it checks the whole candidate
+            raise I.IntegrityError("the verifier says no")
+        real = I.seal
+
+        def at_metrics(folder: Path, kind: str) -> None:
+            if kind == "metrics":
+                raise OSError("no space is left")
+            real(folder, kind)
+        with self.assertRaisesRegex(I.IntegrityError, "says no"):
+            evaluated_by(R.evaluate)(self.raw, no)
+        with mock.patch.object(I, "seal", at_metrics), self.assertRaisesRegex(OSError, "no space"):
+            evaluated(self.raw)
+        with mock.patch.object(V, "evaluate", side_effect=Cut), self.assertRaises(Cut):
+            evaluated(self.raw)
+        self.assertEqual(files(self.raw), self.before)
+        self.assertEqual([p.name for p in self.failed()], [f"evaluation_{n}" for n in (1, 2, 3)])
+        self.assertEqual((self.failed()[0] / "reason.txt").read_text(),
+                         "IntegrityError: the verifier says no\n")
+        self.assertEqual({n: x for n, x in files(self.failed()[0]).items() if n != "reason.txt"},
+                         self.after)
+        self.assertTrue((self.failed()[1] / "results.json").exists())
+        self.assertFalse((self.failed()[2] / "results.json").exists())
+        self.published()
+
+    def test_a_publication_that_is_cut_off(self) -> None:
+        """Before each of its files. Without the manifest there is no result: the next try keeps what
+        was there for a diagnosis and publishes the whole."""
+        real, count = R.write_durably, len(self.after) - len(self.before)
+        self.assertEqual(count, 4)
+        for n in range(count):
+            left = [n]
+
+            def write(path: Path, data: bytes) -> None:
+                if path.parent == self.raw:
+                    if not left[0]:
+                        raise Cut
+                    left[0] -= 1
+                real(path, data)
+            with mock.patch.object(R, "write_durably", write), self.assertRaises(Cut):
+                evaluated(self.raw)
+            there = files(self.raw)
+            self.assertEqual((len(there) - len(self.before), I.manifest_name("metrics") in there),
+                             (n, False))
+        self.published()
+        kept = [set(files(p)) for p in self.failed()]
+        self.assertEqual(sum("protocol.json" in x for x in kept), count)     # each candidate
+        self.assertEqual(sorted(len(x) - 1 for x in kept if "protocol.json" not in x), [1, 2, 3])
+
+    def test_files_that_change_during_an_evaluation(self) -> None:
+        def another(place: Path) -> None:
+            (self.raw / "unit_arms.jsonl.gz").write_bytes(b"x")
+        with self.assertRaises(I.IntegrityError):
+            evaluated_by(R.evaluate)(self.raw, another)
+        self.assertFalse(set(files(self.raw)) - set(self.before))
+
+    def test_other_code_evaluates_nothing(self) -> None:
+        with mock.patch.object(R, "running_code", lambda: "0" * 64), \
+                self.assertRaisesRegex(R.Refused, "made by other code"):
+            evaluated(self.raw)
+        self.assertEqual((files(self.raw), self.failed()), (self.before, []))
+
+    def test_the_files_of_a_registered_set_are_committed_first(self) -> None:
+        """S9d before S9e, on a repository of the test: an original evaluation needs its raw files
+        committed, byte for byte, and no result there; a regeneration needs the committed result and
+        gives it again, from files of its own that nobody commits."""
+        repository = self.root / "repository"
+        place = repository / "final"
+        place.mkdir(parents=True)
+        in_git(repository, "init", "-q")
+
+        def first(again: bool = False) -> None:
+            R.committed_first(self.raw, D.FINAL, again, None)
+
+        def refused(reason: str, again: bool = False) -> None:
+            before = files(self.raw)
+            with self.assertRaisesRegex(R.Refused, reason):
+                first(again)
+            self.assertEqual(files(self.raw), before)
+
+        def commit() -> None:
+            in_git(repository, "add", "-A")
+            in_git(repository, "commit", "-q", "-m", "x")
+        with mock.patch.dict(R.REFERENCE, {D.FINAL: place}):
+            refused("are not in final/")
+            for n, data in self.before.items():
+                (place / n).write_bytes(data)
+            refused("is not committed as it is")
+            in_git(repository, "add", "-A")                       # staged alone
+            refused("is not committed as it is")
+            commit()
+            first()
+            refused("needs the committed results", again=True)
+            for name in sorted(self.before):                      # changed here, or there
+                (self.raw / name).write_bytes(b"x")
+                refused("is not the one that is committed")
+                (self.raw / name).write_bytes(self.before[name])
+                (place / name).write_bytes(b"x")
+                refused("is not committed as it is")
+                (place / name).write_bytes(self.before[name])
+            first()
+            evaluated(self.raw)
+            for name in set(self.after) - set(self.before):
+                (place / name).write_bytes(self.after[name])
+            refused("is published")
+            refused("is not committed as it is", again=True)
+            commit()
+            refused("is published")
+            first(again=True)
+            # the regeneration, in a folder of its own
+            other = self.root / "again" / "raw"
+            shutil.copytree(self.whole / "raw", other)
+            evaluated_by(R.evaluate)(other, reference=place)
+            self.assertEqual(files(other), self.after)
+            # one that gives something else is not published, and is kept
+            third = self.root / "third" / "raw"
+            shutil.copytree(self.whole / "raw", third)
+            wrong = self.root / "wrong"
+            shutil.copytree(place, wrong)
+            (wrong / "results.json").write_bytes(b"{}\n")
+            with self.assertRaisesRegex(R.Refused, "gives another results.json"):
+                evaluated_by(R.evaluate)(third, reference=wrong)
+            self.assertEqual(files(third), self.before)
+            self.assertTrue((third.parent / "failed" / "evaluation_1" / "results.json").exists())
+
+    def test_the_order_of_the_command(self) -> None:
+        """On a registered set nothing is made before the committed files are found, and the answers
+        of a live pass are among them."""
+        done: List[str] = []
+
+        def note(name: str, value: Any = None) -> Any:
+            return lambda *given, **named: done.append(name) or value
+        manifest = {"live": {"folder": "docs/x"}}
+        protocol = {"set": D.FINAL, "units": [{"arms": ["P", "H1"]}]}
+        (self.raw / "protocol.json").write_bytes(DP.canonical(protocol) + b"\n")
+        given = argparse.Namespace(out=self.raw.parent, fixture=False, open=D.FINAL,
+                                   benchmark=Path("b"), regeneration=False)
+        watch = mock.Mock()
+        live: List[Any] = []
+        with contextlib.ExitStack() as stack:
+            for name, value in (("permit", ("x", b"")), ("_behind", None), ("to_evaluate", None),
+                                ("open_loop_again", 0), ("manifest_of", manifest)):
+                stack.enter_context(mock.patch.object(R, name, note(name, value)))
+            stack.enter_context(mock.patch.object(V.RawRun, "load"))
+            stack.enter_context(mock.patch.object(I, "verify", note("verify", {})))
+
+            def committed_first(folder: Path, name: str, again: bool, pass_: Any) -> None:
+                done.append("committed")
+                live.append((name, again, pass_ and pass_.folder))
+            stack.enter_context(mock.patch.object(R, "committed_first", committed_first))
+            made = stack.enter_context(mock.patch.object(
+                R, "evaluate", side_effect=lambda raw, check, reference: check(raw)))
+            R._evaluate(given, R.qmdp(), watch)
+            self.assertEqual(done, ["permit", "_behind", "to_evaluate", "manifest_of", "committed",
+                                    "open_loop_again", "verify"])
+            self.assertEqual(live, [(D.FINAL, False, D.ROOT / "docs/x")])
+            self.assertIsNone(made.call_args.args[2])
+            given.regeneration = True
+            R._evaluate(given, R.qmdp(), watch)
+            self.assertEqual((live[1][1], made.call_args.args[2]), (True, R.REFERENCE[D.FINAL]))
+            given.fixture, given.open = True, None
+            with self.assertRaisesRegex(R.Refused, "of a registered set"):
+                R._evaluate(given, R.qmdp(), watch)
+        self.assertEqual(R.REFERENCE, {D.VALIDATION: D.VALIDATION_RUN,
+                                       D.FINAL: D.PROTOCOL.parent / "final"})
+
+
+#: What a process does in a copy of the code: a step on the folder of a run of two units. It says
+#: what stopped it, and which modules it has loaded.
+STEP = """
+import contextlib, io, json, sys
+from pathlib import Path
+from unittest import mock
+from tests import t15_data as D, t15_eval as V, t15_integrity as I, t15_runs as R, t15_stats as T
+step, folder = sys.argv[1], Path(sys.argv[2])
+protocol = R.development(D.JAM, ["R1:Goto/outcome:agent=A"], ("P", "S1"), horizon=10, streams=2,
+                         episodes=(1, 2), open_loop_units=2)
+run = R.Run(folder, protocol, R.qmdp())
+mock.patch("os.fsync", lambda _: None).start()
+T.analysis_stream, T.B_REGISTERED = (lambda item, data: T.generator("test", "runs", item)), 399
+class Cut(Exception):
+    pass
+def dying(run, part, real=R.Run.keep):
+    if part["unit"] == run.units[1].unit:
+        raise Cut
+    real(run, part)
+said = None
+try:
+    if step == "cut":                       # one unit is finished, the other one under way
+        with mock.patch.object(R.Run, "keep", dying), contextlib.suppress(Cut):
+            R.replay(run)
+        shape = sorted(p.name for p in (folder / "parts").iterdir())
+        assert shape == [f"unit_{run.units[0].unit}.json"], shape
+    elif step in ("whole", "all"):
+        R.replay(run)
+    elif step == "open loop":
+        run.run_open_loop()
+    if step in ("evaluate", "all"):
+        R.evaluate(run.raw, lambda place: I.verify(
+            place, lambda item: (T.generator("test", "runs", item), 399), fixture=True))
+except R.Refused as error:
+    said = str(error)
+root = str(D.ROOT) + "/"
+print(json.dumps({"said": said, "loaded": sorted(
+    m.__file__[len(root):] for m in list(sys.modules.values())
+    if (getattr(m, "__file__", None) or "").startswith(root))}))
+"""
+
+
+class TestTheCode(unittest.TestCase):
+    """C4-04. A run is bound to the code that makes its evidence. Every implementation here is a real
+    one: a copy of the files in a repository of its own, changed in one place, in a process of its own.
+    Nothing of this repository is edited, and only development data are made."""
+
+    #: A file, what is changed in it, and whether a run of two units shows the change.
+    CHANGES = {
+        "learner": ("pomdp/changes.py", "CHANGES_PER_LOOK = 12", "CHANGES_PER_LOOK = 0", True),
+        "domain": ("functional_layer/custom_env/cooperative_grid/grid_env_po.py",
+                   "jam_prior: float = 1 / 2", "jam_prior: float = 1.0", True),
+        "harness": ("tests/t15_loop.py", "LONGEST_WALK = 21", "LONGEST_WALK = 22", False),
+        "evaluation": ("tests/t15_eval.py", "100 * affected > units", "90 * affected > units",
+                       False)}
+    PATTERN = {"learner": "pomdp/*.py", "harness": "tests/t15_loop.py",
+               "domain": "functional_layer/custom_env/cooperative_grid/*.py",
+               "evaluation": "tests/t15_eval.py"}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        place = tempfile.TemporaryDirectory(prefix="t15-code-")
+        cls.addClassCleanup(place.cleanup)
+        cls.root = Path(place.name)
+        cls.copy("same")
+        cls.copy("changed documents")
+        with (cls.root / "changed documents" / "README.md").open("a") as f:
+            f.write("more\n")
+        in_git(cls.root / "changed documents", "commit", "-q", "-a", "-m", "documents alone")
+        for name, (path, old, new, _) in cls.CHANGES.items():
+            cls.copy(name)
+            text = (cls.root / name / path).read_text()
+            assert text.count(old) == 1, (path, old)
+            (cls.root / name / path).write_text(text.replace(old, new))
+            in_git(cls.root / name, "commit", "-q", "-a", "-m", name)
+        cls.together(("same", "cut", "cut"), ("same", "whole", "whole"))
+
+    @classmethod
+    def copy(cls, name: str) -> None:
+        """The files that git has, as they are in the working tree, in a repository of the test."""
+        there = cls.root / name
+        if name != "same":
+            shutil.copytree(cls.root / "same", there, symlinks=True)
+            return
+        for path in R.git("ls-files", "-z").decode().split("\0")[:-1]:
+            if not path.startswith(("docs/", "legacy/", ".")) and (D.ROOT / path).is_file():
+                (there / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(D.ROOT / path, there / path)
+        (there / "docs").symlink_to(D.ROOT / "docs")               # read, and never written
+        in_git(there, "init", "-q")
+        in_git(there, "add", "-A")
+        in_git(there, "commit", "-q", "-m", "the code")
+
+    @classmethod
+    def together(cls, *steps: Tuple[str, str, str]) -> List[Json]:
+        """Steps of (which code, what, which folder), two at a time."""
+        out: List[Json] = []
+        for i in range(0, len(steps), 2):
+            begun = [subprocess.Popen([sys.executable, "-B", "-c", STEP, what, str(
+                cls.root / "runs" / folder)], cwd=cls.root / code, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE) for code, what, folder in steps[i:i + 2]]
+            for x in begun:
+                said, error = x.communicate(timeout=120)
+                assert x.returncode == 0, error.decode()[-2_000:]
+                out.append(json.loads(said))
+        return out
+
+    def like(self, folder: str, name: str) -> Path:
+        shutil.copytree(self.root / "runs" / folder, self.root / "runs" / name)
+        return self.root / "runs" / name
+
+    def test_a_run_goes_on_with_its_own_code_alone(self) -> None:
+        """The run is cut with one unit finished and one under way. With another learner, harness,
+        domain or evaluation it stops and nothing of it changes; with documents alone changed, or
+        with the code as it was, it gives the bytes of the run that was not cut."""
+        whole = files(self.root / "runs" / "whole" / "raw")
+        before = files(self.like("cut", "resumed"))
+        told = self.together(*((name, "whole", "resumed") for name in self.CHANGES))
+        for name, x in zip(self.CHANGES, told):
+            with self.subTest(name):
+                self.assertRegex(x["said"] or "", "made by other code, in ")
+                self.assertIn(self.PATTERN[name], x["said"])
+                self.assertIn(in_git(self.root / "same", "rev-parse", "HEAD").strip(), x["said"])
+        self.assertEqual(files(self.root / "runs" / "resumed"), before)
+        self.like("cut", "restarted")
+        for x in self.together(("same", "whole", "resumed"),
+                               ("changed documents", "whole", "restarted")):
+            self.assertIsNone(x["said"])
+        for name in ("resumed", "restarted"):
+            self.assertEqual(files(self.root / "runs" / name / "raw"), whole)
+        stated = json.loads(whole[I.IMPLEMENTATION])
+        self.assertEqual(stated["commit"], in_git(self.root / "same", "rev-parse", "HEAD").strip())
+
+    def test_two_implementations_give_two_runs(self) -> None:
+        """What would be mixed: the second unit under the other learner, and in the other domain, is
+        not the one of this code. The two commits have the same protocol, byte for byte."""
+        names = [name for name, x in self.CHANGES.items() if x[3]]
+        self.together(*((name, "whole", f"by the other {name}") for name in names))
+        mine = self.root / "runs" / "whole"
+        for name in names:
+            other = self.root / "runs" / f"by the other {name}"
+            with self.subTest(name):
+                self.assertEqual(*((x / "raw" / "protocol.json").read_bytes() for x in (mine, other)))
+                one, two = (R.read_canonical(sorted((x / "parts").iterdir())[1])
+                            for x in (mine, other))
+                self.assertEqual((one["unit"], one["of"]["protocol"]), (
+                    two["unit"], two["of"]["protocol"]))
+                self.assertNotEqual(one["of"]["code"], two["of"]["code"])
+                self.assertNotEqual(one["arms"], two["arms"])
+
+    def test_the_open_loop_and_the_evaluation(self) -> None:
+        """The open loop has a command of its own, which finds the rows of the units that are done;
+        the evaluation reads the raw files of the run."""
+        self.together(("same", "open loop", "open"))
+        path = sorted((self.root / "runs" / "open" / "open").iterdir())[0]
+        path.unlink()                                             # one is done, one is not
+        before = files(self.root / "runs" / "open")
+        names = ("evaluated", "evaluated by another")
+        raw, _ = (files(self.like("whole", name)) for name in names)
+        told = self.together(("learner", "open loop", "open"), ("harness", "open loop", "open"),
+                             ("evaluation", "evaluate", "evaluated"),
+                             ("learner", "evaluate", "evaluated by another"))
+        for x in told[:2]:
+            self.assertRegex(x["said"] or "", "was computed by other code")
+        for x in told[2:]:
+            self.assertRegex(x["said"] or "", "made by other code, in ")
+        self.assertEqual(files(self.root / "runs" / "open"), before)
+        for name in names:
+            self.assertEqual(files(self.root / "runs" / name), raw)
+        for x in self.together(("same", "open loop", "open"),
+                               ("changed documents", "evaluate", "evaluated")):
+            self.assertIsNone(x["said"])
+        self.assertEqual(files(self.root / "runs" / "open" / "open"),
+                         files(self.root / "runs" / "whole" / "open"))
+        self.assertIn("results.json", files(self.root / "runs" / "evaluated" / "raw"))
+
+    def test_the_list_has_every_module_that_a_run_loads(self) -> None:
+        """A run with its evaluation, in a process that loads nothing else. The verifier is the one
+        module that is not in the list."""
+        x, = self.together(("same", "all", "listed"))
+        loaded = {path for path in x["loaded"] if not path.endswith("/__init__.py") or (
+            self.root / "same" / path).stat().st_size}
+        self.assertGreater(len(loaded), 60)
+        self.assertEqual({path for path in loaded if not D.in_code(path, D.RUN_CODE)},
+                         {"tests/t15_integrity.py"})
+        self.assertTrue(any(path.startswith("functional_layer/") for path in loaded))
 
 
 class TestInterruptions(Case):
@@ -3623,14 +4083,14 @@ class TestProtocols(Case):
         path.write_bytes(DP.canonical({**stored, "of": {**stored["of"], "benchmark": "0" * 64}}))
         given = argparse.Namespace(set=D.VALIDATION, out=self.root / "out")
         watch = type("Watch", (), {"check": staticmethod(lambda: None)})
-        code, commit = D.screen_code(), R.git("rev-parse", "HEAD").decode().strip()
+        source = source_now()
         with mock.patch.object(R, "_registered", return_value=("x", benchmark())), \
                 mock.patch.object(I, "check_screen") as opened, \
                 mock.patch.object(R, "APPROVED", self.root / "approved.json"):
-            with mock.patch.object(R, "code_of", lambda name: {**code, "pomdp/*.py": "0" * 64}), \
+            with mock.patch.object(R, "tree_of", lambda _: "0" * 40), \
                     self.assertRaisesRegex(R.Refused, "not committed as it is"):
                 R._screen(given, R.julia(), watch)
-            with mock.patch.object(R, "code_of", lambda name: code):
+            with mock.patch.object(R, "source_of", return_value=source) as asked_for:
                 with self.assertRaisesRegex(R.Refused, "start_7.json: .*another benchmark"):
                     R._screen(given, R.julia(), watch)
                 self.assertFalse((given.out / D.SCREEN_HEADER).exists())
@@ -3641,15 +4101,17 @@ class TestProtocols(Case):
                 self.assertEqual((b, digest, folder, policies), (
                     json.loads(benchmark()), DP.sha256(benchmark()), given.out, given.out / "blobs"))
                 self.assertEqual(set(texts), {s.sha256 for s in (D.true_start(), *D.starts())})
-                first = {name: (given.out / name).read_bytes() for name in (D.SCREEN_HEADER,
-                                                                            D.SCREEN_ROWS)}
+                asked_for.assert_called_with(D.SCREEN_CODE)
+                first = {name: (given.out / name).read_bytes() for name in D.SCREEN_FILES}
                 self.assertEqual(said["files"], {n: DP.sha256(x) for n, x in first.items()})
-                self.assertEqual(json.loads(first[D.SCREEN_HEADER])["commit"], commit)
+                self.assertEqual(json.loads(first[D.SCREEN_HEADER])["commit"], source["commit"])
+                self.assertEqual(json.loads(gzip.decompress(first[D.SCREEN_SOURCE])), source)
                 self.assertEqual([r.start for r in R.read_screen(given.out, benchmark())],
                                  list(rows))
                 # again, and at another commit with the same code: the same files
                 self.assertEqual(R._screen(given, R.julia(), watch), said)
-                with mock.patch.object(R, "commit_of_code", lambda: "b" * 40):
+                with mock.patch.object(R, "source_of", return_value=snapshot(
+                        files_of(D.SCREEN_CODE), "b" * 40, patterns=D.SCREEN_CODE)):
                     self.assertEqual(R._screen(given, R.julia(), watch), said)
                 (given.out / D.SCREEN_ROWS).write_bytes(b"x")
                 with self.assertRaises(FileExistsError):
@@ -3676,7 +4138,7 @@ class TestGuards(Case):
         there = mock.patch.object(I, "check_handoff")
         self.verified = there.start()
         self.addCleanup(there.stop)
-        there = mock.patch.object(R, "commit_of_code", lambda: "a" * 40)
+        there = mock.patch.object(R, "source_of", lambda patterns, *_: source_now(patterns))
         there.start()
         self.addCleanup(there.stop)
         for target, name in ((D, "_seed"), (D, "generated_seed"), (D, "generated_document"),
@@ -3957,13 +4419,16 @@ class TestCommands(Case):
         with mock.patch.object(R, "evaluate", evaluated_by(R.evaluate)), \
                 mock.patch.object(I, "verify", verify), contextlib.redirect_stdout(said):
             R.main(["evaluate", "--out", str(out), "--fixture"])
-        self.assertEqual(given, [(out / "raw", {"fixture": True, "benchmark": None,
-                                                "policies": out / "blobs"})])
+        # the candidate is verified, in a folder of its own that is gone when it is published
+        (candidate, named), = given
+        self.assertEqual((candidate.parent, candidate.exists()), (out, False))
+        self.assertEqual(named, {"fixture": True, "benchmark": None, "policies": out / "blobs"})
+        I.verify(out / "raw", stream, **named)
 
     def test_the_earlier_development_runs_are_kept_and_refused(self) -> None:
         """Stage 9a in the raw formats before A.8, which has no tallies of the episodes and no
-        evidence of an open-loop unit, and before A.10, which has the evidence of a unit and not of
-        its looks. The files are what they were: the last manifest, whose digest is written here,
+        evidence of an open-loop unit, before A.10, which has the evidence of a unit and not of its
+        looks, and before A.11, which has no line of an episode. The files are what they were: the last manifest, whose digest is written here,
         holds the digests of all of them. The code of now reads them as nothing."""
         for run, domain, last, missing in (
                 ("development", D.JAM,
@@ -3975,7 +4440,11 @@ class TestCommands(Case):
                 ("development_v2", D.JAM,
                  "62cc0299e9e2091cd0563cc5d160eef5905e2d35102a54e0f731121d9db19a9b", set()),
                 ("development_v2", D.WEDGE,
-                 "c9c9700fcec481103b37dbe0c451f9a17e721a186cff433472d7319754bb1227", set())):
+                 "c9c9700fcec481103b37dbe0c451f9a17e721a186cff433472d7319754bb1227", set()),
+                ("development_v3", D.JAM,
+                 "7112d159f9fc3ec53b4b8e2da7f825d2fc0bf1a447b057af538493399faca497", set()),
+                ("development_v3", D.WEDGE,
+                 "c66334f33304506c11c566cb98b83de23d236f6577e3a778473a9fb6f23dd21c", set())):
             folder = D.PROTOCOL.parent / run / domain
             there = files(folder)
             self.assertEqual(DP.sha256(there[I.manifest_name("metrics")]), last)
@@ -3987,41 +4456,24 @@ class TestCommands(Case):
                     self.assertEqual(DP.sha256(there[file]), digest, file)
                     sealed.add(file)
             self.assertEqual(set(there) - sealed, {I.manifest_name("metrics")})
-            with self.assertRaisesRegex(ValueError, "maaos-t15-raw/3"):
+            with self.assertRaisesRegex(ValueError, "another format than maaos-t15-raw/4"):
                 V.RawRun.load(folder)
             self.assertEqual(I.STATED ^ set(json.loads(there["protocol.json"])), missing)
-            with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
+            with self.assertRaisesRegex(I.IntegrityError, "differ in .'implementation.json', "):
                 I.verify(folder, fixture=True)
-
-    def test_the_third_development_runs(self) -> None:
-        """The same runs on the code after A.10. The metrics of the raw files have the same bytes when
-        they are computed again, and the verifier takes the run as a fixture. What the second runs
-        hold on models, policies and evidence has not changed: those files have the same bytes, and
-        the records are the same ones in another order. The arm T of the benchmark's domain deployed
-        the registered policy."""
-        metrics = {"metrics.jsonl", "held_out_metrics.jsonl", "results.json",
-                   I.manifest_name("metrics")}
-        for domain in (D.JAM, D.WEDGE):
-            there = files(D.PROTOCOL.parent / "development_v3" / domain)
-            second = files(D.PROTOCOL.parent / "development_v2" / domain)
-            self.assertEqual(set(there), set(second))
-            for name in ("deployments.jsonl.gz", "held_out_metrics.jsonl", "open_loop.jsonl.gz",
-                         "policies.jsonl.gz", "requests.jsonl.gz", "texts.jsonl.gz"):
-                self.assertEqual(there[name], second[name], name)
-            self.assertEqual(*(sorted(gzip.decompress(x["records.jsonl.gz"]).splitlines())
-                               for x in (there, second)))
-            again = self.root / domain
-            again.mkdir()
-            for name in set(there) - metrics:
-                (again / name).write_bytes(there[name])
-            R.evaluate(again)
-            self.assertEqual(files(again), there)
-            said = I.verify(again, fixture=True)
-            self.assertEqual((said["set"], said["gate"], said["unit arms"]),
-                             (D.DEVELOPMENT, None, 33))
-        deployed = {x["record"]["policy_sha256"] for x in V.RawRun.load(again).deployments
-                    if x["arm"] == "T"}
-        self.assertEqual(deployed, {json.loads(D.MANIFEST.read_bytes())["reference policy"]["sha256"]})
+            # and with the implementation of now beside it, for what it is
+            again = self.root / run / domain
+            again.mkdir(parents=True)
+            for name in I.RAW:
+                if (folder / f"{name}.gz").exists() or (folder / name).exists():
+                    shutil.copy(I.stored(folder, name), again)
+            for name in I.MANIFESTS["metrics"]:
+                shutil.copy(I.stored(folder, name), again)
+            coded(again)
+            for kind in I.MANIFESTS:
+                I.seal(again, kind)
+            with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
+                I.verify(again, fixture=True)
 
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):
@@ -4139,7 +4591,7 @@ class TestSmallThings(Case):
             return mock.Mock(advance=hold)
         with mock.patch.object(R.resource, "setrlimit"), mock.patch.object(R, "Team", team), \
                 mock.patch.object(R.multiprocessing, "parent_process", lambda: main):
-            R._serve(pipe, running, mock.Mock())
+            R._serve(pipe, running, mock.Mock(code=CODE))
         (kind, text), = [x.args[0] for x in pipe.send.call_args_list]
         self.assertEqual((kind, alive), ("raised", []))
         self.assertIn("the main process ended", text)
@@ -4151,7 +4603,7 @@ class TestSmallThings(Case):
         with mock.patch.object(R.resource, "setrlimit", lambda which, x: limits.append((which, x))):
             for most, due in ((resource.RLIM_INFINITY, R.WORKER_MEMORY), (2 ** 30, 2 ** 30)):
                 with mock.patch.object(R.resource, "getrlimit", lambda _, most=most: (0, most)):
-                    R._serve(pipe, None, mock.Mock())
+                    R._serve(pipe, None, mock.Mock(code=CODE))
                 self.assertEqual(limits.pop(), (resource.RLIMIT_AS, (due, due)))
 
 

@@ -9,6 +9,7 @@ import collections
 import contextlib
 import dataclasses
 import inspect
+import gzip
 import json
 import random
 import re
@@ -61,6 +62,7 @@ from tests.t13_injections import removals
 from tests.t8_data import SETUPS
 from tests.test_t15_changes import FRESH
 from tests.test_t15_eval import literal
+from tests.test_t15_screen import (coded, files_of, line, lined, snapshot, total, with_stops)
 from tests.test_t15_stats import evidence_with, validation
 from shared.skill_ir import Bernoulli
 
@@ -82,6 +84,8 @@ def evaluated(folder: Path) -> Json:
 
 
 def sealed(folder: Path) -> Path:
+    if not I.stored(folder, I.IMPLEMENTATION).exists():
+        coded(folder)
     for kind in I.MANIFESTS:
         (folder / I.manifest_name(kind)).unlink(missing_ok=True)
     for kind in I.MANIFESTS:
@@ -353,17 +357,46 @@ def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i
     return out
 
 
-def tally(episodes: int, faults: Sequence[Tuple[int, str]] = ()) -> Json:
-    """What is said of made-up episodes, of which these were ended by a fault."""
-    return {"episodes": episodes, "most": 12, "stops": [
-        {"episode": e, "end": "faulted", "reason": "made up", "primitive": 5, "limit": False,
-         "hidden": c == "B", "began": True, "class": c} for e, c in faults]}
+def taken(of: Sequence[Sequence[E.Record]]) -> L.Tally:
+    """What the harness would say of made-up episodes with these records, which no fault ended: a
+    primitive step for every one of the executive and for every change of the state one more."""
+    rules, out = V.Rules.of(document("true"), 50), L.Tally()
+    for records in of:
+        steps = [r for r in records if r[0] == "step"]
+        end = "g" if steps and rules.is_goal(steps[-1][3]) else "n"
+        primitive = sum(1 + (r[1] != r[3]) for r in steps)
+        out.episodes, out.most = out.episodes + 1, max(out.most, primitive)
+        out.lines.append(f"{end}{len(steps)}.{len(steps)}.{primitive}")
+        out.digests.append(sum(map(V.record_number, records)))
+    return out
+
+
+def struck(said: Json, *faults: Tuple[int, str], first: int = 0) -> Json:
+    """The same episodes, of which these were ended by a fault after their last whole attempt."""
+    words, stops = said["lines"].split(" "), []
+    for e, kind in faults:
+        inside = 0 <= e - first < len(words)
+        word = words[e - first] if inside else "n0.0.0"
+        if inside:
+            words[e - first] = "f" + word[1:]
+        stops.append({"episode": e, "end": "faulted", "reason": "made up", "primitive": int(
+            word.rpartition(".")[2]), "limit": False, "hidden": kind == "B", "began": True,
+            "class": kind})
+    return lined(words, *stops)
 
 
 def ended(row: Json, *faults: Tuple[int, str]) -> None:
     """The learning episodes of a unit and an arm, of which these were ended by a fault."""
-    row.update(faults=[list(x) for x in faults], tally=tally(ENDS[-1], faults),
+    row.update(faults=[list(x) for x in faults], tally=struck(row["tally"], *faults),
                fault_affected=any(c == "B" for _, c in faults))
+
+
+def attempts(e: Json, *changed: Tuple[int, str]) -> None:
+    """Other attempts of these episodes of an evaluation, and the lines that go with them."""
+    words = e["tally"]["lines"].split(" ")
+    for i, text in changed:
+        e["traces"][i], words[i] = text, line(text)
+    e["tally"] = lined(words, *e["tally"]["stops"])
 
 
 def asked(unit: int, arm: str, end: int, round_: int = 0, kind: str = "request",
@@ -497,7 +530,8 @@ def live_pass(folder: Path, changed: Optional[Json] = None) -> Path:
     setattr(provider, "_answer", answer)
     with tempfile.TemporaryDirectory() as account, mock.patch("os.fsync", lambda _: None):
         ledger, answers = R.Live(place).open(
-            budget["protocol"], R.asked_with({"dspy": "0"}), budget["logical requests"],
+            budget["protocol"], R.running_code(), R.asked_with({"dspy": "0"}),
+            budget["logical requests"],
             R.Account(Path(account), {**budget, "set": "final", "benchmark": benchmark}))
         x = R.Sender(provider, ledger, answers, clock=clock, sleep=clock.sleep)
         order = {r["request"]: i for i, r in reversed(list(enumerate(rows)))}
@@ -522,8 +556,7 @@ def failure(names: Tuple[str, ...], look: int, lot: int, historical: bool) -> Js
 
 def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], quality: float,
              requests: Sequence[Json] = (), lot: Optional[int] = None,
-             kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND,
-             faults: Sequence[Tuple[int, str]] = ()) -> None:
+             kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND) -> None:
     """Traces that reach the goal with a probability `quality`, sooner or later."""
     rng = random.Random(f"{unit}/{arm}")
     lot, names = LOTS[unit % 3] if lot is None else lot, tuple(names)
@@ -546,15 +579,19 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
     evaluations = []
     for k, end in enumerate(ENDS):
         sequence, tables, policy = reported(force(end))
+        # Two arms with one document, tables and policy have the same episodes on the same seeds.
+        traces = vars(writer).setdefault("played", {}).setdefault(
+            (unit, end, force(end).deployment.document, tables, policy),
+            [trace() for _ in range(2 + 2 * (end == ENDS[-1]))])
         evaluations.append({"end": end, "sequence": sequence, "tables": tables, "policy": policy,
-                            "first": 1_000 if end == ENDS[-1] else 100 * k,
-                            "traces": [trace() for _ in range(2 + 2 * (end == ENDS[-1]))]})
-        evaluations[-1]["tally"] = tally(len(evaluations[-1]["traces"]))
+                            "first": 1_000 if end == ENDS[-1] else 100 * k, "traces": list(traces)})
+        evaluations[-1]["tally"] = lined(list(map(line, evaluations[-1]["traces"])))
     writer.unit(unit, arm, transactions=transactions, failed=failed, evaluations=evaluations,
                 deviations=None if arm not in I.LIVE else triggers(names, lot) if looks else [],
                 episodes=[reported(force(e)) for e in range(ENDS[-1])] if looks else [],
                 learned=sequences(lot, ENDS[-1]) if looks else [], requests=requests,
-                policies=POLICIES.__getitem__, tally=tally(ENDS[-1] if looks else 0, faults))
+                policies=POLICIES.__getitem__, tally=taken(
+                    sequences(lot, ENDS[-1]) if looks else ()))
 
 
 ARMS = ("START", "P", "S0", "S1", "S1h", "H1")
@@ -759,7 +796,8 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             add_unit(writer, unit, arm, names, quality, kind=partial(kind, unit, arm), lot=lot,
                      requests=requests.get(arm, ()))
         if protocol["held_out"]:
-            writer.held_out(unit, counted(100 + unit % 5, 30), tally(30))
+            held_out = taken(sequences(100 + unit % 5, 30))
+            writer.held_out(unit, counted(100 + unit % 5, 30), held_out.to_json(), held_out.total())
     start, moved = writer.text(document("true")), held(("true", "wrong"), 1).sha256
     for u in range(open_loop):
         model = f"G{600 + u // 10}"
@@ -921,7 +959,7 @@ class TestTheGate(Case):
                          [(200, 1)])
         self.assertLess(F(away["estimate"]["least"]), F(items["11a"]["estimate"]))
         self.assertGreater(items["10"]["episodes"], 20 * 1_000)
-        met = {"verdict": V.MET, "qualified": False}
+        met = {"verdict": V.MET, "qualified": False, "review_required": [], "unconditional": True}
         self.assertEqual((report["gates"], results["gates"]), ({"G-CN": met, "G-CP": met},) * 2)
         self.assertEqual([items[i]["implementation adequacy"]["verdict"] for i in "12"], [V.MET] * 2)
 
@@ -949,8 +987,10 @@ class TestTheGate(Case):
                 {"unit": 12, "end": 10, "stage": "solve", "structural changes": 1}],
             "verdict": V.MISSED})
         self.assertEqual((items["2"]["events"], items["2"]["departures"]), (3, 2))
-        self.assertEqual(report["gates"], {"G-CN": {"verdict": V.MET, "qualified": True},
-                                           "G-CP": {"verdict": V.NOT_EVALUABLE, "qualified": False}})
+        rest = {"review_required": [], "unconditional": False}
+        self.assertEqual(report["gates"], {
+            "G-CN": {"verdict": V.MET, "qualified": True, **rest},
+            "G-CP": {"verdict": V.NOT_EVALUABLE, "qualified": False, **rest}})
         self.assertEqual([report["gate"][i] for i in "12"], ["met, qualified"] * 2)
         self.assertEqual({i for i, x in items.items() if x["verdict"] == V.NOT_EVALUABLE},
                          {"5", "6", "11a"})
@@ -978,11 +1018,63 @@ class TestTheGate(Case):
         hidden("item 2 is not", (*second, lost, []), (*second, "verdict", V.MET),
                ("items", "2", "qualified", False))
         hidden("the verdict of G-CN", ("gates", "G-CN", "qualified", False))
+        hidden("the verdict of G-CN", ("gates", "G-CN", "unconditional", True))
         hidden("item 6: its calibration", ("items", "6", "not_calibrated", None),
                ("items", "6", "verdict", V.MET), ("gates", "G-CP", "verdict", V.MET))
         hidden("item 6", ("items", "6", "verdict", V.MET), ("gates", "G-CP", "verdict", V.MET))
         hidden("the verdict of G-CP", ("gates", "G-CP", "verdict", V.MET))
         hidden("the decision of the family|item 5", ("items", "5", "verdict", V.MET))
+
+
+    def test_an_item_that_needs_the_owners_review(self) -> None:
+        """C4-05. Two and three fault-affected units of 200, alone, with a pass that is qualified and
+        with a criterion that is missed: the compact report says which item needs the review and why,
+        and the verdict and the qualification stay what they are. A result that hides it is refused."""
+        affected = (100, 101, 102)              # units on which nothing was tested
+        for name, units, undeployable, idle, due in (
+                ("two of 200", affected[:2], (), (), (V.MET, False, False, True)),
+                ("three of 200", affected, (), (), (V.MET, False, True, False)),
+                ("three, and N3 fails", affected, (9,), (), (V.MET, True, True, False)),
+                ("none, and N3 fails", (), (9,), (), (V.MET, True, False, False)),
+                ("three, and the criterion is missed", affected, (), (1, 2, 3, 4, 5),
+                 (V.MISSED, False, True, False))):
+            with self.subTest(name):
+                folder = synthetic(self.root / name, null=200, injected=1, streams=2, open_loop=1_000,
+                                   set_="final", undeployable=undeployable,
+                                   unanswered=(), holds={(u, "S1"): ("true", "wrong", "wrong")
+                                                         for u in idle})
+                rows = V.read_json(folder, "unit_arms.jsonl", True)
+                for r in rows:
+                    if r["arm"] == "S1" and r["unit"] in units:
+                        ended(r, (3, "B"))
+                V.write_json(folder / "unit_arms.jsonl", rows, True)
+                results = evaluated(folder)
+                report = verify(sealed(folder))
+                verdict, qualified, review, unconditional = due
+                item, gate = results["items"]["1"], report["gates"]["G-CN"]
+                self.assertEqual((item["verdict"], item["qualified"], item["needs_review"],
+                                  item["fault_affected"], item["fault_units"]),
+                                 (verdict, qualified, review, len(units), 200))
+                self.assertEqual((gate["verdict"], gate["qualified"], gate["review_required"],
+                                  gate["unconditional"]),
+                                 (verdict, qualified, ["1"] * review, unconditional))
+                self.assertEqual("the owner reviews it" in report["gate"]["1"], review)
+                self.assertEqual([x for x in report["review required"] if x["item"] == "1"],
+                                 [{"item": "1", "fault_affected": 3, "units": 200}] * review)
+                self.assertEqual(report["review required"], results["review_required"])
+        for path, value in (
+                (("review_required",), []), (("gates", "G-CN", "review_required"), []),
+                (("gates", "G-CN", "unconditional"), True),
+                (("items", "1", "needs_review"), False), (("items", "1", "fault_units"), 400)):
+            made = json.loads(json.dumps(results))
+            at = made
+            for k in path[:-1]:
+                at = at[k]
+            at[path[-1]] = value
+            V.write_json(folder / "results.json", made, False)
+            with self.subTest(hidden=path), self.assertRaisesRegex(
+                    I.IntegrityError, "review|the verdict of G-CN|item 1"):
+                verify(sealed(folder))
 
 
 # ── a run that did not happen as registered ─────────────────────────────────────────────────
@@ -1238,7 +1330,7 @@ class TestTheLivePass(Case):
         sent = [r for r in rows if not r["reused"]]
         self.assertEqual({r["arm"] for r in sent}, {"L", "H0", "H1"})
         header = json.loads((live_of(folder) / "header.json").read_bytes())
-        ledger, _ = R.Live(live_of(folder)).read(header["protocol"], False)
+        ledger, _ = R.Live(live_of(folder)).read(header["protocol"], header["code"], False)
         self.assertEqual(verify(folder)["live"], {
             "logical requests": len(sent), "provider attempts": sum(r["attempts"] for r in sent),
             "pauses": 3, "US dollars at most": round(float(sum(ledger.cost())), 6)})
@@ -1413,9 +1505,10 @@ class TestTheLivePass(Case):
         for name, (change, reason) in {
                 "no header": (lambda x: (x / "header.json").unlink(), "live pass is not in"),
                 "no ledger": (lambda x: (x / "ledger.jsonl").unlink(), "live pass is not in"),
-                "another protocol": (header(protocol="0" * 64), "another run or budget"),
-                "no authorization": (header(authorization=None), "another run or budget"),
-                "other ceilings": (header(ceilings={}), "another run or budget"),
+                "another protocol": (header(protocol="0" * 64), "of another run, other code or another budget"),
+                "other code": (header(code="0" * 64), "of another run, other code or another budget"),
+                "no authorization": (header(authorization=None), "of another run, other code or another budget"),
+                "other ceilings": (header(ceilings={}), "of another run, other code or another budget"),
                 "another model": (header(**{"asked with": {"model": "x"}}), "ledger, line 0"),
                 "a file more": (lambda x: (x / "note").write_bytes(b""), "other files"),
                 "a unit more": (lambda x: (x / "answers/unit_99.jsonl").write_bytes(b""),
@@ -1508,14 +1601,14 @@ class TestTheLivePass(Case):
         approved = json.loads(beside(folder, "approved").read_bytes())
         entry = approved["live"]["final"]
         for change, reason in (
-                ({"US dollars at most": "8999"}, "another run or budget"),
-                ({"approval": "test-2"}, "another run or budget"),
+                ({"US dollars at most": "8999"}, "of another run, other code or another budget"),
+                ({"approval": "test-2"}, "of another run, other code or another budget"),
                 ({"protocol": "0" * 64}, "another protocol or folder"),
                 ({"folder": "elsewhere"}, "another protocol or folder"),
                 ({"logical requests": 10}, "are not those of 16.4"),
                 ({"pauses": 4, "provider attempts": 16_140}, "are not those of 16.4"),
                 ({"US dollars at most": 9000}, "other entries"), ({"x": 1}, "other entries"),
-                ({"template tokens of an attempt at most": 501}, "another run or budget"),
+                ({"template tokens of an attempt at most": 501}, "of another run, other code or another budget"),
                 ({"template tokens of an attempt at most": 0}, "are not those of 16.4"),
                 ({"template tokens of an attempt at most": 24_000}, "are not those of 16.4"),
                 ({"template tokens of an attempt at most": 500.0}, "other entries")):
@@ -1574,7 +1667,8 @@ class TestRefusals(Case):
 
     def test_the_run_is_accepted(self) -> None:
         report = verify(self.copy())
-        self.assertEqual(report["files"], 12)
+        self.assertEqual(report["files"], 14)
+        self.assertEqual(report["code"], {"commit": "a" * 40, "at hand": False})
         items = json.loads((self.whole / "results.json").read_bytes())["items"]
         self.assertEqual({items[i]["verdict"] for i in "1234"}, {V.NOT_EVALUABLE})
 
@@ -1601,17 +1695,67 @@ class TestRefusals(Case):
         """Any byte of any file, a file too many, a file missing."""
         for name in I.RAW + I.EVALUATED:
             folder = self.copy(name)
-            data = (folder / name).read_bytes()
-            (folder / name).write_bytes(data[:-1] + b" \n")
+            path = I.stored(folder, name)
+            path.write_bytes(path.read_bytes()[:-1] + b" \n")
             with self.assertRaisesRegex(I.IntegrityError, "not the file of the manifest"):
                 verify(folder)
-            (folder / name).unlink()
+            path.unlink()
             with self.assertRaisesRegex(I.IntegrityError, "manifests differ"):
                 verify(folder)
         folder = self.copy()
         (folder / "more.json").write_bytes(b"{}\n")
         with self.assertRaisesRegex(I.IntegrityError, "more.json"):
             verify(folder)
+
+    def test_the_code_of_a_run(self) -> None:
+        """A.11, 7 and 8. What a run says of its code is what its source gives, and the source is all
+        of the list in the tree that it names. Every manifest is written again."""
+        files, zero = files_of(D.RUN_CODE), "0" * 64
+        stated = V.read_json(self.whole, I.IMPLEMENTATION, False)
+
+        def refused(folder: Path, reason: str) -> None:
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                verify(sealed(folder))
+        for n, (fields, reason) in enumerate((
+                ({"code": {**stated["code"], "pomdp/*.py": zero}}, "not that of its source"),
+                ({"code": {p: x for p, x in stated["code"].items() if p != "pomdp/*.py"}},
+                 "not that of its source"),
+                ({"commit": "b" * 40}, "names another source"), ({"commit": None}, "another source"),
+                ({"tree": "b" * 40}, "names another source"), ({"source": zero}, "another source"),
+                ({"python": ""}, "in another form"), ({"numpy": None}, "in another form"),
+                ({"format": "x"}, "in another form"), ({"more": 1}, "in another form"))):
+            folder = self.copy(f"stated {n}")
+            V.write_json(folder / I.IMPLEMENTATION, {**stated, **fields}, False)
+            with self.subTest(fields=list(fields)):
+                refused(folder, reason)
+        # a source that agrees with what is stated, and is not all of the code of its commit
+        fewer = {p: text for p, text in files.items() if p != "pomdp/session.py"}
+        for n, (source, reason) in enumerate((
+                (snapshot(fewer, more=("pomdp/session.py",)), "other files than its tree"),
+                ({**snapshot(files), "tree": "b" * 40}, "the tree of the root"),
+                ({**snapshot(files), "commit": R.git("rev-parse", "HEAD").decode().strip()},
+                 "not that of the commit it names"))):
+            folder, packed = self.copy(f"source {n}"), DP.canonical(source) + b"\n"
+            (folder / f"{I.SOURCE}.gz").write_bytes(gzip.compress(packed, mtime=0))
+            text = source["files"]
+            V.write_json(folder / I.IMPLEMENTATION, {
+                **stated, "commit": source["commit"], "tree": source["tree"],
+                "source": DP.sha256(packed), "code": {p: DP.sha256(DP.canonical([
+                    [path, DP.sha256(text[path].encode())] for path in sorted(
+                        text, key=lambda path: path.split("/")) if D.in_code(path, [p])]))
+                    for p in D.RUN_CODE}}, False)
+            with self.subTest(reason):
+                refused(folder, reason)
+        # a run on code that is not committed is a fixture, and no more
+        folder = coded(self.copy("no commit"), snapshot(files, None))
+        self.assertEqual(verify(sealed(folder))["code"], {"commit": None, "at hand": False})
+        final = synthetic(self.root / "final", null=2, injected=1, streams=2, open_loop=20,
+                          set_="final")
+        coded(final)
+        evaluated(final)
+        verify(sealed(final))
+        coded(final, snapshot(files, None))
+        refused(final, "of no commit")
 
     def changed(self, name: str, change: Callable[[List[Any]], Any], reason: str) -> None:
         """A file changed and the manifest written again: the content itself is refused."""
@@ -1706,7 +1850,20 @@ class TestRefusals(Case):
         def arm(rows: List[Any], name: str = "S1") -> Json:
             return next(r for r in rows if r["arm"] == name and r["unit"] > 6)
 
+        def alone(rows: List[Any]) -> None:         # another arm has the same model and seeds
+            attempts(arm(rows)["evaluations"][-1], (0, "ddddddd"))
+
         def trace(rows: List[Any]) -> None:
+            one = arm(rows)
+            for r in rows:
+                for e, mine in zip(r["evaluations"], one["evaluations"]):
+                    if e is not mine and r["unit"] == one["unit"] and all(
+                            e[k] == mine[k] for k in ("first", "tables", "policy")):
+                        attempts(e, (0, "ddddddd"))
+            for e in one["evaluations"]:
+                attempts(e, (0, "ddddddd"))
+
+        def other_attempts(rows: List[Any]) -> None:    # and no line that goes with them
             arm(rows)["evaluations"][-1]["traces"][0] = "ddddddd"
 
         def count(rows: List[Any]) -> None:
@@ -1718,9 +1875,29 @@ class TestRefusals(Case):
         def look(rows: List[Any]) -> None:
             arm(rows)["looks"].pop(0)
 
+        written = V.read_json(self.whole, "records.jsonl", True)
+
         def evidence(rows: List[Any]) -> None:
-            x = arm(rows)["evidence"][-1]
-            x[-1][1] += 1                       # one more step record: the posterior moves
+            arm(rows)["evidence"][-1][-1][1] += 1           # one more step record
+
+        def exchanged(rows: List[Any]) -> None:             # as many steps, and one is another
+            part = arm(rows)["evidence"][-1]
+            still = [x for x in part if written[x[0]][0] == "step"
+                     and written[x[0]][1] == written[x[0]][3] and x[1] > 1]
+            still[0][1] += 1
+            still[1][1] -= 1
+
+        def followed(rows: List[Any]) -> None:
+            """One more shake that freed nothing, with its line and its sum: the posterior moves."""
+            x = arm(rows)
+            part = x["evidence"][-1]
+            next(y for y in part if written[y[0]][0] == "step" and written[y[0]][2].startswith(
+                "ClearJam") and written[y[0]][1] == written[y[0]][3])[1] += 1
+            x["sums"][-1] = total([[written[i], n] for i, n in part])
+            words = x["tally"]["lines"].split(" ")
+            made = [int(n) for n in words[-1][1:].split(".")]
+            words[-1] = words[-1][0] + ".".join(str(n + 1) for n in made)
+            x["tally"] = lined(words)
 
         def initial(rows: List[Any]) -> None:
             arm(rows)["evidence"][0].pop(0)     # sorted: the initial records come first
@@ -1777,9 +1954,12 @@ class TestRefusals(Case):
         def evaluated_twice(rows: List[Any]) -> None:
             arm(rows)["evaluations"].insert(0, arm(rows)["evaluations"][0])
         for change, reason in (
-                (trace, "measures at the looks"), (count, "evaluation episodes"),
-                (seeds, "other seeds"), (look, "scheduled look"), (evidence, "posterior mean"),
-                (initial, "the evidence of its looks"), (moved, "the evidence of its looks"),
+                (trace, "measures at the looks"), (alone, "two outcomes"),
+                (other_attempts, "attempts in its line"), (count, "evaluation episodes"),
+                (seeds, "other seeds"), (look, "scheduled look"),
+                (evidence, "steps, and its episodes completed"),
+                (exchanged, "other records than its episodes had"), (followed, "posterior mean"),
+                (initial, "its evidence is of"), (moved, "its evidence is of 0 episodes"),
                 (fewer, "episodes"),
                 (negative, "not positive"), (none, "not positive"),
                 (shorter, "S1: 19 episodes"), (longer, "S1: 21 episodes"),
@@ -1825,21 +2005,27 @@ class TestRefusals(Case):
 
         def held_fewer(rows: List[Any]) -> None:
             rows[0]["records"][0][1] -= 1       # sorted: the initial records come first
-        self.changed("held_out.jsonl", held_fewer, "29 held-out episodes")
+        self.changed("held_out.jsonl", held_fewer, "its evidence is of 29 episodes")
 
         def lost(primitive: int, kind: str = "B", began: Any = False
                  ) -> Callable[[List[Any]], None]:
+            """The episode at 3 as one of which nothing was recorded."""
             def change(rows: List[Any]) -> None:
-                held_fewer(rows)
-                rows[0]["tally"]["most"] = 5
-                rows[0]["tally"]["stops"] = [{
+                counts = {i: n for i, n in rows[0]["records"]}
+                for record in sequences(100 + rows[0]["unit"] % 5, 30)[3]:
+                    counts[written.index(V.record_json(record))] -= 1
+                rows[0]["records"] = [[i, n] for i, n in counts.items() if n]
+                rows[0]["sum"] = total([[written[i], n] for i, n in counts.items()])
+                words = rows[0]["tally"]["lines"].split(" ")
+                words[3] = f"f0.0.{primitive}"
+                rows[0]["tally"] = lined(words, {
                     "episode": 3, "end": "faulted", "reason": "x", "primitive": primitive,
-                    "limit": False, "hidden": kind == "B", "began": began, "class": kind}]
+                    "limit": False, "hidden": kind == "B", "began": began, "class": kind})
             return change
         # a fault of class B at the reset alone can cost an episode the record of its start, and it
         # is one that says so
         self.changed("held_out.jsonl", lost(0), "another held-out comparison")
-        self.changed("held_out.jsonl", lost(0, began=True), "29 held-out episodes")
+        self.changed("held_out.jsonl", lost(0, began=True), "its evidence is of 29 episodes")
         for bad in (lost(5), lost(0, "A"), lost(0, began=None), lost(0, began=0)):
             self.changed("held_out.jsonl", bad, "the episode 3")
 
@@ -2257,6 +2443,13 @@ class TestRefusals(Case):
                 e[1:3] = [tables, named] if e[0] == i + 1 else e[1:3]
             for e in row["evaluations"]:
                 e.update({"tables": tables, "policy": named} if e["sequence"] == i + 1 else {})
+        documents = {(d["unit"], d["arm"], d["receipt"]["sequence"]): d["record"]["document"]
+                     for d in rows}
+        for e, other, r in ((e, x, r) for e in row["evaluations"] for r in arms
+                            if r["unit"] == unit and r is not row for x in r["evaluations"]):
+            if all(e[k] == other[k] for k in ("first", "tables", "policy")) and documents[
+                    unit, arm, e["sequence"]] == documents[unit, r["arm"], other["sequence"]]:
+                e.update(traces=other["traces"], tally=other["tally"])  # it has that model now
         V.write_json(folder / "unit_arms.jsonl", arms, True)
         named = {d["record"]["policy_sha256"] for d in rows}
         V.write_json(folder / "policies.jsonl", [policies[p] for p in sorted(named)], True)
@@ -2558,8 +2751,10 @@ class TestRefusals(Case):
         self.assertEqual((limit, L.BACKEND_STEPS), (200, 200))
 
         def of(count: int, *stops: Json, most: int = 200, first: int = 0, **more: Any) -> Json:
-            return {"episodes": count, "most": most, "stops": [
-                {**base, **s, "episode": first + s.get("episode", 1)} for s in stops], **more}
+            few = most if type(most) is int and 0 <= most < 200 else 9
+            return with_stops(lined([f"n9.9.{few}"] * count), *(
+                {**base, **s, "episode": first + s.get("episode", 1)} for s in stops),
+                first=first, most=most, **more)
         no, count, which = "is not of it", "the count of episodes", "the episode 1$"
         cases = [(of(20, {}), ""), (of(20, {"class": "B", "hidden": True}), ""),
                  (of(20, {"primitive": 7, "limit": False}, most=9), ""),
@@ -2592,21 +2787,35 @@ class TestRefusals(Case):
         # in a run: each phase has its own, and the table counts them
         folder = self.copy("tallied")
         rows = V.read_json(folder, "unit_arms.jsonl", True)
-        x = next(r for r in rows if r["arm"] == "S1" and r["unit"] == 8)
-        x["tally"] = of(20, {"class": None, "end": "goal_reached"})
-        for e, stop in zip(x["evaluations"], ({}, {"class": "B", "hidden": True})):
-            e["tally"] = of(len(e["traces"]), stop, first=e["first"])
+        x, at, word = next((r, i, w) for r in rows if r["arm"] in I.LIVE
+                           for i, w in enumerate(r["tally"]["lines"].split(" "))
+                           if w[0] == "g" and int(w[1:].split(".")[0]) > 9)
+        limit_, words = {**base, "class": None, "end": "goal_reached", "episode": at}, x["tally"][
+            "lines"].split(" ")
+        words[at] = f"{word.rpartition('.')[0]}.200"
+        x["tally"] = lined(words, limit_)
+        for e, stop, lost in zip(next(r for r in rows if r["arm"] == "S1" and r["unit"] == 8)[
+                "evaluations"], ({}, {"class": "B", "hidden": True}), (0, 1)):
+            attempts(e, (1, "d" * 12))
+            words = e["tally"]["lines"].split(" ")
+            words[1] = f"f12.{12 - lost}.200"
+            e["tally"] = lined(words, {**base, **stop, "episode": e["first"] + 1})
         V.write_json(folder / "unit_arms.jsonl", rows, True)
         held = V.read_json(folder, "held_out.jsonl", True)
-        held[0]["tally"] = of(30, {"primitive": 3, "limit": False}, most=11)
+        calm = next(i for i, w in enumerate(held[0]["tally"]["lines"].split(" ")) if w[0] == "n")
+        held[0]["tally"] = struck(held[0]["tally"], (calm, "A"))
         V.write_json(folder / "held_out.jsonl", held, True)
+        most = {phase: max(t["most"] for t in found) for phase, found in (
+            ("held-out", [r["tally"] for r in held]),
+            ("P", [r["tally"] for r in rows if r["arm"] == "P"]))}
         table = {(r["phase"], r["arm"]): r for r in evaluated(folder)["episodes"]}
         verify(sealed(folder))
         names = ("most primitive steps", "at the limit", "at the limit without a fault", "class A",
                  "class B")
         self.assertEqual([table[key][n] for key in (
-            ("learning", "S1"), ("evaluation", "S1"), ("held-out", None), ("learning", "P"))
-            for n in names], [200, 1, 1, 0, 0, 200, 2, 0, 1, 1, 12, 0, 0, 1, 0, 12, 0, 0, 0, 0])
+            ("learning", x["arm"]), ("evaluation", "S1"), ("held-out", None), ("learning", "P"))
+            for n in names], [200, 1, 1, 0, 0, 200, 2, 0, 1, 1,
+                               most["held-out"], 0, 0, 1, 0, most["P"], 0, 0, 0, 0])
         self.assertNotIn(("learning", "START"), table)
         whole = json.loads((folder / "results.json").read_bytes())
         for i, name in ((0, names[0]), (1, names[1]), (2, "episodes")):
@@ -2627,6 +2836,117 @@ class TestRefusals(Case):
             rows[0]["tally"]["episodes"] += 1
         self.changed("held_out.jsonl", other, "held out: the count of episodes")
 
+    def test_the_attempts_of_a_raw_evaluation(self) -> None:
+        """A.11, 4: the attempts of the horizon evaluation of S1 against its tally, at the index less
+        the first one. Each case is refused before anything is computed; and once the metrics were
+        computed without that check and every digest was written again, by the verifier."""
+        first, unit = 1_000, 8
+        reset = {"end": "faulted", "reason": "reset", "primitive": 0, "limit": False,
+                 "hidden": True, "began": False, "class": "B"}
+        late = {**reset, "began": True, "primitive": 9}
+        whole = {**late, "hidden": False, "class": "A"}
+        e = next(r for r in V.read_json(self.whole, "unit_arms.jsonl", True) if (
+            r["unit"], r["arm"]) == (unit, "S1"))["evaluations"][-1]
+        self.assertEqual((e["first"], len(e["traces"])), (first, 4))
+        goal = next(i for i, t in enumerate(e["traces"]) if t.endswith("*"))
+        n = len(e["traces"][goal]) - 1
+
+        def of(at: Dict[int, Tuple[Optional[str], Optional[str], Optional[Json]]], **fields: Any
+               ) -> Callable[[Json], None]:
+            """Other attempts, another line and a stop for these episodes."""
+            def change(here: Json) -> None:
+                words, stops = here["tally"]["lines"].split(" "), []
+                for i, (text, word, stop) in sorted(at.items()):
+                    here["traces"][i] = here["traces"][i] if text is None else text
+                    words[i] = words[i] if word is None else word
+                    stops += [] if stop is None else [{"episode": first + i, **stop}]
+                here["tally"] = {**lined(words, *stops), **fields}
+            return change
+        every, few, none = range(4), "attempts, and its line has 0", "0 attempts in its line"
+        for name, change, mine, theirs in (
+                # legitimate ones
+                ("a failed reset", of({goal: ("", "f0.0.0", reset)}), None, None),
+                ("a fault that hid the last attempt", of({goal: ("ddd", "f3.2.9", late)}), None, None),
+                ("a fault that left whole attempts", of({goal: ("ddd", "f3.3.9", whole)}), None,
+                 None),
+                ("a fault after the goal was seen", of({goal: (None, f"f{n}.{n}.9", late)}), None,
+                 None),
+                ("every reset failed", of({i: ("", "f0.0.0", reset) for i in every}), None, None),
+                # and others
+                ("one failed reset that keeps its goal", of({goal: (None, "f0.0.0", reset)}), few,
+                 none),
+                ("the same, and the line as it was", of({goal: (None, None, reset)}),
+                 "and no stop, or the reverse", "one of no stopped episode"),
+                ("every reset failed, and the goals", of({i: (None, "f0.0.0", reset) for i in every}),
+                 few, none),
+                ("every reset failed, and no primitive step", of(
+                    {i: (None, None, reset) for i in every}, most=0), "and no stop, or the reverse",
+                 "one of no stopped episode"),
+                ("no attempts at all", of({i: ("", None, None) for i in every}),
+                 "0 attempts, and its line has", "attempts in its line"),
+                ("one goal less", of({goal: ("", None, None)}), "0 attempts, and its line has",
+                 "attempts in its line"),
+                ("a goal and an end without a plan", of({goal: (None, f"n{n}.{n}.9", None)}),
+                 "the goal, and an end", "the goal, and an end"),
+                ("a goal and a fault that drew nothing", of({goal: (None, f"f{n}.{n}.9", whole)}),
+                 "the goal, and an end", "the goal, and an end"),
+                ("the index without the first one", of({goal: ("", "f0.0.0", {
+                    **reset, "episode": goal})}), "a stop of no episode", "is not of it"),
+                ("other attempts that are as many", of({goal: (
+                    e["traces"][goal].replace("c", "d", 1), None, None)}), "differs from",
+                 "two outcomes")):
+            folder = self.copy(name)
+            rows = V.read_json(folder, "unit_arms.jsonl", True)
+            change(next(r for r in rows if (r["unit"], r["arm"]) == (unit, "S1"))["evaluations"][-1])
+            V.write_json(folder / "unit_arms.jsonl", rows, True)
+            with self.subTest(name):
+                if mine is None:
+                    evaluated(folder)
+                    verify(sealed(folder))
+                    continue
+                before = (folder / "metrics.jsonl").read_bytes()
+                with self.assertRaisesRegex(ValueError, mine):
+                    evaluated(folder)
+                self.assertEqual((folder / "metrics.jsonl").read_bytes(), before)
+                with mock.patch.object(V.Checks, "run"):
+                    evaluated(folder)
+                with self.assertRaisesRegex(I.IntegrityError, theirs):
+                    verify(sealed(folder))
+        reward = I.Reward(I.Model(document("true")), 50)
+        self.assertEqual(reward(""), -(1 - F(49, 50) ** 50))      # the completion charge of a reset
+
+    def test_two_evaluations_with_one_key(self) -> None:
+        """A.11, 5: which evaluations have to be equal, and which not. Both readers."""
+        def evaluation(*episodes_: Tuple[str, str]) -> Json:
+            return {"traces": [t for t, _ in episodes_], "tally": {
+                "lines": " ".join(w for _, w in episodes_)}}
+        one = evaluation(("dc*", "g2.2.5"), ("dd", "n2.2.7"))
+        for name, other, same in (
+                ("itself", one, True),
+                ("another attempt", evaluation(("ec*", "g2.2.5"), ("dd", "n2.2.7")), False),
+                ("another primitive count", evaluation(("dc*", "g2.2.6"), ("dd", "n2.2.7")), False),
+                ("one lost to a fault", evaluation(("", "f0.0.0"), ("dd", "n2.2.7")), True),
+                ("one lost, and another attempt", evaluation(("", "f0.0.0"), ("de", "n2.2.7")),
+                 False),
+                ("a fault in the last call", evaluation(("dc*", "g2.2.5"), ("d", "f1.1.3")), True)):
+            with self.subTest(name):
+                self.assertEqual(V.differ(one, other), not same)
+                self.assertEqual(V.differ(other, one), not same)
+                I.check_twins([("a", 1, one), ("b", 2, other)])       # another key asks nothing
+                if same:
+                    I.check_twins([("a", 1, one), ("b", 1, other)])
+                    continue
+                with self.assertRaisesRegex(I.IntegrityError, "two outcomes"):
+                    I.check_twins([("a", 1, one), ("b", 1, other)])
+        # in the run: some of one unit are equal, and others with the same seeds are of other models
+        found: Dict[Any, set] = {}
+        for r in V.read_json(self.whole, "unit_arms.jsonl", True):
+            for x in r["evaluations"]:
+                found.setdefault((r["unit"], x["first"], len(x["traces"])), set()).add(
+                    (x["tables"], tuple(x["traces"])))
+        self.assertTrue(any(len(x) > 1 for x in found.values()))
+        self.assertTrue(all(len({t for t, _ in x}) == len(x) for x in found.values()))
+
     def test_changed_faults(self) -> None:
         """A flag without a fault, a start that is missing without one, and the share of an item."""
         def arm(rows: List[Any]) -> Json:
@@ -2636,7 +2956,7 @@ class TestRefusals(Case):
                 ended(arm(rows), *faults)
                 arm(rows).update(fields)
             return change
-        whole, no = tally(ENDS[-1]), "is not of it"
+        whole, no = arm(V.read_json(self.whole, "unit_arms.jsonl", True))["tally"], "is not of it"
         for change, reason in (
                 (of(fault_affected=True), "the faults"),
                 (of((3, "B"), fault_affected=False), "the faults"),
@@ -2656,8 +2976,8 @@ class TestRefusals(Case):
             return change
         first = arm(V.read_json(self.whole, "unit_arms.jsonl", True))["evidence"][0][0]
         self.assertGreater(first[1], 2)
-        self.changed("unit_arms.jsonl", lost(2), "the evidence of its looks")
-        self.changed("unit_arms.jsonl", lost(1), "the evidence of its looks")   # it says it began
+        self.changed("unit_arms.jsonl", lost(2), "its evidence is of 8 episodes")
+        self.changed("unit_arms.jsonl", lost(1), "its evidence is of 9 episodes")   # it says it began
         folder = self.copy("affected")
         rows = V.read_json(folder, "unit_arms.jsonl", True)
         x = arm(rows)
@@ -2668,8 +2988,9 @@ class TestRefusals(Case):
         self.assertEqual({i for i, x in items.items() if x.get("needs_review")}, {"9", "12"})
         self.assertEqual({i: x.get("fault_affected") for i, x in items.items()}, {
             **{i: 0 for i in items if i not in ("3", "10")}, "3": None, "10": None, "9": 1, "12": 1})
-        self.assertEqual(V.faulted(200, 2), {"fault_affected": 2, "needs_review": False})
-        self.assertEqual(V.faulted(200, 3), {"fault_affected": 3, "needs_review": True})
+        for count, due in ((0, False), (2, False), (3, True)):
+            said = {"fault_affected": count, "fault_units": 200, "needs_review": due}
+            self.assertEqual((V.faulted(200, count), I.Verifier.faulted(200, count)), (said, said))
         self.assertEqual([I.Verifier.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))],
                          [V.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))])
 
@@ -2698,11 +3019,20 @@ class TestRefusals(Case):
                 ("H1", lambda x: x[long].pop(0) and None, f"episode {long}: its records"),
                 ("H1", lambda x: x[long].append(x[long][0]), f"episode {long}: its records"),
                 ("H1", lambda x: x[long].__setitem__(0, first), "does not follow the one before"),
-                ("H1", lambda x: x[long].pop(1) and None, "does not follow|not that of its episodes"),
-                ("H1", lambda x: x[ends].append(x[ends][-1]), "does not follow|evidence of the look"),
-                ("H1", lambda x: x.reverse(), "the evidence of the look at 10 is not that")):
+                ("H1", lambda x: x[long].pop(1) and None, "does not follow|tell two episodes"),
+                ("H1", lambda x: x[ends].append(x[ends][-1]), "does not follow|tell two episodes"),
+                ("H1", lambda x: x.reverse(), "tell two episodes")):
             with self.subTest(reason):
                 self.changed("unit_arms.jsonl", of(name, change), reason)
+        # two episodes of as many attempts and primitive steps change places, over a look
+        def over(rows: List[Any]) -> None:
+            x, i, j = next((r, i, j) for r in rows if r["arm"] in I.LIVE
+                           for words in [r["tally"]["lines"].split(" ")]
+                           for i in range(10) for j in range(10, 20) if words[i] == words[j]
+                           and sorted(r["sequences"][i]) != sorted(r["sequences"][j]))
+            x["sequences"][i], x["sequences"][j] = x["sequences"][j], x["sequences"][i]
+        self.changed("unit_arms.jsonl", over, "the evidence of the look at 10 is not that")
+
         # an arm that asks nothing states none, and one that asks cannot be silent
         def swapped(rows: List[Any]) -> None:
             x = {r["arm"]: r for r in rows if r["unit"] == 7}
@@ -2821,7 +3151,9 @@ class TestRefusals(Case):
         verifier = I.Verifier.__new__(I.Verifier)
         verifier.protocol = {"looks": [10, 20, 40], "evaluation": {}, "held_out": 0, "open_loop": 0,
                              "open_loop_arms": [], "budget": 50}
-        verifier.records, verifier.held, verifier.open_loop = [["initial", []]], {}, []
+        verifier.records, verifier.held, verifier.open_loop = [("initial", ())], {}, []
+        true = I.Model(document("true"))
+        verifier.reward, verifier.words, verifier.chains = I.Reward(true, 50), I.Words(true), {}
         verifier.horizon = 40
         between, grid = "between the scheduled ones", r"looks \["
         self.assertTrue({30, 60} <= set(I.GRID) and 15 not in I.GRID)
@@ -2833,9 +3165,10 @@ class TestRefusals(Case):
             verifier.units = {0: {"unit": 0, "arms": [arm]}}
             verifier.held_tallies = {}
             verifier.rows = {(0, arm): {
-                "tally": tally(40), "complete": True, "faults": [], "fault_affected": False, "evaluations": [],
+                "tally": lined(["n0.0.0"] * 40), "complete": True, "faults": [], "fault_affected": False, "evaluations": [],
                 "looks": [{"end": e} for e in ends], "episodes": [[1, "t", "p", 40]],
                 "evidence": [[[0, b - a]] for a, b in zip((0, *ends), ends)],
+                "sums": [total([[["initial", []], b - a]]) for a, b in zip((0, *ends), ends)],
                 "sequences": [[0]] * 40 if arm in I.LIVE else None}}
             if refused:
                 with self.assertRaisesRegex(I.IntegrityError, refused):
@@ -3268,8 +3601,9 @@ class TestTheBenchmark(Case):
         places = {"design": Path("some/design"), "validation": Path("some/run")}
         verify(folder, checked, committed=asked.append, **places)
         checked.assert_called_once_with(b, places["design"], places["validation"])
-        due = {places["design"] / n for n in ("screen.json", "screen_rows.jsonl.gz",
-                                              "study_input.json", "study_evidence.json")}
+        due = {places["design"] / n for n in (
+            "screen.json", "screen_rows.jsonl.gz", "screen_source.json.gz", "study_input.json",
+            "study_evidence.json")}
         due |= {places["validation"] / n for kind, files in I.MANIFESTS.items()
                 for n in (*files, f"manifest_{kind}.json")}
         self.assertEqual({p for p in asked if self.root not in p.parents}, due)
@@ -3987,7 +4321,7 @@ class TestARealRun(Case):
                 ended.add(ran)
                 held += S.learning_episodes(S.ObservationView((S.separate(ran.recorded)[0],)),
                                             [S.separate(ran.recorded)[1]])
-            writer.held_out(u, V.records_of(written, held), ended.to_json())
+            writer.held_out(u, V.records_of(written, held), ended.to_json(), ended.total())
         folder = self.root / "real"
         folder.mkdir()
         writer.write(folder, packed=True)
@@ -4055,7 +4389,7 @@ class TestARealRun(Case):
         self.assertFalse(x.fault_affected)
         writer.unit(unit, arm.name, transactions=x.deployments.history(), failed=x.failures,
                     episodes=ran, evaluations=evaluations,
-                    learned=V.sequences_of(document, x._episodes), tally=learned.to_json(),
+                    learned=V.sequences_of(document, x._episodes), tally=learned,
                     policies=x.deployments.blobs.get)
 
 

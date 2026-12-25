@@ -64,6 +64,7 @@ import json
 import random
 import re
 import time
+from fnmatch import fnmatchcase
 from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -130,7 +131,7 @@ from pomdp.patch import (
 from pomdp.ground import Grounding
 from pomdp.reference import ReferenceModel
 from pomdp.score import AttemptEpisode, Evidence, score_document, start_model
-from pomdp.session import GOAL, GRID, HORIZON, SCHEDULED, InForce
+from pomdp.session import GRID, HORIZON, SCHEDULED, InForce
 from pomdp.store import EXPLORATION, GREEDY, ObservationView, learning_episodes, separate
 from shared.orchestration_config import OrchestrationConfig
 from shared.skill_ir import Predicate
@@ -155,17 +156,26 @@ from tests.t13_injections import (
     removals,
 )
 from tests.t15_eval import (
+    Checks,
     Prediction,
     Rules,
     attempts_of,
     decode,
+    differ,
     encode,
     episode_return,
     ordered,
     record_from_json,
     return_range,
 )
-from tests.t15_loop import EXPLORATION_OFFSET, NoPolicy, Tally, run_episode, tally_problem
+from tests.t15_loop import (
+    EXPLORATION_OFFSET,
+    HarnessError,
+    NoPolicy,
+    Tally,
+    run_episode,
+    tally_problem,
+)
 from tests.t15_stats import largest_count
 from tests.t8_data import SETUPS, DomainSetup
 
@@ -771,7 +781,8 @@ class Screened:
     reported of its episodes, `collection` one `Tally` for a stream, `evaluation` one for the true
     document and one for the start on a stream. The evidence of them (A.10, 4): `streams`, for each
     stream the counts of its explorer records and, under `true` and `start`, what `evaluator` keeps
-    of the model that was fitted on them; `repairs`, for a start with an R2 component the ones that
+    of the model that was fitted on them, with the sum of the digests of those records as the harness
+    counted it (A.11, 2); `repairs`, for a start with an R2 component the ones that
     put it in B, None for one in O and for every other start."""
     start: str
     stratum: str
@@ -790,6 +801,12 @@ class Screened:
 
 
 SIDES = ("true", "start")
+
+
+@functools.lru_cache(maxsize=None)
+def checks_of(domain: str) -> Checks:
+    """What the stored episodes of a domain have to give, by its true document."""
+    return Checks(true_start(domain).document, BUDGET)
 
 
 def rebuilt(true: Json, records: Mapping[Any, int]) -> Tuple[Episode, ...]:
@@ -817,8 +834,20 @@ SCREEN_CODE = ("tests/t6_evaluation.py", "tests/t7_evaluation.py", "tests/t8_dat
                "pomdp/*.py", "shared/**/*.py", "runtime/*.py", "kit/*.py",
                "app/*.py", "domains/__init__.py", "domains/cooperative_grid_*po/*.py",
                "functional_layer/custom_env/cooperative_grid/*.py", "julia/*.jl")
-#: /1 had the gaps and the tallies of a start, and no evidence that they follow from.
-SCREEN_FORMAT = "maaos-t15-screen/2"
+#: What a run loads beside these (A.11, 7): the arms of T14 with what they take from earlier phases,
+#: the statistics, and the project of the solver. The verifier is not in it: it checks evidence and
+#: makes none. `tests.test_t15_runs` compares the list with the modules that a run loads.
+RUN_CODE = (*SCREEN_CODE, "tests/__init__.py", "tests/fixture_ir_coopgrid_jam_po.py",
+            "tests/fixture_ir_coopgrid_wedge_po.py", "tests/t5_artifacts.py",
+            "tests/t8_learning.py", "tests/t9_curves.py", "tests/t9_generation.py",
+            "tests/t9_live.py", "tests/t10_repair.py", "tests/t11_runs.py",
+            "tests/t11_structure.py", "tests/t12_corpus.py", "tests/t13_data.py",
+            "tests/t13_injections.py", "tests/t13_runs.py", "tests/t14_data.py",
+            "tests/t14_eval.py", "tests/t14_runs.py", "tests/t15_stats.py", "julia/*.toml")
+SOURCE_FORMAT = "maaos-t15-source/1"
+#: /1 had the gaps and the tallies of a start, and no evidence that they follow from; /2 had no line
+#: for an episode, no sum for the records of a stream and not the source of its code.
+SCREEN_FORMAT = "maaos-t15-screen/3"
 
 
 def code_sha256(files: str, root: Optional[Path] = None) -> str:
@@ -831,6 +860,74 @@ def code_sha256(files: str, root: Optional[Path] = None) -> str:
 
 def screen_code(root: Optional[Path] = None) -> Json:
     return {files: code_sha256(files, root) for files in SCREEN_CODE}
+
+
+def run_code(root: Optional[Path] = None) -> Json:
+    return {files: code_sha256(files, root) for files in RUN_CODE}
+
+
+# The source itself (A.11, 8). A snapshot is {"format", "commit", "tree", "trees", "files"}: the text
+# of the files by their paths, the name of the commit they are of and of its root tree, and by its
+# path every git tree in which one of them could be: [[mode, name, id], ...] in the order of git. Of
+# code that is not committed the commit and the tree are None, and there are no trees.
+def fits(path: Sequence[str], pattern: Sequence[str]) -> bool:
+    """Whether a path is one of a pattern of `code_sha256`, both in their parts."""
+    if not pattern:
+        return not path
+    if pattern[0] == "**":
+        return fits(path, pattern[1:]) or len(path) > 1 and fits(path[1:], pattern)
+    return bool(path) and fnmatchcase(path[0], pattern[0]) and fits(path[1:], pattern[1:])
+
+
+def could_hold(folder: str, pattern: str) -> bool:
+    """Whether a file of this pattern could be in the folder or below it. The root is ``."""
+    form = pattern.split("/")[:-1]
+    for i, part in enumerate(folder.split("/") if folder else ()):
+        if form[i:i + 1] == ["**"]:
+            return True
+        if i >= len(form) or not fnmatchcase(part, form[i]):
+            return False
+    return True
+
+
+def in_code(path: str, patterns: Sequence[str]) -> bool:
+    return any(fits(path.split("/"), p.split("/")) for p in patterns)
+
+
+def git_id(kind: str, data: bytes) -> str:
+    return hashlib.sha1(f"{kind} {len(data)}\0".encode() + data, usedforsecurity=False).hexdigest()
+
+
+def code_of_source(source: Json, patterns: Sequence[str]) -> Json:
+    """The digests of the code from a snapshot. A `ValueError` when its files are not all of these
+    patterns in the tree that it names, from the root of the repository down."""
+    if set(source) != {"format", "commit", "tree", "trees", "files"} or source[
+            "format"] != SOURCE_FORMAT or (source["commit"] is None) != (source["tree"] is None):
+        raise ValueError("the source is in another form")
+    files, found, read = source["files"], {}, set()
+
+    def walk(folder: str, name: str) -> None:
+        read.add(folder)
+        rows = source["trees"][folder]
+        if git_id("tree", b"".join(f"{mode} {entry}".encode() + b"\0" + bytes.fromhex(x)
+                                   for mode, entry, x in rows)) != name:
+            raise ValueError(f"the source: the tree of {folder or 'the root'} is another one")
+        for mode, entry, x in rows:
+            path = f"{folder}/{entry}" if folder else entry
+            if mode == "40000":
+                if any(could_hold(path, p) for p in patterns):
+                    walk(path, x)
+            elif in_code(path, patterns):
+                found[path] = x
+    if source["commit"] is not None:
+        walk("", source["tree"])
+        if found != {path: git_id("blob", text.encode()) for path, text in files.items()}:
+            raise ValueError("the source: other files than its tree has")
+    if set(source["trees"]) != read or not all(in_code(path, patterns) for path in files):
+        raise ValueError("the source: more than these files and their trees")
+    by_parts = sorted(files, key=lambda path: path.split("/"))
+    return {p: sha256(canonical([[path, sha256(files[path].encode())] for path in by_parts
+                                 if fits(path.split("/"), p.split("/"))])) for p in patterns}
 
 
 def screen_identity(benchmark: str, place: int, start: Start, solver: Tuple[str, str],
@@ -888,7 +985,7 @@ def read_screened(row: Any, identity: Json, start: Start) -> Screened:
          "other episodes than registered")
     for phase, count in (("collection", collected), ("evaluation", evaluated)):
         for i, t in enumerate(found[phase]):
-            wrong = tally_problem(t, count)
+            wrong = tally_problem(t, count, BUDGET)
             need(wrong is None, f"{phase} {i}: {wrong}")
     least, most = return_range(Rules.of(true_start(start.domain).document, BUDGET))
     need(all(abs(g) <= most - least for g in exact), "a gap beyond the range of a return")
@@ -914,23 +1011,20 @@ def _due(made: Screened, start: Start, evaluated: int, need: Callable[[bool, str
     deployed are computed again from the counts of the records, the tables files from the values,
     and every return from the attempts of its episode."""
     true = true_start(start.domain).document
-    rules = Rules.of(true, BUDGET)
+    checks = checks_of(start.domain)
+    rules = checks.rules
     solved: Dict[str, str] = {}
     returns: Dict[str, Fraction] = {}
     pooled: Dict[Any, int] = {}
     gaps = []
     for k, stream in enumerate(made.streams):
-        need(set(stream) == {"records", *SIDES}, f"stream {k}: other fields")
+        need(set(stream) == {"records", "sum", *SIDES}, f"stream {k}: other fields")
         stated = stream["records"]
         records = {record_from_json(r): n for r, n in stated}
-        need(all(type(n) is int and n > 0 for n in records.values()) and sum(
-            n for r, n in records.items() if r[0] != "initial") <= (
-                made.tally["collection"][k]["episodes"] * rules.budget)
-             and canonical(ordered(records)) == canonical(stated),
+        need(canonical(ordered(records)) == canonical(stated),
              f"stream {k}: records that are not in their form")
-        begun = made.tally["collection"][k]
-        need(sum(n for r, n in records.items() if r[0] == "initial") == begun["episodes"] - sum(
-            not s["began"] for s in begun["stops"]), f"stream {k}: other episodes than its tally")
+        wrong = checks.evidence(records, made.tally["collection"][k], stream["sum"])
+        need(wrong is None, f"stream {k}: {wrong}")
         returned, seen = {}, {}
         for i, (side, document) in enumerate(((SIDES[0], true), (SIDES[1], start.document))):
             here = stream[side]
@@ -942,20 +1036,17 @@ def _due(made: Screened, start: Start, evaluated: int, need: Callable[[bool, str
             need(re.fullmatch("[0-9a-f]{64}", here["policy"]) is not None
                  and solved.setdefault(tables, here["policy"]) == here["policy"],
                  f"stream {k}, {side}: two policies for the same tables")
-            need(type(here["traces"]) is list and len(here["traces"]) == evaluated,
-                 f"stream {k}, {side}: other episodes")
-            stops = {s["episode"]: s for s in made.tally["evaluation"][len(SIDES) * k + i]["stops"]}
+            told = made.tally["evaluation"][len(SIDES) * k + i]
+            wrong = checks.attempts(here["traces"], told)
+            need(wrong is None, f"stream {k}, {side}: {wrong}")
             counted = Counter(here["traces"])
             for text in counted:
                 if text not in returns:
                     returns[text] = episode_return(rules, decode(rules, text))
-            for e, stop in stops.items():
-                text = here["traces"][e]
-                need((stop["end"] != GOAL or text.endswith("*")) and (stop["began"] or not text),
-                     f"stream {k}, {side}, episode {e}: another end than its stop")
             total = sum((returns[text] * n for text, n in counted.items()), Fraction(0))
-            returned[side], seen[side] = total / evaluated, (tables, here["traces"])
-        need(seen["true"][0] != seen["start"][0] or seen["true"][1] == seen["start"][1],
+            returned[side], seen[side] = total / evaluated, (tables, {
+                "tally": told, "traces": here["traces"]})
+        need(seen["true"][0] != seen["start"][0] or not differ(seen["true"][1], seen["start"][1]),
              f"stream {k}: one model with one policy on the same seeds, and two outcomes")
         gaps.append(returned["true"] - returned["start"])
         for r, n in records.items():
@@ -996,27 +1087,32 @@ VALIDATION_RUN, DESIGN = PROTOCOL.parent / "validation", PROTOCOL.parent / "desi
 STUDY_INPUT, STUDY_EVIDENCE = "study_input.json", "study_evidence.json"
 #: The two files of a finished screen: the header, and the rows in the order of the starts.
 SCREEN_HEADER, SCREEN_ROWS = "screen.json", "screen_rows.jsonl.gz"
+SCREEN_SOURCE = "screen_source.json.gz"
+SCREEN_FILES = (SCREEN_HEADER, SCREEN_ROWS, SCREEN_SOURCE)
 
 
-def screen_files(rows: Sequence[Json], commit: str) -> Dict[str, bytes]:
-    """The files of a finished screen from its stored rows, in the order of the starts (A.10, 6). The
-    header holds the digest of every row, what all of them share, and the commit whose code made
-    them."""
+def screen_files(rows: Sequence[Json], source: Json) -> Dict[str, bytes]:
+    """The files of a finished screen from its stored rows, in the order of the starts (A.10, 6;
+    A.11, 8). The header holds the digest of every row, what all of them share, and the commit whose
+    code made them; `source` is the snapshot of that code."""
     first, lines = rows[0]["of"], [canonical(r) for r in rows]
+    code = canonical(source) + b"\n"
     header = {**{k: first[k] for k in ("format", "benchmark", "set", "policy kind", "settings",
                                        "code")},
-              "commit": commit,
+              "commit": source["commit"], "source": sha256(code),
               "rows": [{"start": r["start"], "sha256": sha256(x)} for r, x in zip(rows, lines)],
               "planning-relevant": [r["start"] for r in rows if r["relevant"]]}
     return {SCREEN_HEADER: canonical(header) + b"\n",
-            SCREEN_ROWS: gzip.compress(b"".join(x + b"\n" for x in lines), mtime=0)}
+            SCREEN_ROWS: gzip.compress(b"".join(x + b"\n" for x in lines), mtime=0),
+            SCREEN_SOURCE: gzip.compress(code, mtime=0)}
 
 
 def read_screen(folder: Path, manifest: bytes) -> Tuple[Json, List[Screened]]:
     """A finished screen: its header and its rows, each read with the check of `read_screened` as a
-    row of this manifest, of the pinned solver and of the code that the header names. It draws no
-    seed, runs nothing and solves nothing. A `ValueError` when a file is not what the rows give."""
-    data = {name: (folder / name).read_bytes() for name in (SCREEN_HEADER, SCREEN_ROWS)}
+    row of this manifest, of the pinned solver and of the code that the header names, which is that
+    of the source beside it. It draws no seed, runs nothing and solves nothing. A `ValueError` when a
+    file is not what the rows give."""
+    data = {name: (folder / name).read_bytes() for name in SCREEN_FILES}
     header, places = json.loads(data[SCREEN_HEADER]), starts()
     rows = [json.loads(line) for line in gzip.decompress(data[SCREEN_ROWS]).splitlines()]
     if [r["start"] for r in rows] != [s.id for s in places]:
@@ -1034,9 +1130,12 @@ def read_screen(folder: Path, manifest: bytes) -> Tuple[Json, List[Screened]]:
         for here in (stream[side] for stream in row["streams"] for side in SIDES):
             if policies.setdefault(here["tables"], here["policy"]) != here["policy"]:
                 raise ValueError(f"the screen of {start.id}: two policies for the same tables")
-    due = screen_files(rows, header["commit"])
-    if due[SCREEN_HEADER] != data[SCREEN_HEADER] or gzip.decompress(
-            due[SCREEN_ROWS]) != gzip.decompress(data[SCREEN_ROWS]):
+    source = json.loads(gzip.decompress(data[SCREEN_SOURCE]))
+    if source["commit"] is None or code_of_source(source, SCREEN_CODE) != header["code"]:
+        raise ValueError("the screen was made with other code than that of the commit it names")
+    due = screen_files(rows, source)
+    if due[SCREEN_HEADER] != data[SCREEN_HEADER] or any(gzip.decompress(
+            due[name]) != gzip.decompress(data[name]) for name in (SCREEN_ROWS, SCREEN_SOURCE)):
         raise ValueError("the header of the screen is not the one that its rows give")
     return header, out
 
@@ -1070,6 +1169,9 @@ def evaluator(setup: DomainSetup, seeds: Sequence[int], solve: Solve,
             ran = run_episode(setup, here, position=i, kind=GREEDY, seed=seed)
             tally.add(ran)
             attempts = attempts_of(rules, ran.recorded)
+            if tuple((a.skill, a.refused, a.arrived) for a in attempts) != ran.witnessed:
+                raise HarnessError(f"evaluation episode {i}: the record and the trace differ in "
+                                   f"what was attempted")
             traces.append(encode(rules, attempts))
             total += episode_return(rules, attempts)
         if ends is not None:

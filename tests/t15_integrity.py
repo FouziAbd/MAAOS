@@ -38,7 +38,12 @@ where there is one:
                   look beside the log. That the rule of the arm was applied at every look is not
                   established here: `tests.t15_runs evaluate` makes every row again by the code of
                   the run, and the control with known errors shows what the rule finds (A.10, 15)
-    episodes      the ones that met the backend's limit or were ended by a fault, by phase and arm
+    episodes      the ones that met the backend's limit or were ended by a fault, by phase and arm;
+                  the line of every episode against what the executive can do, against the records
+                  of its look or set, whose digests have to add up to the sum that the harness
+                  counted, and against the attempts of an evaluation; two evaluations of a unit
+                  with one model, policy and seeds. That the harness counted the backend's own
+                  steps, and left no episode out as a whole, a run made again shows
     screen        every start with the values, the tables, the returns, the gaps and the stratum that
                   its stored evidence gives; whether the attempts of an episode are what the backend
                   gave for its seed, a regeneration shows
@@ -93,6 +98,7 @@ from typing import (
     Iterator,
     List,
     Mapping,
+    NamedTuple,
     Optional,
     Sequence,
     Set,
@@ -120,13 +126,15 @@ from shared.skill_ir import WILDCARD, Bernoulli
 Json = Dict[str, Any]
 EVALUATED = ("metrics.jsonl", "held_out_metrics.jsonl", "results.json")
 #: The four manifests in the order they are sealed, with their files.
+IMPLEMENTATION, SOURCE = "implementation.json", "source.json"
 MANIFESTS: Dict[str, Tuple[str, ...]] = {
-    "protocol": ("protocol.json",),
+    "protocol": ("protocol.json", IMPLEMENTATION, SOURCE),
     "raw": ("texts.jsonl", "records.jsonl", "unit_arms.jsonl", "requests.jsonl", "held_out.jsonl",
             "open_loop.jsonl"),
     "deployments": ("deployments.jsonl", "policies.jsonl"),
     "metrics": EVALUATED}
-RAW = tuple(n for kind in ("protocol", "raw", "deployments") for n in MANIFESTS[kind])
+RAW_KINDS = ("protocol", "raw", "deployments")
+RAW = tuple(n for kind in RAW_KINDS for n in MANIFESTS[kind])
 GRID = (10, 20, 30, 40, 60, 80, 120, 160, 240, 320, 480, 640)
 RESAMPLES = 9_999
 NEAR = 1e-9
@@ -171,7 +179,7 @@ APPROVED = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol" / "approved
 #: another and is refused (A.8).
 BENCHMARK_FORMAT = "maaos-t15-benchmark/2"
 APPROVED_FORMAT = "maaos-t15-approved/1"
-RAW_FORMAT = "maaos-t15-raw/3"
+RAW_FORMAT = "maaos-t15-raw/4"
 #: The backend's limit on the primitive steps of an episode (A.8, 3).
 BACKEND_STEPS = 200
 #: What a run says of itself, and nothing else.
@@ -309,12 +317,28 @@ def seal(folder: Path, kind: str) -> None:
     (folder / manifest_name(kind)).write_bytes(_sealed(folder, kind))
 
 
-def check_files(folder: Path) -> None:
+def check_files(folder: Path, kinds: Sequence[str] = tuple(MANIFESTS)) -> None:
+    """The folder has the files of these kinds with their manifests, and no other but the times."""
     found = {p.name for p in folder.iterdir()} - {f"times_{kind}.json" for kind in MANIFESTS}
-    due = {stored(folder, n).name for files in MANIFESTS.values() for n in files} | {
-        manifest_name(kind) for kind in MANIFESTS}
+    due = {stored(folder, n).name for kind in kinds for n in MANIFESTS[kind]} | {
+        manifest_name(kind) for kind in kinds}
     require(found == due, f"the folder and its manifests differ in {sorted(found ^ due)}")
-    for kind in MANIFESTS:
+    check_seals(folder, kinds)
+
+
+def check_raw(folder: Path) -> None:
+    """The raw files of a run before their evaluation: the whole chain of their seals, and nothing
+    beside them but what a publication that was cut off can have left."""
+    left = {name for n in MANIFESTS["metrics"] for name in (n, f"{n}.gz")}
+    found = {p.name for p in folder.iterdir()} - {f"times_{kind}.json" for kind in MANIFESTS} - left
+    due = {stored(folder, n).name for n in RAW} | {manifest_name(kind) for kind in RAW_KINDS}
+    require(found == due, f"the folder and its manifests differ in {sorted(found ^ due)}")
+    check_seals(folder, RAW_KINDS)
+
+
+def check_seals(folder: Path, kinds: Sequence[str]) -> None:
+    """Each manifest is what the files give, and follows from the ones before it."""
+    for kind in kinds:
         stated, now = (folder / manifest_name(kind)).read_bytes(), _sealed(folder, kind)
         if stated != now:
             files, mine = json.loads(stated)["files"], json.loads(now)["files"]
@@ -1617,16 +1641,70 @@ Stream = Callable[[str], Tuple[np.random.Generator, int]]
 Generator = Callable[[str, str, int, Sequence[int]], Drawn]
 
 
-#: How an episode of the executive can end.
-ENDS = ("goal_reached", "halted_no_plan", "halted_repeated_failure", "budget_exhausted", "faulted")
+#: How an episode of the executive can end, by the letter that its line begins with. The policy of
+#: this composition does not halt after repeated failures.
+ENDS = {"g": "goal_reached", "n": "halted_no_plan", "b": "budget_exhausted", "f": "faulted"}
+#: The accepted attempts that are one primitive step, and the longest of the others: 22 cells of the
+#: grid are no wall, and a walk visits none of them twice.
+SHORT, WALK = ("ClearJam", "CooperateOpen", "Inspect"), 21
+#: The executive's budget of attempts (15.6).
+ATTEMPTS = 50
 
 
-def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
-    """What is said of the episodes of one collection (A.8, 3), numbered from `first`: how many,
-    and each that met the backend's limit or was ended by a fault, once. An episode whose initial
-    state was not recorded made no step, and its fault is of class B."""
+class Told(NamedTuple):
+    """The line of an episode (A.11, 1): how it ended, how many attempts the executive made, how many
+    of them have a result and an observation, and the primitive steps of the backend."""
+    end: str
+    made: int
+    whole: int
+    steps: int
+
+
+def read_lines(tally: Json, who: str) -> List[Told]:
+    """The lines of a tally, each in its one form."""
+    require(type(tally["lines"]) is str, f"{who}: its lines")
+    out, seen = [], {}
+    for word in tally["lines"].split():
+        if word not in seen:
+            parts = word[1:].split(".")
+            require(word[0] in ENDS and len(parts) == 3 and all(
+                p.isascii() and p.isdigit() and str(int(p)) == p for p in parts),
+                f"{who}: {word!r} is no line of an episode")
+            seen[word] = Told(word[0], *map(int, parts))
+        out.append(seen[word])
+    require(" ".join(f"{x.end}{x.made}.{x.whole}.{x.steps}" for x in out) == tally["lines"],
+            f"{who}: its lines")
+    return out
+
+
+def check_line(x: Told, stop: Optional[Json], budget: int, where: str) -> None:
+    """An episode that the executive can have. The goal is tested before the budget, and the budget
+    before a plan is asked for; a fault that drew nothing leaves whole attempts behind it."""
+    require((x.end == "f" or x.steps >= BACKEND_STEPS) == (stop is not None),
+            f"{where}: a stop that is not named, or one of no stopped episode")
+    kind = stop["class"] if stop is not None else None
+    if stop is not None:
+        require((stop["end"], stop["primitive"]) == (ENDS[x.end], x.steps),
+                f"{where}: another end than its stop")
+    if kind == "B":
+        assert stop is not None
+        possible = (x.whole in (x.made, x.made - 1) and 0 <= x.whole and x.made <= budget
+                    if stop["began"] else x.made == x.whole == x.steps == 0)
+    else:
+        possible = x.whole == x.made and {
+            "g": 0 < x.made <= budget and x.steps > 0, "b": x.made == budget}.get(
+                x.end, x.made < budget)
+    require(possible, f"{where}: attempts that this end does not have")
+    require(x.steps <= WALK * x.made, f"{where}: more primitive steps than its attempts can make")
+
+
+def check_tally(tally: Json, episodes: int, who: str, first: int = 0, budget: int = ATTEMPTS
+                ) -> None:
+    """What is said of the episodes of one collection (A.8, 3; A.11, 1), numbered from `first`: how
+    many, each that met the backend's limit or was ended by a fault, once, and a line for every
+    one. An episode whose initial state was not recorded made no step, and its fault is of class B."""
     stops = tally["stops"]
-    require(set(tally) == {"episodes", "most", "stops"} and type(tally["episodes"]) is int
+    require(set(tally) == {"episodes", "most", "stops", "lines"} and type(tally["episodes"]) is int
             and tally["episodes"] == episodes and type(tally["most"]) is int and 0 <= tally["most"] <= BACKEND_STEPS,
             f"{who}: the count of episodes")
     at = [s["episode"] for s in stops]
@@ -1636,7 +1714,7 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
     for s in stops:
         require(set(s) == {"episode", "end", "reason", "primitive", "limit", "hidden", "began",
                            "class"}
-                and s["end"] in ENDS and type(s["reason"]) is str
+                and s["end"] in ENDS.values() and type(s["reason"]) is str
                 and s["class"] in ("A", "B", None) and s["hidden"] is (s["class"] == "B")
                 and (s["end"] == "faulted") == (s["class"] is not None)
                 and type(s["primitive"]) is int and 0 <= s["primitive"] <= tally["most"]
@@ -1646,11 +1724,133 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
                 f"{who}: the episode {s['episode']}")
     require(tally["most"] < BACKEND_STEPS or any(s["limit"] for s in stops),
             f"{who}: an episode at the limit that is not named")
+    lines, by = read_lines(tally, who), {s["episode"]: s for s in stops}
+    require(len(lines) == episodes, f"{who}: {len(lines)} lines for {episodes} episodes")
+    checked = set()
+    for e, x in enumerate(lines, first):
+        if e in by or x not in checked:
+            check_line(x, by.get(e), budget, f"{who}, episode {e}")
+        if e not in by:
+            checked.add(x)
+    require(tally["most"] == max((x.steps for x in lines), default=0),
+            f"{who}: another greatest number of primitive steps than its lines have")
+
+
+def check_attempts(reward: Reward, traces: Any, tally: Json, who: str, first: int = 0) -> None:
+    """The attempts of evaluation episodes against the lines of their tally, which `check_tally` has
+    read (A.11, 4): as many; the goal at the last one, when the episode ended there or a fault of
+    class B came after it; and primitive steps that they can have made."""
+    lines, by = read_lines(tally, who), {s["episode"]: s["class"] for s in tally["stops"]}
+    require(type(traces) is list and len(traces) == len(lines), f"{who}: other episodes")
+    checked = set()
+    for e, (text, x) in enumerate(zip(traces, lines), first):
+        key = text, x, by.get(e)
+        if key in checked:
+            continue
+        checked.add(key)
+        where = f"{who}, episode {e}, {text!r}"
+        reward(text)                                      # which refuses what is no trace
+        letters = text.rstrip("*")
+        require(len(letters) == x.made, f"{where}: {x.made} attempts in its line")
+        goal = text.endswith("*")
+        require(goal is (x.end == "g") or goal and key[2] == "B",
+                f"{where}: the goal, and an end that is another one, or the reverse")
+        least = most = 0
+        for at, c in enumerate(letters):
+            if c.isupper():
+                continue                                  # refused: the backend did not move
+            short = reward.skills[ord(c) - 97] in SHORT
+            most += 1 if short else WALK
+            if at < x.whole and short or goal and at == len(letters) - 1:
+                least += 1
+        require(least <= x.steps <= most, f"{where}: {x.steps} primitive steps, which these "
+                                          f"attempts do not make")
+
+
+class Words:
+    """The states, the calls and the symbols that a record of a problem can have, by its true
+    document (A.11, 3). What a model allows is not asked."""
+
+    def __init__(self, true: Model) -> None:
+        self.true, self.starts = true, {s for s, _ in true.g.initial_support()}
+        objects = collections.defaultdict(list)
+        for o in (*true.domain.constants, *true.problem.objects):
+            objects[o.type].append(o.name)
+        self.facts = {(str(p.name), given) for p in true.domain.predicates
+                      if p.fluent or not p.observable
+                      for given in itertools.product(*(objects[t] for t in p.param_types))}
+        self.calls, self.symbols = set(all_calls(true)), [c.symbols for c in true.m.channels]
+        self._read: Dict[Any, Tuple[int, State, State]] = {}
+
+    def read(self, record: Any, who: str) -> Tuple[int, State, State]:
+        """The digest of a record as a number, and the states before and after it."""
+        if record not in self._read:
+            if record[0] == "initial":
+                before = after = state_of(record[1])
+                fine = len(record) == 2 and after in self.starts
+            else:
+                kind, first, call, last, symbols = record
+                before, after = state_of(first), state_of(last)
+                fine = (kind == "step" and before <= self.facts and after <= self.facts
+                        and call in self.calls and len(symbols) == len(self.symbols)
+                        and all(s in some for s, some in zip(symbols, self.symbols)))
+            require(fine, f"{who}: a record that this problem cannot have: {record!r:.200}")
+            self._read[record] = int(sha(canonical(record)), 16), before, after
+        return self._read[record]
+
+    def check(self, records: Iterable[Tuple[Any, int]], lines: Sequence[Told],
+              stops: Sequence[Json], total: Any, who: str) -> None:
+        """The records of some episodes with their counts against the lines of these episodes, the
+        stops among them and the sum that the harness counted (A.11, 2 and 3)."""
+        begun = steps = moved = goals = added = 0
+        reached: Dict[State, int] = collections.defaultdict(int)
+        left: Dict[State, int] = collections.defaultdict(int)
+        for record, n in records:
+            number, before, after = self.read(record, who)
+            require(type(n) is int and n > 0, f"{who}: a count that is not positive")
+            added += number * n
+            reached[after] += n
+            if record[0] == "initial":
+                begun += n
+                continue
+            steps, moved = steps + n, moved + n * (before != after)
+            left[before] += n
+            goals += n * self.true.g.is_goal(after)
+            require(not self.true.g.is_goal(before), f"{who}: a step after the goal")
+        require(begun == len(lines) - sum(not s["began"] for s in stops),
+                f"{who}: its evidence is of {begun} episodes")
+        whole = sum(x.whole for x in lines)
+        require(steps == whole, f"{who}: {steps} steps, and its episodes completed {whole}")
+        require(total == format(added % 2 ** 256, "064x"),
+                f"{who}: other records than its episodes had")
+        require(all(n <= reached[state] for state, n in left.items()),
+                f"{who}: a step from a state where no episode was")
+        came = sum(x.end == "g" for x in lines)
+        require(came <= goals <= came + sum(s["class"] == "B" for s in stops),
+                f"{who}: {goals} arrivals at the goal, and {came} episodes that ended there")
+        require(moved <= sum(x.steps for x in lines),
+                f"{who}: more changes of the state than primitive steps")
+
+
+def check_twins(evaluations: Iterable[Tuple[str, Any, Json]]) -> None:
+    """Evaluations with the same key, which says the model, the policy and the seeds, have the same
+    episodes (A.11, 5). An episode that a fault ended in one of the two is left out."""
+    first: Dict[Any, Tuple[str, Json]] = {}
+    for where, key, e in evaluations:
+        if key not in first:
+            first[key] = where, e
+            continue
+        there, other = first[key]
+        for at, (a, b, x, y) in enumerate(zip(e["traces"], other["traces"], *(
+                z["tally"]["lines"].split() for z in (e, other)))):
+            require((a, x) == (b, y) or "f" in (x[0], y[0]),
+                    f"{where}, the episode at {at}: another one than in {there}, with the same "
+                    f"model, policy and seeds: two outcomes")
 
 
 # ── the screen, the input of the study and the manifest after them (15.3, 13.7; A.10, 4 to 8) ──
-SCREEN_FORMAT, STUDY_FORMAT = "maaos-t15-screen/2", "maaos-t15-study-input/1"
-SCREEN_FILES = ("screen.json", "screen_rows.jsonl.gz")
+SCREEN_FORMAT, STUDY_FORMAT = "maaos-t15-screen/3", "maaos-t15-study-input/1"
+SCREEN_FILES = ("screen.json", "screen_rows.jsonl.gz", "screen_source.json.gz")
 STUDY_INPUT, STUDY_EVIDENCE = "study_input.json", "study_evidence.json"
 #: Where the files are committed that the manifest of the final run follows from.
 DESIGN = APPROVED.parent.parent / "design"
@@ -1667,32 +1867,94 @@ SCREEN_CODE = ("tests/t6_evaluation.py", "tests/t7_evaluation.py", "tests/t8_dat
                "functional_layer/custom_env/cooperative_grid/*.py", "julia/*.jl")
 
 
-def code_of(commit: str) -> Json:
-    """The digests of these files in a commit, read from the objects of git."""
-    require(re.fullmatch("[0-9a-f]{40}", commit) is not None, f"{commit!r} names no commit")
+#: The other files that a run loads, by hand from A.11, 7.
+RUN_CODE = (*SCREEN_CODE, "tests/__init__.py", "tests/fixture_ir_coopgrid_jam_po.py",
+            "tests/fixture_ir_coopgrid_wedge_po.py", "tests/t5_artifacts.py", "tests/t8_learning.py",
+            "tests/t9_curves.py", "tests/t9_generation.py", "tests/t9_live.py",
+            "tests/t10_repair.py", "tests/t11_runs.py", "tests/t11_structure.py",
+            "tests/t12_corpus.py", "tests/t13_data.py", "tests/t13_injections.py",
+            "tests/t13_runs.py", "tests/t14_data.py", "tests/t14_eval.py", "tests/t14_runs.py",
+            "tests/t15_stats.py", "julia/*.toml")
+SOURCE_FORMAT, IMPLEMENTATION_FORMAT = "maaos-t15-source/1", "maaos-t15-implementation/1"
 
-    def git(*words: str, given: bytes = b"") -> bytes:
-        done = subprocess.run(["git", "-C", str(ROOT), *words], input=given, capture_output=True)
-        require(done.returncode == 0, f"git {words[0]} fails on the commit {commit[:8]}")
-        return done.stdout
-    objects = {}
-    for line in git("ls-tree", "-r", "-z", commit).split(b"\0")[:-1]:
-        meta, name = line.split(b"\t", 1)
-        objects[name.decode()] = meta.split()[2]
-    out = {}
-    for files in SCREEN_CODE:
-        form = re.compile(re.escape(files).replace(r"\*\*/", "(?:[^/]+/)*").replace(
-            r"\*", "[^/]*"))
-        names = sorted((n for n in objects if form.fullmatch(n)), key=lambda n: n.split("/"))
-        rows, data = [], git("cat-file", "--batch", given=b"".join(
-            objects[n] + b"\n" for n in names))
-        for path in names:
-            head, data = data.split(b"\n", 1)
-            size = int(head.split()[2])
-            rows.append([path, sha(data[:size])])
-            data = data[size + 1:]
-        out[files] = sha(canonical(rows))
-    return out
+
+def wildcard(text: str) -> str:
+    return re.escape(text).replace(r"\*", "[^/]*")
+
+
+def git_tree(commit: str) -> Optional[str]:
+    """The root tree of a commit; None when this repository does not have the commit."""
+    require(re.fullmatch("[0-9a-f]{40}", commit) is not None, f"{commit!r} names no commit")
+    done = subprocess.run(["git", "-C", str(ROOT), "cat-file", "--batch"], capture_output=True,
+                          input=commit.encode() + b"\n")
+    if done.returncode or not done.stdout.startswith(f"{commit} commit ".encode()):
+        return None
+    return done.stdout.split(b"\n", 2)[1].removeprefix(b"tree ").decode()
+
+
+def check_source(source: Json, patterns: Sequence[str], stated: Json) -> Json:
+    """The text of the code that made some evidence (A.11, 8): it has the stated digests, and it is
+    every file of these patterns in the git tree that it names, from the root down, each tree with
+    the name that its content gives. Where the repository has the commit, the tree is that of the
+    commit. Returns the commit, and whether it was at hand."""
+    require(set(source) == {"format", "commit", "tree", "trees", "files"}
+            and source["format"] == SOURCE_FORMAT, "the source is in another form")
+    files = {path: text.encode() for path, text in source["files"].items()}
+    forms = {p: re.compile(wildcard(p.replace("**/", "\0")).replace("\0", "(?:[^/]+/)*"))
+             for p in patterns}
+    require(all(any(form.fullmatch(path) for form in forms.values()) for path in files),
+            "the source has a file that is not of the code")
+    require(stated == {p: sha(canonical([[path, sha(files[path])] for path in sorted(
+        files, key=lambda path: path.split("/")) if form.fullmatch(path)]))
+        for p, form in forms.items()}, "the code is not that of its source")
+    commit, trees = source["commit"], source["trees"]
+    if commit is None:
+        require(source["tree"] is None and trees == {}, "a tree of no commit")
+        return {"commit": None, "at hand": False}
+    above = [re.compile(wildcard("/".join(parts[:n])).replace(r"/[^/]*[^/]*", "(?:/[^/]+)*"))
+             for p in patterns for parts in [p.split("/")[:-1]] for n in range(1, len(parts) + 1)]
+    named, blobs, folders = {"": source["tree"]}, {}, set()
+    for folder in sorted(trees):                            # a folder comes after the ones above it
+        rows = trees[folder]
+        body = b"".join(b"%s %s\0%s" % (mode.encode(), name.encode(), bytes.fromhex(x))
+                        for mode, name, x in rows)
+        require(folder in named and hashlib.sha1(
+            b"tree %d\0" % len(body) + body, usedforsecurity=False).hexdigest() == named[folder],
+            f"the tree of {folder or 'the root'} is another one than its parent has")
+        for mode, name, x in rows:
+            path = f"{folder}/{name}".lstrip("/")
+            if mode == "40000":
+                named[path] = x
+                folders |= {path} if any(form.fullmatch(path) for form in above) else set()
+            elif any(form.fullmatch(path) for form in forms.values()):
+                blobs[path] = x
+    require(set(trees) == folders | {""}, "the source has not the trees above its files")
+    require(blobs == {path: hashlib.sha1(b"blob %d\0" % len(data) + data,
+                                         usedforsecurity=False).hexdigest()
+                      for path, data in files.items()}, "the source has other files than its tree")
+    tree = git_tree(commit)
+    require(tree in (None, source["tree"]), "the source is not that of the commit it names")
+    return {"commit": commit, "at hand": tree is not None}
+
+
+def implementation_of(run: Path) -> Tuple[Json, Json]:
+    """What a run says of the code that made it (A.11, 7), checked against its source, and what
+    `check_source` says of the commit."""
+    stated, = rows_of(run, IMPLEMENTATION)
+    source, = rows_of(run, SOURCE)
+    require(set(stated) == {"format", "commit", "tree", "source", "code", "python", "numpy"}
+            and stated["format"] == IMPLEMENTATION_FORMAT and all(
+                type(stated[k]) is str and stated[k] for k in ("python", "numpy")),
+            "the implementation is in another form")
+    require((stated["source"], stated["commit"], stated["tree"]) == (
+        sha(canonical(source) + b"\n"), source["commit"], source["tree"]),
+        "the implementation names another source")
+    return stated, check_source(source, RUN_CODE, stated["code"])
+
+
+def code_name(stated: Json) -> str:
+    """By what the parts of a run, its live pass and its replay name their implementation."""
+    return sha(canonical({k: stated[k] for k in ("code", "python", "numpy")}))
 
 
 def before_the_screen(benchmark: Json) -> bytes:
@@ -1780,8 +2042,7 @@ def check_repairs(document: Json, stratum: str, repairs: Any, records: Sequence[
 
 
 def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[str, Json],
-                 policies: Optional[Path] = None,
-                 code: Optional[Callable[[str], Json]] = None) -> List[Json]:
+                 policies: Optional[Path] = None) -> List[Json]:
     """The files of a finished screen against the manifest that was approved for validation, with
     the sha256 `digest`: every start once and in order, with the registered seeds, the pinned solver
     and the code of the commit that the header names; and for each stream the values, the tables, the
@@ -1796,14 +2057,17 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
     listed, used = benchmark["populations"]["starts"], benchmark["what a run is computed with"]
     require([r["start"] for r in rows] == [s["id"] for s in listed],
             "the screen is not of the starts of the benchmark in their order")
-    require(set(header["code"]) == set(SCREEN_CODE) and header["code"] == (code or code_of)(
-                header["commit"]),
-            "the screen was made with other code than that of the commit it names")
+    source = json.loads(gzip.decompress(data[2]))
+    code = canonical(source) + b"\n"
+    require(code == gzip.decompress(data[2]) and header["source"] == sha(code)
+            and source["commit"] is not None and header["commit"] == source["commit"],
+            "the screen names another source")
+    check_source(source, SCREEN_CODE, header["code"])
     truth = benchmark["populations"]["true document"]
     for name in (truth, *(s["document"] for s in listed)):
         require(sha(canonical(documents[name])) == name, f"the document {name[:8]} is another one")
     models = {name: Model(documents[name]) for name in (truth, *(s["document"] for s in listed))}
-    reward = Reward(models[truth], used["budget"])
+    reward, words = Reward(models[truth], used["budget"]), Words(models[truth])
     solved: Dict[str, Tuple[str, str]] = {}
     least, most = range_of(reward)
     collected, evaluated = (LAYOUT["validation"][f"screen, {x}"] for x in ("collection", "evaluation"))
@@ -1832,18 +2096,15 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
         gaps, pooled = [], []
         for k, stream in enumerate(row["streams"]):
             where = f"{who}, stream {k}"
-            require(set(stream) == {"records", *SIDES}, f"{where}: other fields")
-            check_tally(tallies["collection"][k], sizes[0], f"{where}, collection")
+            require(set(stream) == {"records", "sum", *SIDES}, f"{where}: other fields")
+            check_tally(tallies["collection"][k], sizes[0], f"{where}, collection",
+                        budget=used["budget"])
             records = [(fixed(r), n) for r, n in stream["records"]]
             require(stream["records"] == sorted(stream["records"], key=lambda x: json.dumps(x[0])),
                     f"{where}: its records in another order")
-            require(len({r for r, _ in records}) == len(records)
-                    and all(type(n) is int and n > 0 for _, n in records), f"{where}: its records")
-            require(sum(n for r, n in records if r[0] == "initial") == sizes[0] - sum(
-                not x["began"] for x in tallies["collection"][k]["stops"]),
-                f"{where}: the records of other episodes than its tally")
-            require(sum(n for r, n in records if r[0] != "initial") <= sizes[0] * used["budget"],
-                    f"{where}: more steps than the budget has")
+            require(len({r for r, _ in records}) == len(records), f"{where}: its records")
+            words.check(records, read_lines(tallies["collection"][k], where),
+                        tallies["collection"][k]["stops"], stream["sum"], where)
             pooled += [r for r, _ in records]
             found = {}
             for i, side in enumerate(SIDES):
@@ -1862,18 +2123,12 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
                         f"{at}: no digest of a policy")
                 require(solved.setdefault(tables, (here["policy"], planning))[0] == here["policy"],
                         f"{at}: two policies for the same tables")
-                check_tally(stated, sizes[1], f"{at}, evaluation")
-                require(type(here["traces"]) is list and len(here["traces"]) == sizes[1],
-                        f"{at}: other episodes")
-                for x in stated["stops"]:
-                    text = here["traces"][x["episode"]]
-                    require((x["end"] != "goal_reached" or text.endswith("*"))
-                            and (x["began"] or text == ""), f"{at}: another end than its stop")
-                found[side] = (tables, here["policy"], here["traces"], mean(reward, here["traces"]))
-            a, b = found["true"], found["start"]
-            require(a[:2] != b[:2] or a[2] == b[2],
-                    f"{where}: one model with one policy on the same seeds, and two outcomes")
-            gaps.append(a[3] - b[3])
+                check_tally(stated, sizes[1], f"{at}, evaluation", budget=used["budget"])
+                check_attempts(reward, here["traces"], stated, at)
+                found[side] = ((tables, here["policy"]), {"traces": here["traces"], "tally": stated},
+                               mean(reward, here["traces"]))
+            check_twins((f"{where}, {side}", *found[side][:2]) for side in SIDES)
+            gaps.append(found["true"][2] - found["start"][2])
         require(row["gaps"] == [str(g) for g in gaps] and row["mean"] == str(sum(gaps) / STREAMS)
                 and row["relevant"] is (sum(gaps) >= RELEVANT * STREAMS),
                 f"{who}: gaps, a mean or a relevance that its evidence does not give")
@@ -1886,7 +2141,7 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
     require(canonical(header) == canonical({
         "format": SCREEN_FORMAT, "benchmark": digest, "set": "validation",
         "policy kind": BOUND_POLICY, "settings": used["settings sha256"], "code": header["code"],
-        "commit": header["commit"], "rows": [{"start": r["start"], "sha256": sha(line)}
+        "commit": header["commit"], "source": header["source"], "rows": [{"start": r["start"], "sha256": sha(line)}
                                              for r, line in zip(rows, lines)],
         "planning-relevant": [r["start"] for r in rows if r["relevant"]]}),
         "the header of the screen is not the one that its rows give")
@@ -1912,8 +2167,10 @@ def documents_of(run: Path) -> Dict[str, Json]:
 
 
 def validation_run(benchmark: Json, digest: str, run: Path) -> Json:
-    """The protocol of the validation run of this benchmark, whose files are those of its manifests."""
+    """The protocol of the validation run of this benchmark, whose files are those of its manifests
+    and which code of a commit made."""
     check_files(run)
+    require(implementation_of(run)[1]["commit"] is not None, "the code of the run is of no commit")
     protocol: Json
     protocol, = rows_of(run, "protocol.json")
     require((protocol["format"], protocol["set"], protocol["benchmark"]) == (
@@ -1923,10 +2180,30 @@ def validation_run(benchmark: Json, digest: str, run: Path) -> Json:
     return protocol
 
 
+def check_evaluations(rows: Sequence[Json], chains: Mapping[Tuple[int, str], Mapping[int, Json]],
+                      reward: Reward) -> None:
+    """Every evaluation of these rows: its tally, its attempts, and the ones that have to be equal.
+    `chains`: the records of the deployments of a unit and arm by their number."""
+    made = []
+    for row in rows:
+        for e in row["evaluations"]:
+            who = f"unit {row['unit']}, {row['arm']}, the evaluation at {e['end']}"
+            check_tally(e["tally"], len(e["traces"]), who, e["first"], reward.budget)
+            check_attempts(reward, e["traces"], e["tally"], who, e["first"])
+            record = chains[row["unit"], row["arm"]].get(e["sequence"])
+            require(record is not None, f"{who}: of a deployment that is not there")
+            assert record is not None
+            made.append((who, (row["unit"], e["first"], len(e["traces"]), record["document"],
+                               e["tables"], e["policy"]), e))
+    check_twins(made)
+
+
 def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Sequence[Json]) -> Json:
     """The input of the study, made here from the raw files of the validation run and the rows of the
     screen, which `check_screen` has read: S1 less P at the horizon, on the shared evaluation seeds."""
     protocol = validation_run(benchmark, digest, run)
+    reward = Reward(Model(documents_of(run)[benchmark["populations"]["true document"]]),
+                    benchmark["what a run is computed with"]["budget"])
     raw = rows_of(run, "unit_arms.jsonl")
     arms = {(r["unit"], r["arm"]): r for r in raw}
     require(len(arms) == len(raw), "a unit and arm is there twice")
@@ -1935,10 +2212,9 @@ def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Seq
         chain, sequence = chains[d["unit"], d["arm"]], d["receipt"]["sequence"]
         require(sequence not in chain, "a deployment is there twice")
         chain[sequence] = d["record"]
+    check_evaluations(raw, chains, reward)
     horizon = benchmark["refitting"]["horizon"]
     first, last = benchmark["seeds"]["evaluation indices by look"][str(horizon)]
-    reward = Reward(Model(documents_of(run)[benchmark["populations"]["true document"]]),
-                    benchmark["what a run is computed with"]["budget"])
     out, differences, floors = [], [], []
     for name in primary(benchmark, (r["start"] for r in rows if r["relevant"])):
         units = {u["stream"]: u["unit"] for u in protocol["units"] if u["start"] == name}
@@ -1972,13 +2248,12 @@ def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Seq
             "input": {"differences": differences, "floors": floors, "largest": str(most - least)}}
 
 
-def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path,
-                      code: Optional[Callable[[str], Json]] = None) -> List[Json]:
+def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path) -> List[Json]:
     """A stated input of the study is the one that the files give. Returns the rows of the screen."""
     with well_formed():
         digest = sha(before_the_screen(benchmark))
         validation_run(benchmark, digest, run)
-        rows = check_screen(benchmark, digest, design, documents_of(run), code=code)
+        rows = check_screen(benchmark, digest, design, documents_of(run))
         made = study_input(benchmark, digest, run, design, rows)
         for name in sorted({*made, *stated}):
             require(canonical(stated.get(name)) == canonical(made.get(name)),
@@ -1986,8 +2261,7 @@ def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path,
         return rows
 
 
-def check_handoff(benchmark: Json, design: Path, run: Path,
-                  code: Optional[Callable[[str], Json]] = None) -> None:
+def check_handoff(benchmark: Json, design: Path, run: Path) -> None:
     """What the manifest of the final run holds of the screen and of the study is what the files
     behind its digests give (A.10, 6): they are of the manifest that was approved for validation,
     which is this one without them."""
@@ -2002,7 +2276,7 @@ def check_handoff(benchmark: Json, design: Path, run: Path,
                 "the manifest has other evidence of the design than the file")
         require(set(after) == set(json.loads(before_the_screen(benchmark))[FILLED]),
                 "the manifest has other entries after the screen")
-        rows = check_study_input(stated, benchmark, run, design, code)
+        rows = check_study_input(stated, benchmark, run, design)
         require(canonical(after["calibration"]["input"]) == canonical(stated["input"])
                 and after["calibration"]["prepared"] == sha(data),
                 "the evidence of the design is of another input")
@@ -2042,6 +2316,8 @@ class Verifier:
         check_files(folder)
         raw = {name: rows_of(folder, name) for name in RAW}
         self.protocol, = raw["protocol.json"]
+        self.implementation, self.code = implementation_of(folder)
+        require(fixture or self.code["commit"] is not None, "the code of the run is of no commit")
         require(set(self.protocol) == STATED and self.protocol["format"] == RAW_FORMAT,
                 "the protocol has other entries than registered")
         name, named = self.protocol["set"], self.protocol["benchmark"]
@@ -2078,6 +2354,7 @@ class Verifier:
         self.held = {r["unit"]: [(self.records[i], n) for i, n in r["records"]]
                      for r in raw["held_out.jsonl"]}
         self.held_tallies = {r["unit"]: r["tally"] for r in raw["held_out.jsonl"]}
+        self.held_sums = {r["unit"]: r["sum"] for r in raw["held_out.jsonl"]}
         require(len(self.held) == len(raw["held_out.jsonl"]), "a held-out set is there twice")
         self.chains: Dict[Tuple[int, str], List[Json]] = collections.defaultdict(list)
         for d in raw["deployments.jsonl"]:
@@ -2091,7 +2368,7 @@ class Verifier:
         self.states = self.true.reachable()
         self.calls = all_calls(self.true)
         self.horizon = self.protocol["looks"][-1]
-        self.reward = Reward(self.true, self.protocol["budget"])
+        self.reward, self.words = Reward(self.true, self.protocol["budget"]), Words(self.true)
         #: Of every unit and arm the failed looks that had decided a structural change: the end, the
         #: stage and how many. `check_changes` finds them.
         self.undeployed: Dict[Tuple[int, str], List[List[Any]]] = collections.defaultdict(list)
@@ -2173,16 +2450,15 @@ class Verifier:
             episodes = sum(n for *_, n in row["episodes"])
             require(episodes == (self.horizon if learns else 0), f"{who}: {episodes} episodes")
             faults = row["faults"]
-            check_tally(row["tally"], episodes, who)
-            # Every episode has its initial state in the evidence of its look, but for those that a
-            # fault ended before it was recorded.
-            unread = [s["episode"] for s in row["tally"]["stops"] if not s["began"]]
-            begun = [end - before - sum(before <= e < end for e in unread)
-                     for before, end in zip([0, *ends], ends)]
-            require([sum(n for i, n in part if self.records[i][0] == "initial")
-                     for part in row["evidence"]] == begun,
-                    f"{who}: the evidence of its looks is not that of {begun} episodes")
-            self.check_sequences(arm, row, set(unread), who)
+            check_tally(row["tally"], episodes, who, budget=self.reward.budget)
+            lines, stops = read_lines(row["tally"], who), row["tally"]["stops"]
+            require(len(row["evidence"]) == len(row["sums"]) == len(ends),
+                    f"{who}: the evidence of other looks")
+            for before, end, part, total in zip([0, *ends], ends, row["evidence"], row["sums"]):
+                self.words.check([(self.records[i], n) for i, n in part], lines[before:end],
+                                 [s for s in stops if before <= s["episode"] < end], total,
+                                 f"{who}, the look at {end}")
+            self.check_sequences(arm, row, {s["episode"] for s in stops if not s["began"]}, who)
             require(faults == [[s["episode"], s["class"]] for s in row["tally"]["stops"]
                                if s["class"] is not None], f"{who}: other faults than its episodes")
             require([e for e, _ in faults] == sorted({e for e, _ in faults if 0 <= e < episodes})
@@ -2196,17 +2472,16 @@ class Verifier:
             for k, end in enumerate(sorted(scheduled)):
                 require(got[end]["first"] == (1_000 if end == self.horizon else 100 * k),
                         f"{who}: the evaluation at {end} has other seeds")
-                check_tally(got[end]["tally"], scheduled[end], f"{who}, the evaluation at {end}",
-                            got[end]["first"])
+        check_evaluations(list(self.rows.values()), {key: {
+            d["receipt"]["sequence"]: d["record"] for d in chain}
+            for key, chain in self.chains.items()}, self.reward)
         held = {u for u in self.units if {"S1", "P"} <= set(self.units[u]["arms"])
                 and self.protocol["held_out"]}
         require(set(self.held) == held, "a held-out set is missing or too many")
         for unit, records in self.held.items():
-            n = sum(n for r, n in records if r[0] == "initial")
-            tally = self.held_tallies[unit]
-            check_tally(tally, self.protocol["held_out"], f"unit {unit}, held out")
-            require(n == self.protocol["held_out"] - sum(not s["began"] for s in tally["stops"]),
-                    f"unit {unit}: {n} held-out episodes")
+            tally, who = self.held_tallies[unit], f"unit {unit}, held out"
+            check_tally(tally, self.protocol["held_out"], who, budget=self.reward.budget)
+            self.words.check(records, read_lines(tally, who), tally["stops"], self.held_sums[unit], who)
         of = collections.Counter(r["arm"] for r in self.open_loop)
         once = {(r["model"], r["stream"], r["arm"]) for r in self.open_loop}
         require(len(once) == len(self.open_loop) and set(of) <= set(self.protocol["open_loop_arms"])
@@ -2232,6 +2507,13 @@ class Verifier:
             require(all(state_of(r[1]) == before and not self.true.g.is_goal(before)
                         for before, r in zip(at, records[1:])),
                     f"{who}, episode {position}: a record that does not follow the one before it")
+        hidden = {s["episode"] for s in row["tally"]["stops"] if s["class"] == "B"}
+        for position, (episode, x) in enumerate(zip(found, read_lines(row["tally"], who))):
+            steps = [self.records[i] for i in episode[1:]]
+            goal = bool(steps) and self.true.g.is_goal(state_of(steps[-1][3]))
+            require(len(steps) == x.whole and (goal is (x.end == "g") or goal and position in hidden)
+                    and sum(state_of(r[1]) != state_of(r[3]) for r in steps) <= x.steps,
+                    f"{who}, episode {position}: its records and its line tell two episodes")
         for before, k, part in zip([0, *(k["end"] for k in row["looks"])], row["looks"],
                                    row["evidence"]):
             require(collections.Counter(i for e in found[before:k["end"]] for i in e)
@@ -2352,12 +2634,13 @@ class Verifier:
             self.committed(path)
         data = (folder / "header.json").read_bytes()
         header = json.loads(data)
-        require(canonical(header) == data and set(header) == {"protocol", "asked with", "ceilings",
-                                                              "authorization"}
+        require(canonical(header) == data and set(header) == {"protocol", "code", "asked with",
+                                                              "ceilings", "authorization"}
                 and (header["protocol"], header["authorization"]) == (protocol, budget)
+                and header["code"] == code_name(self.implementation)
                 and header["ceilings"] == {k: budget[k] for k in (
                     "logical requests", "provider attempts", "pauses")},
-                "the header of the live pass is of another run or budget")
+                "the header of the live pass is of another run, other code or another budget")
         fates, ended, spent = spending(lines_of(folder / "ledger.jsonl"), sha(data), budget)
         found: Dict[Asked, Json] = {}
         files = {f"unit_{unit}.jsonl" for unit, _ in fates}
@@ -2882,14 +3165,14 @@ class Verifier:
     @staticmethod
     def faulted(units: int, affected: int) -> Json:
         """Above 1 percent an item needs the owner's review (decision 4)."""
-        return {"fault_affected": affected,
+        return {"fault_affected": affected, "fault_units": units,
                 "needs_review": Fraction(affected, units or 1) > Fraction(1, 100)}
 
     def check_results(self, mine: Mapping[Tuple[int, str], Json],
                       better: Mapping[int, Tuple[int, Any, Any]]) -> None:
         results, = rows_of(self.folder, "results.json")
         items = results["items"]
-        require(set(results) == {"set", "items", "gates", "recovery", "open loop", "incomplete",
+        require(set(results) == {"set", "items", "gates", "review_required", "recovery", "open loop", "incomplete",
                                  "missing pairs", "episodes"}
                 and results["set"] == self.protocol["set"], "other results than registered")
         require(set(items) == {"1", "2", "3", "10", *ITEMS}, "other items than registered")
@@ -2995,10 +3278,20 @@ class Verifier:
         for gate, of in (("G-CN", ("1", "2", "3")), ("G-CP", ("4", "6"))):
             said = {items[item]["verdict"] for item in of}
             verdict = "met" if said == {"met"} else "missed" if "missed" in said else "not evaluable"
-            require(results["gates"][gate] == {"verdict": verdict, "qualified": verdict == "met" and
-                                               gate == "G-CN" and (items["1"]["qualified"]
-                                                                   or items["2"]["qualified"])},
-                    f"the verdict of {gate}")
+            qualified = verdict == "met" and gate == "G-CN" and (
+                items["1"]["qualified"] or items["2"]["qualified"])
+            asked = [item for item in of if items[item].get("needs_review")]
+            require(results["gates"][gate] == {
+                "verdict": verdict, "qualified": qualified, "review_required": asked,
+                "unconditional": verdict == "met" and not qualified and not asked},
+                f"the verdict of {gate}")
+        order = ("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11a", "11b", "12")
+        due = [{"item": item, "fault_affected": items[item]["fault_affected"],
+                "units": items[item]["fault_units"]} for item in order
+               if items.get(item, {}).get("needs_review")]
+        require(results["review_required"] == due and len(due) == sum(
+            bool(x.get("needs_review")) for x in items.values()),
+            "the items that need the owner's review")
         require(set(results["gates"]) == {"G-CN", "G-CP"}, "other gates than registered")
         self.check_table(results["recovery"], mine)
         self.check_open_loop_table(results["open loop"])
@@ -3135,9 +3428,11 @@ class Verifier:
                 "policy files read": 0 if self.files is None else len(self.policies),
                 "gate": None if self.fixture or self.protocol["set"] != JUDGED else {
                     item: x["verdict"] + ", qualified" * x.get("qualified", False)
+                    + ", the owner reviews it" * x.get("needs_review", False)
                     for item, x in results["items"].items()},
                 "gates": None if self.fixture or self.protocol["set"] != JUDGED
                 else results["gates"],
+                "review required": results["review_required"], "code": self.code,
                 "files": sum(map(len, MANIFESTS.values())), "unit arms": len(self.rows),
                 "deployments": sum(map(len, self.chains.values())),
                 "documents": len(self._models), "episodes": self.in_force()[0]}

@@ -33,6 +33,7 @@ from shared.planner_result import PlannerFailure
 from shared.skills import MalformedCall, UngroundedCall
 from tests import t12_corpus as C
 from tests import t15_eval as V
+from tests import t15_integrity as I
 from tests import t15_loop as L
 from tests.t13_injections import removals
 from tests.t8_data import SETUPS, RandomPlanner
@@ -204,8 +205,10 @@ class PlannerFails(Counted):
 
 
 class MonitorFails(Counted):
+    at = 3
+
     def _monitor(self, pre: Any, result: Any, observation: Any = None) -> Any:
-        if self.cycles == 3:
+        if self.cycles == self.at:
             return (), InfrastructureFault(
                 kind=FaultKind.EXECUTOR_MONITOR_PROTOCOL_FAILURE, message="the monitor broke",
                 source="runtime/loop.py::_monitor")
@@ -389,6 +392,84 @@ class TestFaults(Case):
             self.assertIsNone(hidden.recorded.censored.refused)
             self.assertEqual(hidden.witnessed, ((whole.witnessed[0][0], False, False),))
         self.assertEqual(set(seen), {(True, False), (False, False), (False, True)})
+
+    def test_the_line_of_every_kind_of_episode(self) -> None:
+        """A.11, 1 to 4, on episodes of the executive with a fault at every place where one can
+        come: the reset, the first and the later reads of the state, the call, the observation, and
+        the planner. The line, the records and the attempts of each are accepted by the runner's
+        reader and by the verifier; without one record, or with other attempts, by neither."""
+        here, true = self.deployed("wedge", "R2:Goto:+:handle(place)"), C.base_document("wedge")
+        tally, ran, evidence, traces = L.Tally(), [], [], []
+        checks, model = V.Checks(true, 50), I.Model(true)
+        words, reward, kinds = I.Words(model), I.Reward(model, 50), set()
+        planners = [None, PlannerFails, backend_fails("reset", 1)]
+        for seed in range(5):
+            for loop_class in (*planners, *(backend_fails(where, at) for where in (
+                    "export_full_state", "execute_skill", "observe") for at in (1, 2, 3, 5, 8, 11)),
+                               *(type("Late", (MonitorFails,), {"at": at}) for at in range(1, 13))):
+                got = L.run_episode(SETUPS["wedge"], here, position=len(ran), seed=SEED + seed,
+                                    kind=S.EXPLORATION if seed % 2 else S.GREEDY,
+                                    loop_class=loop_class or ExecutiveLoopManager)
+                ran.append(got)
+                tally.add(got)
+                view, states, _ = S.separate(got.recorded)
+                found = S.learning_episodes(S.ObservationView((view,)), [states])
+                evidence.append(V.sequences_of(true, found)[0] if found else [])
+                traces.append(V.encode(checks.rules, V.attempts_of(checks.rules, got.recorded)))
+                line = L.line_of(got.line())
+                assert line is not None
+                self.assertEqual((line.attempts, line.complete, line.primitive), (
+                    len(got.recorded.steps) + (got.recorded.censored is not None),
+                    len(got.recorded.steps), got.primitive))
+                self.assertEqual(got.digest(), sum(map(V.record_number, evidence[-1])) % 2 ** 256)
+                stop = got.stop()
+                kinds.add((line.end, stop and stop["class"], stop is None or stop["began"],
+                           line.attempts - line.complete, traces[-1].endswith("*")))
+        self.assertLessEqual({
+            ("g", None, True, 0, True), ("n", None, True, 0, False), ("f", "A", True, 0, False),
+            ("f", "B", False, 0, False), ("f", "B", True, 0, False), ("f", "B", True, 1, False),
+            ("f", "B", True, 0, True), ("f", "B", True, 1, True)}, kinds)
+        said, total = tally.to_json(), tally.total()
+        records = collections.Counter(r for e in evidence for r in e)
+
+        def both(records: Any, said: Any, traces: Any) -> List[bool]:
+            """Whether each of the two readers accepts."""
+            mine = checks.tally(said, len(ran)) or checks.evidence(records, said, total
+                ) or checks.sequences(evidence, said) or checks.attempts(traces, said)
+            try:
+                I.check_tally(said, len(ran), "x")
+                words.check([(I.fixed(V.record_json(r)), n) for r, n in records.items()],
+                            I.read_lines(said, "x"), said["stops"], total, "x")
+                I.check_attempts(reward, traces, said, "x")
+            except I.IntegrityError:
+                return [mine is None, False]
+            return [mine is None, True]
+        self.assertEqual(both(records, said, traces), [True, True])
+        for r in records:
+            self.assertEqual(both(records - collections.Counter([r]), said, traces), [False, False])
+            self.assertEqual(both(records + collections.Counter([r]), said, traces), [False, False])
+        for i, text in enumerate(traces):
+            stop = ran[i].stop()
+            for other in {text[:-1], text + "d", "", "d" + text, text.rstrip("*") + "*" * (
+                    not text.endswith("*"))} - {text}:
+                with self.subTest(text=text, other=other, line=ran[i].line()):
+                    # After a fault of class B nobody but the trace says whether the goal was seen.
+                    unknown = stop is not None and stop["class"] == "B" and len(
+                        other.rstrip("*")) == len(text.rstrip("*")) and other[-2:-1].islower()
+                    found = both(records, said, [*traces[:i], other, *traces[i + 1:]])
+                    self.assertIn(found, ([[False] * 2, [True] * 2] if unknown else [[False] * 2]))
+
+    def test_an_end_that_this_executive_does_not_have(self) -> None:
+        """The policy of the composition does not halt after repeated failures; a run in which it
+        did would stop and not be written as something else."""
+        got = self.one(ExecutiveLoopManager)
+        with self.assertRaisesRegex(L.HarnessError, "halted_repeated_failure"):
+            dataclasses.replace(got, recorded=dataclasses.replace(
+                got.recorded, end="halted_repeated_failure")).line()
+        tally = L.Tally()
+        tally.add(got)
+        with self.assertRaisesRegex(L.HarnessError, "episode 0 after 1 from 0"):
+            tally.add(got)
 
     def test_class_b(self) -> None:
         """The records before the fault stand; the attempt it hides is listed apart; an attempt

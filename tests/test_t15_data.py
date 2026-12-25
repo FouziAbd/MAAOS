@@ -47,7 +47,7 @@ from tests.t13_eval import compare_families
 from tests.t13_injections import elements, removals
 from tests.t8_data import SETUPS
 from tests.test_t15_integrity import refusals
-from tests.test_t15_screen import made_row
+from tests.test_t15_screen import beyond, idle, lined, made_row, stopped
 from tests.test_t13_score import FIRM, LIT, SOFT, atom, lit, one, press, toy
 
 Json = Dict[str, Any]
@@ -970,18 +970,32 @@ class TestPlanningRelevance(unittest.TestCase):
         row says is in `tests.test_t15_screen`."""
         starts, solver = D.starts(), ("julia-bound", "s")
         two = next(i for i, s in enumerate(starts) if s.stratum == D.WITH_R2)
-        ended = {"episode": 3, "end": "budget_exhausted", "reason": "", "primitive": 200,
-                 "limit": True, "hidden": False, "began": True, "class": None}
+        walks, same = "d" * D.BUDGET, idle()
 
-        def tally(n: int) -> Json:
-            return {"episodes": n, "most": 200, "stops": [ended]}
+        def limited(said: Json, episode: int) -> Json:
+            """The same episodes, of which this one met the limit of the backend in its last call."""
+            words = said["lines"].split(" ")
+            self.assertRegex(words[episode], r"^b50\.50\.")
+            words[episode] = "b50.50.200"
+            return lined(words, stopped(episode, end="budget_exhausted", reason="", primitive=200,
+                                        limit=True, **{"class": None}))
         one = next(i for i, s in enumerate(starts) if s.stratum == D.E)
         for place in (one, two):
             start = starts[place]
             of = D.screen_identity("b", place, start, solver)
-            row = made_row(b"", place, start, (((("c*", "Ac*"), 125),),) + ((),) * 4,
-                           D.O if place == two else None)
-            row.update(of=of, tally={"collection": [tally(500)] * 5, "evaluation": [tally(500)] * 10})
+            both = ((walks, walks), 1)                      # one that ends at the limit in both
+            row = made_row(b"", place, start, ((both, (("c*", "Ac*"), 125)),) + ((both,),) * 4,
+                           extra=(same,) * D.BUDGET + (() if place == one else (beyond(),)))
+            row.update(of=of)
+            if place == two:                 # 50 steps that change nothing, and then an episode more
+                for said in (tallies := row["tally"]["collection"]):
+                    said.update(lined(["b50.50.50", "n1.1.6", *["n0.0.0"] * 498]))
+            else:
+                tallies = row["tally"]["collection"]
+                for said in tallies:
+                    said.update(lined(["b50.50.50", *["n0.0.0"] * 499]))
+            row["tally"] = {"collection": [limited(x, 0) for x in tallies],
+                            "evaluation": [limited(x, 0) for x in row["tally"]["evaluation"]]}
             made = D.read_screened(row, of, start)
             self.assertEqual((made.stratum, made.gaps), (
                 "O" if place == two else start.stratum, (F(149, 10_000), 0, 0, 0, 0)))
@@ -1022,7 +1036,11 @@ class TestPlanningRelevance(unittest.TestCase):
                     put(mean="1/20"), put(relevant=not row["relevant"]), put(relevant=1),
                     put(tally={}), put(tally={"collection": row["tally"]["collection"]}),
                     put(tally={**row["tally"], "evaluation": row["tally"]["evaluation"][:9]}),
-                    put(tally={**row["tally"], "collection": [tally(499)] * 5}),
+                    put(tally={**row["tally"], "collection": [
+                        lined(["n0.0.0"] * 499)] * 5}),
+                    put(streams=[{**s, "sum": "0" * 64} for s in row["streams"]]),
+                    put(streams=[{k: v for k, v in s.items() if k != "sum"}
+                                 for s in row["streams"]]),
                     put(tally={**row["tally"], "collection": [{"episodes": 500}] * 5}),
                     put(tally={**row["tally"], "collection": None}), put(tally={
                         **row["tally"], "collection": [None] * 5})):
@@ -1107,7 +1125,7 @@ class TestNoLearner(unittest.TestCase):
         for name in self.LEARNERS:
             self.assertNotIn(f"pomdp.{name}", taken)
         self.assertNotIn("pomdp", taken)
-        self.assertEqual(taken["pomdp.session"], {"GOAL", "GRID", "HORIZON", "SCHEDULED", "InForce"})
+        self.assertEqual(taken["pomdp.session"], {"GRID", "HORIZON", "SCHEDULED", "InForce"})
         self.assertEqual(taken["pomdp.admissible"],
                          {"Reader", "Refusal", "admit", "effects", "relaxations"})
         self.assertFalse({"t15_runs", "t14_runs", "t13_runs"} & taken.get("tests", set()))

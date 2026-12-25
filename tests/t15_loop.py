@@ -38,17 +38,38 @@ limit or was ended by a fault, whatever collects it (A.8, 3); no learner reads i
 trace and the loop's own goal test, and not from the recorded literals. `tests.t15_eval` reads
 the record; the harness compares the two (ADR 11).
 
+A collection of episodes, whatever phase it is of, keeps a `Tally` (A.11, 1 and 2). It is counted
+here, before anything is pooled or written as a text, so that what is stored beside it can be held
+against it: a line for every episode, and the sum of the digests of its records.
+
 Watchdog. `Watchdog` ends a run that takes more than its share of the machine: more than 8 GiB
 resident in this process and its children, or less than 4 GiB available. The number of workers is
 a constant.
 """
 from __future__ import annotations
 
+import functools
+import hashlib
+import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Set, Tuple, Type
+from typing import (
+    Any,
+    Callable,
+    Collection,
+    Dict,
+    List,
+    Mapping,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Type,
+)
 
 from app.assembly import assemble_loop
 from domains.cooperative_grid_wedge_po.types import HALL
@@ -60,6 +81,7 @@ from pomdp.ground import State
 from pomdp.session import (
     CLASS_A,
     CLASS_B,
+    GOAL,
     EpisodeReport,
     EpisodeWanted,
     InForce,
@@ -90,6 +112,16 @@ BEFORE_A_DRAW = (FaultKind.PLANNER_COMPUTATION_FAILURE, FaultKind.MISSING_GROUND
                  FaultKind.MALFORMED_SKILL_CALL)
 #: The backend's own limit on the primitive steps of an episode (`grid_env.py`, `max_steps`).
 BACKEND_STEPS = 200
+#: The most primitive steps of one attempt: a walk visits no cell twice, and 22 cells of the grid are
+#: no wall.
+LONGEST_WALK = 21
+#: How an episode ends, by the letter of its line. `BeliefAwarePolicy` does not halt after repeated
+#: failures, so an episode here never ends that way.
+ENDS = {"g": str(EpisodeOutcome.GOAL_REACHED.value), "n": str(EpisodeOutcome.HALTED_NO_PLAN.value),
+        "b": str(EpisodeOutcome.BUDGET_EXHAUSTED.value), "f": FAULTED}
+LETTERS = {end: letter for letter, end in ENDS.items()}
+#: Digests of records are added modulo this.
+MODULUS = 1 << 256
 #: The steps of the loop that come after the result and the observation were read.
 AFTER_THE_RECORD = ("runtime/loop.py::_monitor", "runtime/loop.py::_take_observation")
 REFUSED = "refused:"
@@ -241,6 +273,21 @@ class Ran:
                 "limit": self.primitive >= BACKEND_STEPS, "hidden": self.fault == CLASS_B,
                 "began": self.recorded.initial is not None, "class": self.fault}
 
+    def line(self) -> str:
+        """The episode in one word (A.11, 1), `g11.11.9`: how it ended, the attempts of the
+        executive, those of them that are complete, and the primitive steps of the backend."""
+        if self.recorded.end not in LETTERS:
+            raise HarnessError(f"an episode of this composition does not end {self.recorded.end!r}")
+        return (f"{LETTERS[self.recorded.end]}{len(self.witnessed)}.{len(self.recorded.steps)}."
+                f"{self.primitive}")
+
+    def digest(self) -> int:
+        """The sum of the digests of its records (A.11, 2), read off the recorded episode itself."""
+        e = self.recorded
+        return (sum(record_digest(s.pre, s.call, s.post, tuple(v for _, v in s.symbols))
+                    for s in e.steps) + (0 if e.initial is None else record_digest(e.initial))
+                ) % MODULUS
+
     def report(self) -> EpisodeReport:
         """What the session gets: the public and the privileged part, and no seed."""
         view, states, _ = separate(self.recorded)
@@ -251,22 +298,51 @@ class Ran:
         return separate(self.recorded)[2]
 
 
+@functools.lru_cache(maxsize=1 << 16)
+def record_digest(first: State, call: str = "", post: State = frozenset(),
+                  symbols: Tuple[str, ...] = ()) -> int:
+    """The sha256 of a record in the canonical text of the raw files, as a number: of a step, or
+    without a call of an initial state."""
+    def state(s: State) -> List[Any]:
+        return [[name, list(args)] for name, args in sorted(s)]
+    record = ["step", state(first), call, state(post), list(symbols)] if call else [
+        "initial", state(first)]
+    return int.from_bytes(hashlib.sha256(json.dumps(
+        record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).digest(), "big")
+
+
 @dataclass
 class Tally:
     """What is reported of the episodes of one collection, whatever phase it is of: how many, the most
-    primitive steps of one, and the stops (`Ran.stop`)."""
+    primitive steps of one, the stops (`Ran.stop`), and a line for every episode (`Ran.line`).
+    `digests`: of every episode the sum of the digests of its records."""
     episodes: int = 0
     most: int = 0
     stops: List[Dict[str, Any]] = field(default_factory=list)
+    lines: List[str] = field(default_factory=list)
+    digests: List[int] = field(default_factory=list)
+    first: int = 0
 
     def add(self, ran: Ran) -> None:
+        if not self.episodes:
+            self.first = ran.recorded.position
+        if ran.recorded.position != self.first + self.episodes:
+            raise HarnessError(f"episode {ran.recorded.position} after {self.episodes} from "
+                               f"{self.first}")
         self.episodes, self.most = self.episodes + 1, max(self.most, ran.primitive)
+        self.lines.append(ran.line())
+        self.digests.append(ran.digest())
         found = ran.stop()
         if found is not None:
             self.stops.append(found)
 
+    def total(self, begin: int = 0, end: Optional[int] = None) -> str:
+        """The sum of the digests of the records of these episodes, 64 hexadecimal digits."""
+        return f"{sum(self.digests[begin:end]) % MODULUS:064x}"
+
     def to_json(self) -> Dict[str, Any]:
-        return {"episodes": self.episodes, "most": self.most, "stops": [dict(s) for s in self.stops]}
+        return {"episodes": self.episodes, "most": self.most, "stops": [dict(s) for s in self.stops],
+                "lines": " ".join(self.lines)}
 
 
 #: What is said of a stop, and the type of each entry.
@@ -274,12 +350,57 @@ STOP = {"episode": int, "end": str, "reason": str, "primitive": int, "limit": bo
         "began": bool, "class": (str, type(None))}
 
 
-def tally_problem(said: Any, episodes: int) -> Optional[str]:
-    """What is wrong with a stored tally of so many episodes, or None. The rules are those that
-    `Ran.stop` keeps: a count of primitive steps up to the backend's limit; every stop an episode of
-    the collection, once and in order; a fault of one class and the end `faulted` together; `limit`
-    exactly at the limit; and an episode without a start only by a fault of class B before a step."""
-    if not isinstance(said, dict) or set(said) != {"episodes", "most", "stops"}:
+class Line(NamedTuple):
+    """`Ran.line`, read."""
+    end: str
+    attempts: int
+    complete: int
+    primitive: int
+
+
+@functools.lru_cache(maxsize=None)
+def line_of(word: str) -> Optional[Line]:
+    """None for a word that no episode has."""
+    number = "(0|[1-9][0-9]{0,2})"
+    found = re.fullmatch(rf"([{''.join(ENDS)}]){number}\.{number}\.{number}", word, re.ASCII)
+    return None if found is None else Line(found[1], *map(int, found.groups()[1:]))
+
+
+def words_of(said: Mapping[str, Any]) -> List[str]:
+    """The line of every episode of a tally."""
+    return said["lines"].split(" ") if said["lines"] else []
+
+
+def line_problem(line: Line, stop: Optional[Mapping[str, Any]], budget: int) -> Optional[str]:
+    """What no episode of the executive can be, or None (A.11, 1). One attempt at most is without
+    its result or its observation, by the fault of class B that ended the episode. The loop asks for
+    the goal first and then for its budget, so an episode that ends without a plan or by a fault of
+    class A has attempts left, and one that exhausts the budget has none."""
+    end, attempts, complete, primitive = line
+    lost, fault = attempts - complete, None if stop is None else stop["class"]
+    if not 0 <= lost <= 1 or attempts > budget or lost and fault != CLASS_B:
+        return "attempts that no episode has"
+    if (stop is not None) != (end == LETTERS[FAULTED] or primitive >= BACKEND_STEPS):
+        return "a fault or the limit, and no stop, or the reverse"
+    if stop is not None and (ENDS[end], primitive) != (stop["end"], stop["primitive"]):
+        return "another end or other primitive steps than its stop"
+    if stop is not None and not stop["began"] and attempts:
+        return "attempts before its start"
+    if primitive > attempts * LONGEST_WALK or ENDS[end] == GOAL and not (complete and primitive):
+        return "primitive steps that its attempts cannot make"
+    if attempts != budget if end == "b" else attempts == budget and (end == "n" or fault == CLASS_A):
+        return "an end that this number of attempts does not have"
+    return None
+
+
+def tally_problem(said: Any, episodes: int, budget: int, first: int = 0) -> Optional[str]:
+    """What is wrong with a stored tally of so many episodes, numbered from `first`, or None. The
+    rules are those that `Ran` keeps: a count of primitive steps up to the backend's limit; every stop
+    an episode of the collection, once and in order; a fault of one class and the end `faulted`
+    together; `limit` exactly at the limit; an episode without a start only by a fault of class B
+    before a step; and for every episode a line that an episode can have, the greatest of whose
+    primitive steps is the stated one."""
+    if not isinstance(said, dict) or set(said) != {"episodes", "most", "stops", "lines"}:
         return "other fields"
     most, stops = said["most"], said["stops"]
     if type(said["episodes"]) is not int or said["episodes"] != episodes:
@@ -290,13 +411,13 @@ def tally_problem(said: Any, episodes: int) -> Optional[str]:
             isinstance(s[k], t) and (t is not int or type(s[k]) is int) for k, t in STOP.items())
             for s in stops):
         return "a stop that is not in its form"
-    at = [s["episode"] for s in stops]
+    at = [s["episode"] - first for s in stops]
     if at != sorted(set(at)) or not all(0 <= e < episodes for e in at):
         return "a stop of no episode of it, or one that is there twice"
     for s in stops:
         faulted, hidden = s["class"] is not None, s["class"] == CLASS_B
         if (s["class"] not in (None, CLASS_A, CLASS_B) or faulted != (s["end"] == FAULTED)
-                or s["end"] not in set(EpisodeOutcome)
+                or s["end"] not in LETTERS
                 or s["hidden"] is not hidden or not (faulted or s["limit"])
                 or not 0 <= s["primitive"] <= most
                 or s["limit"] is not (s["primitive"] == BACKEND_STEPS)
@@ -304,6 +425,21 @@ def tally_problem(said: Any, episodes: int) -> Optional[str]:
             return f"the stop of episode {s['episode']}"
     if (most == BACKEND_STEPS) and not any(s["limit"] for s in stops):
         return "an episode at the limit that is not named"
+    if type(said["lines"]) is not str or None in map(line_of, words_of(said)):
+        return "a line that is not in its form"
+    words, stopped = words_of(said), dict(zip(at, stops))
+    if len(words) != episodes:
+        return f"{len(words)} lines for {episodes} episodes"
+    calm = {word for i, word in enumerate(words) if i not in stopped}
+    for word, stop in [*((w, None) for w in sorted(calm)),
+                       *((words[i], s) for i, s in stopped.items())]:
+        line = line_of(word)
+        assert line is not None
+        problem = line_problem(line, stop, budget)
+        if problem is not None:
+            return f"the line {word}: {problem}"
+    if most != max((int(word.rpartition(".")[2]) for word in set(words)), default=0):
+        return "another greatest number of primitive steps than its lines have"
     return None
 
 
@@ -382,15 +518,19 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
     steps, censored = _read(setup, channels, entries, track.heard, fault)
     if (fault is not None) != (end == FAULTED) or (censored is not None and fault != CLASS_B):
         raise HarnessError(f"the end {end!r} with a fault of class {fault!r}")
+    if len(steps) != done - (censored is not None and censored.post is not None):
+        raise HarnessError(f"{done} results on the trace, and {len(steps)} complete records")
     recorded = RecordedEpisode(
         position=position, kind=kind, model=here.sequence,
         initial=None if env.initial is None else setup.literal_state(env.initial),
         steps=tuple(steps), end=end, unit=unit, stream=stream, start=start, backend_seed=seed,
         exploration_seed=explored, deployment=here.digest, path=path, reason=reason,
         returned=None, seconds=time.perf_counter() - began, censored=censored)
+    witnessed = _witnessed(entries, loop.task.is_satisfied_by, fault == CLASS_B)
+    if len(witnessed) != len(steps) + (censored is not None):
+        raise HarnessError(f"{len(witnessed)} attempts on the trace, {len(steps)} complete records")
     return Ran(recorded, fault, tuple(str(e.model_version) for e in entries),
-               here.tables_sha256, here.policy_sha256,
-               _witnessed(entries, loop.task.is_satisfied_by, fault == CLASS_B), env.primitive)
+               here.tables_sha256, here.policy_sha256, witnessed, env.primitive)
 
 
 def _witnessed(entries: Sequence[Any], at_goal: Callable[[Any], bool], lost: bool
