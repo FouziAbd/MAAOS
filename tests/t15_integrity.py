@@ -1171,8 +1171,8 @@ def powered(row: Json, starts: int, units: int, given: Json) -> bool:
             require(seen == min(COMPARED, (DRAWS - empty) * SAMPLES) and differ <= seen
                     and row["agreement"]["computed again at 9,999"] is (100 * differ > seen),
                     f"{where}: the comparison with 9,999 resamples")
-        require([Fraction(x[of]) for of in ("10th percentile", "median", "90th percentile")]
-                == [Fraction(counts[DRAWS * at // 10 - 1], STUDY[name]) for at in (1, 5, 9)],
+        require([x[of] for of in ("10th percentile", "median", "90th percentile")]
+                == [str(Fraction(counts[DRAWS * at // 10 - 1], STUDY[name])) for at in (1, 5, 9)],
                 f"{where}: another result than its draws give")
         ranked[name] = counts
     rule = ranked["a*"]
@@ -1202,7 +1202,8 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
             and all(len(x) == 5 for x in given["differences"]),
             f"the evidence of the design is not of {starts} starts")
     require(all(type(x) is str and str(Fraction(x)) == x for x in itertools.chain(
-        *given["differences"], given["floors"], [given["largest"]])),
+        *given["differences"], given["floors"], [given["largest"]]))
+        and all(10 ** 9 % Fraction(x).denominator == 0 for d in given["differences"] for x in d),
         "the validation input of the evidence is not in its form")
     tried = list(evidence["candidates"])
     for units in DESIGNS.get(starts, ()):
@@ -1948,8 +1949,9 @@ def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Seq
                 row, chain = arms[units[k], arm], chains[units[k], arm]
                 at, = (e for e in row["evaluations"] if e["end"] == horizon)
                 record = chain[max(chain)]
-                require(row["looks"][-1]["end"] == horizon and at["sequence"] == max(chain) and (
-                    at["tables"], at["policy"]) == (record["tables_sha256"], record["policy_sha256"]),
+                require(row["looks"][-1]["end"] == horizon and at["sequence"] == max(chain)
+                        == row["looks"][-1]["sequence"] and (at["tables"], at["policy"]) == (
+                            record["tables_sha256"], record["policy_sha256"]),
                     f"{name}, stream {k}, {arm}: not the deployment at the horizon")
                 require(type(at["traces"]) is list
                         and (at["first"], at["first"] + len(at["traces"]) - 1) == (first, last),

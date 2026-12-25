@@ -1451,6 +1451,10 @@ class TestTheLivePass(Case):
                                                                     "no usage of tokens"),
                 "a cut answer, and the end": (unit(answer(cut=True), True), "another outcome"),
                 "a length, and the end": (unit(answer(finish="length"), True), "another outcome"),
+                "another number of cycles, and the end": (unit(answer(cycles=2), True),
+                                                          "the ledger and the answer differ"),
+                "other attempts, and the end": (unit(lambda rows: rows[-1].update(
+                    attempts=rows[-1]["attempts"] * 2), True), "the ledger and the answer differ"),
                 "sent by another, and the end": (unit(answer(end=10), True),
                                                  "the ledger and the answer differ"),
                 "of another model, and the end": (unit(answer(model="x"), True), "not of this"),
@@ -2720,8 +2724,9 @@ class TestRefusals(Case):
         row = verifier.rows[7, "H1"]
         found = verifier.triggers(row)
         self.assertEqual(found, row["deviations"])
-        greedy = [e for e in range(20) if N.kind_of(e) == S.GREEDY]
-        self.assertEqual([e for e in range(20) if I.greedy(e)], greedy)
+        self.assertEqual([I.greedy(e) for e in range(641)],
+                         [N.kind_of(e) == S.GREEDY for e in range(641)])
+        greedy = [e for e in range(20) if I.greedy(e)]
         calm = next(e for e in greedy if e not in found)
         lost = verifier.triggers({**row, "faults": [[calm, "A"]]})
         self.assertEqual(lost, sorted([*found, calm]))
@@ -3780,6 +3785,30 @@ class TestThePowerEvidence(unittest.TestCase):
         x["rejections"][self.kinds().index("scale")] = 0
         self.both(evidence)
 
+    def test_the_rule_at_its_ranks(self) -> None:
+        """The 100th and the 20th smallest of 200 draws, one draw to each side of the rule, for the
+        runner and the verifier."""
+        given = T.input_json(validation(24))
+        self.assertEqual(set(self.kinds(given=given)), {"scale"})
+        for low, median, meets in ((0, 99, True), (0, 100, False), (19, 0, True), (20, 0, False),
+                                   (19, 80, True), (19, 81, False)):
+            evidence = self.evidence(given)
+            row = evidence["candidates"][0]["power"]
+            x, counts = row["constructions"]["a*"], [199] * low + [319] * median
+            counts += [320] * (200 - len(counts))
+            x["rejections"] = counts[::-1]
+            x.update({name: str(F(counts[at - 1], 400)) for name, at in (
+                ("10th percentile", 20), ("median", 100), ("90th percentile", 180))})
+            row["meets the power rule"] = meets
+            with self.subTest(low=low, median=median):
+                self.assertIs(T.stored_power(row, T.input_of(given), 30), meets)
+                self.assertIs(I.powered(row, 24, 30, given), meets)
+                row["meets the power rule"] = not meets
+                with self.assertRaises(T.Malformed):
+                    T.stored_power(row, T.input_of(given), 30)
+                with self.assertRaisesRegex(I.IntegrityError, "another result than its draws"):
+                    I.powered(row, 24, 30, given)
+
     def test_what_is_not(self) -> None:
         """One thing changed at a time. What the percentiles, the totals and the rule follow from is
         as it was, unless the case says it."""
@@ -3844,6 +3873,12 @@ class TestThePowerEvidence(unittest.TestCase):
                  "other kinds"),
                 ("a kind with no draw", draws(shift=0), "not what its draws give", "other kinds"),
                 ("a total without one kind", fewer, "not what its draws give", "other kinds"),
+                ("a median in other terms", study(median="400/400"), "not what its draws give",
+                 "another result"),
+                ("a median that is a number", study(median=1), "not what its draws give",
+                 "another result"),
+                ("0.0 samples that are not evaluable", study(not_evaluable_samples=0.0),
+                 "samples that are not evaluable", "0.0"),
                 ("another median", study(median="399/400"), "not what its draws give",
                  "another result"),
                 ("another 10th percentile", study(**{"10th_percentile": "399/400"}),

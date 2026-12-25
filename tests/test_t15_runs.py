@@ -1164,6 +1164,9 @@ class TestTheLimits(Case):
         """By both, each for its own reason."""
         with self.assertRaisesRegex(R.Refused, runner):
             R.Live(self.root / name).read("0" * 64, False)
+        self.unverified(name, verifier, budget)
+
+    def unverified(self, name: str, verifier: str, budget: Optional[Json] = None) -> None:
         header = (self.root / name / "header.json").read_bytes()
         with self.assertRaisesRegex(I.IntegrityError, verifier):
             I.spending(self.lines(name), DP.sha256(header), budget or self.BUDGET)
@@ -1290,13 +1293,15 @@ class TestTheLimits(Case):
                         **({} if listed is ... else {"tokens": listed})}      # ...: no entry
                         for n, e in enumerate(lines)], "good")
                     self.refused(name, "token counts that are none", "is no usage of tokens")
-        for tokens in ([7.0, len(GARBAGE)], [7, None], [8, len(GARBAGE)]):     # of the answer
-            with self.subTest(answer=tokens):
-                name = f"answer-{tokens[0]}-{tokens[1]}"
+        for k, (entry, value) in enumerate((           # of the answer
+                ("tokens", [7.0, len(GARBAGE)]), ("tokens", [7, None]), ("tokens", [8, len(GARBAGE)]),
+                ("cycles", 2), ("attempts", []), ("answer", None))):
+            with self.subTest(entry, value=value):
+                name = f"answer-{k}"
                 self.written(name, lines, "good")
                 place = self.root / name / "answers" / "unit_0.jsonl"
                 rows = I.lines_of(place)
-                rows[-1]["tokens"] = tokens
+                rows[-1][entry] = value
                 place.write_bytes(b"".join(DP.canonical(e) + b"\n" for e in rows))
                 end = {**lines[-1], "answers": R.Answers(place.parent).digests()}
                 (self.root / name / "ledger.jsonl").write_bytes(b"".join(
@@ -1496,6 +1501,86 @@ class TestTheLimits(Case):
                     self.made(name, provider, budget={**budget, **changed})
                 self.assertEqual((len(provider.records), self.lines(name)[-1]["what"]), (2, [what]))
                 self.over(name, {**budget, **changed})
+
+    def test_an_event_that_the_earlier_ones_do_not_allow(self) -> None:
+        """One event out of its place or with one wrong entry, and the budgets left written again as
+        the changed ledger has them. The first request fails, gets its pause and its second cycle;
+        the second one is answered at once."""
+        budget = {**self.BUDGET, "US dollars at most": "20"}
+        self.made("whole", Provider(lambda request, n: GARBAGE if n else None), requests=2,
+                  budget=budget)
+        a, failed, pause, resumed, again, answered, b, told, ended = self.lines("whole")
+        price = {k: F(budget[f"US dollars for a million {k} tokens"]) / 10 ** 6
+                 for k in ("prompt", "completion")}
+        largest = self.PROMPT * price["prompt"] + self.COMPLETION * price["completion"]
+
+        def budgets(lines: Sequence[Json]) -> List[Json]:
+            made, asked, attempts, cost = [], set(), 0, F(0)
+            for e in json.loads(DP.canonical(list(lines))):
+                if e["event"] == "sent":
+                    asked.add((e["unit"], e["request"]))
+                    e["left"] = {"rounds": 2 - e["round"],
+                                 "requests": budget["logical requests"] - len(asked),
+                                 "attempts": budget["provider attempts"] - attempts - 3,
+                                 "US dollars": str(F(budget["US dollars at most"]) - cost
+                                                   - 3 * largest)}
+                elif e["event"] == "cycle":
+                    attempts += e["attempts"]
+                    cost += (e["attempts"] - e["ok"]) * largest + (
+                        e["tokens"][0] * price["prompt"] + e["tokens"][1] * price["completion"]
+                        if e["ok"] else 0)
+                made.append(e)
+            return made
+        first = [a, failed, pause, resumed, again, answered]
+        self.assertEqual(budgets([*first, b, told, ended]), self.lines("whole"))
+        shared = {"event": "shared", **{k: a[k] for k in ("unit", "round", "kind", "request")},
+                  "arm": "L", "end": 20}
+        self.written("a reuse", budgets([*first, shared, b, told, ended]), "whole")
+        self.read("a reuse", budget)
+        sending, cycle, waiting = "a request that 16.4", "the end of another cycle", "a pause that 16"
+        reuse, end = "a request that is not made again", "with a request that is not over"
+        for name, listed, theirs in (
+                ("two in flight", [a, b, failed], sending),
+                ("sent in a pause", [a, failed, pause, b], sending),
+                ("sent without the pause", [a, failed, b], "without its pause"),
+                ("a first cycle numbered 2", [{**b, "cycle": 2}], sending),
+                ("a second cycle numbered 1", [a, failed, pause, resumed, {**again, "cycle": 1}],
+                 sending),
+                ("a cycle after the answer", [b, told, {**b, "cycle": 2}], sending),
+                ("a third cycle", [a, failed, pause, resumed, again, {**failed, "cycle": 2},
+                                   {**again, "cycle": 3}], sending),
+                ("another run", [{**b, "run": "0" * 64}], sending),
+                ("an end without a beginning", [failed], cycle),
+                ("an end twice", [b, told, told], cycle),
+                ("the end of another request", [a, told], cycle),
+                ("an end numbered 2", [b, {**told, "cycle": 2}], cycle),
+                ("no attempt", [b, {**told, "attempts": 0, "log": []}], cycle),
+                ("four attempts", [b, {**told, "attempts": 4, "log": told["log"] * 4}], cycle),
+                ("attempts that are true", [b, {**told, "attempts": True}], cycle),
+                ("fewer attempts than the log", [b, {**told, "log": told["log"] * 2}], cycle),
+                ("an interruption of one attempt", [b, {**told, "interrupted": True}], cycle),
+                ("a pause after an answer", [b, told, {**pause, "request": b["request"]}], waiting),
+                ("a pause of another request", [a, failed, {**pause, "request": b["request"]}],
+                 waiting),
+                ("a pause of another arm", [a, failed, {**pause, "arm": "L"}], waiting),
+                ("a pause with another number", [a, failed, {**pause, "pause": 2}], waiting),
+                ("the end of no pause", [resumed], "the end of no pause"),
+                ("made again in flight", [a, shared], reuse),
+                ("made again in the pause", [a, failed, pause, shared], reuse),
+                ("made again twice", [*first, shared, shared], reuse),
+                ("made again by the arm that sent it", [*first, {**shared, "arm": "H1", "end": 10}],
+                 reuse),
+                ("made again as another kind", [*first, {**shared, "kind": "revise"}], reuse),
+                ("a request that nobody sent", [*first, {**shared, "request": "0" * 64}], reuse),
+                ("the end in flight", [a, ended], end),
+                ("the end in a pause", [a, failed, pause, ended], end),
+                ("the end before the second cycle", [a, failed, pause, resumed, ended], end)):
+            with self.subTest(name):
+                self.written(name, budgets(listed), "whole")
+                self.refused(name, "", theirs, budget)
+        # the runner does not read this entry, which it writes from the unit
+        self.written("another sample", budgets([*first, {**b, "sample": 1}, told, ended]), "whole")
+        self.unverified("another sample", sending, budget)
 
     # through `collect`, the replay and the whole verifier
     def test_the_last_answer_of_a_whole_pass(self) -> None:
@@ -2395,6 +2480,17 @@ class TestAWholeRun(unittest.TestCase):
     def one_raw(cls) -> V.RawRun:
         return V.RawRun.load(cls.one.raw)
 
+    def test_the_evidence_of_a_look_is_its_own(self) -> None:
+        """The raw row of a unit gives each look the records since the one before it."""
+        raw, seen = self.one_raw(), 0
+        for row in raw.unit_arms:
+            ends = [k["end"] for k in row["looks"]]
+            begun = [sum(n for i, n in w if raw.records[i][0] == "initial") for w in row["evidence"]]
+            self.assertEqual(row["tally"]["stops"], [])
+            self.assertEqual(begun, [b - a for a, b in zip([0, *ends], ends)])
+            seen += len(ends) > 1
+        self.assertGreater(seen, 0)
+
     def test_the_live_pass_leaves_answers_and_a_ledger(self) -> None:
         """And says counts, and nothing of an answer."""
         self.assertEqual({n.split("/")[0] for n in files(self.root / "live")},
@@ -3271,6 +3367,8 @@ class TestProtocols(Case):
                 ("2/2", ("input", "largest"), "form", "not in its form"),
                 ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/2",
                  "does not have its form|not in its form"),
+                (evidence["input"]["differences"][1:] + [["1/3", "0", "0", "0", "0"]],
+                 ("input", "differences"), "10|multiple|form|round", "not in its form"),
                 (evidence["secondary"][1:], ("secondary",), "secondary|rows|cells", "rows of the"),
                 ([40] * 24, ("designs", "6"), "design", "other designs")):
             with self.subTest(path=path, value=str(value)[:40]):
@@ -3679,6 +3777,7 @@ class TestGuards(Case):
                                 ({"US dollars at most": "1e3"}, form),
                                 ({"US dollars for a million prompt tokens": "-1"}, form),
                                 ({"prompt tokens of an attempt at most": 0}, form),
+                                ({"completion tokens of an attempt at most": 0}, form),
                                 ({"approval": ""}, form), ({"note": "x"}, form)):
                             approve(self.approval, **{name: digest},
                                     live={name: {**budget, **change}})
@@ -3786,6 +3885,9 @@ class TestGuards(Case):
         self.manifest.write_bytes(b"x")
         with self.assertRaisesRegex(R.Refused, "benchmark_v2.json is not committed"):
             R.committed([frozen, self.manifest])
+        self.assertEqual(R.git("cat-file", "-t", "HEAD"), b"commit\n")
+        with self.assertRaisesRegex(R.Refused, "git cat-file"):
+            R.git("cat-file", "-t", "0" * 40)
         for question in ("ls-files", "diff"):
             def run(argv: Sequence[str], **_: Any) -> Any:
                 return subprocess.CompletedProcess(argv, int(question in argv))
@@ -3825,6 +3927,11 @@ class TestCommands(Case):
         def verify(folder: Path, **named: Any) -> Json:
             given.append((folder, named))
             return real(folder, stream, **named)
+        # the open loop is made again first, and what it refuses is not evaluated
+        with mock.patch.object(R, "open_loop_again", side_effect=R.Refused("made again")), \
+                self.assertRaisesRegex(R.Refused, "made again"):
+            R.main(["evaluate", "--out", str(out), "--fixture"])
+        self.assertFalse((out / "raw" / "results.json").exists())
         with mock.patch.object(R, "evaluate", evaluated_by(R.evaluate)), \
                 mock.patch.object(I, "verify", verify), contextlib.redirect_stdout(said):
             R.main(["evaluate", "--out", str(out), "--fixture"])
