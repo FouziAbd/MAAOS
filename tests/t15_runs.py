@@ -71,7 +71,6 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass
-from fractions import Fraction
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import (
@@ -101,11 +100,10 @@ from pomdp import patch as P
 from pomdp import session as N
 from pomdp import store as S
 from pomdp.compile import Tables
-from pomdp.fit import Episode
 from pomdp.generation import canonical_key
 from pomdp.policy import AlphaVectorPolicy
 from pomdp.repair import AnyRepairRequest, RepairReviseRequest, RepairWriter, repair_prompt_hash
-from pomdp.score import Evidence
+from pomdp.score import AttemptEpisode, Evidence
 from tests import t9_live
 from tests import t14_runs
 from tests import t15_data as D
@@ -360,7 +358,9 @@ LIVE = tuple(name for name, how in ARMS.items() if how.asks is not None)
 # ── 3. the ledger of a live run (16.4) ──────────────────────────────────────────────────────
 #: The binding makes at most this many attempts in a cycle.
 CYCLE = 1 + t9_live.TRANSPORT_RETRIES
-MOST_REQUESTS, PAUSES, PAUSE = 5_376, 3, 1_800.0
+MOST_REQUESTS: int = D.LIVE["logical requests at most"]
+PAUSES: int = D.LIVE["pauses at most"]
+PAUSE = 1_800.0                                           # seconds
 CEILING, DEFECT = "ceiling", "defect"
 Key = Tuple[int, str]                                     # a logical request: unit, sha256
 
@@ -997,7 +997,7 @@ class Member:
         self.unit, self.name, self._hold = unit, name, hold
         self.writer = Asking(unit.unit.unit, name, ask)
         self.ran: List[Tuple[int, str, str]] = []
-        self.faults: List[Tuple[int, str]] = []
+        self.tally = L.Tally()
         self.evaluations: List[Json] = []
         self.wants: Optional[str] = None                  # the tables whose policy it waits for
         self.over = False
@@ -1065,8 +1065,7 @@ class Member:
     def _keep(self, ran: L.Ran) -> None:
         self._replay.append(ran.replay())
         self.ran.append((ran.recorded.model, ran.tables_sha256, ran.policy_sha256))
-        if ran.fault is not None:
-            self.faults.append((ran.recorded.position, ran.fault))
+        self.tally.add(ran)
 
     def _evaluate(self, end: int) -> None:
         """The evaluation of a scheduled look, of the deployment in force after it."""
@@ -1074,10 +1073,10 @@ class Member:
         if indices is None:
             return
         began, here, before = time.perf_counter(), self.session.in_force(), self.unit.evaluated
+        traces, tally = self.unit.traces(here, indices)
         self.evaluations.append({
             "end": end, "sequence": here.sequence, "tables": here.tables_sha256,
-            "policy": here.policy_sha256, "first": indices[0],
-            "traces": self.unit.traces(here, indices)})
+            "policy": here.policy_sha256, "first": indices[0], "traces": traces, "tally": tally})
         self.spent["evaluation"] += time.perf_counter() - began
         self.evaluated += self.unit.evaluated - before
 
@@ -1089,7 +1088,7 @@ class Member:
             self.unit.unit.unit, self.name, transactions=x.deployments.history(),
             failed=x.failures, episodes=self.ran, evaluations=self.evaluations,
             evidence=V.records_of(self.unit.job.true, learned), policies=x.deployments.blobs.get,
-            requests=requests, faults=self.faults)
+            requests=requests, tally=self.tally.to_json())
 
     def times(self) -> Json:
         """Seconds and counts. A look that failed has no record of its trigger."""
@@ -1109,7 +1108,7 @@ class Working:
         take(self.folder, job.stamp(unit))
         self.blobs = DP.BlobStore(self.folder / "blobs")
         self.rules = V.Rules.of(job.true, job.budget)
-        self._traces: Dict[Tuple[str, str, Tuple[int, ...]], List[str]] = {}
+        self._traces: Dict[Tuple[str, str, Tuple[int, ...]], Tuple[List[str], Json]] = {}
         self.evaluated = 0                                # evaluation episodes that were run
         self.members = [Member(self, name, ask, hold) for name in job.arms(unit)]
 
@@ -1118,8 +1117,8 @@ class Working:
         found = [m.advance() for m in self.members]
         return {DP.sha256(tables): tables for tables in found if tables is not None}
 
-    def traces(self, here: N.InForce, indices: range) -> List[str]:
-        """The letters of the greedy episodes of a deployment, cached under the key of decision 8:
+    def traces(self, here: N.InForce, indices: range) -> Tuple[List[str], Json]:
+        """The letters and the tally of the greedy episodes of a deployment, cached under the key of decision 8:
         the deployment's digest with the sha256 of its policy file, and the seeds. What was
         attempted is read twice, from the record and from the typed results of the trace, and the
         two have to agree."""
@@ -1127,15 +1126,17 @@ class Working:
         seeds = tuple(D.evaluation_seed(job.set, u, i, job.allow) for i in indices)
         key = (here.digest, here.policy_sha256, seeds)
         if key not in self._traces:
-            made = []
+            made, tally = [], L.Tally()
             for i, seed in zip(indices, seeds):
                 ran = L.run_episode(SETUPS[job.domain], here, position=i, kind=S.GREEDY, seed=seed)
+                tally.add(ran)
                 attempts = V.attempts_of(self.rules, ran.recorded)
                 if tuple((a.skill, a.refused, a.arrived) for a in attempts) != ran.witnessed:
                     raise L.HarnessError(f"unit {u}, evaluation episode {i}: the record and the "
                                          f"trace differ in what was attempted")
                 made.append(V.encode(self.rules, attempts))
-            self._traces[key], self.evaluated = made, self.evaluated + len(made)
+            self._traces[key] = made, tally.to_json()
+            self.evaluated += len(made)
         return self._traces[key]
 
     def finish(self) -> Json:
@@ -1149,10 +1150,12 @@ class Working:
             out["arms"] = [m.part([{k: v for k, v in r.items() if k != "arm"} for r in rows
                                    if r["arm"] == m.name]) for m in self.members]
             if job.held_out and {"S1", "P"} <= set(u.arms):
-                held = V.records_of(job.true, D.explore(SETUPS[job.domain], job.true, [
-                    D.held_out_seed(job.set, u.unit, i, job.allow) for i in range(job.held_out)]))
-                out["held_out"] = [[V.record_json(r), n] for r, n in sorted(
-                    held.items(), key=lambda x: json.dumps(V.record_json(x[0])))]
+                found = D.explore(SETUPS[job.domain], job.true, [
+                    D.held_out_seed(job.set, u.unit, i, job.allow) for i in range(job.held_out)])
+                held = V.records_of(job.true, found.episodes)
+                out["held_out"] = {"tally": found.ends.to_json(), "records": [
+                    [V.record_json(r), n] for r, n in sorted(
+                        held.items(), key=lambda x: json.dumps(V.record_json(x[0])))]}
         discard(self.folder)
         return out
 
@@ -1359,24 +1362,34 @@ def execute(crew: Crew, units: Sequence[D.Unit], policies: Policies, keep: Calla
 
 
 # ── 9. the open loop (15.4, 15.5) ───────────────────────────────────────────────────────────
-def open_loop(arm: N.Arm, document: Json, episodes: Sequence[Episode], looks: Sequence[int]
+def open_loop(arm: N.Arm, document: Json, episodes: Sequence[AttemptEpisode], looks: Sequence[int]
               ) -> Json:
     """The unit of a generated model under an arm: the rule of the arm on episodes nobody chose, at
     the points where `pomdp.session` takes a look of that arm, each published and none deployed.
-    Equivalent hypotheses are recorded without the planning digest that a session adds."""
+    Equivalent hypotheses are recorded without the planning digest that a session adds. The
+    evidence has to be whole: every episode up to the last look, each with its initial state. Beside
+    every head stands the digest of the episodes that the rule was given at that look."""
     assert arm.rule is not None
+    require(len(episodes) == looks[-1], f"{len(episodes)} episodes of an open-loop unit that has "
+                                        f"{looks[-1]}")
+    require(all(isinstance(e, AttemptEpisode) and isinstance(e.initial, frozenset)
+                for e in episodes),
+            "an episode of the open loop without its initial state")
     bench = H.Bench(DP.written_form(document))
     unit, heads, taken, rolled = H.Unit.opened(arm.shares), [], 0, False
     for end in [n for n in N.GRID if n <= looks[-1]]:
-        history = A.History(bench.start, episodes[:end])
+        given = episodes[:end]
+        history = A.History(bench.start, given)
+        require(history.end == end, f"{history.end} episodes at the look after {end}")
         if end not in looks and not (arm.event_looks and (rolled or bench.score(
                 bench.project(unit.log).text, history.segment(0)).contradictions)):
             continue
         t = arm.rule(bench, unit, history, taken)
         unit, taken = H.publish(bench, unit, t), taken + 1
         rolled = any(e.status == H.ROLLED_BACK for e in t.events)
-        heads.append([end, DP.sha256(DP.canonical(t.projection.document()))])
-    return {"start": bench.origin.document(), "heads": heads,
+        heads.append([end, DP.sha256(DP.canonical(t.projection.document())),
+                      D.evidence_digest(given)])
+    return {"start": bench.origin.document(), "episodes": len(episodes), "heads": heads,
             "changes": [e.to_json() for e in unit.log]}
 
 
@@ -1404,14 +1417,19 @@ def open_loop_arms(benchmark: Json, name: str) -> List[str]:
 
 def open_loop_rows(index: int, k: int, arms: Sequence[str], looks: Sequence[int],
                    allow: Optional[str]) -> Dict[str, Json]:
-    """The row of every arm on the same episodes of a generated model and stream; a model that the
-    generator's check refuses has none of the results and leaves the denominator (15.6)."""
+    """The row of every arm on the same episodes of a generated model and stream. A model that
+    breaks a rule of the generator has the reason and none of the results, and leaves the
+    denominator (15.6); any other exception stops the run."""
     try:
         model = D.generated_model(index, allow)
-    except D.ModelRefused:
-        return {arm: {"start": None, "heads": [], "changes": []} for arm in arms}
+    except D.ModelRefused as refused:
+        return {arm: {"refused": str(refused), "start": None, "seed": None, "values": None,
+                      "episodes": 0, "heads": [], "changes": []} for arm in arms}
     episodes = D.generated_episodes(index, k, looks[-1], allow)
-    return {arm: open_loop(ARMS[arm].arm, model.document, episodes, looks) for arm in arms}
+    of = {"refused": None, "seed": D.generated_seed(index, k, allow),
+          "values": DP.sha256(DP.canonical(D.model_values(model)))}
+    return {arm: {**of, **open_loop(ARMS[arm].arm, model.document, episodes, looks)}
+            for arm in arms}
 
 
 # ── 10. the folder of a run ─────────────────────────────────────────────────────────────────
@@ -1604,12 +1622,11 @@ class Run:
             for arm in part["arms"]:
                 writer.add(arm)
             if part["held_out"] is not None:
-                writer.held_out(u.unit, {V.record_from_json(r): n for r, n in part["held_out"]})
+                writer.held_out(u.unit, {V.record_from_json(r): n for r, n in
+                                         part["held_out"]["records"]}, part["held_out"]["tally"])
         for index, k, found in rows:
             for name in self.protocol["open_loop_arms"]:
-                row = found[name]
-                start = None if row["start"] is None else writer.text(row["start"])
-                writer.open_loop(f"G{index}", k, name, start, row["heads"], row["changes"])
+                writer.open_loop(f"G{index}", k, name, found[name])
         with tempfile.TemporaryDirectory(dir=self.folder, prefix="raw-") as place:
             writer.write(Path(place), packed=True)
             for path in sorted(Path(place).iterdir()):
@@ -1774,12 +1791,19 @@ def _start_rows(starts: Iterable[Tuple[str, str, str]], strata: Mapping[str, str
             for name, group, digest in starts}
 
 
+def manifest_of(data: bytes) -> Json:
+    try:
+        return D.read_manifest(data)
+    except ValueError as error:
+        raise Refused(str(error)) from error
+
+
 def protocol_of(data: bytes, name: str) -> Json:
     """The protocol of a run on validation or final data, from the bytes of the manifest. All of the
     manifest but the screen has to be what this code makes, and on final data the screen has to be
     in it. The protocol has to be the one that the verifier will expect: a run that it would refuse
     is not begun."""
-    b, made = json.loads(data), json.loads(D.manifest_bytes())
+    b, made = manifest_of(data), json.loads(D.manifest_bytes())
     other = sorted(k for k in {*b, *made} - {"after the screen"} if b.get(k) != made.get(k))
     require(not other, f"the manifest is not the one that this code makes: {', '.join(other)}")
     strata, after = dict(b["strata before the screen"]), b["after the screen"]
@@ -1795,7 +1819,7 @@ def protocol_of(data: bytes, name: str) -> Json:
                      "confirmatory": streams in T.candidates(len(mine))}
     generated = D.GENERATED[name]
     protocol = {
-        "set": name, "benchmark": DP.sha256(data), "true": b["populations"]["true document"],
+        "format": V.RAW_FORMAT, "set": name, "benchmark": DP.sha256(data), "true": b["populations"]["true document"],
         "budget": D.BUDGET, "settings": D.settings().digest(), "looks": list(N.SCHEDULED),
         "evaluation": {str(end): len(D.EVALUATED[end]) for end in N.SCHEDULED},
         "held_out": len(D.HELD_OUT) if name == D.FINAL else 0,
@@ -1803,7 +1827,7 @@ def protocol_of(data: bytes, name: str) -> Json:
                                for s in b["populations"]["starts"]), strata, relevant),
         "units": [u.to_json() for u in units], "selection": selection,
         "open_loop": len(generated.models) * generated.streams,
-        "open_loop_arms": open_loop_arms(b, name)}
+        "open_loop_arms": open_loop_arms(b, name), "sources": D.sources()}
     due = I.expected(b, name)
     other = sorted(k for k in due if protocol[k] != due[k])
     require(not other, f"the verifier expects another protocol: {', '.join(other)}")
@@ -1828,14 +1852,15 @@ def development(domain: str, starts: Sequence[str], arms: Sequence[str], *, hori
     units = [D.Unit(FIRST_UNIT[domain] + u, name, k, tuple(arms)) for u, (name, k) in enumerate(
         (name, k) for name in starts for k in range(streams))]
     return {
-        "set": D.DEVELOPMENT, "benchmark": None, "true": D.true_start(domain).sha256,
+        "format": V.RAW_FORMAT, "set": D.DEVELOPMENT, "benchmark": None, "true": D.true_start(domain).sha256,
         "budget": D.BUDGET, "settings": settings.digest(), "looks": looks,
         "evaluation": {str(n): episodes[n == horizon] for n in looks}, "held_out": held_out,
         "starts": _start_rows(((s, known[s].group, known[s].sha256) for s in starts),
                               {s: known[s].stratum for s in starts}, ()),
         "units": [u.to_json() for u in units],
         "selection": {"starts": 0, "units": 0, "confirmatory": False},
-        "open_loop": open_loop_units, "open_loop_arms": list(open_loop_arms)}
+        "open_loop": open_loop_units, "open_loop_arms": list(open_loop_arms),
+        "sources": D.sources()}
 
 
 # ── 13. the screen (15.3) ───────────────────────────────────────────────────────────────────
@@ -1851,8 +1876,10 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
 
     def seeds(k: int, indices: Sequence[int]) -> List[int]:
         return [D.screen_seed(name, place, k, i, allow) for i in indices]
-    evidence = [D.collect_screen(setup, start, seeds(k, collected))
-                for k in range(D.VALIDATION_STREAMS)]
+    found = [D.collect_screen(setup, start, seeds(k, collected))
+             for k in range(D.VALIDATION_STREAMS)]
+    evidence = [x.episodes for x in found]
+    tallies: List[L.Tally] = []
     wants = [DP.solver_input(DP.deployment_tables(document, values)) for e in evidence
              for document, values in D.screen_models(true, start.document, e)]
     solved = policies.of({DP.sha256(t): t for t in wants})
@@ -1863,17 +1890,19 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
             raise Refused(f"{start.id}: a model of the screen has no policy")
         return policy, policies.solver.kind
     gaps = tuple(D.planning_gap(true, start.document, e, D.evaluator(
-        setup, seeds(k, evaluated_on), solve)) for k, e in enumerate(evidence))
+        setup, seeds(k, evaluated_on), solve, tallies)) for k, e in enumerate(evidence))
     stratum = start.stratum if start.stratum != D.WITH_R2 else D.screen_class(
         start.document, [x for e in evidence for x in e])
-    return D.Screened(start.id, stratum, gaps)
+    return D.Screened(start.id, stratum, gaps, {
+        "collection": [x.ends.to_json() for x in found],
+        "evaluation": [t.to_json() for t in tallies]})
 
 
 def screened(data: bytes, rows: Sequence[D.Screened], streams: int) -> bytes:
     """The bytes of the manifest with the result of the screen: the strata of the starts with an R2
     component, the gaps of every start, the planning-relevant ones, and the number of their streams,
     which the rule of 13.7 chose and the caller gives."""
-    b = json.loads(data)
+    b = manifest_of(data)
     strata, after = b["strata before the screen"], b["after the screen"]
     require(after["planning-relevant"] is None, "the manifest has the result of a screen")
     require([r.start for r in rows] == [s["id"] for s in b["populations"]["starts"]],
@@ -1885,28 +1914,42 @@ def screened(data: bytes, rows: Sequence[D.Screened], streams: int) -> bytes:
         "strata": {r.start: r.stratum for r in rows if strata[r.start] == D.WITH_R2},
         "gaps": {r.start: [str(g) for g in r.gaps] for r in rows},
         "planning-relevant": [r.start for r in rows if D.planning_relevant(r.gaps)],
-        STREAMS: streams}
+        "episodes": D.screen_totals(rows), "calibration": after["calibration"], STREAMS: streams}
     return DP.canonical(b) + b"\n"
 
 
-def run_screen(folder: Path, policies: Policies, allow: Optional[str], benchmark: str,
+def run_screen(folder: Path, policies: Policies, allow: Optional[str], data: bytes,
                watch: Callable[[], object] = lambda: None, approved: Optional[Path] = None
                ) -> List[D.Screened]:
-    """The screen of every start on validation data, a file for each finished one. `benchmark` is
-    the sha256 of its manifest, which has to be approved."""
-    check_approved(approved or APPROVED, D.VALIDATION, benchmark)
-    out = []
-    for place, start in enumerate(D.starts()):
-        path = folder / "screen" / f"start_{place}.json"
-        if not path.is_file():
-            watch()
-            row = screen_start(start, place, policies, D.VALIDATION, allow)
-            write_durably(path, DP.canonical({"document": start.sha256, **row.to_json()}))
-        x = read_canonical(path)
-        require((x["start"], x["document"]) == (start.id, start.sha256),
-                f"{path.name} is of another start")
-        out.append(D.Screened(x["start"], x["stratum"], tuple(map(Fraction, x["gaps"]))))
-    return out
+    """The screen of every start on validation data, a file for each finished one. `data` are the
+    bytes of its manifest, which has to be approved and to be the one that this code makes. A file
+    is used again when it is a whole row of the same identity (A.8, 9). One of another, one that is
+    not whole and one that belongs to no start are refused, and nothing is written over."""
+    check_approved(approved or APPROVED, D.VALIDATION, DP.sha256(data))
+    require(data == D.manifest_bytes(), "the manifest is not the one that this code makes")
+    place_of = {f"start_{place}.json": (place, start) for place, start in enumerate(D.starts())}
+    with alone(folder / "screen"):
+        left = sorted(p.name for p in (folder / "screen").iterdir()
+                      if p.name not in place_of and not p.name.startswith(".tmp-"))
+        require(not left, f"files that are of no start of the screen: {', '.join(left)}")
+        solver = policies.solver.kind, policies.solver.settings.digest()
+        out: List[Optional[D.Screened]] = [None] * len(place_of)
+        # What is stored is read before anything is computed: a folder of another screen stops here.
+        for again in (True, False):
+            for name, (place, start) in place_of.items():
+                path = folder / "screen" / name
+                if out[place] is not None or again and not path.is_file():
+                    continue
+                of = D.screen_identity(DP.sha256(data), place, start, solver)
+                if not path.is_file():
+                    watch()
+                    row = screen_start(start, place, policies, D.VALIDATION, allow)
+                    write_durably(path, DP.canonical({"of": of, **row.to_json()}))
+                try:
+                    out[place] = D.read_screened(read_canonical(path), of, start)
+                except ValueError as error:
+                    raise Refused(f"{name}: {error}") from error
+    return [row for row in out if row is not None]
 
 
 # ── 13b. the reference policy of the arm T (decision 8) ─────────────────────────────────────
@@ -1956,12 +1999,9 @@ def check_approved(path: Path, name: str, benchmark: str) -> Json:
     require(path.is_file(), f"no approval: {path.name} is not there")
     committed([path])
     try:
-        stated = json.loads(path.read_bytes())
-    except ValueError as error:
-        raise Refused(f"{path.name} does not hold a JSON value") from error
-    require(isinstance(stated, dict) and stated.get("format") == APPROVED_FORMAT
-            and set(stated) <= {"format", LIVE_REQUESTS, *I.REGISTERED},
-            f"{path.name}: not {APPROVED_FORMAT}")
+        stated = I.approval_of(path)
+    except (I.IntegrityError, ValueError) as error:
+        raise Refused(f"{path.name}: {error}") from error
     require(name in stated, f"no manifest is approved for {name} data")
     require(stated[name] == benchmark, f"another manifest is approved for {name} data")
     return stated
@@ -1980,6 +2020,7 @@ def permit(name: str, given: Optional[str], benchmark: Optional[Path], solver: S
         raise Refused(f"a run on {name} data needs the committed manifest")
     committed([benchmark])
     data = benchmark.read_bytes()
+    manifest_of(data)
     check_approved(approved or APPROVED, name, DP.sha256(data))
     require(solver.kind == DP.JULIA_BOUND, f"a run on {name} data needs the pinned solver")
     return name, data
@@ -2014,7 +2055,7 @@ def _development(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
         [a for a in ARMS if a not in LIVE], horizon=given.horizon, streams=given.streams,
         episodes=(given.episodes, 5 * given.episodes), held_out=given.episodes,
         open_loop_units=given.open_loop, open_loop_arms=() if not given.open_loop else
-        open_loop_arms(json.loads(given.benchmark.read_bytes()), D.VALIDATION),
+        open_loop_arms(manifest_of(given.benchmark.read_bytes()), D.VALIDATION),
         settings=solver.settings)
     run = Run(given.out, protocol, solver)
     replay(run, workers=given.workers, watch=watch.check)
@@ -2046,11 +2087,11 @@ def _replay(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Jso
 def _screen(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     require(given.set == D.VALIDATION, "the screen runs on validation data")
     allow, data = _registered(given, solver)
-    rows = run_screen(given.out, Policies(solver, given.out), allow, DP.sha256(data), watch.check)
+    rows = run_screen(given.out, Policies(solver, given.out), allow, data, watch.check)
     if given.streams is not None:
         D.write_once(given.out / "benchmark_screened.json", screened(data, rows, given.streams))
     return {"starts": len(rows), "planning-relevant": [
-        r.start for r in rows if D.planning_relevant(r.gaps)]}
+        r.start for r in rows if D.planning_relevant(r.gaps)], "episodes": D.screen_totals(rows)}
 
 
 def _open_loop(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:

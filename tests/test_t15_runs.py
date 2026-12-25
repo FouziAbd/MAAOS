@@ -8,6 +8,7 @@ closed set, and a registered analysis stream, raise `Fired`. `MAAOS_T15_FULL=1` 
 """
 from __future__ import annotations
 
+import argparse
 import contextlib
 import dataclasses
 import functools
@@ -43,6 +44,7 @@ from pomdp.candidates import candidates
 from pomdp.fit import fitted_domain
 from pomdp.generation import accept
 from pomdp.repair import RepairRequest, repair_prompt_hash
+from pomdp.score import AttemptEpisode
 from tests import t9_live
 from tests import t12_corpus as C
 from tests import t14_runs
@@ -133,7 +135,7 @@ def explored(name: str, n: int, place: int = 400) -> Tuple[Any, ...]:
     """The first n explorer episodes of a development start."""
     start = JAM.get(name) or WEDGE[name]
     return D.explore(SETUPS[start.domain], start.document,
-                     [D.learning_seed(D.DEVELOPMENT, place, e) for e in range(n)])
+                     [D.learning_seed(D.DEVELOPMENT, place, e) for e in range(n)]).episodes
 
 
 def attempt(record: Any, error: Optional[str] = None) -> None:
@@ -1216,9 +1218,33 @@ class TestUnits(Case):
         part = run.part(run.units[0])
         assert part is not None
         row = part["arms"][0]["row"]
-        self.assertEqual(row["looks"], [{"end": 10, "sequence": 1,
+        self.assertEqual(row["looks"], [{"end": 10, "sequence": 1, "undeployed": 0,
                                          "failed": "solve: the solver gave no policy"}])
         self.assertEqual([e["sequence"] for e in row["evaluations"]], [1])
+
+    def test_a_change_whose_solve_fails_is_counted(self) -> None:
+        """S1 on a start that a record contradicts: whenever its look holds a structural change the
+        solver gives no policy. One document is deployed, and the row says what was decided."""
+        run = self.run_("a", ("S1",), horizon=40)
+        x = R.Working(run.job, run.units[0], R._nobody, lambda: None)
+        decided = []
+        while wants := x.advance():
+            m, = x.members
+            pending = m.session._pending
+            assert pending is not None
+            t = pending.transaction
+            changes = 0 if t is None else sum(e.kind == H.CHANGE for e in t.events)
+            if changes:
+                decided.append((t.evidence_end, changes))
+                m.give(R.Solved(None, "the solver gave no policy"), DP.TEST_QMDP)
+            else:
+                m.give(*run.policies.of(wants).values(), DP.TEST_QMDP)
+        row = x.finish()["arms"][0]
+        self.assertTrue(decided)
+        self.assertEqual([(k["end"], k["undeployed"]) for k in row["row"]["looks"]
+                          if k["failed"]], decided)
+        self.assertEqual(len({digests(d["record"]["document"]) for d in row["deployments"]}), 1)
+        self.assertTrue(all(k["undeployed"] == 0 for k in row["row"]["looks"] if not k["failed"]))
 
     def test_without_a_first_deployment_the_run_stops(self) -> None:
         solver = dataclasses.replace(R.qmdp(), batch=lambda tables, settings: [None] * len(tables))
@@ -1950,9 +1976,12 @@ class TestOpenLoop(Case):
             while wants := x.advance():
                 x.members[0].give(*run.policies.of(wants).values(), DP.TEST_QMDP)
             session = x.members[0].session
-            row = R.open_loop(R.ARMS[arm].arm, JAM[name].document, session._episodes, looks)
-            self.assertEqual([end for end, _ in row["heads"]], [k["end"] for k in session.looks])
-            self.assertEqual([head for _, head in row["heads"]],
+            made = [AttemptEpisode(e.initial, e.transitions, ((),) * len(e.transitions),
+                                   (False,) * len(e.transitions)) for e in session._episodes]
+            row = R.open_loop(R.ARMS[arm].arm, JAM[name].document, made, looks)
+            self.assertEqual([[end, digest] for end, _, digest in row["heads"]], [
+                [k["end"], D.evidence_digest(made[:k["end"]])] for k in session.looks])
+            self.assertEqual([head for _, head, _ in row["heads"]],
                              [digests(t.deployment.written())
                               for t in session.deployments.history()[1:]])
             self.assertEqual(row["changes"], [e.to_json() for e in session.unit.log])
@@ -1969,16 +1998,39 @@ class TestOpenLoop(Case):
         wrong = {r.id: r.document for r in removals(C.generated_document(715, beyond=True))[0]}
         looks, episodes, s1 = (10, 20, 40, 80, 160), sampled(715, 160), R.ARMS["S1"].arm
         row = R.open_loop(s1, wrong["R1:Nudge/outcome:w=mor2"], episodes, looks)
-        self.assertEqual([end for end, _ in row["heads"]], [10, 20, 30, 40, 80, 160])
+        self.assertEqual([end for end, *_ in row["heads"]], [10, 20, 30, 40, 80, 160])
         self.assertIn(H.CHANGE, {e["kind"] for e in row["changes"]})
         self.assertNotEqual(row["heads"][-1][1], digests(row["start"]))
         right = R.open_loop(s1, made_up(715).document, episodes, looks)
-        self.assertEqual((right["changes"], {head for _, head in right["heads"]}),
+        self.assertEqual((right["changes"], {head for _, head, _ in right["heads"]}),
                          ([], {digests(right["start"])}))
-        self.assertEqual([end for end, _ in right["heads"]], list(looks))
+        self.assertEqual([end for end, *_ in right["heads"]], list(looks))
         quiet = R.open_loop(dataclasses.replace(s1, event_looks=False),
                             wrong["R1:Nudge/outcome:w=mor2"], episodes, looks)
-        self.assertEqual([end for end, _ in quiet["heads"]], list(looks))
+        self.assertEqual([end for end, *_ in quiet["heads"]], list(looks))
+
+    def test_a_unit_needs_its_whole_evidence(self) -> None:
+        """A.8, 8. The rule is not asked on a history that is short, too long or without its initial
+        records: on an empty one it finds no event, which item 3 would count as a success."""
+        document, looks, episodes = made_up(715).document, (10, 20, 40), sampled(715, 41)
+        arm, asked = R.ARMS["S1"].arm, []
+
+        def rule(*given: Any) -> Any:
+            asked.append(given)
+            return H.look(*given)
+        watched = dataclasses.replace(arm, rule=rule)
+        bare = [dataclasses.replace(e, initial=None) for e in episodes[:40]]
+        first = dataclasses.replace(episodes[0], initial=None)
+        for given in ([], episodes[:1], episodes[:39], episodes, bare, [first, *episodes[1:40]]):
+            with self.subTest(len(given)), self.assertRaises(R.Refused):
+                R.open_loop(watched, document, given, looks)
+        self.assertEqual(asked, [])
+        self.assertEqual(R.open_loop(watched, document, episodes[:40], looks)["episodes"], 40)
+        self.assertEqual(len(asked), 3)
+        for count in (0, 9, 39):            # and in the run, from the sampler to the row
+            with mock.patch.object(D, "generated_episodes", return_value=episodes[:count]), \
+                    self.assertRaisesRegex(R.Refused, f"{count} episodes"):
+                R.open_loop_rows(2, 0, ["S1"], looks, None)
 
     def test_a_look_after_a_rollback_is_taken_at_the_next_grid_point(self) -> None:
         document, taken = made_up(715).document, [0][:0]
@@ -1998,17 +2050,29 @@ class TestOpenLoop(Case):
     def test_a_refused_model_has_a_row(self) -> None:
         """One for every arm of the open loop; and the arms of a model have the same episodes, each
         its own rule and its own test levels."""
-        with mock.patch.object(D, "generated_model", side_effect=D.ModelRefused("x")):
-            nothing_ = {"start": None, "heads": [], "changes": []}
+        with mock.patch.object(D, "generated_model", side_effect=D.ModelRefused("a rule")):
+            nothing_ = {"refused": "a rule", "start": None, "seed": None, "values": None,
+                        "episodes": 0, "heads": [], "changes": []}
             self.assertEqual(R.open_loop_rows(0, 0, OPEN, (10,), None),
                              {arm: nothing_ for arm in OPEN})
+        # what goes wrong otherwise is no statement on the model, on one stream or on all of them
+        for error in (RuntimeError("x"), MemoryError(), ValueError("x"), D.CheckFailed("x")):
+            for k in range(3):
+                with mock.patch.object(D, "refusal", side_effect=error), \
+                        self.assertRaises(type(error)):
+                    R.open_loop_rows(0, k, OPEN, (10,), None)
         with mock.patch.object(D, "generated_episodes", wraps=D.generated_episodes) as drawn_:
             rows = R.open_loop_rows(2, 0, OPEN, (10, 20, 40, 80), None)
         self.assertEqual(drawn_.call_count, 1)
         episodes = D.generated_episodes(2, 0, 80)
-        self.assertEqual(rows, {arm: R.open_loop(
-            R.ARMS[arm].arm, D.generated_model(2).document, episodes, (10, 20, 40, 80))
-            for arm in OPEN})
+        unit = I.registered_unit(D.DEVELOPMENT, "G2", 0, I.GRID[:6])
+        self.assertEqual(rows, {arm: {
+            "refused": None, "seed": unit.seed, "values": unit.values,
+            **R.open_loop(R.ARMS[arm].arm, D.generated_model(2).document, episodes,
+                          (10, 20, 40, 80))} for arm in OPEN})
+        self.assertEqual([{end: x for end, _, x in rows[arm]["heads"]} for arm in OPEN],
+                         [{end: unit.evidence[end] for end, *_ in rows[arm]["heads"]}
+                          for arm in OPEN])
         self.assertEqual([(len(rows[arm]["changes"]), len(rows[arm]["heads"])) for arm in OPEN],
                          [(0, 4), (6, 5), (6, 5), (0, 4), (0, 4)])
 
@@ -2031,18 +2095,16 @@ class TestOpenLoop(Case):
         given: List[Tuple[Any, ...]] = []
 
         class Writer(V.RawWriter):
-            def open_loop(self, model: str, stream: int, arm: str, start: Optional[str] = None,
-                          heads: Any = (), changes: Any = ()) -> None:
-                given.append((model, stream, arm, start, heads, changes))
-                super().open_loop(model, stream, arm, start, heads, changes)
+            def open_loop(self, model: str, stream: int, arm: str, row: Json) -> None:
+                given.append((model, stream, arm, row))
+                super().open_loop(model, stream, arm, row)
         rows = run.run_open_loop()
         with mock.patch.object(V, "RawWriter", Writer):
             run.begin()
             run.run(R._nobody)
             run.assemble(rows)
         self.assertEqual([g[:3] for g in given], [("G0", 0, arm) for arm in OPEN])
-        self.assertEqual([(digests(rows[0][2][arm]["start"]), rows[0][2][arm]["heads"],
-                           rows[0][2][arm]["changes"]) for arm in OPEN], [g[3:] for g in given])
+        self.assertEqual([rows[0][2][arm] for arm in OPEN], [g[3] for g in given])
         evaluated_by(R.evaluate)(run.raw)
         self.assertEqual([(r["arm"], r["units"]) for r in json.loads(
             (run.raw / "results.json").read_bytes())["open loop"]], [(arm, 1) for arm in OPEN])
@@ -2053,7 +2115,7 @@ class TestOpenLoop(Case):
             return {"set": name, "open_loop": count}
         self.assertEqual(R.open_loop_units(protocol(D.DEVELOPMENT, 12))[8:],
                          [(0, 8), (0, 9), (1, 0), (1, 1)])
-        benchmark = json.loads((D.PROTOCOL / "benchmark.json").read_bytes())
+        benchmark = json.loads(D.MANIFEST.read_bytes())
         for name in I.REGISTERED:
             due, arms = I.open_loop_units(benchmark, name)
             self.assertEqual(R.open_loop_arms(benchmark, name), arms)
@@ -2079,7 +2141,7 @@ class TestOpenLoop(Case):
 @functools.lru_cache(maxsize=None)
 def benchmark() -> bytes:
     """The manifest before the screen. Reading it makes no data of any set."""
-    return (D.PROTOCOL / "benchmark.json").read_bytes()
+    return D.MANIFEST.read_bytes()
 
 
 def screen_rows(relevant: int) -> List[D.Screened]:
@@ -2093,7 +2155,7 @@ def screen_rows(relevant: int) -> List[D.Screened]:
 
 def approve(path: Path, **stated: Any) -> None:
     """An approval of the tests, in a temporary folder."""
-    path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **stated}))
+    path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **stated}) + b"\n")
 
 
 class TestProtocols(Case):
@@ -2162,6 +2224,7 @@ class TestProtocols(Case):
         empty = before.pop("after the screen")
         self.assertEqual(after, before)
         self.assertEqual(set(told), set(empty))
+        self.assertIsNone(told["calibration"])
         self.assertEqual(set(told["strata"]), set(empty["strata"]))
         self.assertEqual((len(told["gaps"]), len(told["planning-relevant"]), told[R.STREAMS]),
                          (len(rows), 18, 40))
@@ -2188,10 +2251,12 @@ class TestProtocols(Case):
             seeds = [[D.screen_seed(D.DEVELOPMENT, 3, k, i) for i in x]
                      for x in (range(6), range(500, 503))]
             due.append(D.planning_gap(true, start.document, D.collect_screen(
-                setup, start, seeds[0]), D.evaluator(setup, seeds[1], alone)))
+                setup, start, seeds[0]).episodes, D.evaluator(setup, seeds[1], alone)))
         self.assertEqual((start.stratum, row.gaps), (D.WITH_R2, tuple(due)))
         pooled = [e for k in range(5) for e in D.collect_screen(setup, start, [
-            D.screen_seed(D.DEVELOPMENT, 3, k, i) for i in range(6)])]
+            D.screen_seed(D.DEVELOPMENT, 3, k, i) for i in range(6)]).episodes]
+        self.assertEqual([[t["episodes"] for t in row.tally[phase]]
+                          for phase in ("collection", "evaluation")], [[6] * 5, [3] * 10])
         self.assertEqual(row.stratum, D.screen_class(start.document, pooled))
         classed.assert_called_once_with(start.document, pooled)      # of all five streams
         single = R.screen_start(JAM[WRONG], 4, R.Policies(solver, self.root), D.DEVELOPMENT,
@@ -2202,30 +2267,140 @@ class TestProtocols(Case):
             R.screen_start(start, 3, R.Policies(broken, self.root / "b"), D.DEVELOPMENT,
                            collected=range(1), evaluated_on=range(500, 501))
 
-    def test_the_screen_goes_on_where_it_stopped(self) -> None:
-        rows, asked = {r.start: r for r in screen_rows(2)}, [""][:0]
+    def screening(self, stop: int = 0) -> Tuple[Callable[..., Any], List[str], Dict[str, Any]]:
+        """`run_screen` on a made-up screen: no episode is made. It stops at the call `stop`."""
+        solver = R.julia()
+        def tally(n: int) -> Json:
+            return {"episodes": n, "most": 9, "stops": []}
+        whole = {"collection": [tally(500)] * 5, "evaluation": [tally(500)] * 10}
+        rows = {r.start: dataclasses.replace(r, tally=whole) for r in screen_rows(2)}
+        asked = [""][:0]
 
         def one(start: D.Start, place: int, policies: Any, name: str, allow: Any) -> D.Screened:
             self.assertEqual((D.starts()[place], name, allow), (start, D.VALIDATION, "x"))
             asked.append(start.id)
-            if len(asked) == 5:
+            if len(asked) == stop:
                 raise Cut
             return rows[start.id]
-        policies, approved = R.Policies(R.qmdp(), self.root), self.root / "approved.json"
-        with mock.patch.object(R, "screen_start", one), \
-                mock.patch.object(R, "committed", lambda paths: None):
-            with self.assertRaisesRegex(R.Refused, "no approval"):
-                R.run_screen(self.root, policies, "x", "a", approved=approved)
-            approve(approved, validation="a")
-            run_ = functools.partial(R.run_screen, self.root, policies, "x", "a", approved=approved)
-            with self.assertRaises(Cut):
-                run_()
-            self.assertEqual(run_(), list(rows.values()))
-            self.assertEqual(len(asked), len(rows) + 1)
-            files_ = sorted((self.root / "screen").iterdir())
-            files_[1].write_bytes(files_[0].read_bytes())
-            with self.assertRaisesRegex(R.Refused, "another start"):
-                run_()
+        for target, name, what in ((R, "screen_start", one), (R, "committed", lambda paths: None)):
+            there = mock.patch.object(target, name, what)
+            there.start()
+            self.addCleanup(there.stop)
+        approved = self.root / "approved.json"
+        approve(approved, validation=DP.sha256(benchmark()))
+        folder = self.root / "out"
+        return functools.partial(R.run_screen, folder, R.Policies(solver, folder), "x",
+                                 approved=approved), asked, rows
+
+    def test_the_screen_goes_on_where_it_stopped(self) -> None:
+        run_, asked, rows = self.screening(stop=5)
+        (self.root / "approved.json").unlink()
+        with self.assertRaisesRegex(R.Refused, "no approval"):
+            run_(benchmark())
+        approve(self.root / "approved.json", validation=DP.sha256(benchmark()))
+        with self.assertRaises(Cut):
+            run_(benchmark())
+        self.assertEqual(run_(benchmark()), list(rows.values()))
+        self.assertEqual(len(asked), len(rows) + 1)
+        before = files(self.root)
+        self.assertEqual(run_(benchmark()), list(rows.values()))         # nothing is made again
+        self.assertEqual((len(asked), files(self.root)), (len(rows) + 1, before))
+
+    def test_a_screen_is_not_mixed_with_another(self) -> None:
+        """A.8, 9: what is stored is used for the identity that made it alone. Each thing that a row
+        depends on is changed between two calls; nothing is computed, and no file is written over."""
+        run_, asked, rows = self.screening(stop=4)
+        with self.assertRaises(Cut):
+            run_(benchmark())
+        before, made = files(self.root), len(asked)
+        self.assertEqual(sum(name.startswith("out/screen/start_") for name in before), 3)
+
+        def refused(reason: str, *patches: Any, data: Optional[bytes] = None) -> None:
+            with contextlib.ExitStack() as stack:
+                for p in patches:
+                    stack.enter_context(p)
+                if data is not None:
+                    approve(self.root / "approved.json", validation=DP.sha256(data))
+                with self.assertRaisesRegex(R.Refused, reason):
+                    run_(data or benchmark())
+            approve(self.root / "approved.json", validation=DP.sha256(benchmark()))
+            self.assertEqual((len(asked), files(self.root)), (made, before))
+        # another benchmark, one that this code makes: it is approved, and the rows are of the first
+        other = json.loads(benchmark())
+        other["intentional pairings"].append("another")
+        data = DP.canonical(other) + b"\n"
+        refused("not the one that this code makes", data=data)
+        refused("another benchmark", mock.patch.object(D, "manifest_bytes", lambda: data), data=data)
+        block = D.SCREEN[D.VALIDATION]
+        here = R.Policies(dataclasses.replace(R.julia(), settings=dataclasses.replace(
+            R.julia().settings, max_steps=499)), self.root / "out")
+        real, starts = D.screen_identity, D.starts()
+        moved = mock.patch.dict(D.SCREEN, {
+            D.VALIDATION: dataclasses.replace(block, base=block.base + 1)})
+        refused("not the one that this code makes", moved)      # the manifest has the seeds too,
+        refused("another collection, evaluation", moved,        # and so has every row
+                mock.patch.object(D, "manifest_bytes", benchmark))
+        refused("another settings", mock.patch.object(R, "Policies", lambda *_: here),
+                mock.patch.object(run_.args[1], "solver", here.solver))
+        refused("another collection, episodes", mock.patch.object(
+            D, "screen_identity", lambda *given: real(*given, collected=range(501))))
+        refused("another episodes, evaluation", mock.patch.object(
+            D, "screen_identity", lambda *given: real(*given, evaluated=range(500, 900))))
+        refused("another .*start", mock.patch.object(D, "manifest_bytes", benchmark),
+                mock.patch.object(D, "starts", lambda: (starts[1], starts[0], *starts[2:])))
+        refused("another code", mock.patch.object(D, "manifest_bytes", benchmark),
+                mock.patch.object(D, "_module_sha256", lambda name: "0" * 64))
+
+    def test_a_row_that_is_missing_doubled_or_spoiled(self) -> None:
+        run_, asked, rows = self.screening()
+        run_(benchmark())
+        folder, made = self.root / "out" / "screen", len(asked)
+        first, second = folder / "start_0.json", folder / "start_1.json"
+        whole = first.read_bytes()
+        stored = json.loads(whole)
+
+        def refused(reason: str) -> None:
+            with self.assertRaisesRegex(R.Refused, reason):
+                run_(benchmark())
+            self.assertEqual(len(asked), made)
+        second.write_bytes(whole)                                     # a row twice
+        refused("start_1.json: .*another .*place")
+        second.unlink()
+        first.write_bytes(DP.canonical({**stored, "gaps": stored["gaps"][:3]}))
+        refused("not a gap for every stream")       # found before the missing one is computed
+        for data in (b"", b"{", b"[]", whole + b"\n", whole.replace(b"{", b'{"start":"x",', 1),
+                     DP.canonical({k: v for k, v in stored.items() if k != "of"})):
+            first.write_bytes(data)
+            refused("start_0.json")
+        first.write_bytes(whole)
+        (folder / "start_99.json").write_bytes(whole)
+        refused("files that are of no start of the screen: start_99.json")
+        (folder / "start_99.json").unlink()
+        with R.alone(folder):
+            refused("another process works in screen")
+        self.assertEqual(len(run_(benchmark())), len(rows))           # the missing one is made
+        self.assertEqual(asked[made:], [D.starts()[1].id])
+
+    def test_a_mixed_screen_is_not_finalized(self) -> None:
+        """The command that writes the screened manifest reads the same rows with the same check."""
+        run_, asked, rows = self.screening()
+        run_(benchmark())
+        path = self.root / "out" / "screen" / "start_7.json"
+        stored = json.loads(path.read_bytes())
+        path.write_bytes(DP.canonical({**stored, "of": {**stored["of"], "benchmark": "0" * 64}}))
+        given = argparse.Namespace(set=D.VALIDATION, out=self.root / "out", streams=30)
+        with mock.patch.object(R, "_registered", return_value=("x", benchmark())), \
+                mock.patch.object(R, "APPROVED", self.root / "approved.json"):
+            watch = type("Watch", (), {"check": staticmethod(lambda: None)})
+            with self.assertRaisesRegex(R.Refused, "start_7.json: .*another benchmark"):
+                R._screen(given, R.julia(), watch)
+            self.assertFalse((given.out / "benchmark_screened.json").exists())
+            path.write_bytes(DP.canonical(stored))
+            said = R._screen(given, R.julia(), watch)
+        self.assertEqual([said["episodes"][phase]["episodes"] for phase in (
+            "collection", "evaluation")], [len(rows) * 2_500, len(rows) * 5_000])
+        after = json.loads((given.out / "benchmark_screened.json").read_bytes())
+        self.assertEqual(after["after the screen"]["episodes"], said["episodes"])
 
 
 class TestGuards(Case):
@@ -2233,7 +2408,7 @@ class TestGuards(Case):
 
     def setUp(self) -> None:
         super().setUp()
-        self.manifest, self.approval = self.root / "benchmark.json", self.root / "approved.json"
+        self.manifest, self.approval = self.root / D.MANIFEST.name, self.root / "approved.json"
         there = mock.patch.object(R, "APPROVED", self.approval)
         there.start()
         self.addCleanup(there.stop)
@@ -2296,17 +2471,30 @@ class TestGuards(Case):
                                    ("needs --open",)))
                     at = argv.index("--benchmark")
                     self.refused(argv[:at] + argv[at + 2:], env, "committed manifest")
-                    self.refused(argv, env, "benchmark.json is not committed", committed=False)
+                    self.refused(argv, env, "benchmark_v2.json is not committed", committed=False)
+                    mine = self.manifest.read_bytes()
+                    old = (D.PROTOCOL / "benchmark.json").read_bytes()
+                    self.manifest.write_bytes(old)          # the first one, and approved
+                    approve(self.approval, **{name: DP.sha256(old)}, **live)
+                    self.refused(argv, env, "format maaos-t15-benchmark/2")
+                    self.manifest.write_bytes(mine)
+                    approve(self.approval, **{name: digest}, **live)
                     self.approval.unlink()
                     self.refused(argv, env, "no approval")
                     for stated, reason in (({name: "0" * 64}, "another manifest"),
                                            ({other: digest}, f"no manifest is approved for {name}"),
                                            ({name: digest, "format": "x"}, "not maaos-t15-app"),
+                                           ({name: digest.upper()}, "not maaos-t15-app"),
                                            ({name: digest, "mode": "x"}, "not maaos-t15-app")):
                         approve(self.approval, **stated)
                         self.refused(argv, env, reason)
                     self.approval.write_bytes(b"[")
-                    self.refused(argv, env, "does not hold a JSON value")
+                    self.refused(argv, env, "approved.json")
+                    twice = (f'{{"{name}":"{"0" * 64}","format":"{R.APPROVED_FORMAT}",'
+                             f'"{name}":"{digest}"}}\n').encode()
+                    for data in (twice, DP.canonical({"format": R.APPROVED_FORMAT, name: digest})):
+                        self.approval.write_bytes(data)
+                        self.refused(argv, env, "not in canonical form")
                     approve(self.approval, **{name: digest}, **live)
                     self.refused([*argv, "--solver", "qmdp"], env, "pinned solver")
                     if command == "collect":
@@ -2366,11 +2554,12 @@ class TestGuards(Case):
 
     def test_the_approval_is_a_committed_file(self) -> None:
         """One that git does not have does not count."""
-        approve(self.approval, validation="a")
+        digest = "a" * 64
+        approve(self.approval, validation=digest)
         with self.assertRaisesRegex(R.Refused, "approved.json is not committed"):
-            R.check_approved(self.approval, D.VALIDATION, "a")
+            R.check_approved(self.approval, D.VALIDATION, digest)
         with mock.patch.object(R, "committed", lambda paths: None):
-            R.check_approved(self.approval, D.VALIDATION, "a")
+            R.check_approved(self.approval, D.VALIDATION, digest)
 
     def test_the_mode_of_an_evaluation_is_the_callers(self) -> None:
         """`--fixture` or the set of `--open`, one of them; what the run says of itself opens
@@ -2393,7 +2582,7 @@ class TestGuards(Case):
         frozen = D.ROOT / "docs" / "decisions" / "P0_V1_DECISIONS.md"
         R.committed([frozen])
         self.manifest.write_bytes(b"x")
-        with self.assertRaisesRegex(R.Refused, "benchmark.json is not committed"):
+        with self.assertRaisesRegex(R.Refused, "benchmark_v2.json is not committed"):
             R.committed([frozen, self.manifest])
         for question in ("ls-files", "diff"):
             def run(argv: Sequence[str], **_: Any) -> Any:
@@ -2419,6 +2608,8 @@ class TestCommands(Case):
         self.assertFalse({"mode", "fixture"} & set(run.protocol))
         with self.assertRaisesRegex(R.Refused, "--benchmark FILE"):
             R.main([*argv, "--open-loop", "1"])
+        with self.assertRaisesRegex(R.Refused, "format maaos-t15-benchmark/2"):
+            R.main([*argv, "--open-loop", "1", "--benchmark", str(D.PROTOCOL / "benchmark.json")])
         times = json.loads((out / "raw" / "times_raw.json").read_bytes())
         self.assertEqual(set(times["units"]["0"]["S1"]["seconds"]),
                          {"learning", "evaluation", "looks"})
@@ -2438,23 +2629,30 @@ class TestCommands(Case):
         self.assertEqual(given, [(out / "raw", {"fixture": True, "benchmark": None,
                                                 "policies": out / "blobs"})])
 
-    def test_the_committed_development_runs(self) -> None:
-        """Stage 9a. The metrics of the committed raw files have the same bytes when they are
-        computed again, on the stream of development data, and the verifier takes the run."""
-        metrics = {"metrics.jsonl", "held_out_metrics.jsonl", "results.json",
-                   I.manifest_name("metrics")}
-        for domain in (D.JAM, D.WEDGE):
-            there = files(D.PROTOCOL.parent / "development" / domain)
-            self.assertTrue(metrics < set(there))
-            again = self.root / domain
-            again.mkdir()
-            for name in set(there) - metrics:
-                (again / name).write_bytes(there[name])
-            R.evaluate(again)
-            self.assertEqual(files(again), there)
-            said = I.verify(again, fixture=True)
-            self.assertEqual((said["set"], said["gate"], said["unit arms"]),
-                             (D.DEVELOPMENT, None, 33))
+    def test_the_first_development_runs_are_kept_and_refused(self) -> None:
+        """Stage 9a in the raw format before A.8, which has no tallies of the episodes and no
+        evidence of an open-loop unit. The files are what they were: the last manifest, whose digest
+        is written here, holds the digests of all of them. The code of now reads them as nothing."""
+        for domain, last in (
+                (D.JAM, "7a2ef043b3176edf44f15f06af7ad7a5f6189abda7358b43685630b9e937d473"),
+                (D.WEDGE, "f61c6322e007deb48b0dd809f7dfc9d9e65cf7df1c0065ed5b180c758dfb1ce2")):
+            folder = D.PROTOCOL.parent / "development" / domain
+            there = files(folder)
+            self.assertEqual(DP.sha256(there[I.manifest_name("metrics")]), last)
+            sealed: Set[str] = set()
+            for name in (n for n in there if n.startswith("manifest_")):
+                held = json.loads(there[name])
+                for file, digest in (*held["files"].items(), *(
+                        (I.manifest_name(kind), x) for kind, x in held["after"].items())):
+                    self.assertEqual(DP.sha256(there[file]), digest, file)
+                    sealed.add(file)
+            self.assertEqual(set(there) - sealed, {I.manifest_name("metrics")})
+            with self.assertRaisesRegex(ValueError, "maaos-t15-raw/2"):
+                V.RawRun.load(folder)
+            self.assertEqual(I.STATED ^ set(json.loads(there["protocol.json"])),
+                             {"format", "sources"})
+            with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
+                I.verify(folder, fixture=True)
 
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):

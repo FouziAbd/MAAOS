@@ -4,7 +4,7 @@ manifest (not a test module).
 ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, decision 15, subtask S8. From the
 repository root:
 
-    python -B -m tests.t15_data --protocol [--out DIR]     writes benchmark.json
+    python -B -m tests.t15_data --protocol [--out DIR]     writes benchmark_v2.json
 
     learning_seed, exploration_seed, evaluation_seed, held_out_seed, screen_seed, generated_seed
                             15.5: the registered seeds; `seed_ranges` their layout
@@ -46,8 +46,8 @@ Readings, where the text leaves a choice (the owner sees them before the protoco
           its own document alone; G500 to G539 have five streams and the label `validation`
           development has no block for held-out episodes and for the screen: they take the upper
           part of its learning block, above unit 499
-    15.6  the generator's own check is that of `pomdp.score.start_model`: the rules of
-          `pomdp.generation` and that the document loads
+    15.6  the generator's own check is the rules of `pomdp.generation` and the refusals of the typed
+          representation; any other exception stops the run (A.8, 2)
 
 Privileged inputs. The witnesses, the relevance of a start and the populations read the true
 document. They describe the benchmark; no learner reads them.
@@ -55,12 +55,14 @@ document. They describe the benchmark; no learner reads them.
 from __future__ import annotations
 
 import argparse
+import dis
 import functools
 import hashlib
 import itertools
+import json
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import (
@@ -71,33 +73,41 @@ from typing import (
     Iterator,
     List,
     Mapping,
+    NamedTuple,
     Optional,
     Sequence,
     Set,
     Tuple,
+    cast,
 )
 
 from pomdp.admissible import Reader, Refusal, admit, effects, relaxations
 from pomdp.candidates import candidates
 from pomdp.compile import Tables
 from pomdp.deployment import (
+    Policy,
     Values,
     canonical,
     deployment_tables,
     fitted_values,
     load_policy,
     prior_values,
-    qmdp_policy,
     read_binding,
     sha256,
     solver_input,
     true_values,
     written_form,
-    TEST_QMDP,
     SolverSettings,
 )
 from pomdp.fit import Episode, fitted_domain
-from pomdp.generation import accept, check_document, interface_of
+# The two rule lists in the form that raises: their public forms turn every exception into a text.
+from pomdp.generation import (
+    _generation_problems,
+    _rule_problems,
+    accept,
+    check_document,
+    interface_of,
+)
 from pomdp.patch import (
     LOAD_STAMP,
     AddEffect,
@@ -111,7 +121,7 @@ from pomdp.patch import (
     open_lineage,
     operation_to_json,
 )
-from pomdp.score import AttemptEpisode, Evidence, GrammarRefused, score_document, start_model
+from pomdp.score import AttemptEpisode, Evidence, score_document, start_model
 from pomdp.session import GRID, HORIZON, SCHEDULED, InForce
 from pomdp.store import EXPLORATION, GREEDY, ObservationView, learning_episodes, separate
 from shared.orchestration_config import OrchestrationConfig
@@ -137,14 +147,35 @@ from tests.t13_injections import (
     removals,
 )
 from tests.t15_eval import Rules, attempts_of, episode_return
-from tests.t15_loop import EXPLORATION_OFFSET, run_episode
+from tests.t15_loop import EXPLORATION_OFFSET, NoPolicy, Tally, run_episode
 from tests.t15_stats import largest_count
 from tests.t8_data import SETUPS, DomainSetup
 
 Json = Dict[str, Any]
 ROOT = Path(__file__).resolve().parent.parent
 PROTOCOL = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol"
-FORMAT = "maaos-t15-benchmark/1"
+FORMAT = "maaos-t15-benchmark/2"
+#: The manifest that every run and the verifier read. The first one, `benchmark.json`, is kept as it
+#: was committed and is refused by its format.
+MANIFEST = PROTOCOL / "benchmark_v2.json"
+REVISES = {
+    "file": "benchmark.json", "format": "maaos-t15-benchmark/1",
+    "sha256": "c51d74f4c9cfc66ddd93bdc8959c9e8efe08bb006aebc3fd6e02c7e226fd8b86",
+    "reason": "corrections after the independent review of S0 to S9a (ADR T15, A.8); nothing was run "
+              "on the sets of the first one",
+    "entries that differ": [
+        "after the screen/calibration", "after the screen/episodes",
+        "final B/evidence of a unit", "final B/invalid model", "format", "live",
+        "reference policy", "revises"]}
+#: The reference policy that arm T deploys, and its comparison with the frozen policy of T7 (A.8, 10).
+REFERENCE, COMPARISON = "reference_policy.json", "reference_comparison.json"
+#: The one live pass (16.4; A.8, 14 and 15): its set, the folder of its files from the root of the
+#: repository, and the most that one approval can allow.
+LIVE = {"set": "final", "folder": "docs/thesis/results/t15/live/final",
+        "logical requests at most": 5_376, "provider attempts at most": 16_137,
+        "pauses at most": 3,
+        "account": "one for the set, outside the live folder and the repository, under a lock; it "
+                   "is the authority on what was spent"}
 VERSION = ModelVersion(1, "t15-screen")
 STAMP = PatchStamp("0", "tests.t15_data")
 BUDGET = OrchestrationConfig().executive_step_budget
@@ -629,19 +660,31 @@ def in_force(document: Json, values: Values, solve: Solve) -> InForce:
                    sha256(policy))
 
 
-def explore(setup: DomainSetup, document: Json, seeds: Sequence[int]) -> Tuple[Episode, ...]:
-    """The evidence of one explorer episode per seed, uniform over what the derived gate of the
-    document offers, at its prior means. The explorer does not ask the policy, and which episodes
-    it gives does not depend on the values: the belief only ends an episode, at an observation that
-    has probability 0 at every value between 0 and 1."""
-    here = in_force(document, prior_values(document), lambda t: (qmdp_policy(t), TEST_QMDP))
-    parts = [separate(run_episode(setup, here, position=i, kind=EXPLORATION, seed=seed).recorded)
-             for i, seed in enumerate(seeds)]
-    return learning_episodes(ObservationView(tuple(view for view, _, _ in parts)),
-                             [states for _, states, _ in parts])
+class Explored(NamedTuple):
+    """The evidence of explorer episodes, and what is reported of them (A.8, 3)."""
+    episodes: Tuple[Episode, ...]
+    ends: Tally
 
 
-def collect_screen(setup: DomainSetup, start: Start, seeds: Sequence[int]) -> Tuple[Episode, ...]:
+def explore(setup: DomainSetup, document: Json, seeds: Sequence[int]) -> Explored:
+    """One explorer episode per seed, uniform over what the derived gate of the document offers, at
+    its prior means. There is no policy (A.8, 11). Which episodes it gives does not depend on the
+    values: the belief only ends an episode, at an observation that has probability 0 at every value
+    between 0 and 1. The complete prefix of an episode that a fault ended is evidence."""
+    values = prior_values(document)
+    tables = deployment_tables(document, values)
+    here = InForce(1, "", document, values, tables, cast(Policy, NoPolicy(tables)), VERSION,
+                   sha256(solver_input(tables)), "")
+    ends, parts = Tally(), []
+    for i, seed in enumerate(seeds):
+        ran = run_episode(setup, here, position=i, kind=EXPLORATION, seed=seed)
+        ends.add(ran)
+        parts.append(separate(ran.recorded))
+    return Explored(learning_episodes(ObservationView(tuple(view for view, _, _ in parts)),
+                                      [states for _, states, _ in parts]), ends)
+
+
+def collect_screen(setup: DomainSetup, start: Start, seeds: Sequence[int]) -> Explored:
     """The screening evidence of a start on one stream, under the start's own derived gate."""
     if SETUPS[start.domain] is not setup:
         raise ValueError(f"{start.id} is a start of {start.domain}, not of {setup.name}")
@@ -700,24 +743,114 @@ def mean_gap(gaps: Sequence[Fraction]) -> Fraction:
 
 @dataclass(frozen=True)
 class Screened:
-    """What the screen says of a start: its stratum, and the gap of every stream."""
+    """What the screen says of a start: its stratum, and the gap of every stream. `tally`: what is
+    reported of its episodes, `collection` one `Tally` for a stream, `evaluation` one for the true
+    document and one for the start on a stream."""
     start: str
     stratum: str
     gaps: Tuple[Fraction, ...]
+    tally: Mapping[str, Sequence[Json]] = field(default_factory=lambda: {
+        "collection": [], "evaluation": []})
 
     def to_json(self) -> Json:
         return {"start": self.start, "stratum": self.stratum, "gaps": [str(g) for g in self.gaps],
-                "mean": str(mean_gap(self.gaps)), "relevant": planning_relevant(self.gaps)}
+                "mean": str(mean_gap(self.gaps)), "relevant": planning_relevant(self.gaps),
+                "tally": {name: list(found) for name, found in self.tally.items()}}
 
 
-def evaluator(setup: DomainSetup, seeds: Sequence[int], solve: Solve) -> Evaluate:
-    """The mean return over one greedy episode per seed, by the return rule of decision 11."""
+#: The modules that make a row of the screen, beside the generator of the starts, which their
+#: digests stand for.
+SCREEN_CODE = ("t15_data", "t15_eval", "t15_loop", "t15_runs")
+SCREEN_FORMAT = "maaos-t15-screen/1"
+
+
+def screen_identity(benchmark: str, place: int, start: Start, solver: Tuple[str, str],
+                    collected: Sequence[int] = COLLECTED, evaluated: Sequence[int] = SCREENED,
+                    name: str = VALIDATION) -> Json:
+    """Everything a row of the screen depends on (A.8, 9): the manifest, the start with its place
+    and its document, the seeds of its streams, the sizes, the solver with its settings, and the
+    code. `solver`: the kind and the digest of the settings. It draws nothing."""
+    blocks = [SCREEN[name].base + SCREEN[name].stride * (VALIDATION_STREAMS * place + k)
+              for k in range(VALIDATION_STREAMS)]
+
+    def seeds(indices: Sequence[int]) -> List[List[int]]:
+        return [[base + indices[0], base + indices[-1]] for base in blocks]
+    return {
+        "format": SCREEN_FORMAT, "benchmark": benchmark, "set": name, "place": place,
+        "start": start.id, "document": start.sha256, "true": true_start(start.domain).sha256,
+        "streams": VALIDATION_STREAMS, "collection": seeds(collected),
+        "evaluation": seeds(evaluated), "episodes": [len(collected), len(evaluated)],
+        "policy kind": solver[0], "settings": solver[1],
+        "code": {module: _module_sha256(module) for module in SCREEN_CODE}}
+
+
+def read_screened(row: Any, identity: Json, start: Start) -> Screened:
+    """A stored row of the screen, or a `ValueError` when it is not a whole row of this identity:
+    five gaps, each an exact fraction in lowest terms, a stratum that the start can have, the mean and
+    the relevance that the gaps give, and every episode."""
+    def need(ok: bool, what: str) -> None:
+        if not ok:
+            raise ValueError(f"the screen of {start.id}: {what}")
+    need(isinstance(row, dict) and set(row) == {
+        "of", "start", "stratum", "gaps", "mean", "relevant", "tally"}, "other fields")
+    other = sorted(k for k in {*identity, *(row["of"] if isinstance(row["of"], dict) else ())}
+                   if not isinstance(row["of"], dict) or row["of"].get(k) != identity.get(k))
+    need(not other, f"it was made with another {', '.join(other)}")
+    need(row["start"] == start.id, "a row of another start")
+    need(row["stratum"] in ((B, O) if start.stratum == WITH_R2 else (start.stratum,)),
+         f"the stratum {row['stratum']!r}")
+    gaps = row["gaps"]
+    need(isinstance(gaps, list) and len(gaps) == VALIDATION_STREAMS
+         and all(isinstance(g, str) for g in gaps), "not a gap for every stream")
+    try:
+        exact = tuple(Fraction(g) for g in gaps)
+    except (ValueError, ZeroDivisionError) as error:
+        raise ValueError(f"the screen of {start.id}: a gap that is no fraction") from error
+    need([str(g) for g in exact] == gaps, "a gap that is not in lowest terms")
+    collected, evaluated = identity["episodes"]
+    found = row["tally"]
+    need(isinstance(found, dict) and set(found) == {"collection", "evaluation"}
+         and all(isinstance(x, list) and all(isinstance(t, dict) and set(t) == {
+             "episodes", "most", "stops"} for t in x) for x in found.values())
+         and [t["episodes"] for t in found["collection"]] == [collected] * VALIDATION_STREAMS
+         and [t["episodes"] for t in found["evaluation"]] == [evaluated] * 2 * VALIDATION_STREAMS,
+         "other episodes than registered")
+    made = Screened(start.id, row["stratum"], exact, found)
+    # by the bytes: in Python 1 == True, and in a file they are two values
+    need(canonical({"of": identity, **made.to_json()}) == canonical(row),
+         "a mean or a relevance that the gaps do not give")
+    return made
+
+
+def screen_totals(rows: Sequence[Screened]) -> Json:
+    """The episodes of the screen by phase, and the ones that the backend's limit or a fault ended."""
+    out = {}
+    for phase in ("collection", "evaluation"):
+        tallies = [t for r in rows for t in r.tally[phase]]
+        stops = [s for t in tallies for s in t["stops"]]
+        out[phase] = {"episodes": sum(t["episodes"] for t in tallies),
+                      "most primitive steps": max((t["most"] for t in tallies), default=0),
+                      "at the limit": sum(s["limit"] for s in stops),
+                      "at the limit without a fault": sum(s["limit"] and s["class"] is None
+                                                          for s in stops),
+                      "class A": sum(s["class"] == "A" for s in stops),
+                      "class B": sum(s["class"] == "B" for s in stops)}
+    return out
+
+
+def evaluator(setup: DomainSetup, seeds: Sequence[int], solve: Solve,
+              ends: Optional[List[Tally]] = None) -> Evaluate:
+    """The mean return over one greedy episode per seed, by the return rule of decision 11. What is
+    reported of the episodes of every call goes to `ends`."""
     def evaluate(document: Json, values: Values) -> Fraction:
         here, rules = in_force(document, values, solve), Rules.of(document, BUDGET)
-        total = Fraction(0)
+        total, tally = Fraction(0), Tally()
         for i, seed in enumerate(seeds):
             ran = run_episode(setup, here, position=i, kind=GREEDY, seed=seed)
+            tally.add(ran)
             total += episode_return(rules, attempts_of(rules, ran.recorded))
+        if ends is not None:
+            ends.append(tally)
         return total / len(seeds)
     return evaluate
 
@@ -832,8 +965,50 @@ VALUES_LABEL = "values"
 
 
 class ModelRefused(ValueError):
-    """A generated model that the check of the generator refuses. It is reported and it leaves the
-    denominator; no other index takes its place."""
+    """A generated model that breaks a validity rule of the generator. It is reported with this text
+    and all its streams leave the denominator; no other index takes its place."""
+
+
+class CheckFailed(RuntimeError):
+    """The check of a generated model itself did not work. It says nothing of the model, and it stops
+    the run."""
+
+
+#: The modules that raise the typed refusals of a document that is being loaded.
+REPRESENTATION = ("shared.skill_ir", "pomdp.dbn")
+
+
+def raised_by(error: BaseException, modules: Sequence[str]) -> bool:
+    """Whether a `raise` statement of one of these modules raised this very exception. Not so when a
+    call or an operation inside one of them failed, and not when it was raised while another one
+    was handled: then something else went wrong first."""
+    at = error.__traceback__
+    while at is not None and at.tb_next is not None:
+        at = at.tb_next
+    return (at is not None and at.tb_frame.f_globals.get("__name__") in modules
+            and at.tb_frame.f_code.co_code[at.tb_lasti] == dis.opmap["RAISE_VARARGS"]
+            and error.__cause__ is None and error.__context__ is None)
+
+
+def refusal(document: Json) -> Optional[str]:
+    """Which validity rule a generated document breaks (A.8, 2): the problems that the rule lists of
+    `pomdp.generation` name, or a `ValueError` that the typed representation raises itself when the
+    document is loaded. None for a valid one.
+
+    No text of an exception is read. The public forms of the rule lists turn every exception into a
+    text among the problems, so the lists themselves are called here, and what they raise passes
+    through. An exception of the loader that is not such a refusal is a `CheckFailed`, or passes
+    through when it is no `ValueError`. Neither is a statement on the model."""
+    problems = _rule_problems(document) + _generation_problems(document)
+    if problems:
+        return "; ".join(problems)
+    try:
+        accept(document, LOAD_STAMP)
+    except ValueError as error:
+        if type(error) is not ValueError or not raised_by(error, REPRESENTATION):
+            raise CheckFailed("the loader failed on a generated model") from error
+        return f"ValueError: {error}"
+    return None
 
 
 def set_of_model(index: int) -> str:
@@ -861,13 +1036,12 @@ def generated_seed(index: int, k: int, allow: Optional[str] = None) -> int:
 def generated_model(index: int, allow: Optional[str] = None) -> GeneratedModel:
     """G<index> with its true values, drawn as T13 draws them: uniformly from 2/20, 3/20, ...,
     18/20, independently for each parameter in declaration order. `ModelRefused` when the document
-    does not hold the rules of `pomdp.generation` or does not load."""
+    breaks a validity rule (`refusal`)."""
     check_open(set_of_model(index), allow)
     document = generated_document(index, beyond=True)
-    try:
-        start_model(document)
-    except GrammarRefused as error:
-        raise ModelRefused(f"G{index}: {error}") from error
+    reason = refusal(document)
+    if reason is not None:
+        raise ModelRefused(reason)
     domain, problem = accept(document, LOAD_STAMP)
     rng = random.Random(_digest_seed(seed_label(index, VALUES_LABEL)))
     values = {p.name: Fraction(rng.randint(2, 18), 20) for p in domain.parameters}
@@ -885,9 +1059,33 @@ def generated_episodes(index: int, k: int, n: int = HORIZON, allow: Optional[str
     return tuple(sampler.episode(rng) for _ in range(n))
 
 
+def model_values(model: GeneratedModel) -> Json:
+    """The true values of a generated model as they are written: exact fractions by name."""
+    return {str(p.name): str(p.value) for p in model.domain.parameters}
+
+
+def evidence_digest(episodes: Iterable[AttemptEpisode]) -> str:
+    """The sha256 of episodes in their order, a canonical line for each: the initial state, and of
+    every step the state before, the call, the state after, the observation, the calls offered and
+    whether it was refused."""
+    def state(s: Any) -> List[Any]:
+        return [[name, list(args)] for name, args in sorted(s)]
+    lines = hashlib.sha256()
+    for e in episodes:
+        lines.update(canonical([state(e.initial), [
+            [state(t.pre), t.action, state(t.post), t.observation, list(offered), refused]
+            for t, offered, refused in zip(e.transitions, e.offered, e.refused)]]) + b"\n")
+    return lines.hexdigest()
+
+
 # ── 7. the manifest (15.6) ──────────────────────────────────────────────────────────────────
 def _module_sha256(module: str) -> str:
     return sha256((ROOT / "tests" / f"{module}.py").read_bytes())
+
+
+def sources() -> Json:
+    """The sha256 of the modules that make the units of the open loop."""
+    return {"generator": _module_sha256("t12_corpus"), "sampler": _module_sha256("t13_data")}
 
 
 def _start_row(s: Start) -> Json:
@@ -985,14 +1183,19 @@ def _final_b() -> Json:
         "seed text": "t15|final_b|G<i>|<k>, k the sampler stream; the values take the text with "
                      "'values' in the place of k",
         "seed rule": "the first 8 bytes, big-endian, of the sha256 of the seed text",
-        "sampler": {"module": "tests/t13_data.py", "sha256": _module_sha256("t13_data")},
-        "generator": {"module": "tests/t12_corpus.py", "sha256": _module_sha256("t12_corpus")},
-        "invalid model": "a model that pomdp.score.start_model refuses is not replaced: it is "
-                         "reported and its units leave the denominator; the count allowed is then "
+        "sampler": {"module": "tests/t13_data.py", "sha256": sources()["sampler"]},
+        "generator": {"module": "tests/t12_corpus.py", "sha256": sources()["generator"]},
+        "invalid model": "a model that breaks a validity rule of the generator "
+                         "(tests.t15_data.refusal) is not replaced: it is reported with the reason "
+                         "and its units leave the denominator; any other exception stops the run; "
+                         "the count allowed is then "
                          "the largest whose exact one-sided 95 percent upper bound is below 0.05 "
                          "at the number of units left (tests.t15_stats.largest_count)",
         "count allowed at all units": largest_count(len(mine.models) * mine.streams,
                                                     Fraction(1, 20)),
+        "evidence of a unit": "the seed, the digest of the values, the number of episodes and at every "
+                              "look the digest of the episodes the rule was given "
+                              "(tests.t15_data.evidence_digest); the verifier draws them again",
         "structural event": "any structural change that the look transaction would deploy, forced "
                             "or tested, provisional or rolled back included; there is no "
                             "deployment into a loop",
@@ -1071,7 +1274,11 @@ def manifest() -> Json:
     """The benchmark before validation: every entry of 15.6. Nothing in it was measured by a run."""
     units, r2 = final_units(), [s.id for s in starts() if s.stratum == WITH_R2]
     return {
-        "format": FORMAT,
+        "format": FORMAT, "revises": REVISES, "live": LIVE,
+        "reference policy": {"file": REFERENCE, "sha256": sha256((PROTOCOL / REFERENCE).read_bytes()),
+                             "comparison": COMPARISON, "comparison sha256": sha256(
+                                 (PROTOCOL / COMPARISON).read_bytes()),
+                             "use": "arm T deploys this file at every deployment"},
         "populations": _populations(),
         "draw of the doubles": _doubles_drawn(),
         "witnesses": _witnesses(),
@@ -1089,7 +1296,7 @@ def manifest() -> Json:
                    "structure, both fitted on the stream's evidence",
             "planning-relevant": f"the mean of the five gaps is at least {RELEVANT_GAP}"},
         "after the screen": {"strata": {x: None for x in r2}, "gaps": {
-            s.id: None for s in starts()}, "planning-relevant": None,
+            s.id: None for s in starts()}, "planning-relevant": None, "episodes": None, "calibration": None,
             "streams of a planning-relevant start": None},
         "contrast without exploration": _contrast(units),
         "what a run is computed with": {
@@ -1125,6 +1332,14 @@ def manifest_bytes() -> bytes:
     return canonical(manifest()) + b"\n"
 
 
+def read_manifest(data: bytes) -> Json:
+    """A manifest of the format of this code. An earlier one is refused, not read as this one."""
+    b: Json = json.loads(data)
+    if not isinstance(b, dict) or b.get("format") != FORMAT:
+        raise ValueError(f"a manifest in the format {FORMAT} is needed ({MANIFEST.name})")
+    return b
+
+
 def write_once(path: Path, data: bytes) -> None:
     """Write a file, or leave the one that already has these bytes. Another content is refused."""
     if path.exists():
@@ -1140,7 +1355,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(prog="python -B -m tests.t15_data")
     parser.add_argument("--protocol", action="store_true", required=True)
     parser.add_argument("--out", type=Path, default=PROTOCOL, metavar="DIR")
-    path = parser.parse_args(argv).out / "benchmark.json"
+    path = parser.parse_args(argv).out / MANIFEST.name
     data = manifest_bytes()
     write_once(path, data)
     print(f"{sha256(data)}  {path}")

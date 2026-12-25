@@ -6,15 +6,17 @@ real executive on development seeds. Neither draws from the registered analysis 
 from __future__ import annotations
 
 import collections
+import dataclasses
 import json
 import random
 import shutil
+import subprocess
 import tempfile
 import unittest
 from fractions import Fraction as F
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 from unittest import mock
 
 import numpy as np
@@ -245,6 +247,19 @@ def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i
     return out
 
 
+def tally(episodes: int, faults: Sequence[Tuple[int, str]] = ()) -> Json:
+    """What is said of made-up episodes, of which these were ended by a fault."""
+    return {"episodes": episodes, "most": 12, "stops": [
+        {"episode": e, "end": "faulted", "reason": "made up", "primitive": 5, "limit": False,
+         "hidden": c == "B", "class": c} for e, c in faults]}
+
+
+def ended(row: Json, *faults: Tuple[int, str]) -> None:
+    """The learning episodes of a unit and an arm, of which these were ended by a fault."""
+    row.update(faults=[list(x) for x in faults], tally=tally(ENDS[-1], faults),
+               fault_affected=any(c == "B" for _, c in faults))
+
+
 def asked(unit: int, arm: str, end: int, round_: int = 0, kind: str = "request",
           answered: bool = True, reused: bool = False, attempts: Optional[int] = None) -> Json:
     """A logical request. Two arms that ask the same of a unit get one answer."""
@@ -281,23 +296,33 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
         evaluations.append({"end": end, "sequence": sequence, "tables": tables, "policy": policy,
                             "first": 1_000 if end == ENDS[-1] else 100 * k,
                             "traces": [trace() for _ in range(2 + 2 * (end == ENDS[-1]))]})
+        evaluations[-1]["tally"] = tally(len(evaluations[-1]["traces"]))
     writer.unit(unit, arm, transactions=transactions, failed=failed, evaluations=evaluations,
                 episodes=[reported(force(e)) for e in range(ENDS[-1])] if looks else [],
                 evidence=counted(lot, ENDS[-1]) if looks else {}, requests=requests,
-                policies=POLICIES.__getitem__, faults=faults)
+                policies=POLICIES.__getitem__, tally=tally(ENDS[-1] if looks else 0, faults))
 
 
 ARMS = ("START", "P", "S0", "S1", "S1h", "H1")
 #: The arms of the open loop of the run, by set.
 LOOP_ARMS = {"validation": ("S1", "S0"), "synthetic": ("S1", "S0")}
+#: What the row of a unit holds beside the reason when its model is refused.
+NOTHING = {"start": None, "seed": None, "values": None, "episodes": 0, "heads": [], "changes": []}
 #: The generated model whose check the generator of the tests refuses.
 REFUSED = "G601"
 
 
-def generator(name: str) -> Optional[Json]:
-    """In the place of the registered generator, whose models no test makes: the true model for
-    every name but one."""
-    return None if name == REFUSED else document("true")
+def generator(set_: str, name: str, stream: int, ends: Sequence[int]) -> I.Drawn:
+    """In the place of the registered generator and sampler, whose units no test makes: the true
+    model for every name but one, and evidence that is a name alone."""
+    if name == REFUSED:
+        return I.Drawn("a rule that it breaks")
+    return I.Drawn(None, DP.sha256(DP.canonical(document("true"))), "5" * 64, 10 * int(name[1:])
+                   + stream, {end: evidence_of(name, stream, end) for end in ends})
+
+
+def evidence_of(name: str, stream: int, end: int) -> str:
+    return DP.sha256(f"{name}/{stream}/{end}".encode())
 
 
 def used() -> Json:
@@ -319,6 +344,7 @@ def benchmark_of(protocol: Json) -> Json:
         return {use: [[first + step * p + a, first + step * p + b] for p in range(places)
                       for a, b in runs] for use, (first, step, runs) in uses.items()}
     return {
+        "format": I.BENCHMARK_FORMAT,
         "populations": {"true document": protocol["true"], "starts": [
             {"id": s, "group": group[s[0]], "document": x["document"]} for s, x in starts.items()]},
         "strata before the screen": before,
@@ -342,6 +368,7 @@ def benchmark_of(protocol: Json) -> Json:
         "held-out": {"episodes": 30, "sets": ["final"]},
         "final B": {"models": models, "sampler streams of a model": streams,
                     "arms": ["another"] if own else protocol["open_loop_arms"],
+                    **{name: {"sha256": x} for name, x in I.sources().items()},
                     "validation": {"models": models, "sampler streams of a model": streams,
                                    "arms": protocol["open_loop_arms"] if own else ["another"]}}}
 
@@ -352,7 +379,7 @@ def beside(folder: Path, what: str) -> Path:
 
 def write_approval(folder: Path, **digests: str) -> Path:
     path = beside(folder, "approved")
-    path.write_bytes(DP.canonical({"format": I.APPROVED_FORMAT, **digests}))
+    path.write_bytes(DP.canonical({"format": I.APPROVED_FORMAT, **digests}) + b"\n")
     return path
 
 
@@ -367,8 +394,9 @@ def policy_files(folder: Path) -> Path:
 
 def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop: int,
               confirmatory: bool = False, set_: str = "synthetic", idle: Sequence[str] = (),
-              kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND) -> Path:
-    """`null` units of null starts, and `injected` starts of each kind with `streams` units. The
+              kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND,
+              undeployed: int = 0) -> Path:
+    """With `undeployed`, the look at 20 of S1 on unit 2 failed and held so many changes. `null` units of null starts, and `injected` starts of each kind with `streams` units. The
     arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. A run on
     registered data has its benchmark and the approval of it beside it."""
     starts = {"n0": ("null", "true"), **{f"e{i:02d}": ("E", REMOVALS[i % 3])
@@ -383,7 +411,7 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                 units.append({"unit": len(units), "start": s, "stream": k,
                               "arms": list(ARMS) if k < 4 else list(ARMS[:4])})
     protocol = {
-        "set": set_, "true": DP.sha256(DP.canonical(document("true"))), "budget": 50,
+        "format": V.RAW_FORMAT, "sources": I.sources(), "set": set_, "true": DP.sha256(DP.canonical(document("true"))), "budget": 50,
         "looks": list(ENDS), "evaluation": {"10": 2, "20": 4},
         "held_out": 0 if set_ == "validation" else 30,
         "starts": {s: {"stratum": "R2" if set_ == "validation" and stratum in "BO" else stratum,
@@ -420,25 +448,32 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                 names = names[:1]
             failed: List[Json] = []
             if unit == null + 1 and arm == "P":
-                names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none"}]
+                names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
+                                               "changes": 0}]
+            if undeployed and (unit, arm) == (2, "S1"):
+                names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
+                                             "changes": undeployed}]
             requests = [] if arm != "H1" or unit % 2 and unit > null else [
                 asked(unit, arm, 10), asked(unit, arm, 10, kind="revise"),
                 asked(unit, arm, 20, 1, answered=unit not in (4, 5, null))]
             add_unit(writer, unit, arm, names, quality, failed=failed, kind=partial(kind, unit, arm),
                      requests=requests)
         if protocol["held_out"]:
-            writer.held_out(unit, counted(100 + unit % 5, 30))
+            writer.held_out(unit, counted(100 + unit % 5, 30), tally(30))
     start, moved = writer.text(document("true")), held(("true", "wrong"), 1).sha256
     for u in range(open_loop):
         model = f"G{600 + u // 10}"
         for arm in protocol["open_loop_arms"]:
             every = 40 if arm == "S1" else 4
             events = log(("true", "true", "wrong"), arm != "S1")[1] if u % every == 7 % every else ()
-            if model == REFUSED:
-                writer.open_loop(model, u % 10, arm)
-            else:
-                writer.open_loop(model, u % 10, arm, start, [
-                    (10, start), (20, moved if events else start)], [body(e) for e in events])
+            made = generator(set_, model, u % 10, ENDS)
+            row = {"refused": made.refused, "start": None, "seed": None, "values": None,
+                   "episodes": 0, "heads": [], "changes": []}
+            writer.open_loop(model, u % 10, arm, row if made.refused else {
+                **row, "start": document("true"), "seed": made.seed, "values": made.values,
+                "episodes": ENDS[-1], "changes": [body(e) for e in events], "heads": [
+                    [end, moved if events and end == 20 else start, made.evidence[end]]
+                    for end in ENDS]})
     writer.write(folder)
     return folder
 
@@ -450,7 +485,94 @@ def verify(folder: Path, **given: Any) -> Json:
                  "policies": policy_files(folder), **given}
     else:
         given = {"fixture": True, **given}
-    return I.verify(folder, stream, generator=generator, **given)
+    return I.verify(folder, stream, **{"generator": generator, "committed": lambda path: None,
+                                       **given})
+
+
+def spoiled(document: Json) -> Iterator[Tuple[Any, Json]]:
+    """The document with one entry of it replaced, for every entry and some wrong values."""
+    def paths(x: Any, path: Tuple[Any, ...] = ()) -> Iterator[Tuple[Any, ...]]:
+        for k in x if isinstance(x, dict) else range(len(x)) if isinstance(x, list) else ():
+            yield (*path, k)
+            yield from paths(x[k], (*path, k))
+    for path in list(paths(document)):
+        for new in ("bad name!", -1, [], None):
+            out = json.loads(json.dumps(document))
+            at = out
+            for k in path[:-1]:
+                at = at[k]
+            at[path[-1]] = new
+            yield (path, new), out
+
+
+def broken(module: Any, name: str, error: Exception) -> Any:
+    """A function of a module that raises this instead."""
+    return mock.patch.object(module, name, side_effect=error)
+
+
+def refusals(case: unittest.TestCase, check: Callable[[Json], Optional[str]]) -> None:
+    """What a check of a generated model has to do (A.8, 2), for the two that there are."""
+    from pomdp import generation
+    from shared import skill_ir
+    whole = C.generated_document(3, beyond=True)
+    case.assertIsNone(check(whole))
+
+    def put(value: Any, *path: Any) -> Json:
+        out = json.loads(json.dumps(whole))
+        at = out
+        for k in path[:-1]:
+            at = at[k]
+        at[path[-1]] = value
+        return dict(out)
+    # a rule that the lists name, and refusals that the typed representation alone makes
+    prior = put({"beta": ["3", "4"]}, "domain", "parameters", 0, "prior")
+    case.assertRegex(check(prior) or "", r"\(G2\)")
+    for document, text in (
+            (put("bad name!", "domain", "skills", 1, "outcome_label"), "invalid Swap outcome name"),
+            (put("another", "problem", "domain"), "problem t12-g3-task is for another")):
+        case.assertEqual(generation.rule_problems(document)
+                         + generation.generation_problems(document), [])
+        case.assertRegex(check(document) or "", f"^ValueError: {text}")
+    # a broken rule is one also when its text looks like that of a caught exception
+    named = put("malformed document", "domain", "skills", 1, "name")
+    named["domain"]["skills"][1]["observation_cases"] = "x"
+    said = check(named) or ""
+    case.assertTrue(said.startswith("malformed document: observation_cases"), said)
+    case.assertEqual(said, "; ".join(generation.rule_problems(named)
+                                     + generation.generation_problems(named)))
+    # everything else stops the check, whatever it is and wherever it is raised: in the rule lists,
+    # whose public forms would give it back as a problem, in the loader and in what the loader calls
+    class Odd(ValueError):
+        """A ValueError with a class of its own."""
+    places = [(generation, "_frac"), (generation, "_named"),
+              (generation, "stamped"), (generation, "check_dbn"),
+              (skill_ir.DomainIR, "from_canonical"), (skill_ir.ProblemIR, "from_canonical"),
+              (skill_ir.ProblemIR, "validate")]
+    for place, name in places:
+        for error in (RuntimeError("x"), MemoryError(), RecursionError(), OSError(), Odd("x"),
+                      AttributeError("x"), KeyError("x"), ValueError("of the test")):
+            if name == "_frac" and isinstance(error, (KeyError, ValueError)):
+                continue                                # what a rule of the list reads as its answer
+            with case.subTest(name, error=repr(error)), broken(place, name, error):
+                with case.assertRaises((type(error), RuntimeError)) as caught:
+                    check(whole)
+                case.assertNotIsInstance(caught.exception, D.ModelRefused)
+                case.assertIs(caught.exception.__cause__ or caught.exception, error)
+    # a plain ValueError inside the representation is a refusal when a `raise` of its own made it,
+    # and nothing else went wrong before; its text is the same in all four
+    for body, refused in (
+            ("raise ValueError('too few values')", True),
+            ("[int(x) for x in 'x']", False), ("a, b = ()", False),
+            ("\n try: {}['x']\n except KeyError: raise ValueError('too few values')", False),
+            ("\n try: {}['x']\n except KeyError as e: raise ValueError('too few values') from e",
+             False)):
+        made: Dict[str, Any] = {}
+        exec(compile(f"def made(*_, **__): {body}", skill_ir.__file__, "exec"), vars(skill_ir), made)
+        with case.subTest(body), mock.patch.object(skill_ir.ProblemIR, "validate", made["made"]):
+            if refused:
+                case.assertEqual(check(whole), "ValueError: too few values")
+            else:
+                case.assertRaises(RuntimeError, check, whole)
 
 
 class Case(unittest.TestCase):
@@ -559,14 +681,32 @@ class TestARunThatProvesNothing(Case):
             other = self.root / "other.json"
             other.write_bytes(beside(folder, "benchmark").read_bytes() + b"\n")
             refused(folder, "not this one", benchmark=other)
+            # a run on a manifest of the first format, with everything else in order
+            old = self.run_of(f"{set_}-old", set_)
+            data = beside(old, "benchmark").read_bytes().replace(
+                b"maaos-t15-benchmark/2", b"maaos-t15-benchmark/1")
+            beside(old, "benchmark").write_bytes(data)
+            write_approval(old, **{set_: DP.sha256(data)})
+            refused(renamed(old, benchmark=DP.sha256(data)), "not in the format maaos-t15-bench")
             # the approval: none, of another set, of another manifest, of another form
             mine = DP.sha256(beside(folder, "benchmark").read_bytes())
             rest = next(x for x in I.REGISTERED if x != set_)
             refused(folder, "no benchmark was approved", approved=self.root / "nowhere.json")
             for digests in ({}, {rest: mine}, {set_: "0" * 64, rest: mine}):
                 refused(folder, "not the one approved", approved=write_approval(folder, **digests))
-            beside(folder, "approved").write_bytes(DP.canonical({"format": "another", set_: mine}))
-            refused(folder, "not the one approved")
+            for data, reason in (
+                    (DP.canonical({"format": "another", set_: mine}) + b"\n", "not maaos"),
+                    (DP.canonical({"format": I.APPROVED_FORMAT, set_: mine}), "canonical form"),
+                    (DP.canonical({"format": I.APPROVED_FORMAT, set_: mine, "x": 1}) + b"\n",
+                     "not maaos"),
+                    (DP.canonical({"format": I.APPROVED_FORMAT, set_: mine.upper()}) + b"\n",
+                     "not maaos"),
+                    # a key written twice: the first value is what a reader sees
+                    (f'{{"{set_}":"{"0" * 64}","format":"{I.APPROVED_FORMAT}","{set_}":"{mine}"}}\n'
+                     .encode(), "canonical form"),
+                    (b"[]\n", "not maaos|canonical"), (b"", "form")):
+                beside(folder, "approved").write_bytes(data)
+                refused(folder, reason)
             write_approval(folder, **{set_: mine})
             verify(folder)
             # the run says that it is something else
@@ -585,7 +725,52 @@ class TestARunThatProvesNothing(Case):
         refused(plain, "is not a fixture", benchmark=other)     # a fixture has no manifest
         for name in ("Synthetic", " synthetic", ""):
             refused(renamed(self.run_of(f"named {name}", "synthetic"), set=name), "is not a fixture")
-        self.assertFalse(I.APPROVED.exists())           # nothing is approved in this repository
+
+    def test_the_approval_and_the_benchmark_are_committed(self) -> None:
+        """In production git has both, as they are. A real approval stands at `I.APPROVED`; here it is
+        in a repository of the test, so that the file of this one, there or not, plays no part."""
+        folder = self.run_of("final", "final")
+        self.assertIs(I.verify.__defaults__[-1], I.committed)
+        self.assertIs(I.Verifier.__init__.__defaults__[-1], I.committed)
+        self.assertEqual(I.verify.__defaults__[-3], I.APPROVED)
+
+        def git(*said: str) -> None:
+            subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t",
+                            "-c", "commit.gpgsign=false", *said], check=True,
+                           stdout=subprocess.DEVNULL)
+
+        def refused(name: str) -> None:
+            with self.assertRaisesRegex(I.IntegrityError, f"{name}.json is not committed as it is"):
+                verify(folder, committed=I.committed)
+        approved, benchmark = beside(folder, "approved"), beside(folder, "benchmark")
+        refused("approved")                             # no repository at all
+        git("init", "-q")
+        git("add", approved.name)
+        refused("approved")                             # added, and in no commit
+        git("commit", "-qm", "the approval")
+        refused("benchmark")
+        git("add", benchmark.name)
+        git("commit", "-qm", "the benchmark")
+        verify(folder, committed=I.committed)
+        whole = approved.read_bytes()
+        stated = json.loads(whole)
+        approved.write_bytes(DP.canonical({**stated, "validation": "0" * 64}) + b"\n")
+        refused("approved")                             # changed after its commit, and it still fits
+        git("add", approved.name)
+        refused("approved")
+        approved.write_bytes(whole)
+        verify(folder, committed=I.committed)
+
+    def test_the_command_has_no_way_around_the_commit(self) -> None:
+        """What the tests replace has no flag, and the command calls `verify` without it."""
+        with mock.patch.object(I, "verify", return_value={}) as verify_, \
+                mock.patch("builtins.print"):
+            I.main([str(self.root), "--benchmark", "b", "--policies", "p"])
+        self.assertEqual(verify_.call_args.kwargs, {
+            "fixture": False, "benchmark": Path("b"), "policies": Path("p")})
+        for flag in ("--committed", "--approved", "--generator"):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                I.main([str(self.root), flag, "x"])
 
     def copied(self, folder: Path, name: str) -> Path:
         """A run with what stands beside it, under another name."""
@@ -625,7 +810,8 @@ class TestRefusals(Case):
         rows = V.read_json(folder, "unit_arms.jsonl", True)
         row = next(x for x in rows if x["arm"] == "S1")
         ends = [k["end"] for k in row["looks"]]
-        row["looks"].insert(1, {"end": 15, "failed": "x", "sequence": row["looks"][0]["sequence"]})
+        row["looks"].insert(1, {"end": 15, "failed": "x", "undeployed": 0,
+                                "sequence": row["looks"][0]["sequence"]})
         V.write_json(folder / "unit_arms.jsonl", rows, True)
         found = next(x for x in V.measure(V.RawRun.load(folder))[0]
                      if (x["unit"], x["arm"]) == (row["unit"], "S1"))["looks"]
@@ -1318,7 +1504,7 @@ class TestRefusals(Case):
                        ) -> Path:
             rows = V.read_json(folder, "unit_arms.jsonl", True)
             x = next(r for r in rows if (r["unit"], r["arm"]) == (unit, arm))
-            x["faults"], x["fault_affected"] = [[at, kind]], kind == "B"
+            ended(x, (at, kind))
             V.write_json(folder / "unit_arms.jsonl", rows, True)
             evaluated(folder)
             return sealed(folder)
@@ -1382,22 +1568,130 @@ class TestRefusals(Case):
                                             "without its reason|no record against it"):
                     verify(faulted_at(folder, 3, at) if at else folder)
 
+    def test_a_change_that_a_failed_look_did_not_deploy(self) -> None:
+        """It is no departure of item 1, whose measure is a deployment. The raw row says it, the
+        results list the unit, and the verifier holds the two against each other."""
+        folder = synthetic(self.root / "run", null=6, injected=2, streams=2, open_loop=20,
+                           undeployed=2)
+        name = "units with a failed look that held a change"
+        item = evaluated(folder)["items"]["1"]
+        self.assertEqual((item[name], item["departures"]), ([2], 2))    # the units 3 and 4 departed
+        verify(sealed(folder))
+        whole = (folder / "unit_arms.jsonl").read_bytes()
+        for look, value in ((1, -1), (1, True), (1, 1.0), (1, None), (0, 1)):
+            rows = [json.loads(line) for line in whole.splitlines()]
+            next(r for r in rows if (r["unit"], r["arm"]) == (2, "S1"))["looks"][look][
+                "undeployed"] = value
+            V.write_json(folder / "unit_arms.jsonl", rows, True)
+            with self.subTest(look=look, value=value):
+                if value is not None:
+                    evaluated(folder)
+                with self.assertRaisesRegex(I.IntegrityError, "did not deploy"):
+                    verify(sealed(folder))
+        (folder / "unit_arms.jsonl").write_bytes(whole)
+        results = evaluated(folder)
+        results["items"]["1"][name] = []
+        V.write_json(folder / "results.json", results, False)
+        with self.assertRaisesRegex(I.IntegrityError, "item 1 is not what the raw files give"):
+            verify(sealed(folder))
+
+    def test_changed_episodes(self) -> None:
+        """What is said of the episodes of every phase (A.8, 3): one at the limit is named, with
+        whether its outcome may be hidden, and the table is counted from the rows."""
+        limit, base = I.BACKEND_STEPS, {"episode": 1, "end": "faulted", "reason": "x", "primitive": 200,
+                                        "limit": True, "hidden": False, "class": "A"}
+        self.assertEqual((limit, L.BACKEND_STEPS), (200, 200))
+
+        def of(count: int, *stops: Json, most: int = 200, first: int = 0, **more: Any) -> Json:
+            return {"episodes": count, "most": most, "stops": [
+                {**base, **s, "episode": first + s.get("episode", 1)} for s in stops], **more}
+        no, count, which = "is not of it", "the count of episodes", "the episode 1$"
+        cases = [(of(20, {}), ""), (of(20, {"class": "B", "hidden": True}), ""),
+                 (of(20, {"primitive": 7, "limit": False}, most=9), ""),
+                 (of(20, {"class": None, "end": "goal_reached"}), ""),
+                 (of(19, {}), count), (of(21, {}), count), (of(20, {}, more=1), count),
+                 (of(20, {}, most=-1), count), (of(20, {}, most=True), count),
+                 (of(20, {}, {}), no), (of(20, {"episode": 20}), no),
+                 (of(20, {"primitive": 199}), which), (of(20, {"limit": False}), which),
+                 (of(20, {"primitive": 201}), which), (of(20, {"class": "B"}), which),
+                 (of(20, {"hidden": True}), which), (of(20, {"class": "C"}), which),
+                 (of(20, {"class": None}), which), (of(20, {"end": "goal_reached"}), which),
+                 (of(20, {"primitive": 7, "limit": False, "class": None, "end": "goal_reached"},
+                     most=9), which), (of(20, {"note": 1}), which),
+                 (of(20), "an episode at the limit that is not named")]
+        for stated, reason in cases:
+            with self.subTest(stated=stated):
+                if not reason:
+                    I.check_tally(stated, 20, "x")
+                    continue
+                with self.assertRaisesRegex(I.IntegrityError, reason):
+                    I.check_tally(stated, 20, "x")
+        I.check_tally(of(4, {}, first=1_000), 4, "x", 1_000)
+        with self.assertRaisesRegex(I.IntegrityError, no):
+            I.check_tally(of(4, {}, first=1_000), 4, "x")
+        # in a run: each phase has its own, and the table counts them
+        folder = self.copy("tallied")
+        rows = V.read_json(folder, "unit_arms.jsonl", True)
+        x = next(r for r in rows if r["arm"] == "S1" and r["unit"] == 8)
+        x["tally"] = of(20, {"class": None, "end": "goal_reached"})
+        for e, stop in zip(x["evaluations"], ({}, {"class": "B", "hidden": True})):
+            e["tally"] = of(len(e["traces"]), stop, first=e["first"])
+        V.write_json(folder / "unit_arms.jsonl", rows, True)
+        held = V.read_json(folder, "held_out.jsonl", True)
+        held[0]["tally"] = of(30, {"primitive": 3, "limit": False}, most=11)
+        V.write_json(folder / "held_out.jsonl", held, True)
+        table = {(r["phase"], r["arm"]): r for r in evaluated(folder)["episodes"]}
+        verify(sealed(folder))
+        names = ("most primitive steps", "at the limit", "at the limit without a fault", "class A",
+                 "class B")
+        self.assertEqual([table[key][n] for key in (
+            ("learning", "S1"), ("evaluation", "S1"), ("held-out", None), ("learning", "P"))
+            for n in names], [200, 1, 1, 0, 0, 200, 2, 0, 1, 1, 12, 0, 0, 1, 0, 12, 0, 0, 0, 0])
+        self.assertNotIn(("learning", "START"), table)
+        whole = json.loads((folder / "results.json").read_bytes())
+        for i, name in ((0, names[0]), (1, names[1]), (2, "episodes")):
+            wrong = json.loads(json.dumps(whole))
+            wrong["episodes"][i][name] += 1
+            V.write_json(folder / "results.json", wrong, False)
+            with self.assertRaisesRegex(I.IntegrityError, "the table of episodes"):
+                verify(sealed(folder))
+        V.write_json(folder / "results.json", {**whole, "episodes": whole["episodes"][1:]}, False)
+        with self.assertRaisesRegex(I.IntegrityError, "the table of episodes"):
+            verify(sealed(folder))
+
+        def fewer(rows: List[Any]) -> None:
+            rows[0]["evaluations"][0]["tally"]["episodes"] -= 1
+        self.changed("unit_arms.jsonl", fewer, "the evaluation at 10: the count of episodes")
+
+        def other(rows: List[Any]) -> None:
+            rows[0]["tally"]["episodes"] += 1
+        self.changed("held_out.jsonl", other, "held out: the count of episodes")
+
     def test_changed_faults(self) -> None:
         """A flag without a fault, a start that is missing without one, and the share of an item."""
         def arm(rows: List[Any]) -> Json:
             return next(r for r in rows if r["arm"] == "P" and r["unit"] > 7)
-        for fields, reason in (
-                ({"fault_affected": True}, "the faults"), ({"faults": [[3, "B"]]}, "the faults"),
-                ({"faults": [[3, "C"]]}, "the faults"), ({"faults": [[20, "A"]]}, "the faults"),
-                ({"faults": [[3, "A"], [3, "A"]]}, "the faults"),
-                ({"faults": [[4, "A"], [3, "A"]]}, "the faults"),
-                ({"faults": [[3, "B"]], "fault_affected": True}, "measures of the unit")):
-            self.changed("unit_arms.jsonl", lambda rows: arm(rows).update(fields), reason)
+        def of(*faults: Tuple[int, str], **fields: Any) -> Callable[[List[Any]], None]:
+            def change(rows: List[Any]) -> None:
+                ended(arm(rows), *faults)
+                arm(rows).update(fields)
+            return change
+        whole, no = tally(ENDS[-1]), "is not of it"
+        for change, reason in (
+                (of(fault_affected=True), "the faults"),
+                (of((3, "B"), fault_affected=False), "the faults"),
+                (of((3, "C")), "the episode 3"), (of((20, "A")), no), (of((-1, "A")), no),
+                (of((3, "A"), (3, "A")), no), (of((4, "A"), (3, "A")), no),
+                (of((3, "B")), "measures of the unit"),
+                # the faults and the episodes are two statements of the row
+                (of((3, "A"), faults=[]), "other faults"), (of((3, "A"), tally=whole), "other faults"),
+                (of((3, "A"), faults=[[3, "B"]]), "other faults")):
+            self.changed("unit_arms.jsonl", change, reason)
 
         def lost(count: int) -> Callable[[List[Any]], None]:
             def change(rows: List[Any]) -> None:
                 x = arm(rows)
-                x["faults"], x["fault_affected"] = [[3, "B"]], True
+                ended(x, (3, "B"))
                 x["evidence"][0][1] -= count
             return change
         self.assertGreater(arm(V.read_json(self.whole, "unit_arms.jsonl", True))["evidence"][0][1], 2)
@@ -1405,7 +1699,7 @@ class TestRefusals(Case):
         folder = self.copy("affected")
         rows = V.read_json(folder, "unit_arms.jsonl", True)
         x = arm(rows)
-        x["faults"], x["fault_affected"] = [[3, "A"], [7, "B"]], True
+        ended(x, (3, "A"), (7, "B"))
         V.write_json(folder / "unit_arms.jsonl", rows, True)
         items = evaluated(folder)["items"]
         verify(sealed(folder))
@@ -1442,24 +1736,27 @@ class TestRefusals(Case):
             unit(rows, False)["heads"].reverse()
 
         def beyond(rows: List[Any]) -> None:
-            unit(rows, False)["heads"].append([30, unit(rows, False)["start"]])
+            x = unit(rows, False)
+            x["heads"].append([30, x["start"], evidence_of(x["model"], x["stream"], 30)])
 
         def other(rows: List[Any]) -> None:
             unit(rows, False)["start"] = "7" * 64
 
         def refused(rows: List[Any]) -> None:
-            unit(rows, True)["refused"] = True
+            unit(rows, True)["refused"] = "a rule that it breaks"
 
         def not_moved(rows: List[Any]) -> None:         # an event, and the head as it was
             x = unit(rows, True)
             x["heads"][1][1] = x["start"]
 
-        def one_arm(rows: List[Any]) -> None:           # a model refused in one unit alone
+        def one_arm(rows: List[Any]) -> None:           # a model refused in every unit
             x = unit(rows, False)
-            x.update(refused=True, start=None, heads=[], changes=[])
+            for r in rows:
+                if r["model"] == x["model"]:
+                    r.update(NOTHING, refused="another rule")
 
         def more(rows: List[Any]) -> None:
-            next(r for r in rows if r["refused"])["heads"].append([10, "6" * 64])
+            next(r for r in rows if r["refused"])["heads"].append([10, "6" * 64, "6" * 64])
 
         def arm(rows: List[Any]) -> None:
             unit(rows, False)["arm"] = "S0-100"
@@ -1468,7 +1765,8 @@ class TestRefusals(Case):
         for change, reason in ((extra_arm, "open-loop units differ"),
                                (silent, "another document"), (moved, "another document"),
                                (earlier, "another document"), (nowhere, "event of no look"),
-                               (fewer, "looks"), (unordered, "looks"), (beyond, "looks"),
+                               (fewer, "looks"), (unordered, "looks"),
+                               (beyond, "a look on other evidence"),
                                (other, "without its text|another model"),
                                (refused, "another model|refused"), (not_moved, "another document"),
                                (one_arm, "another model"), (more, "model that was refused"),
@@ -1491,8 +1789,9 @@ class TestRefusals(Case):
                                    ("S1", (10, 20, 40, 60), grid), ("S1", (10, 20, 40, 30), grid),
                                    ("S1", (10, 20, 20, 40), grid)):
             verifier.units = {0: {"unit": 0, "arms": [arm]}}
+            verifier.held_tallies = {}
             verifier.rows = {(0, arm): {
-                "complete": True, "faults": [], "fault_affected": False, "evaluations": [],
+                "tally": tally(40), "complete": True, "faults": [], "fault_affected": False, "evaluations": [],
                 "looks": [{"end": e} for e in ends], "episodes": [[1, "t", "p", 40]],
                 "evidence": [[0, 40]]}}
             if refused:
@@ -1628,30 +1927,41 @@ class TestTheBenchmark(Case):
     def test_a_refused_model_is_refused_by_the_generator(self) -> None:
         """Item 3 leaves out the units of a refused model: the flag is the generator's answer and
         not the run's, in the units with an event above all."""
-        def flagged(rows: List[Any]) -> None:
-            for r in rows:
-                if r["changes"]:
-                    r.update(refused=True, start=None, heads=[], changes=[])
-
         def whole_model(rows: List[Any]) -> None:
             for r in rows:
                 if r["model"] == "G600":
-                    r.update(refused=True, start=None, heads=[], changes=[])
+                    r.update(NOTHING, refused="a rule that it breaks")
 
-        def not_flagged(rows: List[Any]) -> None:
+        def another_rule(rows: List[Any]) -> None:
             for r in rows:
                 if r["model"] == REFUSED:
-                    x = next(x for x in rows if not x["refused"] and not x["changes"])
-                    r.update(refused=False, start=x["start"], heads=x["heads"], changes=[])
+                    r.update(refused="another rule")
+
+        def not_flagged(rows: List[Any]) -> None:
+            of = next(x for x in rows if x["refused"] is None and not x["changes"])
+            for r in rows:
+                if r["model"] == REFUSED:
+                    r.update({k: of[k] for k in ("refused", *NOTHING)})
 
         def another_start(rows: List[Any]) -> None:
             rows[0].update(start=rows[7]["heads"][1][1])
-            rows[0]["heads"] = [[end, rows[0]["start"]] for end, _ in rows[0]["heads"]]
-        for change in (flagged, whole_model, not_flagged, another_start):
+            rows[0]["heads"] = [[end, rows[0]["start"], x] for end, _, x in rows[0]["heads"]]
+        for change in (whole_model, another_rule, not_flagged, another_start):
             with self.subTest(change.__name__):
                 self.changed("open_loop.jsonl", change, "the generator gives another model")
-        self.changed("open_loop.jsonl", lambda rows: rows[0].update(refused=True),
-                     "generator|refused")
+
+    def test_a_model_is_refused_on_all_of_its_streams(self) -> None:
+        """One that is refused where it has an event alone is no result: the evaluator stops, and so
+        does the verifier on files that somebody evaluated otherwise."""
+        folder, _ = self.run_of()
+        rows = V.read_json(folder, "open_loop.jsonl", True)
+        event = next(r for r in rows if r["changes"])
+        event.update(NOTHING, refused="a rule that it breaks")
+        V.write_json(folder / "open_loop.jsonl", rows, True)
+        with self.assertRaisesRegex(ValueError, "refused on some of its streams"):
+            evaluated(folder)
+        with self.assertRaisesRegex(I.IntegrityError, "the generator gives another model"):
+            verify(sealed(folder))
 
     def test_the_open_loop_has_every_arm_of_the_benchmark(self) -> None:
         """On validation data the units of one arm left out, with the protocol that says so."""
@@ -1673,24 +1983,135 @@ class TestTheBenchmark(Case):
             with self.assertRaisesRegex(I.IntegrityError, "not those of the benchmark"):
                 verifier.check_benchmark()
 
-    def test_the_generator_is_the_registered_one(self) -> None:
-        """`registered_model` on models of no registered set, which the tests may make: the document of the
-        generator, and None where its check refuses."""
-        self.assertIs(I.Verifier.__init__.__defaults__[-1], I.registered_model)
-        self.assertIs(I.verify.__defaults__[-1], I.registered_model)
-        index = 200
-        document_ = I.registered_model(f"G{index}")
-        self.assertEqual(document_, C.generated_document(index, beyond=True))
-        from pomdp import score
-        with mock.patch.object(score, "start_model",
-                               side_effect=score.GrammarRefused("no")):
-            self.assertIsNone(I.registered_model(f"G{index}"))
+    def test_a_unit_shows_the_evidence_that_is_registered(self) -> None:
+        """Item 3 is met by the absence of events, so a unit has to show what it was given: every
+        episode, from its own seed, model and values. The heads stay those of the start here, as
+        those of an empty unit would be."""
+        def unit(change: Callable[[Json], Any], first: int = 0) -> Callable[[List[Any]], None]:
+            def changed(rows: List[Any]) -> None:
+                change([r for r in rows if r["refused"] is None and not r["changes"]][first])
+            return changed
+
+        def looks(**fields: Any) -> Callable[[Json], None]:
+            """Evidence of another name, another stream or another end at both looks."""
+            def change(r: Json) -> None:
+                of = {"name": r["model"], "stream": r["stream"], **fields}
+                r["heads"] = [[end, head, evidence_of(of["name"], of["stream"], of.get("end", end))]
+                              for end, head, _ in r["heads"]]
+            return change
+
+        def twice(rows: List[Any]) -> None:             # a stream in the place of the next one
+            first = next(r for r in rows if r["stream"] == 0)
+            second = next(r for r in rows if r["stream"] == 1 and r["model"] == first["model"])
+            second.update({k: v for k, v in first.items() if k != "stream"})
+        cases = {
+            "no episode": (unit(lambda r: r.update(episodes=0)), "0 episodes"),
+            "one": (unit(lambda r: r.update(episodes=1)), "1 episodes"),
+            "all but one": (unit(lambda r: r.update(episodes=ENDS[-1] - 1)), "19 episodes"),
+            "one too many": (unit(lambda r: r.update(episodes=ENDS[-1] + 1)), "21 episodes"),
+            "another seed": (unit(lambda r: r.update(seed=r["seed"] + 1)), "another seed"),
+            "a stream repeated": (twice, "another seed"),
+            "other true values": (unit(lambda r: r.update(values="6" * 64)), "other true values"),
+            "another stream's evidence": (unit(looks(stream=9)), "a look on other evidence"),
+            "another model's evidence": (unit(looks(name="G699")), "a look on other evidence"),
+            "the first look's evidence at both": (unit(looks(end=10)), "a look on other evidence"),
+            "no evidence": (unit(lambda r: r.update(heads=[
+                [e, h, DP.sha256(b"")] for e, h, _ in r["heads"]])), "a look on other evidence"),
+            "an unnamed look": (unit(lambda r: r.update(heads=[
+                [e, h, None] for e, h, _ in r["heads"]])), "a look on other evidence"),
+            "another field": (unit(lambda r: r.update(note="whole")), "other fields")}
+        folder, _ = self.run_of()
+        whole = (folder / "open_loop.jsonl").read_bytes()
+        for name, (change, reason) in cases.items():
+            with self.subTest(name):
+                rows = [json.loads(line) for line in whole.splitlines()]
+                change(rows)
+                V.write_json(folder / "open_loop.jsonl", rows, True)
+                if "episodes" in reason:
+                    with self.assertRaisesRegex(ValueError, "without its registered evidence"):
+                        evaluated(folder)
+                else:
+                    evaluated(folder)
+                with self.assertRaisesRegex(I.IntegrityError, reason):
+                    verify(sealed(folder))
+        (folder / "open_loop.jsonl").write_bytes(whole)
+        evaluated(folder)
+        verify(sealed(folder))
+        # another sampler, or another generator, than the one that the verifier draws with
+        for name in I.SOURCES:
+            with mock.patch.object(I, "sources", return_value={**I.sources(), name: "0" * 64}):
+                with self.assertRaisesRegex(I.IntegrityError, "the generator or the sampler"):
+                    verify(folder)
+        for name in I.SOURCES:
+            self.changed("protocol.json", lambda rows: rows[0]["sources"].update({name: "0" * 64}),
+                         "sources of the protocol")
+
+    def test_the_units_are_drawn_by_the_registered_generator_and_sampler(self) -> None:
+        """`registered_unit` on development models: what the runner draws, by code of its own."""
+        self.assertIs(I.Verifier.__init__.__defaults__[-2], I.registered_unit)
+        self.assertIs(I.verify.__defaults__[-2], I.registered_unit)
+        ends, digests = (1, 10, 40), set()
+        for index, k in ((0, 0), (0, 1), (7, 9), (39, 3)):
+            model = D.generated_model(index)
+            drawn = I.registered_unit("development", f"G{index}", k, ends)
+            episodes = D.generated_episodes(index, k, 40)
+            self.assertEqual(drawn, I.Drawn(
+                None, DP.sha256(DP.canonical(model.document)),
+                DP.sha256(DP.canonical(D.model_values(model))), D.generated_seed(index, k),
+                {n: D.evidence_digest(episodes[:n]) for n in ends}))
+            digests |= set(drawn.evidence.values())
+        self.assertEqual(len(digests), 12)
+        self.assertEqual(I.sources(), D.sources())
+        for set_, name in (("development", "G40"), ("development", "G600"), ("development", "G-1"),
+                           ("development", "G007"), ("final", "G599"), ("final", "G500"),
+                           ("validation", "G600"), ("synthetic", "G0")):
+            with self.assertRaises((I.IntegrityError, KeyError)):
+                I.registered_unit(set_, name, 0, ends)
+
+    def test_the_digest_of_the_evidence_reads_every_part(self) -> None:
+        """Two episodes that differ in one field, or in their order, have two digests."""
+        episodes = D.generated_episodes(3, 0, 6)
+        long = next(e for e in episodes if e.transitions)
+        t = long.transitions[0]
+        step = [dataclasses.replace(t, **x) for x in (
+            {"pre": frozenset({("x", ())})}, {"action": "Other"}, {"post": frozenset({("x", ())})},
+            {"observation": "x"})]
+        others = [dataclasses.replace(long, initial=frozenset({("x", ())})),
+                  dataclasses.replace(long, offered=((), *long.offered[1:])),
+                  dataclasses.replace(long, refused=(not long.refused[0], *long.refused[1:])),
+                  *(dataclasses.replace(long, transitions=(x, *long.transitions[1:])) for x in step)]
+        for digest in (D.evidence_digest, lambda es: DP.sha256(b"".join(map(I.line_of, es)))):
+            self.assertEqual(len({digest([e]) for e in (long, *others)}), 8)
+            self.assertNotEqual(digest(episodes), digest(episodes[::-1]))
+            self.assertEqual(digest(episodes), D.evidence_digest(episodes))
+
+    def test_what_refuses_a_generated_model(self) -> None:
+        """A rule of the generator, or a refusal of the typed representation. Everything else that
+        goes wrong stops the verifier, and it says nothing of the model."""
+        refusals(self, I.broken_rule)
+
+    def test_the_runner_and_the_verifier_refuse_the_same_models(self) -> None:
+        """A generated document with one entry replaced: both name the same rule, both accept it, or
+        both stop."""
+        def said(check: Callable[[Json], Optional[str]], document: Json) -> Any:
+            try:
+                return check(document)
+            except Exception as error:
+                return type(error.__cause__ or error)
+        kinds: Dict[str, int] = collections.Counter()
+        for change, document_ in spoiled(C.generated_document(3, beyond=True)):
+            mine = said(I.broken_rule, document_)
+            self.assertEqual(mine, said(D.refusal, document_), change)
+            kinds["stopped" if isinstance(mine, type) else "valid" if mine is None else
+                  "loader" if mine.startswith("ValueError") else "rule"] += 1
+        self.assertTrue(all(kinds[k] >= 25 for k in ("stopped", "valid", "loader", "rule")), kinds)
 
     def test_every_entry_that_the_run_must_have(self) -> None:
         """An entry of the manifest changed alone: the run is not the one it asks for."""
         folder, whole = self.run_of()
         verifier = I.Verifier(folder, stream, benchmark=beside(folder, "benchmark"),
-                              policies=policy_files(folder), approved=beside(folder, "approved"))
+                              policies=policy_files(folder), approved=beside(folder, "approved"),
+                              committed=lambda path: None)
 
         def refused(change: Callable[[Json], Any], reason: str) -> None:
             verifier.benchmark = json.loads(json.dumps(whole))
@@ -1753,7 +2174,8 @@ class TestTheBenchmark(Case):
         deployed later is fitted."""
         folder, whole = self.run_of()
         verifier = I.Verifier(folder, stream, benchmark=beside(folder, "benchmark"),
-                              policies=policy_files(folder), approved=beside(folder, "approved"))
+                              policies=policy_files(folder), approved=beside(folder, "approved"),
+                              committed=lambda path: None)
 
         def record(name: str, values_: DP.Values) -> Json:
             return {"record": {"document": bench(name).project(()).sha256,
@@ -2166,8 +2588,9 @@ class TestAgreement(unittest.TestCase):
                           for i, e in T.ENDPOINTS.items()})
 
     def test_it_shares_no_code_with_what_it_verifies(self) -> None:
-        """At the top it imports the meaning of a document and the application of a patch, and in
-        `registered_model` the registered generator with its check. Nothing else."""
+        """At the top it imports the meaning of a document and the application of a patch; in
+        `broken_rule` the rules of the generator, and in `registered_model` the registered generator
+        and sampler. Nothing else."""
         import ast
 
         def ours(nodes: Iterable[ast.AST]) -> Any:
@@ -2180,9 +2603,12 @@ class TestAgreement(unittest.TestCase):
         top = {"pomdp.generation", "pomdp.ground", "pomdp.patch", "pomdp.reference",
                "shared.skill_ir"}
         self.assertEqual(ours(tree.body), top)
-        inside, = (n for n in tree.body if getattr(n, "name", "") == "registered_model")
-        self.assertEqual(ours(ast.walk(inside)), {"pomdp.score", "tests.t12_corpus"})
-        self.assertEqual(ours(ast.walk(tree)), top | ours(ast.walk(inside)))
+        inside = {"broken_rule": {"pomdp", "shared"},      # both rule lists, and two file names
+                  "registered_model": {"tests.t12_corpus", "tests.t13_data"}}
+        for n in tree.body:
+            if n not in tree.body or isinstance(n, (ast.Import, ast.ImportFrom)):
+                continue
+            self.assertEqual(ours(ast.walk(n)), inside.get(getattr(n, "name", ""), set()))
 
 
 # ── a real run ──────────────────────────────────────────────────────────────────────────────
@@ -2198,7 +2624,8 @@ class TestARealRun(Case):
                   for n in names}
         written = DP.written_form(true)
         protocol = {
-            "set": "development", "benchmark": None, "true": DP.sha256(DP.canonical(written)), "budget": 50,
+            "format": V.RAW_FORMAT, "sources": I.sources(), "set": "development",
+            "benchmark": None, "true": DP.sha256(DP.canonical(written)), "budget": 50,
             "looks": list(ends), "evaluation": sizes, "held_out": 20, "open_loop": 0,
             "open_loop_arms": [], "settings": DP.QMDP_SETTINGS.digest(),
             "starts": {n: {"stratum": "E" if n[1] == "1" else "B", "gated": True, "null": False,
@@ -2213,14 +2640,15 @@ class TestARealRun(Case):
         for u, name in enumerate(names):
             for arm, how in arms.items():
                 self.run_unit(writer, rules, setup, u, starts[name], how, ends, sizes)
-            held = []
+            held, ended = [], L.Tally()
             here = self.first(starts[name])
             for i in range(20):
                 ran = L.run_episode(setup, here, position=i, kind=S.EXPLORATION,
                                     seed=25_000_000 + 1_000 * u + i)
+                ended.add(ran)
                 held += S.learning_episodes(S.ObservationView((S.separate(ran.recorded)[0],)),
                                             [S.separate(ran.recorded)[1]])
-            writer.held_out(u, V.records_of(written, held))
+            writer.held_out(u, V.records_of(written, held), ended.to_json())
         folder = self.root / "real"
         folder.mkdir()
         writer.write(folder, packed=True)
@@ -2261,29 +2689,34 @@ class TestARealRun(Case):
         def evaluate(end: int) -> None:
             here, k = x.in_force(), ends.index(end)
             first = 1_000 if end == ends[-1] else 100 * k
-            traces = []
+            traces, ended = [], L.Tally()
             for i in range(sizes[str(end)]):
-                r = L.run_episode(setup, here, position=i, kind=S.GREEDY,
+                r = L.run_episode(setup, here, position=first + i, kind=S.GREEDY,
                                   seed=26_000_000 + 2_000 * unit + first + i)
+                ended.add(r)
                 traces.append(V.encode(rules, V.attempts_of(rules, r.recorded)))
             evaluations.append({"end": end, "sequence": here.sequence, "first": first,
                                 "tables": here.tables_sha256, "policy": here.policy_sha256,
-                                "traces": traces})
+                                "traces": traces, "tally": ended.to_json()})
 
         def one(wanted: N.EpisodeWanted, here: N.InForce) -> L.Ran:
             if wanted.position in ends:
                 evaluate(wanted.position)
             return L.run_episode(setup, here, position=wanted.position, kind=wanted.kind,
                                  seed=20_000_000 + 10_000 * unit + wanted.position)
-        while L.advance(x, one, lambda r: ran.append((
-                r.recorded.model, r.tables_sha256, r.policy_sha256))) is not None:
+        learned = L.Tally()
+
+        def keep(r: L.Ran) -> None:
+            ran.append((r.recorded.model, r.tables_sha256, r.policy_sha256))
+            learned.add(r)
+        while L.advance(x, one, keep) is not None:
             self.solve(x)
         for end in ends if arm.rule is None else ends[-1:]:
             evaluate(end)
         self.assertFalse(x.fault_affected)
         writer.unit(unit, arm.name, transactions=x.deployments.history(), failed=x.failures,
                     episodes=ran, evaluations=evaluations,
-                    evidence=V.records_of(document, x._episodes),
+                    evidence=V.records_of(document, x._episodes), tally=learned.to_json(),
                     policies=x.deployments.blobs.get)
 
 

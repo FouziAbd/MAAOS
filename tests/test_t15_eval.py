@@ -423,7 +423,7 @@ def row(unit: int, arm: str, value: Any = 0, complete: bool = True, **more: Any)
     return {"unit": unit, "arm": arm, "complete": complete, "horizon_return": str(value),
             "recovered": False, "ever_incorrect": False, "ever_introduced": False,
             "restricted_time": 640, "changed": False, "fault_affected": False, "failed_looks": 0,
-            **more}
+            "failed_changes": 0, **more}
 
 
 class TestItems(unittest.TestCase):
@@ -505,25 +505,43 @@ class TestItems(unittest.TestCase):
 
     def test_the_open_loop_item(self) -> None:
         def item(events: int, refused: int = 0, units: int = 1_000) -> Json:
-            return V.open_loop_item({"open_loop": 1_000}, [
-                {"refused": u < refused, "arm": arm,
+            return V.open_loop_item({"open_loop": 1_000, "looks": [640]}, [
+                {"model": f"G{u // 10}", "refused": "a rule" if u < refused else None,
+                 "arm": arm, "episodes": 0 if u < refused else 640,
                  "changes": ["F1"] if units - u <= events or arm != "S1" else []}
                 for u in range(units) for arm in ("S1", "S0")])         # S0 is not read
         self.assertEqual([item(k)["verdict"] for k in (38, 39)], [V.MET, V.MISSED])
         x = item(37, refused=20)
         self.assertEqual((x["units"], x["refused"], x["limit"]), (980, 20, 37))
-        self.assertEqual(x["verdict"], V.MET)
+        self.assertEqual((x["verdict"], x["excluded models"]),
+                         (V.MET, {"G0": "a rule", "G1": "a rule"}))
+        self.assertEqual(item(0)["excluded models"], {})
         self.assertEqual(item(0, units=999)["verdict"], V.NOT_EVALUABLE)
 
+    def test_a_unit_without_its_evidence_gives_no_result(self) -> None:
+        """Item 3 is met by the absence of events, which an empty unit has too (A.8, 8)."""
+        def rows(**first: Any) -> List[Json]:
+            return [{"model": f"G{u // 10}", "arm": "S1", "refused": None, "episodes": 640,
+                     "changes": [], **(first if u == 0 else {})} for u in range(1_000)]
+        p = {"open_loop": 1_000, "looks": [10, 640], "open_loop_arms": ["S1"], "set": "x"}
+        self.assertEqual(V.open_loop_item(p, rows())["verdict"], V.MET)
+        for judged in (V.open_loop_item, V.open_loop_table):
+            for episodes in (0, 1, 639, 641):
+                with self.assertRaisesRegex(ValueError, "without its registered evidence"):
+                    judged(p, rows(episodes=episodes))
+            for first in ({"refused": "a rule", "episodes": 0}, {"refused": "a rule"}):
+                with self.assertRaisesRegex(ValueError, "on some of its streams alone"):
+                    judged(p, rows(**first))
 
     def test_the_open_loop_table(self) -> None:
         """Per arm the units, the refused ones, the events, and an interval that resamples the
         models: when all events are one model's it is much wider than one over units."""
         def rows(arm: str, events: Any, refused: int = 0) -> List[Json]:
-            return [{"arm": arm, "model": f"G{m}", "refused": m < refused,
+            return [{"arm": arm, "model": f"G{m}", "refused": "a rule" if m < refused else None,
+                     "episodes": 0 if m < refused else 640,
                      "changes": ["F1"] if events(m, k) else []}
                     for m in range(20) for k in range(10)]
-        p = protocol(open_loop=200, open_loop_arms=["S1", "S0", "S0-100"])
+        p = protocol(open_loop=200, open_loop_arms=["S1", "S0", "S0-100"], looks=[640])
         table = {r["arm"]: r for r in V.open_loop_table(p, [
             *rows("S1", lambda m, k: m == 7), *rows("S0", lambda m, k: k == 0),
             *rows("S0-100", lambda m, k: False, refused=20)])}
@@ -558,8 +576,11 @@ class TestItems(unittest.TestCase):
         units stands beside it."""
         p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": ["S1"]}
                             for u in range(200)])
-        x = V.null_item(p, [row(u, "S1", failed_looks=7) for u in range(200)], "1")
-        self.assertEqual((x["verdict"], x["units with a failed look"]), (V.MET, 200))
+        x = V.null_item(p, [row(u, "S1", failed_looks=7, failed_changes=u in (5, 8))
+                            for u in range(200)], "1")
+        self.assertEqual((x["verdict"], x["units with a failed look"], x["events"]),
+                         (V.MET, 200, 0))
+        self.assertEqual(x["units with a failed look that held a change"], [5, 8])
 
 
 class TestRawFiles(unittest.TestCase):
@@ -570,27 +591,45 @@ class TestRawFiles(unittest.TestCase):
                              record)
         with tempfile.TemporaryDirectory() as folder:
             for packed in (False, True):
-                writer = V.RawWriter({"set": "x"}, [C.base_document("wedge")])
-                writer.held_out(3, {pressed(True): 2, pressed(False): 1})
-                writer.open_loop("G1", 0, "S1", "a", [(10, "a"), (20, "b")], [{"look": 1}])
-                writer.open_loop("G2", 0, "S0")
+                writer = V.RawWriter({"set": "x", "format": V.RAW_FORMAT},
+                                     [C.base_document("wedge")])
+                tally = {"episodes": 3, "most": 9, "stops": []}
+                writer.held_out(3, {pressed(True): 2, pressed(False): 1}, tally)
+                whole = {"refused": None, "start": C.base_document("wedge"), "seed": 5,
+                         "values": "v", "episodes": 640, "heads": [[10, "a", "x"], [20, "b", "y"]],
+                         "changes": [{"look": 1}]}
+                nothing = {"refused": "a rule", "start": None, "seed": None, "values": None,
+                           "episodes": 0, "heads": [], "changes": []}
+                writer.open_loop("G1", 0, "S1", whole)
+                writer.open_loop("G2", 0, "S0", nothing)
+                for wrong in ({**whole, "more": 1}, {k: v for k, v in whole.items() if k != "seed"}):
+                    with self.assertRaises(ValueError):
+                        writer.open_loop("G3", 0, "S0", wrong)
                 writer.write(Path(folder), packed)
                 run = V.RawRun.load(Path(folder))
                 self.assertEqual(run.counts(run.held_out[3]), {pressed(True): 2, pressed(False): 1})
+                self.assertEqual(run.held_tallies, {3: tally})
                 self.assertEqual(list(run.texts.values()), [C.base_document("wedge")])
-                self.assertEqual([(r["model"], r["arm"], r["refused"], r["start"], r["heads"],
-                                   r["changes"]) for r in run.open_loop],
-                                 [("G1", "S1", False, "a", [[10, "a"], [20, "b"]], [{"look": 1}]),
-                                  ("G2", "S0", True, None, [], [])])
+                start, = run.texts
+                self.assertEqual(run.open_loop, [
+                    {"model": "G1", "stream": 0, "arm": "S1", **whole, "start": start},
+                    {"model": "G2", "stream": 0, "arm": "S0", **nothing}])
             self.assertEqual(len(list(Path(folder).iterdir())), 17)
+            for format_ in ({}, {"format": "maaos-t15-raw/1"}):         # files of the older form
+                V.write_json(Path(folder) / "protocol.json", {"set": "x", **format_}, False)
+                (Path(folder) / "protocol.json.gz").unlink(missing_ok=True)
+                with self.assertRaisesRegex(ValueError, "of another format"):
+                    V.RawRun.load(Path(folder))
 
     def test_the_fault_flag_is_for_class_b(self) -> None:
         for faults, flag in (((), False), (((3, "A"),), False), (((3, "B"),), True),
                              (((3, "A"), (5, "B")), True)):
+            tally = {"episodes": 9, "most": 200, "stops": [
+                {"episode": e, "class": c} for e, c in (*faults, (8, None))]}
             row_ = V.unit_part(0, "S1", transactions=(), failed=(), episodes=(), evaluations=(),
-                               evidence={}, policies=lambda _: b"", faults=faults)["row"]
-            self.assertEqual((row_["fault_affected"], row_["faults"]),
-                             (flag, [list(f) for f in faults]))
+                               evidence={}, policies=lambda _: b"", tally=tally)["row"]
+            self.assertEqual((row_["fault_affected"], row_["faults"], row_["tally"]),
+                             (flag, [list(f) for f in faults], tally))
 
     def test_a_policy_is_read_from_its_file(self) -> None:
         """What the solver wrote is taken from the file; other bytes are refused, and so is a
@@ -602,7 +641,7 @@ class TestRawFiles(unittest.TestCase):
             V.bound_block("0" * 64, "julia-bound", lambda _: data)
         part = {"unit": 0, "arm": "P", "deployments": [], "policies": [row], "requests": [],
                 "row": {"unit": 0, "arm": "P", "evidence": [[V.record_json(pressed(True)), 2]]}}
-        writer = V.RawWriter({"set": "x"})
+        writer = V.RawWriter({"set": "x", "format": V.RAW_FORMAT})
         writer.add(part)
         writer.add(json.loads(json.dumps(part)))
         with self.assertRaises(ValueError):

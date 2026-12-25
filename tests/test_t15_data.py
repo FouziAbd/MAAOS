@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 from unittest import mock
 
+from functional_layer.custom_env.cooperative_grid.grid_env import CooperativeGridEnv
 from pomdp import admissible as M
 from pomdp import deployment as DP
 from pomdp import patch as P
@@ -45,6 +46,7 @@ from tests.t13_data import SetClosed
 from tests.t13_eval import compare_families
 from tests.t13_injections import elements, removals
 from tests.t8_data import SETUPS
+from tests.test_t15_integrity import refusals
 from tests.test_t13_score import FIRM, LIT, SOFT, atom, lit, one, press, toy
 
 Json = Dict[str, Any]
@@ -174,7 +176,7 @@ class TestTheGuard(unittest.TestCase):
             for package in (SETUPS["wedge"].package, setup.package):
                 with self.assertRaises(Fired):
                     package.make_environment(seed=seed)
-        self.assertEqual(len(D.collect_screen(setup, start, [20_000_000])), 1)
+        self.assertEqual(len(D.collect_screen(setup, start, [20_000_000]).episodes), 1)
 
     def test_an_unknown_set_is_no_set(self) -> None:
         for call in (lambda: D.learning_seed("final_b", 0, 0, "final_b"),
@@ -716,7 +718,7 @@ def evidence(*steps: Transition, initial: frozenset = FIRM) -> List[Episode]:
 def screened(name: str, count: int = 60, first: int = 0) -> Tuple[Episode, ...]:
     start = next(s for s in D.jam_starts() if s.id == name)
     return D.collect_screen(SETUPS["jam"], start, [D.screen_seed("development", 0, 0, i)
-                                                   for i in range(first, first + count)])
+                                                   for i in range(first, first + count)]).episodes
 
 
 def contradictions(document: Json, episodes: Sequence[Episode]) -> int:
@@ -781,7 +783,7 @@ class TestTheClassOfAStart(unittest.TestCase):
         name = "R2:CooperateOpen:-:open(door) & R3:Enter:arrived:-:at(agent,*)"
         start = next(p for p in D.pairs("jam") if p.id == name)
         episodes = D.collect_screen(SETUPS["jam"], start, [
-            D.screen_seed("development", 0, 0, i) for i in range(60)])
+            D.screen_seed("development", 0, 0, i) for i in range(60)]).episodes
         model = S.start_model(start.document)
         records, lineage = S.Evidence(model, episodes), P.open_lineage(start.document)
         for _ in range(2):
@@ -803,6 +805,57 @@ class TestTheClassOfAStart(unittest.TestCase):
             document = by[name].document
             self.assertEqual(contradictions(document, episodes) > 0, wrong, name)
             self.assertEqual(D.screen_class(document, episodes), expected, name)
+
+
+class TestTheEpisodesThatDoNotEnd(unittest.TestCase):
+    """A.8, 3: the backend's limit of 200 primitive steps. No development episode met it, so the
+    tests lower it."""
+    SEEDS = range(20_000_000, 20_000_012)
+
+    def short(self, limit: int) -> Any:
+        """Every environment that is made gets this limit."""
+        real = CooperativeGridEnv.__init__
+
+        def init(env: Any, *given: Any, **named: Any) -> None:
+            real(env, *given, **{**named, "max_steps": limit})
+        return mock.patch.object(CooperativeGridEnv, "__init__", init)
+
+    def test_collection_and_evaluation_report_them(self) -> None:
+        start = D.jam_starts()[0]
+        whole = D.collect_screen(SETUPS["jam"], start, self.SEEDS)
+        self.assertEqual((whole.ends.episodes, whole.ends.stops), (12, []))
+        self.assertGreater(whole.ends.most, 12)
+        with self.short(12), mock.patch.object(L, "BACKEND_STEPS", 12):
+            cut = D.collect_screen(SETUPS["jam"], start, self.SEEDS)
+            tallies: List[L.Tally] = []
+            D.evaluator(SETUPS["jam"], self.SEEDS, solve, tallies)(
+                start.document, DP.prior_values(start.document))
+        for ends in (cut.ends, *tallies):
+            self.assertEqual((ends.episodes, len(tallies)), (12, 1))
+            self.assertTrue(ends.stops)
+            for s in ends.stops:
+                self.assertTrue(s["limit"] and s["primitive"] >= 12 and s["class"] in ("A", "B"))
+                self.assertEqual(s["hidden"], s["class"] == "B")
+        # each episode is a prefix of the whole one: nothing is made up after the stop
+        for short, long in zip(cut.episodes, whole.episodes):
+            self.assertEqual(short.transitions, long.transitions[:len(short.transitions)])
+
+    def test_the_explorer_has_no_policy(self) -> None:
+        """A.8, 11: no evidence names a policy, and no episode can ask the stand-in for a call."""
+        start, seen = D.jam_starts()[0], []
+
+        def run(setup: Any, here: Any, **named: Any) -> Any:
+            seen.append((here, named["kind"]))
+            return L.run_episode(setup, here, **named)
+        with mock.patch.object(D, "run_episode", run):
+            D.collect_screen(SETUPS["jam"], start, [20_000_000])
+        (here, kind), = seen
+        self.assertEqual((kind, here.policy_sha256), ("exploration", ""))
+        self.assertIsInstance(here.policy, L.NoPolicy)
+        with self.assertRaises(L.HarnessError):
+            here.policy.best_action({})
+        with self.assertRaises(L.HarnessError):
+            L.run_episode(SETUPS["jam"], here, position=0, kind="greedy", seed=20_000_000)
 
 
 class TestTheScreensEvidence(unittest.TestCase):
@@ -903,9 +956,71 @@ class TestPlanningRelevance(unittest.TestCase):
                 D.planning_relevant(gaps)
 
     def test_the_five_values_are_kept(self) -> None:
-        row = D.Screened("x", "B", (F(1, 3), F(0), F(-1, 10), F(1, 60), F(0))).to_json()
+        row = D.Screened("x", "B", (F(1, 3), F(0), F(-1, 10), F(1, 60), F(0)), {
+            "collection": ({"episodes": 1},), "evaluation": []}).to_json()
         self.assertEqual(row, {"start": "x", "stratum": "B", "mean": "1/20", "relevant": True,
-                               "gaps": ["1/3", "0", "-1/10", "1/60", "0"]})
+                               "gaps": ["1/3", "0", "-1/10", "1/60", "0"], "tally": {
+                                   "collection": [{"episodes": 1}], "evaluation": []}})
+
+    def test_a_stored_row_is_whole_and_of_its_screen(self) -> None:
+        """A.8, 9. Every field of the identity and of the row, changed alone."""
+        starts, solver = D.starts(), ("julia-bound", "s")
+        two = next(i for i, s in enumerate(starts) if s.stratum == D.WITH_R2)
+        ended = {"episode": 3, "class": None, "limit": True}
+
+        def tally(n: int) -> Json:
+            return {"episodes": n, "most": 9, "stops": [ended] if n == 500 else []}
+        for place in (1, two):
+            start = starts[place]
+            of = D.screen_identity("b", place, start, solver)
+            made = D.Screened(start.id, "O" if place == two else start.stratum, (F(1, 3), *[F(0)] * 4),
+                              {"collection": [tally(500)] * 5, "evaluation": [tally(500)] * 10})
+            row = json.loads(DP.canonical({"of": of, **made.to_json()}))
+            self.assertEqual(D.read_screened(row, of, start), made)
+            others = {
+                "benchmark": D.screen_identity("c", place, start, solver),
+                "place": D.screen_identity("b", place + 1, start, solver),
+                "start": D.screen_identity("b", place, starts[place + 1], solver),
+                "settings": D.screen_identity("b", place, start, ("julia-bound", "t")),
+                "policy kind": D.screen_identity("b", place, start, ("test-qmdp", "s")),
+                "collection": D.screen_identity("b", place, start, solver, range(501)),
+                "evaluation": D.screen_identity("b", place, start, solver,
+                                                evaluated=range(500, 999))}
+            with mock.patch.dict(D.SCREEN, {D.VALIDATION: dataclasses.replace(
+                    D.SCREEN[D.VALIDATION], base=1)}):
+                others["collection, evaluation"] = D.screen_identity("b", place, start, solver)
+            with mock.patch.object(D, "_module_sha256", return_value="0" * 64):
+                others["code"] = D.screen_identity("b", place, start, solver)
+            for name, other in others.items():
+                with self.subTest(name), self.assertRaisesRegex(ValueError, f"another .*{name}"):
+                    D.read_screened(row, other, start)
+            self.assertEqual({k for other in others.values() for k in of if other[k] != of[k]},
+                             set(of) - {"format", "set", "true", "streams"})
+
+            def put(**fields: Any) -> Json:
+                return {**json.loads(json.dumps(row)), **fields}
+            gaps = row["gaps"]
+            for wrong in (
+                    None, [], {}, put(more=1), {k: v for k, v in row.items() if k != "mean"},
+                    put(of=None), put(of={}), put(of={**of, "more": 1}), put(start=starts[0].id),
+                    put(stratum="Z"), put(stratum=D.WITH_R2), put(stratum="B" if place == 1 else "E"),
+                    put(gaps=gaps[:3]), put(gaps=[*gaps, "0"]), put(gaps=None), put(gaps="11111"),
+                    put(gaps=[1 / 3, *gaps[1:]]), put(gaps=[None, *gaps[1:]]),
+                    put(gaps=["2/6", *gaps[1:]]), put(gaps=["1/0", *gaps[1:]]),
+                    put(gaps=["nan", *gaps[1:]]), put(gaps=["1/2", *gaps[1:]]),
+                    put(mean="1/20"), put(relevant=not row["relevant"]), put(relevant=1),
+                    put(tally={}), put(tally={"collection": row["tally"]["collection"]}),
+                    put(tally={**row["tally"], "evaluation": row["tally"]["evaluation"][:9]}),
+                    put(tally={**row["tally"], "collection": [tally(499)] * 5}),
+                    put(tally={**row["tally"], "collection": [{"episodes": 500}] * 5}),
+                    put(tally={**row["tally"], "collection": None})):
+                with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                    D.read_screened(wrong, of, start)
+        self.assertEqual(D.screen_totals([made, made]), {
+            "collection": {"episodes": 5_000, "most primitive steps": 9, "at the limit": 10,
+                           "at the limit without a fault": 10, "class A": 0, "class B": 0},
+            "evaluation": {"episodes": 10_000, "most primitive steps": 9, "at the limit": 20,
+                           "at the limit without a fault": 20, "class A": 0, "class B": 0}})
 
     def test_a_policy_of_other_tables_is_refused(self) -> None:
         document = D.jam_starts()[0].document
@@ -980,8 +1095,19 @@ class TestGeneratedModels(unittest.TestCase):
         broken = C.generated_document(3)
         broken["domain"]["parameters"][0]["value"] = "1/2"
         with mock.patch.object(D, "generated_document", return_value=broken), \
-                self.assertRaisesRegex(D.ModelRefused, "G3"):
+                self.assertRaisesRegex(D.ModelRefused, r"has a value.*\(G1\)"):
             D.generated_model(3)
+
+    def test_only_a_named_rule_refuses_a_model(self) -> None:
+        """A.8, 2. An exception that is no refusal stops the draw of the units."""
+        refusals(self, D.refusal)
+        for error in (RuntimeError("x"), MemoryError(), KeyError("x"), ValueError("x")):
+            for name in ("accept", "_rule_problems", "_generation_problems", "generated_document"):
+                with mock.patch.object(D, name, side_effect=error), \
+                        self.assertRaises((type(error), D.CheckFailed)) as caught:
+                    D.generated_model(3)
+                self.assertNotIsInstance(caught.exception, D.ModelRefused)
+        self.assertFalse(issubclass(D.CheckFailed, D.ModelRefused))
 
 
 # ── 7. the manifest (criterion 9) ───────────────────────────────────────────────────────────
@@ -997,7 +1123,60 @@ def manifest() -> Json:
 class TestTheManifest(unittest.TestCase):
 
     def test_the_committed_file_is_what_the_code_gives(self) -> None:
-        self.assertEqual((D.PROTOCOL / "benchmark.json").read_bytes(), built())
+        self.assertEqual(D.MANIFEST.read_bytes(), built())
+
+    def test_the_revision_changes_what_it_says_and_nothing_else(self) -> None:
+        """The first manifest is there as it was committed. Every entry of the two is compared: the
+        ones that differ are those that the second one lists, none is gone, and what the owner asked
+        to be left alone is written out below."""
+        data = (D.PROTOCOL / "benchmark.json").read_bytes()
+        said = D.REVISES
+        self.assertEqual(hashlib.sha256(data).hexdigest(),
+                         "c51d74f4c9cfc66ddd93bdc8959c9e8efe08bb006aebc3fd6e02c7e226fd8b86")
+        self.assertEqual((said["file"], said["sha256"]),
+                         ("benchmark.json", hashlib.sha256(data).hexdigest()))
+        old, new = json.loads(data), manifest()
+        self.assertEqual((old["format"], new["format"]), (said["format"], D.FORMAT))
+
+        def differing(x: Any, y: Any, path: Tuple[str, ...] = ()) -> Iterator[str]:
+            if isinstance(x, dict) and isinstance(y, dict):
+                self.assertLessEqual(set(x), set(y), path)
+                for k in y:
+                    yield from differing(x[k], y[k], (*path, k)) if k in x else ["/".join((*path, k))]
+            elif json.dumps(x) != json.dumps(y):
+                yield "/".join(path)
+        self.assertEqual(sorted(differing(old, new)), said["entries that differ"])
+        for name in ("populations", "draw of the doubles", "witnesses", "strata before the screen",
+                     "screen", "contrast without exploration", "what a run is computed with",
+                     "units", "seeds", "held-out", "operating characteristics",
+                     "intentional pairings", "refitting"):
+            self.assertEqual(json.dumps(old[name]), json.dumps(new[name]), name)
+        for name in ("arms", "count", "count allowed at all units", "episodes of a stream",
+                     "generator", "models", "sampler", "sampler streams of a model", "seed rule",
+                     "seed text", "structural event", "units", "validation"):
+            self.assertEqual(old["final B"][name], new["final B"][name], name)
+
+    def test_the_first_manifest_is_refused(self) -> None:
+        """No reader falls back to it, and none takes a manifest without a format."""
+        for data in ((D.PROTOCOL / "benchmark.json").read_bytes(), b"{}", b"[]"):
+            self.assertRaisesRegex(ValueError, "maaos-t15-benchmark/2", D.read_manifest, data)
+        self.assertEqual(D.read_manifest(built()), manifest())
+
+    def test_the_reference_policy_and_the_live_pass(self) -> None:
+        got = manifest()
+        policy = got["reference policy"]
+        self.assertEqual(policy["sha256"],
+                         "c3f44b2e030ca1b22ce0d7dbca809b0df547673cef1f2e74d998b24b1ad513ba")
+        for name, digest in ((policy["file"], policy["sha256"]),
+                             (policy["comparison"], policy["comparison sha256"])):
+            self.assertEqual(hashlib.sha256((D.PROTOCOL / name).read_bytes()).hexdigest(), digest)
+        live = got["live"]
+        self.assertEqual((live["set"], live["folder"]),
+                         ("final", "docs/thesis/results/t15/live/final"))
+        asking = sum(len({"H1", "L", "H0"} & set(u["arms"])) for u in got["units"]["final"]["rows"])
+        self.assertEqual(live["logical requests at most"], asking * 3 * 2)
+        self.assertEqual(live["provider attempts at most"], asking * 6 * 3 + 3 * 3)
+        self.assertEqual(live["pauses at most"], 3)
 
     def test_it_is_canonical_and_names_no_path(self) -> None:
         value = manifest()
@@ -1007,8 +1186,8 @@ class TestTheManifest(unittest.TestCase):
             self.assertNotIn(word, text)
         self.assertEqual(set(value), {
             "after the screen", "contrast without exploration", "draw of the doubles", "final B",
-            "format", "held-out", "intentional pairings", "operating characteristics",
-            "populations", "refitting", "screen", "seeds", "strata before the screen", "units",
+            "format", "held-out", "intentional pairings", "live", "operating characteristics",
+            "populations", "reference policy", "refitting", "revises", "screen", "seeds", "strata before the screen", "units",
             "what a run is computed with", "witnesses"})
 
     def test_what_a_run_is_computed_with(self) -> None:
@@ -1037,7 +1216,7 @@ class TestTheManifest(unittest.TestCase):
 
     def test_the_command_writes_once(self) -> None:
         with tempfile.TemporaryDirectory() as held:
-            path = Path(held) / "deep" / "benchmark.json"
+            path = Path(held) / "deep" / "benchmark_v2.json"
             said = io.StringIO()
             with contextlib.redirect_stdout(said):
                 for _ in range(2):

@@ -29,6 +29,11 @@ The attempt at which a class-B fault arose is complete only if its result and it
 both been read before it; else it is a censored record. The loop halts on a fault, so no record of
 the episode follows it.
 
+The backend ends an episode after `BACKEND_STEPS` primitive steps, which is not the executive's budget
+of attempts. Met between two calls, the next call is refused before a draw: class A. Met inside a
+call, the attempt has no result: class B. `Ran.stop` is what is reported of an episode that met the
+limit or was ended by a fault, whatever collects it (A.8, 3); no learner reads it.
+
 `Ran.witnessed` reads every attempt of the episode a second time: from the typed results of the
 trace and the loop's own goal test, and not from the recorded literals. `tests.t15_eval` reads
 the record; the harness compares the two (ADR 11).
@@ -41,7 +46,7 @@ from __future__ import annotations
 
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Collection, Dict, List, Optional, Sequence, Set, Tuple, Type
 
@@ -83,6 +88,8 @@ EXPLORATION_OFFSET = 100_000_000
 #: Kinds of fault at which nothing was drawn when no execution is recorded with them.
 BEFORE_A_DRAW = (FaultKind.PLANNER_COMPUTATION_FAILURE, FaultKind.MISSING_GROUNDING,
                  FaultKind.MALFORMED_SKILL_CALL)
+#: The backend's own limit on the primitive steps of an episode (`grid_env.py`, `max_steps`).
+BACKEND_STEPS = 200
 #: The steps of the loop that come after the result and the observation were read.
 AFTER_THE_RECORD = ("runtime/loop.py::_monitor", "runtime/loop.py::_take_observation")
 REFUSED = "refused:"
@@ -107,18 +114,22 @@ class Boundary:
     of `observe` the loop types itself). It keeps the state the reset led to, and in `drew` the
     number of attempts at which an outcome may have been drawn. They are counted where the backend
     makes them (`kit.EnvironmentBase._attempt`); in an environment without that method every call
-    is one. No answer and no fault takes one back."""
+    is one. No answer and no fault takes one back. `primitive` counts the primitive steps of the
+    attempts, those of one that raised included."""
 
     def __init__(self, env: Any) -> None:
         self._env = env
         self.initial: Any = None
-        self.drew = 0
+        self.drew = self.primitive = 0
         attempt = getattr(env, "_attempt", None)
         self._counts_calls = attempt is None
         if attempt is not None:
             def counted(*given: Any) -> Any:
                 self.drew += 1
-                return attempt(*given)
+                try:
+                    return attempt(*given)
+                finally:
+                    self.primitive += getattr(env, "primitive_steps_this_attempt", 0)
             env._attempt = counted
 
     def _typed(self, what: str, call: Callable[[], Any], detail: str = "") -> Any:
@@ -192,18 +203,42 @@ class Listening(BeliefTrack):
         super().record_observation(call, outcome, observation)
 
 
+class NoPolicy:
+    """What stands where a deployment has its policy, for explorer episodes outside a unit (A.8, 11):
+    they are collected without one. `run_episode` refuses a greedy episode of it."""
+
+    def __init__(self, tables: Any) -> None:
+        self.states, self.actions = tuple(tables.states), tuple(tables.actions)
+
+    def best_action(self, belief: Sequence[Number], allowed: Optional[Collection[int]] = None
+                    ) -> int:
+        raise HarnessError("an explorer has no policy to ask")
+
+
 # ── one episode ─────────────────────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Ran:
     """An episode that ran: what was recorded, the class of the fault that ended it, the version
     label of every entry of the trace, and the deployment it ran under. `witnessed`: for every
-    attempt its skill, whether the backend refused it and whether it reached the goal."""
+    attempt its skill, whether the backend refused it and whether it reached the goal. `primitive`:
+    the primitive steps that the backend made."""
     recorded: RecordedEpisode
     fault: Optional[str]
     versions: Tuple[str, ...]
     tables_sha256: str
     policy_sha256: str
     witnessed: Tuple[Tuple[str, bool, bool], ...] = ()
+    primitive: int = 0
+
+    def stop(self) -> Optional[Dict[str, Any]]:
+        """What is reported of an episode that met the backend's limit or was ended by a fault. None
+        for every other one. An episode that met the limit and ended as others do has no fault."""
+        if self.fault is None and self.primitive < BACKEND_STEPS:
+            return None
+        return {"episode": self.recorded.position, "end": self.recorded.end,
+                "reason": self.recorded.reason, "primitive": self.primitive,
+                "limit": self.primitive >= BACKEND_STEPS, "hidden": self.fault == CLASS_B,
+                "class": self.fault}
 
     def report(self) -> EpisodeReport:
         """What the session gets: the public and the privileged part, and no seed."""
@@ -213,6 +248,24 @@ class Ran:
 
     def replay(self) -> ReplayRecord:
         return separate(self.recorded)[2]
+
+
+@dataclass
+class Tally:
+    """What is reported of the episodes of one collection, whatever phase it is of: how many, the most
+    primitive steps of one, and the stops (`Ran.stop`)."""
+    episodes: int = 0
+    most: int = 0
+    stops: List[Dict[str, Any]] = field(default_factory=list)
+
+    def add(self, ran: Ran) -> None:
+        self.episodes, self.most = self.episodes + 1, max(self.most, ran.primitive)
+        found = ran.stop()
+        if found is not None:
+            self.stops.append(found)
+
+    def to_json(self) -> Dict[str, Any]:
+        return {"episodes": self.episodes, "most": self.most, "stops": [dict(s) for s in self.stops]}
 
 
 def symbolic_literals(symbolic: Any) -> State:
@@ -255,6 +308,8 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
     began = time.perf_counter()
     explored = seed + EXPLORATION_OFFSET if kind == EXPLORATION else None
     if planner is None:
+        if explored is None and isinstance(here.policy, NoPolicy):
+            raise HarnessError("a greedy episode without a policy")
         planner = here.policy if explored is None else RandomPlanner(here.tables, explored)
     channels = channels_of(here.document)
     encoder = setup.package.ENCODER
@@ -296,7 +351,7 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
         returned=None, seconds=time.perf_counter() - began, censored=censored)
     return Ran(recorded, fault, tuple(str(e.model_version) for e in entries),
                here.tables_sha256, here.policy_sha256,
-               _witnessed(entries, loop.task.is_satisfied_by, fault == CLASS_B))
+               _witnessed(entries, loop.task.is_satisfied_by, fault == CLASS_B), env.primitive)
 
 
 def _witnessed(entries: Sequence[Any], at_goal: Callable[[Any], bool], lost: bool
@@ -442,7 +497,8 @@ class Watchdog:
         return now
 
 
-__all__ = ["AFTER_THE_RECORD", "Boundary", "EXPLORATION_OFFSET", "HarnessError", "Listening",
-           "Offers", "OutOfMemoryBudget", "Ran", "SETUPS", "Use", "WORKERS", "Watchdog", "advance",
-           "channels_of", "derived_twin", "fault_class", "memory_use", "observation_names",
-           "refused_before_a_draw", "run_episode", "symbolic_literals"]
+__all__ = ["AFTER_THE_RECORD", "BACKEND_STEPS", "Boundary", "EXPLORATION_OFFSET", "HarnessError",
+           "Listening", "NoPolicy", "Offers", "OutOfMemoryBudget", "Ran", "SETUPS", "Tally", "Use",
+           "WORKERS", "Watchdog", "advance", "channels_of", "derived_twin", "fault_class",
+           "memory_use", "observation_names", "refused_before_a_draw", "run_episode",
+           "symbolic_literals"]

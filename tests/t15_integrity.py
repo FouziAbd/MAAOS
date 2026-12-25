@@ -19,15 +19,18 @@ the meaning of a document, and the application of a patch. What it computes, it 
     changes       the events an arm can make, and those a class-B fault closes; the answered
                   requests of an arm with a language model; the changes in effect in the log,
                   applied again to the start, give every deployed document
-    open loop     which models are refused, from the registered generator; the head after every
+    open loop     every unit drawn again from the registered generator and sampler: which models
+                  break a rule of the generator and which, the seed, the true values, the number
+                  of episodes, and the digest of the evidence at every look; the head after every
                   look beside the log
+    episodes      the ones that met the backend's limit or were ended by a fault, by phase and arm
     benchmark     what a run says of its set, starts, strata, units, streams, arms, counts and
                   selection against the committed manifest (ADR T15, 15.6), and the seed blocks of
                   that manifest against each other
 
 Two modes, and the caller chooses (ADR T15, decision 8 as amended on 2026-12-25). Production, the
 default, is for runs on validation and final data. It needs the benchmark, which has to be the one
-that the committed file `approved.json` names for the set, and the policy files, which are opened and
+that the file `approved.json`, committed as it is, names for the set, and the policy files, which are opened and
 compared with what the run says of them; every policy is one of the pinned solver. The report on
 final-evaluation data gives the verdicts of the gate. Fixture mode is for runs on development and
 synthetic data. It admits the policies of the tests, and its report has no verdict. A run says
@@ -47,12 +50,16 @@ import bisect
 import collections
 import contextlib
 import dataclasses
+import dis
 import gzip
 import hashlib
+import functools
 import itertools
 import json
 import math
+import random
 import re
+import subprocess
 from fractions import Fraction
 from pathlib import Path
 from typing import (
@@ -127,10 +134,16 @@ FIXTURES = ("development", "synthetic")
 REGISTERED = ("validation", "final")
 APPROVED = (Path(__file__).resolve().parent.parent / "docs" / "thesis" / "results" / "t15"
             / "protocol" / "approved.json")
+#: The format of the one manifest that a run is verified against. The first one, `benchmark.json`, had
+#: another and is refused (A.8).
+BENCHMARK_FORMAT = "maaos-t15-benchmark/2"
 APPROVED_FORMAT = "maaos-t15-approved/1"
+RAW_FORMAT = "maaos-t15-raw/2"
+#: The backend's limit on the primitive steps of an episode (A.8, 3).
+BACKEND_STEPS = 200
 #: What a run says of itself, and nothing else.
-STATED = {"set", "benchmark", "true", "budget", "settings", "looks", "evaluation", "held_out",
-          "starts", "units", "selection", "open_loop", "open_loop_arms"}
+STATED = {"format", "set", "benchmark", "true", "budget", "settings", "looks", "evaluation", "held_out",
+          "starts", "units", "selection", "open_loop", "open_loop_arms", "sources"}
 #: The gate is judged on final-evaluation data: the report on any other set has no verdict of it.
 JUDGED = "final"
 
@@ -159,6 +172,29 @@ def canonical(value: Any) -> bytes:
 
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def committed(path: Path) -> None:
+    """Refuse a file that git does not have, or has with another content."""
+    for question in (["ls-files", "--error-unmatch"], ["diff", "--quiet", "HEAD"]):
+        done = subprocess.run(["git", "-C", str(path.parent), *question, "--", path.name],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        require(done.returncode == 0, f"{path.name} is not committed as it is")
+
+
+def approval_of(path: Path) -> Json:
+    """The approval file: one canonical JSON value and a line end, which refuses a key that is
+    written twice, with the digest of a manifest for each set it names, and nothing unknown."""
+    require(path.is_file(), f"no benchmark was approved: {path.name} is not there")
+    data = path.read_bytes()
+    stated: Json = json.loads(data)
+    require(isinstance(stated, dict) and canonical(stated) + b"\n" == data,
+            f"{path.name} is not in canonical form")
+    require(stated.get("format") == APPROVED_FORMAT
+            and set(stated) <= {"format", "live requests", *REGISTERED}
+            and all(isinstance(stated[s], str) and re.fullmatch("[0-9a-f]{64}", stated[s])
+                    for s in REGISTERED if s in stated), f"{path.name}: not {APPROVED_FORMAT}")
+    return stated
 
 
 # ── files ───────────────────────────────────────────────────────────────────────────────────
@@ -727,17 +763,105 @@ def open_loop_units(benchmark: Json, set_: str) -> Tuple[List[Tuple[int, int]], 
              for k in range(b["sampler streams of a model"])], b["arms"])
 
 
-def registered_model(name: str) -> Optional[Json]:
-    """The document of a generated model, or None when the check of the generator refuses it (15.6).
-    It is made again here, by the registered generator, and not read from the run."""
-    from pomdp.score import GrammarRefused, start_model
-    from tests.t12_corpus import generated_document
-    document = generated_document(int(name[1:]), beyond=True)
+#: set -> the label of its generated seeds and its first and last model (15.5), by hand.
+GENERATED = {"development": ("development", 0, 39), "validation": ("validation", 500, 539),
+             "final": ("final_b", 600, 699)}
+#: The files that make the units of the open loop.
+SOURCES = {"generator": "t12_corpus.py", "sampler": "t13_data.py"}
+
+
+def sources() -> Json:
+    return {name: sha((Path(__file__).resolve().parent / file).read_bytes())
+            for name, file in SOURCES.items()}
+
+
+def label_seed(text: str) -> int:
+    return int.from_bytes(hashlib.sha256(text.encode()).digest()[:8], "big")
+
+
+@dataclasses.dataclass(frozen=True)
+class Drawn:
+    """A unit of the open loop, made again: the rule that its model breaks, or the digests of its
+    document and of its true values, the seed of its stream, and for some numbers of episodes the
+    digest of the first so many."""
+    refused: Optional[str]
+    start: Optional[str] = None
+    values: Optional[str] = None
+    seed: Optional[int] = None
+    evidence: Mapping[int, str] = dataclasses.field(default_factory=dict)
+
+
+def broken_rule(document: Json) -> Optional[str]:
+    """The rule of the generator that a document breaks (A.8, 2), or None. The rule lists are called
+    in the form that lets an exception through. A refusal of the loader is a plain `ValueError` whose
+    last line of execution is a `raise` of the typed representation, with no other exception behind
+    it. Whatever else is raised says nothing of the model and stops the verification."""
+    from pomdp import dbn, generation
+    from shared import skill_ir
+    said = generation._rule_problems(document) + generation._generation_problems(document)
+    if said:
+        return "; ".join(said)
     try:
-        start_model(document)
-    except GrammarRefused:
-        return None
-    return document
+        accept(document, LOAD_STAMP)
+    except ValueError as error:
+        last = error.__traceback__
+        assert last is not None
+        while last.tb_next is not None:
+            last = last.tb_next
+        code = last.tb_frame.f_code
+        at = {step.offset: step.opname for step in dis.get_instructions(code)}[last.tb_lasti]
+        if (type(error) is not ValueError or at != "RAISE_VARARGS"
+                or code.co_filename not in (skill_ir.__file__, dbn.__file__)
+                or error.__cause__ or error.__context__):
+            raise RuntimeError("the loader failed on a generated model") from error
+        return f"ValueError: {error}"
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def registered_model(set_: str, name: str) -> Tuple[Drawn, Any]:
+    """A generated model without its stream, and its sampler. They are made by the registered
+    generator and sampler, whose files the manifest names, and not read from the run."""
+    from tests.t12_corpus import generated_document
+    from tests.t13_data import GeneratedModel, _Sampler
+    label, first, last = GENERATED[set_]
+    require(re.fullmatch("G(0|[1-9][0-9]*)", name) is not None and first <= int(name[1:]) <= last,
+            f"{name} is not a model of {set_} data")
+    document = generated_document(int(name[1:]), beyond=True)
+    reason = broken_rule(document)
+    if reason is not None:
+        return Drawn(reason), None
+    draw = random.Random(label_seed(f"t15|{label}|{name}|values"))
+    values = {p["name"]: Fraction(draw.randint(2, 18), 20)
+              for p in document["domain"]["parameters"]}
+    whole = {**document, "domain": {**document["domain"], "parameters": [
+        {**p, "value": str(values[p["name"]])} for p in document["domain"]["parameters"]]}}
+    return (Drawn(None, sha(canonical(document)),
+                  sha(canonical({n: str(v) for n, v in values.items()}))),
+            _Sampler(GeneratedModel(int(name[1:]), document, *accept(whole, LOAD_STAMP))))
+
+
+def registered_unit(set_: str, name: str, stream: int, ends: Sequence[int]) -> Drawn:
+    """A unit of the open loop with the digests of its first `ends` episodes."""
+    model, sampler = registered_model(set_, name)
+    if sampler is None:
+        return model
+    seed = label_seed(f"t15|{GENERATED[set_][0]}|{name}|{stream}")
+    draw, digest, out = random.Random(seed), hashlib.sha256(), {}
+    for n in range(1, max(ends) + 1):
+        digest.update(line_of(sampler.episode(draw)))
+        if n in ends:
+            out[n] = digest.hexdigest()
+    return dataclasses.replace(model, seed=seed, evidence=out)
+
+
+def line_of(episode: Any) -> bytes:
+    """An episode of the open loop as its evidence digest reads it."""
+    def state(s: State) -> List[Any]:
+        return [[name, list(args)] for name, args in sorted(s)]
+    steps = [[state(t.pre), t.action, state(t.post), t.observation, list(episode.offered[i]),
+              episode.refused[i]] for i, t in enumerate(episode.transitions)]
+    return canonical([state(episode.initial), steps]) + b"\n"
 
 
 def expected(benchmark: Json, set_: str) -> Json:
@@ -784,7 +908,8 @@ def expected(benchmark: Json, set_: str) -> Json:
             "relevant": r["id"] in relevant, "null": group[r["id"]] == "null",
             "document": r["document"]} for r in b["populations"]["starts"]},
         "units": listed, "selection": selection, "open_loop": len(loop),
-        "open_loop_arms": loop_arms}
+        "open_loop_arms": loop_arms, "format": RAW_FORMAT,
+        "sources": {name: b["final B"][name]["sha256"] for name in SOURCES}}
 
 
 # ── the event log ───────────────────────────────────────────────────────────────────────────
@@ -974,8 +1099,28 @@ def replayed(start: Json, events: Sequence[Json]) -> Tuple[Json, List[Json], Fro
 # ── a run ───────────────────────────────────────────────────────────────────────────────────
 #: item -> the random stream of its analysis with its number of resamples.
 Stream = Callable[[str], Tuple[np.random.Generator, int]]
-#: The name of a generated model -> its document, None for a refused one.
-Generator = Callable[[str], Optional[Json]]
+#: The set, a generated model, a sampler stream and some numbers of episodes -> the unit.
+Generator = Callable[[str, str, int, Sequence[int]], Drawn]
+
+
+def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
+    """What is said of the episodes of one collection (A.8, 3), numbered from `first`: how many,
+    and each that met the backend's limit or was ended by a fault, once."""
+    stops = tally["stops"]
+    require(set(tally) == {"episodes", "most", "stops"} and tally["episodes"] == episodes
+            and type(tally["most"]) is int and tally["most"] >= 0, f"{who}: the count of episodes")
+    at = [s["episode"] for s in stops]
+    require(at == sorted(set(at)) and all(first <= e < first + episodes for e in at),
+            f"{who}: an episode that is not of it")
+    for s in stops:
+        require(set(s) == {"episode", "end", "reason", "primitive", "limit", "hidden", "class"}
+                and s["class"] in ("A", "B", None) and s["hidden"] is (s["class"] == "B")
+                and (s["end"] == "faulted") == (s["class"] is not None)
+                and type(s["primitive"]) is int and 0 <= s["primitive"] <= tally["most"]
+                and s["limit"] is (s["primitive"] >= BACKEND_STEPS)
+                and (s["limit"] or s["class"] is not None), f"{who}: the episode {s['episode']}")
+    require(tally["most"] < BACKEND_STEPS or any(s["limit"] for s in stops),
+            f"{who}: an episode at the limit that is not named")
 
 
 class Verifier:
@@ -983,12 +1128,14 @@ class Verifier:
 
     def __init__(self, folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
                  benchmark: Optional[Path] = None, policies: Optional[Path] = None,
-                 approved: Path = APPROVED, generator: Generator = registered_model) -> None:
+                 approved: Path = APPROVED, generator: Generator = registered_unit,
+                 committed: Callable[[Path], None] = committed) -> None:
         self.folder, self.fixture, self.generator = folder, fixture, generator
         check_files(folder)
         raw = {name: rows_of(folder, name) for name in RAW}
         self.protocol, = raw["protocol.json"]
-        require(set(self.protocol) == STATED, "the protocol has other entries than registered")
+        require(set(self.protocol) == STATED and self.protocol["format"] == RAW_FORMAT,
+                "the protocol has other entries than registered")
         name, named = self.protocol["set"], self.protocol["benchmark"]
         self.stream: Stream = stream or (lambda item: registered_stream(item, name))
         self.benchmark: Optional[Json] = None
@@ -1002,11 +1149,14 @@ class Verifier:
             assert benchmark is not None
             data = benchmark.read_bytes()
             require(sha(data) == named, f"the run names the benchmark {named}, not this one")
-            require(approved.is_file(), f"no benchmark was approved: {approved.name} is not there")
-            allowed = json.loads(approved.read_bytes())
-            require(allowed["format"] == APPROVED_FORMAT and allowed.get(name) == named,
+            allowed = approval_of(approved)
+            require(allowed.get(name) == named,
                     f"the benchmark is not the one approved for {name!r} data")
+            committed(approved)
+            committed(benchmark)
             self.benchmark = json.loads(data)
+            require(self.benchmark["format"] == BENCHMARK_FORMAT,
+                    f"the benchmark is not in the format {BENCHMARK_FORMAT}")
         self.files, self.policies = policies, {r["policy"]: r for r in raw["policies.jsonl"]}
         self.requests: Dict[Tuple[int, str], List[Json]] = collections.defaultdict(list)
         for r in raw["requests.jsonl"]:
@@ -1016,6 +1166,8 @@ class Verifier:
         self.rows = {(r["unit"], r["arm"]): r for r in raw["unit_arms.jsonl"]}
         self.held = {r["unit"]: [(self.records[i], n) for i, n in r["records"]]
                      for r in raw["held_out.jsonl"]}
+        self.held_tallies = {r["unit"]: r["tally"] for r in raw["held_out.jsonl"]}
+        require(len(self.held) == len(raw["held_out.jsonl"]), "a held-out set is there twice")
         self.chains: Dict[Tuple[int, str], List[Json]] = collections.defaultdict(list)
         for d in raw["deployments.jsonl"]:
             self.chains[d["unit"], d["arm"]].append(d)
@@ -1053,7 +1205,7 @@ class Verifier:
 
     def looks(self, row: Json) -> List[Json]:
         """The looks of an arm; for one that never learns, the start at the scheduled ones."""
-        return row["looks"] or [{"end": e, "sequence": 1, "failed": None}
+        return row["looks"] or [{"end": e, "sequence": 1, "failed": None, "undeployed": 0}
                                 for e in self.protocol["looks"]]
 
     def document(self, row: Json, sequence: int) -> str:
@@ -1089,6 +1241,9 @@ class Verifier:
             require(episodes == (self.horizon if learns else 0), f"{who}: {episodes} episodes")
             starts = sum(n for i, n in row["evidence"] if self.records[i][0] == "initial")
             faults = row["faults"]
+            check_tally(row["tally"], episodes, who)
+            require(faults == [[s["episode"], s["class"]] for s in row["tally"]["stops"]
+                               if s["class"] is not None], f"{who}: other faults than its episodes")
             require([e for e, _ in faults] == sorted({e for e, _ in faults if 0 <= e < episodes})
                     and {c for _, c in faults} <= {"A", "B"}
                     and row["fault_affected"] == any(c == "B" for _, c in faults),
@@ -1102,12 +1257,19 @@ class Verifier:
             for k, end in enumerate(sorted(scheduled)):
                 require(got[end]["first"] == (1_000 if end == self.horizon else 100 * k),
                         f"{who}: the evaluation at {end} has other seeds")
+                check_tally(got[end]["tally"], scheduled[end], f"{who}, the evaluation at {end}",
+                            got[end]["first"])
         held = {u for u in self.units if {"S1", "P"} <= set(self.units[u]["arms"])
                 and self.protocol["held_out"]}
         require(set(self.held) == held, "a held-out set is missing or too many")
         for unit, records in self.held.items():
             n = sum(n for r, n in records if r[0] == "initial")
-            require(n == self.protocol["held_out"], f"unit {unit}: {n} held-out episodes")
+            tally = self.held_tallies[unit]
+            check_tally(tally, self.protocol["held_out"], f"unit {unit}, held out")
+            # An episode that a fault ended at its reset has no record of its start.
+            lost = self.protocol["held_out"] - n
+            require(0 <= lost <= sum(s["class"] == "B" for s in tally["stops"]),
+                    f"unit {unit}: {n} held-out episodes")
         of = collections.Counter(r["arm"] for r in self.open_loop)
         once = {(r["model"], r["stream"], r["arm"]) for r in self.open_loop}
         require(len(once) == len(self.open_loop) and set(of) <= set(self.protocol["open_loop_arms"])
@@ -1238,29 +1400,41 @@ class Verifier:
         return trials(self.model(digest), record) is not None
 
     def check_open_loop(self) -> None:
-        """A unit was refused when the generator's check refuses its model, and it began with that
-        model; its events are those its arm can make; and the head after every look is the document
-        that the changes in effect give."""
-        made: Dict[str, Optional[str]] = {}
+        """Every unit is drawn again. It was refused for the rule of the generator that its model
+        breaks, or it began with that model, and it had the whole registered evidence: the seed, the
+        values, all episodes, and at every look the first ones up to it. Its events are those its arm
+        can make, and the head after every look is the document that the changes in effect give."""
+        require(not self.open_loop or self.protocol["sources"] == sources(),
+                "the generator or the sampler is not the one of the run")
+        made: Dict[Tuple[str, int], Drawn] = {}
         for r in self.open_loop:
             who = f"{r['model']}, stream {r['stream']}, {r['arm']}"
-            if r["model"] not in made:
-                document = self.generator(r["model"])
-                made[r["model"]] = None if document is None else sha(canonical(document))
-            require((r["start"], r["refused"]) == (made[r["model"]], made[r["model"]] is None),
+            require(set(r) == {"model", "stream", "arm", "refused", "start", "seed", "values",
+                               "episodes", "heads", "changes"}, f"{who}: other fields")
+            unit = (r["model"], r["stream"])
+            if unit not in made:
+                made[unit] = self.generator(self.protocol["set"], *unit, [
+                    e for e in GRID if e <= self.horizon])
+            due = made[unit]
+            require((r["start"], r["refused"]) == (due.start, due.refused),
                     f"{who}: the generator gives another model, or another check of it")
-            if r["refused"]:
-                require((r["heads"], r["changes"]) == ([], []), f"{who}: a unit of a model that was "
-                                                                f"refused")
+            if r["refused"] is not None:
+                require((r["heads"], r["changes"], r["seed"], r["values"], r["episodes"])
+                        == ([], [], None, None, 0), f"{who}: a unit of a model that was refused")
                 continue
-            ends = [e for e, _ in r["heads"]]
+            require((r["seed"], r["values"]) == (due.seed, due.values),
+                    f"{who}: another seed or other true values than registered")
+            require(r["episodes"] == self.horizon, f"{who}: {r['episodes']} episodes")
+            require(all(digest == due.evidence.get(e) for e, _, digest in r["heads"]),
+                    f"{who}: a look on other evidence than the sampler gives")
+            ends = [e for e, *_ in r["heads"]]
             require(ends == sorted(set(ends)) and set(self.protocol["looks"]) <= set(ends) <= {
                 e for e in GRID if e <= self.horizon}, f"{who}: looks {ends}")
             require([b["look"] for b in r["changes"]] == sorted(b["look"] for b in r["changes"])
                     and {b["look"] for b in r["changes"]} <= set(range(len(ends))),
                     f"{who}: an event of no look")
             events = Events(r["arm"], self.head_of(r["start"]), self.possible, None)
-            for look, (end, head) in enumerate(r["heads"]):
+            for look, (end, head, _) in enumerate(r["heads"]):
                 for e in (b for b in r["changes"] if b["look"] == look):
                     events.add(e, False, f"{who}, the look at {end}")
                 require(head == events.now(f"{who}, the look at {end}")[0],
@@ -1294,11 +1468,16 @@ class Verifier:
                 require(d["record"]["settings_digest"] == self.protocol["settings"],
                         f"{who}: other solver settings than the run's")
             sequence = 1
+            require(len(chain) == 1 + sum(k["failed"] is None for k in row["looks"]),
+                    f"{who}: {len(chain)} deployments")
             for k in row["looks"]:
                 sequence += k["failed"] is None
                 require(k["sequence"] == sequence, f"{who}: the look at {k['end']} names the "
                                                    f"deployment {k['sequence']}")
-            require(len(chain) == sequence, f"{who}: {len(chain)} deployments")
+                require(set(k) == {"end", "failed", "sequence", "undeployed"}
+                        and type(k["undeployed"]) is int
+                        and 0 <= k["undeployed"] <= (0 if k["failed"] is None else math.inf),
+                        f"{who}: the changes that the look at {k['end']} did not deploy")
             start = self.protocol["starts"][self.units[unit]["start"]]["document"]
             first = self.protocol["true"] if arm == "T" else start
             require(chain[0]["record"]["document"] == first, f"{who}: another start")
@@ -1387,6 +1566,7 @@ class Verifier:
                 "own": len(before - true), "cleared": min(
                     [k["end"] for k in looks if not k["inherited"] and before - true], default=None),
                 "failed": sum(k["failed"] is not None for k in row["looks"]),
+                "undeployed": sum(k["undeployed"] > 0 for k in row["looks"]),
                 "relapses": [b["end"] for a, b in zip(looks, looks[1:])
                              if a["recovered"] > b["recovered"]],
                 "risk": any(k["recovered"] for k in looks[:-1]),
@@ -1407,7 +1587,8 @@ class Verifier:
                 "start", "stream", "complete", "fault_affected", "changed", "recovered",
                 "first_recovery", "restricted_time", "at_risk", "relapses", "ever_incorrect",
                 "ever_introduced", "event_looks", "contradicted", "start_incorrect", "cleared",
-                "failed_looks")} == {
+                "failed_looks", "failed_changes")} == {
+                "failed_changes": x["undeployed"],
                 "start_incorrect": x["own"], "cleared": x["cleared"], "failed_looks": x["failed"],
                 "event_looks": x["event looks"], "contradicted": x["contradicted"],
                 "start": unit["start"], "stream": unit["stream"], "complete": row["complete"],
@@ -1494,7 +1675,7 @@ class Verifier:
                       better: Mapping[int, Tuple[int, Any, Any]]) -> None:
         results, = rows_of(self.folder, "results.json")
         items = results["items"]
-        require(set(results) == {"set", "items", "recovery", "open loop", "incomplete"}
+        require(set(results) == {"set", "items", "recovery", "open loop", "incomplete", "episodes"}
                 and results["set"] == self.protocol["set"], "other results than registered")
         require(set(items) == {"1", "2", "3", "10", *ITEMS}, "other items than registered")
         for item, arm in (("1", "S1"), ("2", "H1")):
@@ -1510,15 +1691,19 @@ class Verifier:
                 "both": len(departed) + len(lost) - count, "events": count, "limit": 4,
                 "departures_at_most": count, "verdict": verdict, "events by start": by_start,
                 "units with a failed look": sum(mine[u, arm]["failed"] > 0 for u in null),
+                "units with a failed look that held a change": sorted(
+                    u for u in null if mine[u, arm]["undeployed"]),
                 **self.faulted(len(null), sum(self.rows[u, arm]["fault_affected"] for u in null))},
                 f"item {item} is not what the raw files give")
         asked = [r for r in self.open_loop if r["arm"] == "S1"]
-        kept = [r for r in asked if not r["refused"]]
+        kept = [r for r in asked if r["refused"] is None]
         count = sum(bool(r["changes"]) for r in kept)
         limit = 38 if len(kept) in (0, 1_000) else self.allowed(len(kept))
         whole = self.protocol["open_loop"] == 1_000 and kept
         require(items["3"] == {
             "units": len(kept), "refused": len(asked) - len(kept), "events": count,
+            "excluded models": {r["model"]: r["refused"] for r in asked
+                                if r["refused"] is not None},
             "limit": limit, "verdict": "not evaluable" if not whole
             else "met" if count <= limit else "missed"}, "item 3 is not what the raw files give")
         total, bad = self.in_force()
@@ -1576,12 +1761,38 @@ class Verifier:
                 else "met" if going else "missed"), f"item {item}: the decision of the family")
         self.check_table(results["recovery"], mine)
         self.check_open_loop_table(results["open loop"])
+        self.check_episodes(results["episodes"])
         without = [key for key, row in self.rows.items() if not row["complete"]]
         twice = collections.Counter(unit for unit, _ in without)
         require(results["incomplete"] == {
             "by arm": collections.Counter(arm for _, arm in without),
             "units with more than one": sorted(u for u, n in twice.items() if n > 1)},
             "the incomplete units")
+
+    def check_episodes(self, table: Sequence[Json]) -> None:
+        """The table of the episodes at the limit or ended by a fault, counted again."""
+        found: Dict[Tuple[str, Optional[str]], List[Json]] = collections.defaultdict(list)
+        for (_, arm), row in self.rows.items():
+            if arm not in STATIC:
+                found["learning", arm].append(row["tally"])
+            for e in row["evaluations"]:
+                found["evaluation", arm].append(e["tally"])
+        for tally in self.held_tallies.values():
+            found["held-out", None].append(tally)
+        keys = [(r["phase"], r["arm"]) for r in table]
+        require(keys == sorted(found, key=lambda k: (k[0], k[1] or "")), "the table of episodes")
+        for r in table:
+            mine = found[r["phase"], r["arm"]]
+            kinds = collections.Counter((s["class"], s["limit"]) for t in mine for s in t["stops"])
+            require(r == {
+                "phase": r["phase"], "arm": r["arm"],
+                "episodes": sum(t["episodes"] for t in mine),
+                "most primitive steps": max(t["most"] for t in mine),
+                "at the limit": sum(n for (_, limit), n in kinds.items() if limit),
+                "at the limit without a fault": kinds[None, True],
+                "class A": kinds["A", True] + kinds["A", False],
+                "class B": kinds["B", True] + kinds["B", False]},
+                f"the table of episodes, {r['phase']}, {r['arm']}")
 
     def check_open_loop_table(self, table: Sequence[Json]) -> None:
         """The operating characteristics on generated models, with the interval over the models."""
@@ -1590,9 +1801,9 @@ class Verifier:
             mine = [x for x in self.open_loop if x["arm"] == r["arm"]]
             events: Dict[str, int] = {}
             for x in mine:
-                if not x["refused"]:
+                if x["refused"] is None:
                     events[x["model"]] = events.get(x["model"], 0) + (len(x["changes"]) > 0)
-            units, ends = sum(not x["refused"] for x in mine), None
+            units, ends = sum(x["refused"] is None for x in mine), None
             if units:
                 rng, size = self.stream(f"open loop, {r['arm']}")
                 each, m = np.array(list(events.values())), len(events)
@@ -1685,7 +1896,8 @@ class Verifier:
 
 def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
            benchmark: Optional[Path] = None, policies: Optional[Path] = None,
-           approved: Path = APPROVED, generator: Generator = registered_model) -> Json:
+           approved: Path = APPROVED, generator: Generator = registered_unit,
+           committed: Callable[[Path], None] = committed) -> Json:
     """Every check on a folder with raw files, metrics, results and their manifests. The first
     thing that does not agree is raised as an `IntegrityError`.
 
@@ -1693,9 +1905,13 @@ def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
     of 15.6 that `approved` names for it, `policies` is the directory with the policy files, each
     named by its sha256, and every policy is `julia-bound`. The caller says `fixture` for a run on
     development or synthetic data; it admits the policies of the tests and gives no verdict of the
-    gate. Nothing in the run chooses the mode: one that names another set is refused in both."""
+    gate. Nothing in the run chooses the mode: one that names another set is refused in both.
+
+    `stream`, `approved`, `generator` and `committed` are for tests, which make up a run on final
+    data without a registered seed and without a commit. The command gives none of them."""
     with well_formed():
-        return Verifier(folder, stream, fixture, benchmark, policies, approved, generator).verify()
+        return Verifier(folder, stream, fixture, benchmark, policies, approved, generator,
+                        committed).verify()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
