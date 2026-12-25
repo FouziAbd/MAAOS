@@ -7,6 +7,7 @@ import dataclasses
 import json
 import tempfile
 import unittest
+from unittest import mock
 from fractions import Fraction as F
 from functools import lru_cache
 from pathlib import Path
@@ -416,14 +417,15 @@ def protocol(**more: Any) -> Json:
     return {"set": "synthetic", "starts": {
         "e2": entry("E", True), "e1": entry("E", True, True), "b1": entry("B", True, True),
         "o1": entry("O", True), "r1": entry("E", False, True),
-        "n1": entry("null", False, null=True)}, "units": [], "open_loop": 0, **more}
+        "n1": entry("null", False, null=True)}, "units": [], "open_loop": 0,
+        "looks": list(N.SCHEDULED), "uncalibrated": {}, **more}
 
 
 def row(unit: int, arm: str, value: Any = 0, complete: bool = True, **more: Any) -> Json:
     return {"unit": unit, "arm": arm, "complete": complete, "horizon_return": str(value),
             "recovered": False, "ever_incorrect": False, "ever_introduced": False,
             "restricted_time": 640, "changed": False, "fault_affected": False, "failed_looks": 0,
-            "failed_changes": 0, **more}
+            "failed_changes": 0, "published_looks": 7, **more}
 
 
 class TestItems(unittest.TestCase):
@@ -576,11 +578,95 @@ class TestItems(unittest.TestCase):
         units stands beside it."""
         p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": ["S1"]}
                             for u in range(200)])
-        x = V.null_item(p, [row(u, "S1", failed_looks=7, failed_changes=u in (5, 8))
-                            for u in range(200)], "1")
+        x = V.null_item(p, [row(u, "S1", failed_looks=7, failed_changes=u in (5, 8),
+                                published_looks=0) for u in range(200)], "1")
         self.assertEqual((x["verdict"], x["units with a failed look"], x["events"]),
                          (V.MET, 200, 0))
         self.assertEqual(x["units with a failed look that held a change"], [5, 8])
+        self.assertEqual((x["qualified"], x["implementation adequacy"]["verdict"]),
+                         (True, V.MISSED))
+
+    def test_an_unqualified_pass_needs_a_deployment_on_every_unit(self) -> None:
+        """A.8, 7. Every one of the 200 units needs one scheduled look that deployed. A unit without
+        one keeps its place, is listed, and is no event; the verdict of the item stays."""
+        for item, arm in (("1", "S1"), ("2", "H1")):
+            p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": [arm]}
+                                for u in range(200)])
+
+            def judged(published: Dict[int, int], changed: Sequence[int] = ()) -> Json:
+                x = V.null_item(p, [row(u, arm, published_looks=published.get(u, 7), changed=u in
+                                        changed) for u in range(200)], item)
+                self.assertEqual((x["units"], x["events"]), (200, len(changed)))
+                return x
+            for published, idle, looks in (({}, [], 0), ({3: 1}, [], 6), ({3: 0}, [3], 7),
+                                           ({3: 0, 150: 0, 7: 6}, [3, 150], 15)):
+                x = judged(published)
+                self.assertEqual(x["implementation adequacy"], {
+                    "scheduled looks that deployed": 1_400 - looks,
+                    "scheduled looks that failed": looks,
+                    "units without a scheduled deployment": idle,
+                    "verdict": V.MISSED if idle else V.MET})
+                self.assertEqual((x["verdict"], x["qualified"]), (V.MET, bool(idle)))
+            # a missed item is missed, and nothing about it is qualified
+            x = judged({3: 0}, range(5))
+            self.assertEqual((x["verdict"], x["qualified"]), (V.MISSED, False))
+            # another number of units has neither verdict
+            x = V.null_item({**p, "units": p["units"][1:]}, [row(u, arm) for u in range(1, 200)],
+                            item)
+            self.assertEqual((x["verdict"], x["implementation adequacy"]["verdict"],
+                              x["qualified"]), (V.NOT_EVALUABLE, V.NOT_EVALUABLE, False))
+
+    def test_the_two_gates(self) -> None:
+        met = {i: {"verdict": V.MET, "qualified": False} for i in ("1", "2", "3", "4", "6")}
+
+        def said(**changed: Any) -> List[Any]:
+            got = V.gates({**met, **{i[1:]: {**met[i[1:]], **x} for i, x in changed.items()}})
+            return [(got[g]["verdict"], got[g]["qualified"]) for g in ("G-CN", "G-CP")]
+        good, out, no = (V.MET, False), {"verdict": V.NOT_EVALUABLE}, {"verdict": V.MISSED}
+        self.assertEqual(said(), [good, good])
+        self.assertEqual(said(_2={"qualified": True}), [(V.MET, True), good])
+        for item, at in (("_1", 0), ("_3", 0), ("_4", 1), ("_6", 1)):
+            for how in (out, no):
+                due = [good, good]
+                due[at] = (how["verdict"], False)
+                self.assertEqual(said(**{item: how}), due)
+        self.assertEqual(said(_4=out, _6=no)[1], (V.MISSED, False))
+        self.assertEqual(said(_1={"qualified": True}, _3=no)[0], (V.MISSED, False))
+
+    def test_an_endpoint_without_its_calibration(self) -> None:
+        """A.8, 5. It keeps its numbers, says why, and is not judged: a member of the family with
+        p = 1 in its place, item 6 and with it G-CP by itself."""
+        arms = ["P", "S0", "S1", "START", "S1h", "H1"]
+        p = protocol(units=[{"unit": u, "start": ("e1", "e2")[u % 2], "stream": u, "arms": arms}
+                            for u in range(40)],
+                     selection={"starts": 1, "units": 20, "confirmatory": True}, open_loop_arms=[])
+        rows = [row(u, arm, F(1 + (7 * u + 3 * k) % 5, 100) + (arm in ("S1", "H1")), recovered=arm
+                    == "S1" and u % 5 > 0, start=("e1", "e2")[u % 2]) for u in range(40) for k, arm in enumerate(arms)]
+        run = mock.Mock(protocol=p, open_loop=[], deployments=[], unit_arms=[], held_tallies={})
+
+        def items(**reasons: str) -> Json:
+            run.protocol = {**p, "uncalibrated": {i[1:]: x for i, x in reasons.items()}}
+            with mock.patch.object(V, "recovery_table", lambda *given: None):
+                return V.evaluate(run, rows, [], lambda item, sample, chosen, incomplete, data:
+                                  T.analyse(sample, T.ENDPOINTS[item], T.generator("test", item),
+                                            399, incomplete=incomplete))
+        whole = items()["items"]
+        self.assertEqual({i: whole[i]["verdict"] for i in ("5", "6", "7", "11a")},
+                         dict.fromkeys(("5", "6", "7", "11a"), V.MET))
+        self.assertEqual({whole[i]["not_calibrated"] for i in V.PAIRED}, {None})
+        for item in ("5", "7", "11a"):
+            got = items(**{f"_{item}": "the reason"})["items"]
+            self.assertEqual((got[item]["verdict"], got[item]["entered_p"], got[item]["threshold"],
+                              got[item]["not_calibrated"]),
+                             (V.NOT_EVALUABLE, "1", got[item]["threshold"], "the reason"))
+            for key in ("estimate", "p", "t", "intervals", "tails", "not_evaluable"):
+                self.assertEqual(got[item][key], whole[item][key])
+            self.assertEqual(sorted(got[i]["threshold"] for i in T.FAMILY),
+                             sorted(whole[i]["threshold"] for i in T.FAMILY))
+        got = items(_6="the reason")
+        self.assertEqual((got["items"]["6"]["verdict"], got["gates"]["G-CP"]["verdict"]),
+                         (V.NOT_EVALUABLE, V.NOT_EVALUABLE))
+        self.assertEqual(got["items"]["6"]["p"], whole["6"]["p"])
 
 
 class TestRawFiles(unittest.TestCase):

@@ -724,6 +724,10 @@ class Selection:
     note: str
 
 
+#: The units of a planning-relevant start when no design is selected (13.6, 4).
+FALLBACK_UNITS = 10
+
+
 def select_design(starts: int, calibrated: Callable[[int], bool],
                   powered: Callable[[int], bool]) -> Selection:
     """The order of 13.6: the candidates for S_rel in ascending units per start, the first whose
@@ -735,7 +739,7 @@ def select_design(starts: int, calibrated: Callable[[int], bool],
         tried.append(units)
         if calibrated(units) and powered(units):
             return Selection(starts, units, True, tuple(tried), "selected under 13.6")
-    return Selection(starts, 10, False, tuple(tried), FALLBACK)
+    return Selection(starts, FALLBACK_UNITS, False, tuple(tried), FALLBACK)
 
 
 def analysis_stream(item: str, data: str = "final") -> np.random.Generator:
@@ -1151,7 +1155,7 @@ def shortcoming(rows: Sequence[Json]) -> Optional[str]:
     that rejects too often, or one on which no replication was evaluable, which shows nothing."""
     limit = largest_count(STANDARD.replications, TOLERANCE)
     over = [f"{row['null']} {tail}: {k} of {STANDARD.replications}" for row in rows
-            for tail, k in row["rejections"].items() if k > limit]
+            for tail, k in sorted(row["rejections"].items()) if k > limit]
     idle = [row["null"] for row in rows
             if sum(row["not evaluable"].values()) >= STANDARD.replications]
     if not rows:
@@ -1470,42 +1474,47 @@ def as_stored(value: Any) -> Any:
     return json.loads(json.dumps(value, default=str))
 
 
-def stored_power(row: Any, starts: int, units: int, plan: Plan = REGISTERED) -> bool:
-    """Whether a stored power study meets the rule of 13.7. It has to be a study of this design at
-    the registered plan, with every construction and draw, and every figure has to be the one that
-    the rejections of the draws give."""
+@functools.lru_cache(maxsize=None)
+def kinds_of(given: Validation, plan: Plan, name: str) -> Tuple[str, ...]:
+    """What the population of every outer draw is under a construction. No sample is drawn."""
+    return tuple(population(name, outer_draw(plan, given, draw), given).kind
+                 for draw in range(plan.draws))
+
+
+def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERED) -> bool:
+    """Whether a stored power study meets the rule of 13.7. It has to be a study of this input and
+    design at the registered plan, with every construction and draw. Which draws have no population
+    follows from the input and is computed again; every other figure has to be the one that the
+    rejections of the draws give."""
+    starts = len(given.differences)
     where = f"the power study of {starts}x{units}"
     try:
         made = row["constructions"]
         whole(isinstance(made, dict) and set(made) == set(CONSTRUCTIONS), f"{where}: constructions")
         for name, x in made.items():
             samples = plan.rule_samples if name == RULE else plan.other_samples
-            counts, kinds = x["rejections"], x["draws"]
+            counts, kinds = x["rejections"], kinds_of(given, plan, name)
             whole(isinstance(counts, list) and len(counts) == plan.draws and all(
                 type(k) is int and 0 <= k <= samples for k in counts), f"{where}: {name}, draws")
-            whole(isinstance(kinds, dict) and all(type(k) is int and k > 0 for k in kinds.values())
-                  and sum(kinds.values()) == plan.draws and set(kinds) <= {
-                      ALL_ZERO, INFEASIBLE, SCALED, SHIFTED, MIXED}
-                  and sum(k > 0 for k in counts) <= plan.draws - sum(
-                      kinds.get(kind, 0) for kind in (ALL_ZERO, INFEASIBLE)),
-                  f"{where}: {name}, kinds of draws")
+            whole(all(k == 0 for k, kind in zip(counts, kinds) if kind in (ALL_ZERO, INFEASIBLE)),
+                  f"{where}: {name}, a rejection of a draw without a population")
             idle = x["not evaluable samples"]
             whole(type(idle) is int and 0 <= idle <= plan.draws * samples - sum(counts),
                   f"{where}: {name}, samples that are not evaluable")
-            due = summary(samples, [{"rejections": k} for k in counts])
-            whole(same(x, as_stored({**due, "draws": kinds, "not evaluable samples": idle})),
+            due = summary(samples, [{"rejections": k, f"kind {kind}": 1}
+                                    for k, kind in zip(counts, kinds)])
+            whole(same(x, as_stored({**due, "not evaluable samples": idle})),
                   f"{where}: {name} is not what its draws give")
         seen, differ = row["agreement"]["compared"], row["agreement"]["differ"]
-        empty = sum(made[RULE]["draws"].get(kind, 0) for kind in (ALL_ZERO, INFEASIBLE))
+        empty = sum(kind in (ALL_ZERO, INFEASIBLE) for kind in kinds_of(given, plan, RULE))
         whole(type(seen) is int and type(differ) is int and 0 <= differ <= seen
               and seen == min(plan.agreement, (plan.draws - empty) * plan.rule_samples),
               f"{where}: the comparison with 9,999 resamples")
-        idle = row["starts without a loss at L_floor"]
-        whole(type(idle) is int and 0 <= idle <= starts, f"{where}: starts without a loss")
         meets = holds([Fraction(k, plan.rule_samples) for k in made[RULE]["rejections"]])
         whole(same(row, as_stored({
             "design": f"{starts}x{units}", "plan": plan.name, "target": TARGET,
-            "starts without a loss at L_floor": idle, "constructions": made, "agreement": {
+            "starts without a loss at L_floor": sum(size <= 0 for size in given.floors),
+            "constructions": made, "agreement": {
                 "compared": seen, "differ": differ, "computed again at 9,999":
                 bool(seen) and Fraction(differ, seen) > AGREEMENT_LIMIT},
             "meets the power rule": meets})), f"{where}: fields that do not agree")
@@ -1523,11 +1532,21 @@ def source() -> str:
     return hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
 
 
-def input_digest(given: Validation) -> str:
-    """The sha256 of the validation input of the power study."""
-    value = [[[str(x) for x in d] for d in given.differences], [str(x) for x in given.floors],
-             str(given.largest)]
-    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+def input_json(given: Validation) -> Json:
+    """The validation input of the power study, as the evidence holds it."""
+    return {"differences": [[str(x) for x in d] for d in given.differences],
+            "floors": [str(x) for x in given.floors], "largest": str(given.largest)}
+
+
+def input_of(stated: Any) -> Validation:
+    given = Validation.of([[Fraction(x) for x in d] for d in stated["differences"]],
+                          [Fraction(x) for x in stated["floors"]], Fraction(stated["largest"]))
+    whole(same(stated, input_json(given)), "the validation input is not in its form")
+    return given
+
+
+#: The designs of the secondary endpoints when a planning-relevant start has so many units.
+Designs = Callable[[int], Mapping[str, Design]]
 
 
 @dataclass(frozen=True)
@@ -1538,41 +1557,42 @@ class Judged:
     uncalibrated: Mapping[str, str]
 
 
-def judged(evidence: Any, starts: int, designs: Mapping[str, Design], given: str) -> Judged:
-    """The order of 13.6 applied again to the stored evidence. `starts` is S_rel, `designs` the
-    secondary endpoints' own and `given` the digest of the validation input: they are of the screen,
-    of the units and of the validation run, and not of the evidence. It holds the candidates that
+def judged(evidence: Any, starts: int, designs: Designs) -> Judged:
+    """The order of 13.6 applied again to the stored evidence. `starts` is S_rel of the screen and
+    `designs` what the units give; neither is taken from the evidence. It holds the candidates that
     were tried, in ascending order: the nine cells of each, the power study of each that met the
     standard, and none after the one that is selected."""
     try:
-        whole(set(evidence) == {"format", "source", "input", "starts", "candidates", "designs",
-                                "secondary"} and evidence["format"] == EVIDENCE,
-              f"not {EVIDENCE}")
+        whole(set(evidence) == {"format", "source", "input", "candidates", "designs", "secondary"}
+              and evidence["format"] == EVIDENCE, f"not {EVIDENCE}")
         whole(evidence["source"] == source(), "evidence of another procedure than this one")
-        whole(evidence["input"] == given, "a power study of other validation data")
-        whole(type(evidence["starts"]) is int and evidence["starts"] == starts,
-              f"evidence for {evidence['starts']!r} starts, and the screen gives {starts}")
-        whole(same(evidence["designs"], {item: list(d) for item, d in designs.items()}),
-              "the secondary endpoints at other designs than their units give")
+        given = input_of(evidence["input"])
+        whole(len(given.differences) == starts,
+              f"evidence for {len(given.differences)} starts, and the screen gives {starts}")
         tried = {c["units"]: c for c in evidence["candidates"]}
         whole(all(set(c) == {"units", "cells", "power"} and type(c["units"]) is int
                   for c in evidence["candidates"]), "other fields of a candidate")
-    except (KeyError, TypeError, AttributeError) as error:
+    except Malformed:
+        raise
+    except (KeyError, TypeError, AttributeError, ValueError, ZeroDivisionError) as error:
         raise Malformed(f"not {EVIDENCE}: {error!r}") from error
 
     def of(units: int) -> Json:
         whole(units in tried, f"no evidence for the candidate of {units} units")
-        return tried[units]
+        return dict(tried[units])
 
     def calibrated(units: int) -> bool:
         ok = meets_standard(of(units)["cells"], starts, units)
         whole(ok or of(units)["power"] is None, f"a power study of {units} units, which failed")
         return ok
-    chosen = select_design(starts, calibrated, lambda units: stored_power(
-        of(units)["power"], starts, units))
+    chosen = select_design(starts, calibrated,
+                           lambda units: stored_power(of(units)["power"], given, units))
     whole([c["units"] for c in evidence["candidates"]] == list(chosen.tried),
           f"evidence for other candidates than {list(chosen.tried)}")
-    return Judged(chosen, uncalibrated(evidence["secondary"], designs))
+    due = designs(chosen.units)
+    whole(same(evidence["designs"], {item: list(d) for item, d in due.items()}),
+          "the secondary endpoints at other designs than their units give")
+    return Judged(chosen, uncalibrated(evidence["secondary"], due))
 
 
 # ── the commands of S7a ─────────────────────────────────────────────────────────────────────
@@ -1719,12 +1739,12 @@ def rate_of(rows: Sequence[Json]) -> Rate:
     return rate
 
 
-def study(given: Validation, designs: Mapping[str, Design], account: Account, rate: Rate,
-          workers: int = 1) -> Json:
-    """Stage 2 and the power study, in the order of 13.6, as the evidence that `judged` reads. Every
-    piece is reserved in the account before it begins; one that does not fit stops the study. Not
+def study(given: Validation, designs: Designs, account: Account, rate: Rate, workers: int = 1
+          ) -> Json:
+    """Stage 2 and the power study, in the order of 13.6, as the evidence that `judged` reads; then
+    the secondary endpoints, at the units that the selected design gives them. Every piece is reserved in the account before it begins; one that does not fit stops the study. Not
     run before the protocol freeze, and never on data that is not the registered validation run."""
-    starts, tried = len(given.differences), []
+    starts, tried, chosen = len(given.differences), [], FALLBACK_UNITS
     for units in candidates(starts):
         cells, design = standard_cells(starts, units), (units,) * starts
         name = design_name(design)
@@ -1735,11 +1755,12 @@ def study(given: Validation, designs: Mapping[str, Design], account: Account, ra
             power = as_stored(account.run(f"power, {name}", sum(hours_of_power(rate, design)),
                                           lambda: power_study(given, units, workers=workers)))
         tried.append({"units": units, "cells": rows, "power": power})
-        if power is not None and stored_power(power, starts, units):
+        if power is not None and stored_power(power, given, units):
+            chosen = units
             break
-    others = secondary_cells(designs)
-    return {"format": EVIDENCE, "source": source(), "input": input_digest(given), "starts": starts,
-            "candidates": tried, "designs": {item: list(d) for item, d in designs.items()},
+    others = secondary_cells(designs(chosen))
+    return {"format": EVIDENCE, "source": source(), "input": input_json(given),
+            "candidates": tried, "designs": {i: list(d) for i, d in designs(chosen).items()},
             "secondary": as_stored(account.run(
                 "stage 2, the secondary endpoints", hours_of_cells(rate, others),
                 lambda: run_cells(STANDARD, others, workers)))}

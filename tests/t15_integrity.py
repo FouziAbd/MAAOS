@@ -143,7 +143,7 @@ RAW_FORMAT = "maaos-t15-raw/2"
 BACKEND_STEPS = 200
 #: What a run says of itself, and nothing else.
 STATED = {"format", "set", "benchmark", "true", "budget", "settings", "looks", "evaluation", "held_out",
-          "starts", "units", "selection", "open_loop", "open_loop_arms", "sources"}
+          "starts", "units", "selection", "uncalibrated", "open_loop", "open_loop_arms", "sources"}
 #: The gate is judged on final-evaluation data: the report on any other set has no verdict of it.
 JUDGED = "final"
 
@@ -864,6 +864,134 @@ def line_of(episode: Any) -> bytes:
     return canonical([state(episode.initial), steps]) + b"\n"
 
 
+# ── the evidence of the selected design (13.5 to 13.7; A.8, 5 and 6) ────────────────────────
+#: The nulls of stage 2 for item 4 and for each secondary endpoint, by hand from 13.5 and 14.3.
+NULLS = {"4": tuple(f"C{k}" for k in range(1, 10)), "5": ("C1", "C4"), "6": ("C1", "C4"),
+         "7": ("M10",), "8": ("P05", "P25"), "9": ("P05", "P25"), "11a": ("C1", "C4"),
+         "11b": ("TIME",), "12": ("C1", "C4")}
+REPLICATIONS = 10_000
+STAGE_2: Json = {"stage": "standard", "replications": REPLICATIONS, "resamples": 9_999}
+#: The outer draws, the samples of a draw under the rule's construction, and the rejections that the
+#: 100th and the 20th smallest draw need: 0.80 and 0.50 of the samples (13.7).
+DRAWS, SAMPLES, MEDIAN, LOW = 200, 400, 320, 200
+
+
+@functools.lru_cache(maxsize=None)
+def most_rejections(n: int = REPLICATIONS, rate: float = 0.0375) -> int:
+    """The most rejections with an exact one-sided 95 percent upper bound of at most `rate`: the
+    largest k at which so many or fewer have probability at most 0.05 at that rate."""
+    total, k = 0.0, 0
+    while True:
+        total += math.exp(math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1)
+                          + k * math.log(rate) + (n - k) * math.log1p(-rate))
+        if total > 0.05:
+            return k - 1
+        k += 1
+
+
+def whole_number(x: Any, most: int, where: str) -> int:
+    require(type(x) is int and 0 <= x <= most, f"{where}: {x!r} is no count up to {most}")
+    return int(x)
+
+
+def cell_counts(row: Json, item: str, null: str, design: Sequence[int]) -> Dict[str, int]:
+    """The rejections of a cell of stage 2 by side, and under "idle" the replications that were not
+    evaluable. The row has to be of this cell at the registered size, with a count for each side of
+    the test of its item."""
+    sides = {"upper": ["upper"], "lower": ["lower"], "two-sided": ["lower", "upper"]}[
+        ITEMS[item][6]]
+    name = "+".join(f"{len(list(g))}x{n}" for n, g in itertools.groupby(design))
+    where = f"the calibration, item {item}, {null}, {name}"
+    stated = {"item": item, "null": null, "design": name, "units": sum(design), **STAGE_2}
+    require(canonical({k: row.get(k) for k in stated}) == canonical(stated),
+            f"{where}: a row of another cell or size")
+    require(sorted(row["rejections"]) == sides, f"{where}: the sides {sorted(row['rejections'])}")
+    idle = sum([whole_number(x, REPLICATIONS, where) for x in row["not evaluable"].values()])
+    counts: Dict[str, int] = {s: whole_number(row["rejections"][s], REPLICATIONS - idle, where)
+                              for s in sides}
+    require(row["at most 0.0375"] is all(k <= most_rejections() for k in counts.values())
+            and row["rate"] == {s: k / REPLICATIONS for s, k in counts.items()},
+            f"{where}: other results than its counts give")
+    return {**counts, "idle": idle}
+
+
+def failures(rows: Sequence[Json], cells: Sequence[Tuple[str, str, Sequence[int]]]
+             ) -> Dict[str, str]:
+    """By item why its cells do not meet the standard, from one row for each cell in their order:
+    a side that rejects too often, or a null under which nothing was evaluable."""
+    require(len(rows) == len(cells), f"{len(rows)} rows of the calibration, and {len(cells)} cells")
+    over: Dict[str, List[str]] = collections.defaultdict(list)
+    idle: Dict[str, List[str]] = collections.defaultdict(list)
+    for row, (item, null, design) in zip(rows, cells):
+        counts = cell_counts(row, item, null, design)
+        idle[item] += [null] if counts.pop("idle") == REPLICATIONS else []
+        over[item] += [f"{null} {side}: {k} of {REPLICATIONS}" for side, k in counts.items()
+                       if k > most_rejections()]
+    return {**{item: f"no evaluable replication under {', '.join(x)}"
+               for item, x in idle.items() if x},
+            **{item: f"the calibration does not meet the standard ({'; '.join(x)})"
+               for item, x in over.items() if x}}
+
+
+def powered(row: Json, starts: int, units: int) -> bool:
+    """The rule of 13.7 on the rejections of the 200 outer draws of a stored power study."""
+    where, rule = f"the power study of {starts}x{units}", row["constructions"]["a*"]
+    require((row["design"], row["plan"], row["target"], rule["samples of a draw"])
+            == (f"{starts}x{units}", "registered", "1/20", SAMPLES), f"{where}: another study")
+    counts = sorted(whole_number(x, SAMPLES, where) for x in rule["rejections"])
+    require(len(counts) == DRAWS, f"{where}: {len(counts)} draws")
+    meets = counts[DRAWS // 2 - 1] >= MEDIAN and counts[DRAWS // 10 - 1] >= LOW
+    require(row["meets the power rule"] is meets
+            and Fraction(rule["median"]) == Fraction(counts[DRAWS // 2 - 1], SAMPLES),
+            f"{where}: another result than its draws give")
+    return meets
+
+
+def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
+    """The first candidate, in ascending units, whose nine cells meet the standard and whose power
+    study meets its rule, from the evidence of every candidate tried and of no other; 0 units and
+    False when none does."""
+    require(evidence["format"] == "maaos-t15-calibration/1" and evidence["source"] == sha(
+        (Path(__file__).resolve().parent / "t15_stats.py").read_bytes()),
+        "the evidence of the design is of another procedure")
+    given = evidence["input"]
+    require(len(given["differences"]) == len(given["floors"]) == starts
+            and all(len(x) == 5 for x in given["differences"]),
+            f"the evidence of the design is not of {starts} starts")
+    tried = list(evidence["candidates"])
+    for units in DESIGNS.get(starts, ()):
+        require(bool(tried) and type(tried[0]["units"]) is int and tried[0]["units"] == units,
+                f"no evidence for the candidate of {units} units")
+        now = tried.pop(0)
+        failed = failures(now["cells"], [("4", null, (units,) * starts) for null in NULLS["4"]])
+        require(not failed or now["power"] is None, f"a power study of {units} units, which failed")
+        if not failed and powered(now["power"], starts, units):
+            require(not tried, "evidence for a candidate after the selected one")
+            return units, True
+    require(not tried, "evidence for a design that is no candidate")
+    return 0, False
+
+
+def exploratory(evidence: Json, units: Sequence[Json], starts: Mapping[str, Json]
+                ) -> Dict[str, str]:
+    """Every secondary endpoint without a calibration that met the standard, with the reason, at the
+    units that this run gives it."""
+    designs: Dict[str, Tuple[int, ...]] = {}
+    for item in NULLS:
+        first, second, _, strata, relevant, *_ = ITEMS[item]
+        found = collections.Counter(
+            u["start"] for u in units if {first, second} <= set(u["arms"])
+            and starts[u["start"]]["gated"] and starts[u["start"]]["stratum"] in strata
+            and (starts[u["start"]]["relevant"] or not relevant))
+        designs[item] = tuple(found[s] for s in sorted(found))
+    del designs["4"]
+    require(canonical(evidence["designs"]) == canonical({i: list(d) for i, d in designs.items()}),
+            "the secondary endpoints were calibrated at other designs")
+    return {**{item: "no start is in its population" for item, d in designs.items() if not d},
+            **failures(evidence["secondary"], [
+                (item, null, d) for item, d in designs.items() if d for null in NULLS[item]])}
+
+
 def expected(benchmark: Json, set_: str) -> Json:
     """The protocol that a manifest asks of a run on validation or final data. On final data the
     screen has filled the strata, the gaps, the planning-relevant starts and their streams."""
@@ -872,6 +1000,7 @@ def expected(benchmark: Json, set_: str) -> Json:
     listed = [dict(r) for r in b["units"][set_]["rows"]]
     relevant: List[str] = []
     selection: Json = {"starts": 0, "units": 0, "confirmatory": False}
+    without: Dict[str, str] = {}
     if set_ == "final":
         require(set(after["strata"]) == {s for s, x in stratum.items() if x == "R2"}
                 and set(after["strata"].values()) <= {"B", "O"}, "a start that was not screened")
@@ -891,23 +1020,29 @@ def expected(benchmark: Json, set_: str) -> Json:
         listed += [{"unit": len(listed) + i, "start": s, "stream": k,
                     "arms": b["units"]["final"]["arms of an added unit"]}
                    for i, (s, k) in enumerate((s, k) for s in mine for k in range(base, streams))]
-        selection = {"starts": len(mine), "units": streams,
-                     "confirmatory": streams in DESIGNS.get(len(mine), ())}
+        chosen, passed = selected(after["calibration"], len(mine))
+        # Without a design the planning-relevant starts keep the units of every start of E.
+        require(streams == (chosen if passed else base), f"{streams} streams, which the evidence of "
+                                                         f"the design does not give")
+        selection = {"starts": len(mine), "units": streams, "confirmatory": passed}
     look, used = b["seeds"]["evaluation indices by look"], b["what a run is computed with"]
     require(used["settings sha256"] == sha(canonical(used["solver settings"])),
             "the solver settings of the benchmark have another digest")
     loop, loop_arms = open_loop_units(b, set_)
     group = {r["id"]: r["group"] for r in b["populations"]["starts"]}
+    starts = {r["id"]: {
+        "stratum": stratum[r["id"]], "gated": group[r["id"]] in ("single", "double"),
+        "relevant": r["id"] in relevant, "null": group[r["id"]] == "null",
+        "document": r["document"]} for r in b["populations"]["starts"]}
+    if set_ == "final":
+        without = exploratory(after["calibration"], listed, starts)
     return {
         "true": b["populations"]["true document"], "budget": used["budget"],
         "settings": used["settings sha256"], "looks": b["refitting"]["scheduled looks"],
         "evaluation": {end: b_ - a + 1 for end, (a, b_) in look.items()},
         "held_out": b["held-out"]["episodes"] if set_ in b["held-out"]["sets"] else 0,
-        "starts": {r["id"]: {
-            "stratum": stratum[r["id"]], "gated": group[r["id"]] in ("single", "double"),
-            "relevant": r["id"] in relevant, "null": group[r["id"]] == "null",
-            "document": r["document"]} for r in b["populations"]["starts"]},
-        "units": listed, "selection": selection, "open_loop": len(loop),
+        "starts": starts, "units": listed, "selection": selection,
+        "uncalibrated": without, "open_loop": len(loop),
         "open_loop_arms": loop_arms, "format": RAW_FORMAT,
         "sources": {name: b["final B"][name]["sha256"] for name in SOURCES}}
 
@@ -1567,6 +1702,8 @@ class Verifier:
                     [k["end"] for k in looks if not k["inherited"] and before - true], default=None),
                 "failed": sum(k["failed"] is not None for k in row["looks"]),
                 "undeployed": sum(k["undeployed"] > 0 for k in row["looks"]),
+                "published": sum(k["failed"] is None for k in row["looks"]
+                                 if k["end"] in self.protocol["looks"]),
                 "relapses": [b["end"] for a, b in zip(looks, looks[1:])
                              if a["recovered"] > b["recovered"]],
                 "risk": any(k["recovered"] for k in looks[:-1]),
@@ -1587,8 +1724,8 @@ class Verifier:
                 "start", "stream", "complete", "fault_affected", "changed", "recovered",
                 "first_recovery", "restricted_time", "at_risk", "relapses", "ever_incorrect",
                 "ever_introduced", "event_looks", "contradicted", "start_incorrect", "cleared",
-                "failed_looks", "failed_changes")} == {
-                "failed_changes": x["undeployed"],
+                "failed_looks", "failed_changes", "published_looks")} == {
+                "failed_changes": x["undeployed"], "published_looks": x["published"],
                 "start_incorrect": x["own"], "cleared": x["cleared"], "failed_looks": x["failed"],
                 "event_looks": x["event looks"], "contradicted": x["contradicted"],
                 "start": unit["start"], "stream": unit["stream"], "complete": row["complete"],
@@ -1627,11 +1764,15 @@ class Verifier:
 
     def check_predictions(self, mine: Mapping[int, Tuple[int, List[int], List[Optional[float]]]]
                           ) -> None:
-        stated = {r["unit"]: r for r in rows_of(self.folder, "held_out_metrics.jsonl")}
-        require(set(stated) == set(mine), "other units with a held-out comparison")
-        for unit, (better, lost, means) in mine.items():
-            r = stated[unit]
-            require((r["better"], r["impossible"]) == (better, lost)
+        rows = rows_of(self.folder, "held_out_metrics.jsonl")
+        require([r["unit"] for r in rows] == sorted(mine),
+                "other units with a held-out comparison, or one twice")
+        for r in rows:
+            unit = r["unit"]
+            better, lost, means = mine[unit]
+            require(set(r) == {"unit", "better", "impossible", "log_mean"}
+                    and len(r["log_mean"]) == len(means) == 2
+                    and (r["better"], r["impossible"]) == (better, lost)
                     and all((x is None) == (y is None) and (x is None or y is None or math.isclose(
                         x, y, rel_tol=NEAR, abs_tol=NEAR))
                         for x, y in zip(r["log_mean"], means)),
@@ -1675,7 +1816,8 @@ class Verifier:
                       better: Mapping[int, Tuple[int, Any, Any]]) -> None:
         results, = rows_of(self.folder, "results.json")
         items = results["items"]
-        require(set(results) == {"set", "items", "recovery", "open loop", "incomplete", "episodes"}
+        require(set(results) == {"set", "items", "gates", "recovery", "open loop", "incomplete",
+                                 "episodes"}
                 and results["set"] == self.protocol["set"], "other results than registered")
         require(set(items) == {"1", "2", "3", "10", *ITEMS}, "other items than registered")
         for item, arm in (("1", "S1"), ("2", "H1")):
@@ -1686,6 +1828,9 @@ class Verifier:
             count = len(lost | departed)
             verdict = "not evaluable" if len(null) != 200 else "met" if count <= 4 else "missed"
             by_start = collections.Counter(self.units[u]["start"] for u in lost | departed)
+            deployed = sum(mine[u, arm]["published"] for u in null)
+            idle = sorted(u for u in null if not mine[u, arm]["published"])
+            adequate = "not evaluable" if len(null) != 200 else "missed" if idle else "met"
             require(items[item] == {
                 "units": len(null), "departures": len(departed), "incomplete": len(lost),
                 "both": len(departed) + len(lost) - count, "events": count, "limit": 4,
@@ -1693,6 +1838,11 @@ class Verifier:
                 "units with a failed look": sum(mine[u, arm]["failed"] > 0 for u in null),
                 "units with a failed look that held a change": sorted(
                     u for u in null if mine[u, arm]["undeployed"]),
+                "implementation adequacy": {
+                    "scheduled looks that deployed": deployed,
+                    "scheduled looks that failed": len(null) * len(self.protocol["looks"])
+                    - deployed, "units without a scheduled deployment": idle, "verdict": adequate},
+                "qualified": verdict == "met" and adequate == "missed",
                 **self.faulted(len(null), sum(self.rows[u, arm]["fault_affected"] for u in null))},
                 f"item {item} is not what the raw files give")
         asked = [r for r in self.open_loop if r["arm"] == "S1"]
@@ -1717,7 +1867,7 @@ class Verifier:
             require({k: x.get(k) for k in faults} == faults, f"item {item}: its faults")
             require(set(x) - {"intervals"} == {
                 "starts", "units", "incomplete", "not_evaluable", "tails", "estimate", "t", "p",
-                "verdict", *faults, *(["entered_p", "threshold"] if item in FAMILY else [])},
+                "not_calibrated", "verdict", *faults, *(["entered_p", "threshold"] if item in FAMILY else [])},
                 f"item {item}: other fields")
             require((x["starts"], x["units"], x["incomplete"]) == (
                 starts, [len(v) for v in values], incomplete), f"item {item}: other units")
@@ -1744,11 +1894,15 @@ class Verifier:
                         and same_ends(stated[USUAL], found.ends)
                         and same_ends(stated.get(WIDE, stated[USUAL]), found.wide),
                         f"item {item}: the interval")
-            p = Fraction(1) if x["not_evaluable"] else Fraction(x["p"])
+            # `check_benchmark` judged the calibration; the item has to say what it found.
+            why = self.protocol["uncalibrated"].get(item)
+            require(x["not_calibrated"] == why and why != "", f"item {item}: its calibration")
+            out = bool(x["not_evaluable"] or why)
+            p = Fraction(1) if out else Fraction(x["p"])
             if item in FAMILY:
                 entered[item] = p if ITEMS[item][6] == "two-sided" else min(Fraction(1), 2 * p)
             else:
-                require(x["verdict"] == ("not evaluable" if x["not_evaluable"] else "met"
+                require(x["verdict"] == ("not evaluable" if out else "met"
                                          if p <= Fraction(1, 40) else "missed"),
                         f"item {item}: the verdict")
         going = True
@@ -1757,8 +1911,17 @@ class Verifier:
             going = going and entered[item] <= level
             x = items[item]
             require((Fraction(x["entered_p"]), Fraction(x["threshold"]), x["verdict"]) == (
-                entered[item], level, "not evaluable" if x["not_evaluable"]
+                entered[item], level, "not evaluable"
+                if x["not_evaluable"] or x["not_calibrated"] is not None
                 else "met" if going else "missed"), f"item {item}: the decision of the family")
+        for gate, of in (("G-CN", ("1", "2", "3")), ("G-CP", ("4", "6"))):
+            said = {items[item]["verdict"] for item in of}
+            verdict = "met" if said == {"met"} else "missed" if "missed" in said else "not evaluable"
+            require(results["gates"][gate] == {"verdict": verdict, "qualified": verdict == "met" and
+                                               gate == "G-CN" and (items["1"]["qualified"]
+                                                                   or items["2"]["qualified"])},
+                    f"the verdict of {gate}")
+        require(set(results["gates"]) == {"G-CN", "G-CP"}, "other gates than registered")
         self.check_table(results["recovery"], mine)
         self.check_open_loop_table(results["open loop"])
         self.check_episodes(results["episodes"])
@@ -1889,6 +2052,8 @@ class Verifier:
                 "policy files read": 0 if self.files is None else len(self.policies),
                 "gate": None if self.fixture or self.protocol["set"] != JUDGED else {
                     item: x["verdict"] for item, x in results["items"].items()},
+                "gates": None if self.fixture or self.protocol["set"] != JUDGED
+                else results["gates"],
                 "files": sum(map(len, MANIFESTS.values())), "unit arms": len(self.rows),
                 "deployments": sum(map(len, self.chains.values())),
                 "documents": len(self._models), "episodes": self.in_force()[0]}

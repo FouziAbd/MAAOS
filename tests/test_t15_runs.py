@@ -60,6 +60,7 @@ from tests.t8_data import SETUPS
 from tests.test_t14_hybrid_r1 import all_go_out, deletion, with_reset
 from tests.test_t14_proposals import as_written
 from tests.test_t15_loop import MonitorFails, PlannerFails
+from tests.test_t15_stats import evidence_with
 from tests.test_t14_search import GARBAGE, as_text, document_of, written_back
 
 Json = Dict[str, Any]
@@ -2153,6 +2154,18 @@ def screen_rows(relevant: int) -> List[D.Screened]:
         F(1, 20) if s.id in chosen else F(1, 21),) * 5) for i, s in enumerate(D.starts())]
 
 
+def evidence_for(rows: Sequence[D.Screened], tried: Any = None, over: Any = ()) -> Json:
+    """Made-up evidence of the design for a screen. `tried` as in `evidence_with`; without it the
+    first candidate passes, if there is one."""
+    b = json.loads(benchmark())
+    after = {"planning-relevant": [r.start for r in rows if D.planning_relevant(r.gaps)],
+             "strata": {r.start: r.stratum for r in rows
+                        if b["strata before the screen"][r.start] == D.WITH_R2}}
+    starts = len(R.primary(after["planning-relevant"]))
+    return dict(evidence_with(starts, [(u, (), 400) for u in T.candidates(starts)[:1]]
+                              if tried is None else tried, R.designs_at(b, after), over))
+
+
 def approve(path: Path, **stated: Any) -> None:
     """An approval of the tests, in a temporary folder."""
     path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **stated}) + b"\n")
@@ -2162,19 +2175,100 @@ class TestProtocols(Case):
 
     def test_a_protocol_is_the_one_that_the_verifier_expects(self) -> None:
         """Both sets, and on final data every option of the streams, with a confirmatory design
-        and without one. No data of a set is made."""
+        and without one: the runner and the verifier judge the evidence, each with its own code. No
+        data of a set is made."""
         found = set()
-        cases = [(D.VALIDATION, benchmark())] + [
-            (D.FINAL, R.screened(benchmark(), screen_rows(relevant), streams))
-            for relevant in (0, 16, 21, 24, 30) for streams in D.STREAM_OPTIONS]
-        for name, data in cases:
+        good, weak, failed = ((), 400), ((), 319), (("C5",), 0)
+        over = [("6", "C4", T.UPPER), ("11a", "C1", T.LOWER), ("11a", "C1", T.UPPER)]
+        cases = [(D.VALIDATION, benchmark(), 0, None)]
+        for relevant, tried, streams in (
+                (0, [], 10), (16, [], 10), (21, [(40, *good)], 40), (21, [(40, *failed)], 10),
+                (24, [(30, *good)], 30), (24, [(30, *weak), (40, *good)], 40),
+                (24, [(30, *failed), (40, *weak)], 10), (30, [(30, *failed), (40, *good)], 40)):
+            rows = screen_rows(relevant)
+            cases.append((D.FINAL, R.screened(benchmark(), rows, evidence_for(
+                rows, tried, over if relevant == 24 else ())), streams, relevant))
+        for name, data, streams, relevant in cases:
             protocol, due = R.protocol_of(data, name), I.expected(json.loads(data), name)
             self.assertEqual(protocol, {
                 **due, "set": name, "benchmark": hashlib.sha256(data).hexdigest()})
             self.assertEqual(set(protocol), I.STATED)
             self.assertEqual(protocol["open_loop_arms"], ["S1"] if name == D.FINAL else list(OPEN))
+            self.assertEqual(protocol["selection"], {
+                "starts": relevant or 0, "units": streams, "confirmatory": streams > 10})
+            self.assertEqual(protocol["uncalibrated"], {} if name == D.VALIDATION else {
+                "12": "no start is in its population"} if relevant != 24 else {
+                "12": "no start is in its population",
+                "6": "the calibration does not meet the standard (C4 upper: 344 of 10000)",
+                "11a": "the calibration does not meet the standard (C1 lower: 344 of 10000; "
+                       "C1 upper: 344 of 10000)"})
             found.add(protocol["selection"]["confirmatory"])
         self.assertEqual(found, {False, True})
+
+    def test_the_evidence_of_the_design(self) -> None:
+        """The runner and the verifier refuse the same evidence, each by its own code. Statements
+        of the file are changed one at a time, and what is left would give the same design."""
+        rows = screen_rows(24)
+        evidence = evidence_for(rows, [(30, (), 319), (40, (), 400)])
+        manifest = json.loads(R.screened(benchmark(), rows, evidence))
+        after = manifest["after the screen"]
+        self.assertEqual(I.expected(manifest, D.FINAL)["selection"]["units"], 40)
+
+        def changed(value: Any, *path: Any) -> Json:
+            out = json.loads(json.dumps(evidence))
+            at = out
+            for key in path[:-1]:
+                at = at[key]
+            if value is None:
+                del at[path[-1]]
+            else:
+                at[path[-1]] = value
+            return dict(out)
+        first, rule = ("candidates", 0), ("power", "constructions", "a*")
+        cells, power = (*first, "cells", 0), (*first, "power")
+        for value, path, mine, theirs in (
+                ("maaos-t15-calibration/2", ("format",), "calibration/1", "another procedure"),
+                ("0" * 64, ("source",), "another procedure", "another procedure"),
+                (evidence["input"]["floors"][1:], ("input", "floors"), "form|floor", "of 24 starts"),
+                (evidence["candidates"][1:], ("candidates",), "candidate", "candidate of 30"),
+                (evidence["candidates"][:1], ("candidates",), "candidate", "candidate of 40"),
+                (evidence["candidates"][:1] * 2, ("candidates",), "candidate", "candidate of 40"),
+                (evidence["candidates"] * 2, ("candidates",), "candidate", "after the selected"),
+                (None, (*first, "cells", 8), "cells|rows", "8 rows"),
+                ("5", (*cells, "item"), "C1, 24x30: the row", "another cell"),
+                ("C2", (*cells, "null"), "C1, 24x30: the row", "another cell"),
+                ("24x40", (*cells, "design"), "C1, 24x30: the row", "another cell"),
+                (2_000, (*cells, "replications"), "C1, 24x30: the row", "another cell or size"),
+                (999, (*cells, "resamples"), "C1, 24x30: the row", "another cell or size"),
+                ("screening", (*cells, "stage"), "C1, 24x30: the row", "another cell or size"),
+                (0, (*cells, "rejections", "upper"), "cell|counts", "other results"),
+                (10_001, (*cells, "rejections", "upper"), "count|10001", "no count"),
+                (True, (*cells, "rejections", "upper"), "count|True", "no count"),
+                (344.0, (*cells, "rejections", "upper"), "count|344.0", "no count"),
+                (344, (*cells, "rejections", "lower"), "side|rejections", "the sides"),
+                (False, (*cells, "at most 0.0375"), "cell|counts", "other results"),
+                (True, (*power, "meets the power rule"), "power", "another result"),
+                ([400] * 200, (*first, *rule, "rejections"), "power", "another result"),
+                ([319] * 199, (*first, *rule, "rejections"), "power|draws", "199 draws"),
+                (300, (*first, *rule, "samples of a draw"), "power|samples", "another study"),
+                ("trial", (*power, "plan"), "power|plan", "another study"),
+                (evidence["secondary"][1:], ("secondary",), "secondary|rows|cells", "rows of the"),
+                ([40] * 24, ("designs", "6"), "design", "other designs")):
+            with self.subTest(path=path, value=str(value)[:40]):
+                bad = changed(value, *path)
+                with self.assertRaisesRegex(R.Refused, mine):
+                    R.judged(bad, manifest, after)
+                with self.assertRaisesRegex(I.IntegrityError, theirs), I.well_formed():
+                    I.expected({**manifest, "after the screen": {**after, "calibration": bad}},
+                               D.FINAL)
+        for bad in (None, 40, [], {}, {"streams": 40}):
+            with self.assertRaises(R.Refused):
+                R.judged(bad, manifest, after)
+            with self.assertRaises(I.IntegrityError), I.well_formed():
+                I.expected({**manifest, "after the screen": {**after, "calibration": bad}}, D.FINAL)
+        # and the evidence of a screen with another number of planning-relevant starts
+        with self.assertRaisesRegex(R.Refused, "25 starts|24 starts"):
+            R.judged(evidence_for(screen_rows(25)), manifest, after)
 
     def test_a_run_on_final_data_needs_the_screen(self) -> None:
         with self.assertRaisesRegex(R.Refused, "before the screen"):
@@ -2187,7 +2281,7 @@ class TestProtocols(Case):
     def test_a_manifest_that_asks_for_something_else(self) -> None:
         """Every entry but the screen has to be what this code makes, for both sets; what the
         screen filled in has to agree with itself."""
-        screened = R.screened(benchmark(), screen_rows(17), 40)
+        screened = R.screened(benchmark(), screen_rows(17), evidence_for(screen_rows(17)))
         for path, value in ((("what a run is computed with", "budget"), 49),
                             (("what a run is computed with", "settings sha256"), "0" * 64),
                             (("what a run is computed with", "true values"), {"jam_prior": "1/2"}),
@@ -2218,20 +2312,25 @@ class TestProtocols(Case):
 
     def test_the_manifest_after_the_screen(self) -> None:
         rows = screen_rows(17)
-        data = R.screened(benchmark(), rows, 40)
+        evidence = evidence_for(rows)
+        data = R.screened(benchmark(), rows, evidence)
         before, after = json.loads(benchmark()), json.loads(data)
         told = after.pop("after the screen")
         empty = before.pop("after the screen")
         self.assertEqual(after, before)
         self.assertEqual(set(told), set(empty))
-        self.assertIsNone(told["calibration"])
+        self.assertEqual((empty["calibration"], told["calibration"]), (None, evidence))
         self.assertEqual(set(told["strata"]), set(empty["strata"]))
         self.assertEqual((len(told["gaps"]), len(told["planning-relevant"]), told[R.STREAMS]),
                          (len(rows), 18, 40))
         no_class = [dataclasses.replace(r, stratum=D.WITH_R2) if r.start in told["strata"] else r
                     for r in rows]
-        for given in ((data, rows, 40), (benchmark(), rows[1:], 40), (benchmark(), rows, 20),
-                      (benchmark(), rows[::-1], 40), (benchmark(), no_class, 40)):
+        fewer = screen_rows(16)                     # a screen for which there is no candidate
+        for given in ((data, rows, evidence), (benchmark(), rows[1:], evidence),
+                      (benchmark(), rows, None), (benchmark(), rows, evidence_for(rows, [])),
+                      (benchmark(), rows, {**evidence, "source": "0" * 64}),
+                      (benchmark(), fewer, evidence), (benchmark(), rows, evidence_for(fewer)),
+                      (benchmark(), rows[::-1], evidence), (benchmark(), no_class, evidence)):
             with self.assertRaises(R.Refused):
                 R.screened(*given)
 
@@ -2388,14 +2487,23 @@ class TestProtocols(Case):
         path = self.root / "out" / "screen" / "start_7.json"
         stored = json.loads(path.read_bytes())
         path.write_bytes(DP.canonical({**stored, "of": {**stored["of"], "benchmark": "0" * 64}}))
-        given = argparse.Namespace(set=D.VALIDATION, out=self.root / "out", streams=30)
+        given = argparse.Namespace(set=D.VALIDATION, out=self.root / "out",
+                                   calibration=self.root / "evidence.json")
+        given.calibration.write_bytes(DP.canonical(evidence_for(list(rows.values()))))
         with mock.patch.object(R, "_registered", return_value=("x", benchmark())), \
                 mock.patch.object(R, "APPROVED", self.root / "approved.json"):
             watch = type("Watch", (), {"check": staticmethod(lambda: None)})
             with self.assertRaisesRegex(R.Refused, "start_7.json: .*another benchmark"):
                 R._screen(given, R.julia(), watch)
-            self.assertFalse((given.out / "benchmark_screened.json").exists())
             path.write_bytes(DP.canonical(stored))
+
+            def uncommitted(paths: Any) -> None:
+                if given.calibration in paths:
+                    raise R.Refused("evidence.json is not committed")
+            with mock.patch.object(R, "committed", uncommitted), \
+                    self.assertRaisesRegex(R.Refused, "evidence.json is not committed"):
+                R._screen(given, R.julia(), watch)
+            self.assertFalse((given.out / "benchmark_screened.json").exists())
             said = R._screen(given, R.julia(), watch)
         self.assertEqual([said["episodes"][phase]["episodes"] for phase in (
             "collection", "evaluation")], [len(rows) * 2_500, len(rows) * 5_000])
@@ -2449,7 +2557,7 @@ class TestGuards(Case):
         is made; with all of them, the first thing it makes is the guard of this module."""
         for name in I.REGISTERED:
             self.manifest.write_bytes(benchmark() if name == D.VALIDATION else R.screened(
-                benchmark(), screen_rows(17), 40))
+                benchmark(), screen_rows(17), evidence_for(screen_rows(17))))
             digest = DP.sha256(self.manifest.read_bytes())
             live = {R.LIVE_REQUESTS: {name: 100}}
             approve(self.approval, **{name: digest}, **live)
@@ -2523,7 +2631,7 @@ class TestGuards(Case):
     def test_a_run_on_a_closed_set_by_the_functions(self) -> None:
         """The same without the commands: a run is not opened without its token, and takes the
         pinned solver alone; the screened manifest is needed on final data."""
-        data = {D.VALIDATION: benchmark(), D.FINAL: R.screened(benchmark(), screen_rows(17), 40)}
+        data = {D.VALIDATION: benchmark(), D.FINAL: R.screened(benchmark(), screen_rows(17), evidence_for(screen_rows(17)))}
         there = mock.patch.object(R, "committed", lambda paths: None)
         there.start()
         self.addCleanup(there.stop)
@@ -2650,7 +2758,7 @@ class TestCommands(Case):
             with self.assertRaisesRegex(ValueError, "maaos-t15-raw/2"):
                 V.RawRun.load(folder)
             self.assertEqual(I.STATED ^ set(json.loads(there["protocol.json"])),
-                             {"format", "sources"})
+                             {"format", "sources", "uncalibrated"})
             with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
                 I.verify(folder, fixture=True)
 

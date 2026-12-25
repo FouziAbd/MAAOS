@@ -1410,39 +1410,57 @@ def stage_two(cells: Any, over: Any = (), **fields: int) -> List[Dict[str, Any]]
         for side in T.ENDPOINTS[c.item].tails}})) for c in cells])
 
 
+def validation(starts: int = 25) -> T.Validation:
+    """Made-up validation differences; one start has only zeros and one no positive L_floor."""
+    return T.Validation.of([[F(i % 4, 10), 0, F(1, 5), F(1, 10), F(-1, 20)] if i else [0] * 5
+                            for i in range(starts)],
+                           ([F(-1, 9)] + [F(1, 2)] * starts)[:starts], 1)
+
+
 def study_of(starts: int, units: int, rejections: int = 400, compared: int = 2_000,
              differ: int = 0) -> Dict[str, Any]:
-    """A made-up power study at the registered plan, as a file gives it back."""
+    """A made-up power study of `validation` at the registered plan, as a file gives it back."""
     made = {name: T.summary(T.REGISTERED.rule_samples if name == T.RULE else 200, [
-        {"rejections": rejections if name == T.RULE else 100, "kind scale": 1}] * 200)
-        for name in T.CONSTRUCTIONS}
+        {"rejections": 0 if kind in (T.ALL_ZERO, T.INFEASIBLE) else
+         rejections if name == T.RULE else 100, f"kind {kind}": 1}
+        for kind in T.kinds_of(validation(starts), T.REGISTERED, name)]) for name in T.CONSTRUCTIONS}
     return T.as_stored({
         "design": f"{starts}x{units}", "plan": "registered", "target": T.TARGET,
-        "starts without a loss at L_floor": 0, "constructions": made, "agreement": {
+        "starts without a loss at L_floor": 1, "constructions": made, "agreement": {
             "compared": compared, "differ": differ, "computed again at 9,999": differ > 20},
         "meets the power rule": rejections >= 320})
+
+
+def evidence_with(starts: int, tried: Any, designs: T.Designs, over: Any = (), **fields: Any
+                  ) -> Any:
+    """Made-up evidence of a design. `tried`: of every candidate the units, the nulls that fail, and
+    the rejections of every draw of its power study. `over`: the cells of the secondary endpoints
+    that fail."""
+    chosen = next((units for units, failed, power in tried if not failed and power >= 320), 10)
+    return {"format": T.EVIDENCE, "source": T.source(), "input": T.input_json(validation(starts)),
+            "candidates": [{
+                "units": units, "cells": stage_two(T.standard_cells(starts, units), [
+                    ("4", null, T.UPPER) for null in failed]),
+                "power": None if failed else study_of(starts, units, power)}
+                for units, failed, power in tried],
+            "designs": {item: list(d) for item, d in designs(chosen).items()},
+            "secondary": stage_two(T.secondary_cells(designs(chosen)), over), **fields}
 
 
 class Evidence(unittest.TestCase):
     """What a protocol says of its calibration and power is read strictly and judged again."""
     DESIGNS = {**{item: (30,) * 25 + (10,) * 3 for item in T.SECONDARY_NULLS},
                "11a": (4,) * 28, "11b": (4,) * 25, "12": (10,) * 3}
-    GIVEN = "7" * 64
-
     def evidence(self, tried: Any = ((30, (), 400),), over: Any = (), **fields: Any) -> Any:
-        """25 planning-relevant starts, whose candidates are 30 and 40 units. `tried`: the units, the
-        nulls that fail, and the rejections of every draw of the power study."""
-        return {"format": T.EVIDENCE, "source": T.source(), "input": self.GIVEN, "starts": 25,
-                "candidates": [{
-                    "units": units, "cells": stage_two(T.standard_cells(25, units), [
-                        ("4", null, T.UPPER) for null in failed]),
-                    "power": None if failed else study_of(25, units, power)}
-                    for units, failed, power in tried],
-                "designs": {item: list(d) for item, d in self.DESIGNS.items()},
-                "secondary": stage_two(T.secondary_cells(self.DESIGNS), over), **fields}
+        """25 planning-relevant starts, whose candidates are 30 and 40 units."""
+        return evidence_with(25, tried, self.designs, over, **fields)
 
     def judged(self, evidence: Any) -> T.Judged:
-        return T.judged(evidence, 25, self.DESIGNS, self.GIVEN)
+        return T.judged(evidence, 25, self.designs)
+
+    def designs(self, units: int) -> Dict[str, T.Design]:
+        """The secondary endpoints, where the units of a planning-relevant start are of some."""
+        return {**self.DESIGNS, "5": (units,) * 25 + (10,) * 3}
 
     def refused(self, evidence: Any, reason: str) -> None:
         with self.assertRaisesRegex(T.Malformed, reason):
@@ -1469,16 +1487,24 @@ class Evidence(unittest.TestCase):
         self.refused({}, "not maaos-t15-calibration/1")
         self.refused(None, "not maaos-t15-calibration/1")
         # starts for which the table has no candidate: the fallback, and nothing may have been tried
-        none = {**self.evidence(()), "starts": 16}
-        got = T.judged(none, 16, self.DESIGNS, self.GIVEN).selection
+        none = {**self.evidence(()), "input": T.input_json(validation(16))}
+        got = T.judged(none, 16, self.designs).selection
         self.assertEqual((got.units, got.confirmatory, got.note), (10, False, T.FALLBACK))
 
     def test_the_evidence_is_of_this_protocol(self) -> None:
         good = self.evidence()
         self.assertEqual(self.judged(good).uncalibrated, {})
         for reason, fields in (
-                ("another procedure", {"source": "0" * 64}), ("other validation", {"input": "8" * 64}),
-                ("for 24 starts", {"starts": 24}), ("for 25.0 starts", {"starts": 25.0}),
+                ("another procedure", {"source": "0" * 64}),
+                ("for 24 starts", {"input": T.input_json(validation(24))}),
+                ("not maaos", {"input": "8" * 64}), ("not maaos", {"input": {
+                    **good["input"], "largest": "x"}}),
+                ("not in its form", {"input": {**good["input"], "largest": "2/2"}}),
+                ("not in its form", {"input": {**good["input"], "more": 1}}),
+                # another input gives other populations to some draws
+                ("a draw without a population", {"input": T.input_json(T.Validation.of(
+                    [[0] * 5] * 24 + [[F(1, 10), 0, 0, 0, 0]], [F(1, 2)] * 25, 1))}),
+                ("other designs", {"designs": {**good["designs"], "5": [40] * 25 + [10] * 3}}),
                 ("other designs", {"designs": {**good["designs"], "6": [30] * 28}}),
                 ("other designs", {"designs": {**good["designs"],
                                                "6": good["designs"]["6"][::-1]}}),
@@ -1558,10 +1584,10 @@ class Evidence(unittest.TestCase):
             T.uncalibrated(stage_two(T.secondary_cells(self.DESIGNS)), designs)
 
     def test_every_figure_of_a_power_study(self) -> None:
-        good = study_of(25, 30)
-        self.assertTrue(T.stored_power(good, 25, 30))
-        self.assertFalse(T.stored_power(study_of(25, 30, 319), 25, 30))
-        self.assertTrue(T.stored_power(study_of(25, 30, 400, 2_000, 21), 25, 30))
+        good, given_ = study_of(25, 30), validation()
+        self.assertTrue(T.stored_power(good, given_, 30))
+        self.assertFalse(T.stored_power(study_of(25, 30, 319), given_, 30))
+        self.assertTrue(T.stored_power(study_of(25, 30, 400, 2_000, 21), given_, 30))
 
         def put(value: Any, *path: Any) -> Any:
             out = json.loads(json.dumps(good))
@@ -1573,7 +1599,7 @@ class Evidence(unittest.TestCase):
         rule = ("constructions", T.RULE)
         wrong = [put(value, *rule, "rejections", 0) for value in (-1, 401, True, 1.0, None)]
         # 399 in the place of 400 in one draw is another whole study with the same percentiles
-        self.assertTrue(T.stored_power(put(399, *rule, "rejections", 0), 25, 30))
+        self.assertTrue(T.stored_power(put(399, *rule, "rejections", 0), given_, 30))
         wrong += [put([400] * n, *rule, "rejections") for n in (0, 199, 201)]
         wrong += [put(x, *rule, key) for key, x in (
             ("median", "9/10"), ("10th percentile", 1), ("samples of a draw", 200),
@@ -1584,10 +1610,10 @@ class Evidence(unittest.TestCase):
                   put({}, "constructions"), put(1_999, "agreement", "compared"),
                   put(2_001, "agreement", "differ"), put(21, "agreement", "differ"),
                   put(True, "agreement", "computed again at 9,999"),
-                  put(26, "starts without a loss at L_floor"), put(1, "more"), None, {}, []]
+                  put(0, "starts without a loss at L_floor"), put(1, "more"), None, {}, []]
         for row in wrong:
             with self.subTest(str(row)[:80]), self.assertRaises(T.Malformed):
-                T.stored_power(row, 25, 30)
+                T.stored_power(row, given_, 30)
 
     def test_a_member_without_its_calibration_keeps_its_place(self) -> None:
         """A.8, 5: it enters with p = 1 whatever its sample says; the thresholds of the others are
@@ -1680,7 +1706,7 @@ class Budget(unittest.TestCase):
 
     def test_the_study_is_the_evidence_that_is_judged(self) -> None:
         """The order of the study with its parts replaced: no cell of stage 2 is run."""
-        validation = T.Validation.of([[0.1, 0.0, 0.2, 0.1, 0.05]] * 25, [F(1, 2)] * 25, 1)
+        given_ = validation()
         rate = T.rate_of(stored("benchmark.json")["rows"])
         asked: List[Any] = []
 
@@ -1692,17 +1718,17 @@ class Budget(unittest.TestCase):
             asked.append(("power", units))
             return study_of(25, units)
         with mock.patch.object(T, "run_cells", cells_), mock.patch.object(T, "power_study", power):
-            got = json.loads(json.dumps(T.study(validation, Evidence.DESIGNS, self.account, rate)))
+            got = json.loads(json.dumps(T.study(given_, Evidence().designs, self.account, rate)))
             self.assertEqual(asked, [("standard", "4", 30), ("standard", "4", 40), ("power", 40),
-                                     ("standard", "5", 30)])
-            said = T.judged(got, 25, Evidence.DESIGNS, T.input_digest(validation))
+                                     ("standard", "5", 40)])
+            said = T.judged(got, 25, Evidence().designs)
             self.assertEqual((said.selection.units, said.uncalibrated), (40, {}))
             self.assertEqual([line["kind"] for line in self.account.lines()],
                              ["reserved", "used"] * 4)
             tight = T.Account(self.account.path.with_name("tight.jsonl"))
             tight._append("reserved", "another", T.CEILING_HOURS - 2.0)
             with self.assertRaises(T.OverBudget):
-                T.study(validation, Evidence.DESIGNS, tight, rate)
+                T.study(given_, Evidence().designs, tight, rate)
 
 
 # ── the committed results ───────────────────────────────────────────────────────────────────

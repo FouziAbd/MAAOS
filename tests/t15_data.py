@@ -171,11 +171,11 @@ REVISES = {
 REFERENCE, COMPARISON = "reference_policy.json", "reference_comparison.json"
 #: The one live pass (16.4; A.8, 14 and 15): its set, the folder of its files from the root of the
 #: repository, and the most that one approval can allow.
-LIVE = {"set": "final", "folder": "docs/thesis/results/t15/live/final",
-        "logical requests at most": 5_376, "provider attempts at most": 16_137,
-        "pauses at most": 3,
-        "account": "one for the set, outside the live folder and the repository, under a lock; it "
-                   "is the authority on what was spent"}
+LIVE: Json = {"set": "final", "folder": "docs/thesis/results/t15/live/final",
+              "logical requests at most": 5_376, "provider attempts at most": 16_137,
+              "pauses at most": 3,
+              "account": "one for the set, outside the live folder and the repository, under a "
+                         "lock; it is the authority on what was spent"}
 VERSION = ModelVersion(1, "t15-screen")
 STAMP = PatchStamp("0", "tests.t15_data")
 BUDGET = OrchestrationConfig().executive_step_budget

@@ -1798,6 +1798,30 @@ def manifest_of(data: bytes) -> Json:
         raise Refused(str(error)) from error
 
 
+def primary(relevant: Sequence[str]) -> List[str]:
+    """The planning-relevant starts of stratum E, in their registered order: S_rel is their number."""
+    return [s.id for s in D.expressible() if s.id in relevant]
+
+
+def designs_at(b: Json, after: Json) -> T.Designs:
+    """The designs of the secondary endpoints when a planning-relevant start of E has so many units,
+    from the manifest and what its screen gave."""
+    rows = _start_rows(((s["id"], s["group"], s["document"]) for s in b["populations"]["starts"]),
+                       {**b["strata before the screen"], **after["strata"]},
+                       after["planning-relevant"])
+    mine = primary(after["planning-relevant"])
+    return lambda units: V.designs({"starts": rows, "units": [
+        u.to_json() for u in D.final_units(mine, units)]})
+
+
+def judged(evidence: Any, b: Json, after: Json) -> T.Judged:
+    """What the evidence of the calibration and of the power study gives for this screen."""
+    try:
+        return T.judged(evidence, len(primary(after["planning-relevant"])), designs_at(b, after))
+    except T.Malformed as error:
+        raise Refused(f"the evidence of the design: {error}") from error
+
+
 def protocol_of(data: bytes, name: str) -> Json:
     """The protocol of a run on validation or final data, from the bytes of the manifest. All of the
     manifest but the screen has to be what this code makes, and on final data the screen has to be
@@ -1809,14 +1833,18 @@ def protocol_of(data: bytes, name: str) -> Json:
     strata, after = dict(b["strata before the screen"]), b["after the screen"]
     relevant: List[str] = []
     units, selection = D.validation_units(), {"starts": 0, "units": 0, "confirmatory": False}
+    uncalibrated: Mapping[str, str] = {}
     if name == D.FINAL:
         require(after["planning-relevant"] is not None, "the manifest is the one before the screen")
         strata.update(after["strata"])
-        relevant, streams = after["planning-relevant"], after[STREAMS]
-        mine = [s.id for s in D.expressible() if s.id in relevant]
-        units = D.final_units(mine, streams)
-        selection = {"starts": len(mine), "units": streams,
-                     "confirmatory": streams in T.candidates(len(mine))}
+        relevant = after["planning-relevant"]
+        mine = primary(relevant)
+        told = judged(after["calibration"], b, after)
+        require(told.selection.units == after[STREAMS],
+                f"{after[STREAMS]} streams, and the evidence gives {told.selection.units}")
+        units, uncalibrated = D.final_units(mine, after[STREAMS]), told.uncalibrated
+        selection = {"starts": len(mine), "units": told.selection.units,
+                     "confirmatory": told.selection.confirmatory}
     generated = D.GENERATED[name]
     protocol = {
         "format": V.RAW_FORMAT, "set": name, "benchmark": DP.sha256(data), "true": b["populations"]["true document"],
@@ -1826,7 +1854,7 @@ def protocol_of(data: bytes, name: str) -> Json:
         "starts": _start_rows(((s["id"], s["group"], s["document"])
                                for s in b["populations"]["starts"]), strata, relevant),
         "units": [u.to_json() for u in units], "selection": selection,
-        "open_loop": len(generated.models) * generated.streams,
+        "uncalibrated": dict(uncalibrated), "open_loop": len(generated.models) * generated.streams,
         "open_loop_arms": open_loop_arms(b, name), "sources": D.sources()}
     due = I.expected(b, name)
     other = sorted(k for k in due if protocol[k] != due[k])
@@ -1858,7 +1886,7 @@ def development(domain: str, starts: Sequence[str], arms: Sequence[str], *, hori
         "starts": _start_rows(((s, known[s].group, known[s].sha256) for s in starts),
                               {s: known[s].stratum for s in starts}, ()),
         "units": [u.to_json() for u in units],
-        "selection": {"starts": 0, "units": 0, "confirmatory": False},
+        "selection": {"starts": 0, "units": 0, "confirmatory": False}, "uncalibrated": {},
         "open_loop": open_loop_units, "open_loop_arms": list(open_loop_arms),
         "sources": D.sources()}
 
@@ -1898,23 +1926,24 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
         "evaluation": [t.to_json() for t in tallies]})
 
 
-def screened(data: bytes, rows: Sequence[D.Screened], streams: int) -> bytes:
+def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json) -> bytes:
     """The bytes of the manifest with the result of the screen: the strata of the starts with an R2
-    component, the gaps of every start, the planning-relevant ones, and the number of their streams,
-    which the rule of 13.7 chose and the caller gives."""
+    component, the gaps of every start and the planning-relevant ones; and with the evidence of
+    stage 2 and of the power study, which gives the number of their streams (A.8, 6). Nobody states
+    that number."""
     b = manifest_of(data)
     strata, after = b["strata before the screen"], b["after the screen"]
     require(after["planning-relevant"] is None, "the manifest has the result of a screen")
     require([r.start for r in rows] == [s["id"] for s in b["populations"]["starts"]],
             "the screen is not of the starts of the manifest")
-    require(streams in D.STREAM_OPTIONS, f"{streams} streams: the options are {D.STREAM_OPTIONS}")
     require(all(r.stratum in (D.B, D.O) for r in rows if strata[r.start] == D.WITH_R2),
             "a start with an R2 component has no stratum")
-    b["after the screen"] = {
+    found = {
         "strata": {r.start: r.stratum for r in rows if strata[r.start] == D.WITH_R2},
         "gaps": {r.start: [str(g) for g in r.gaps] for r in rows},
         "planning-relevant": [r.start for r in rows if D.planning_relevant(r.gaps)],
-        "episodes": D.screen_totals(rows), "calibration": after["calibration"], STREAMS: streams}
+        "episodes": D.screen_totals(rows), "calibration": evidence}
+    b["after the screen"] = {**found, STREAMS: judged(evidence, b, found).selection.units}
     return DP.canonical(b) + b"\n"
 
 
@@ -1965,8 +1994,8 @@ def reference(solver: Solver, domain: str = D.WEDGE) -> Tuple[bytes, Json]:
             {DP.sha256(DP.solver_input(tables)): DP.solver_input(tables)}).values()
     if found.policy is None:
         raise Refused(f"the true model has no policy: {found.reason}")
-    compared = DP.compare_policies(*(AlphaVectorPolicy.from_json(json.loads(p)) for p in (
-        frozen, found.policy)), tables, DP.registered_beliefs(tables))
+    first, second = (AlphaVectorPolicy.from_json(json.loads(p)) for p in (frozen, found.policy))
+    compared = DP.compare_policies(first, second, tables, DP.registered_beliefs(tables))
     return found.policy, {
         "true document": DP.sha256(data), "tables": DP.sha256(DP.solver_input(tables)),
         "settings": solver.settings.digest(), "frozen policy": DP.sha256(frozen),
@@ -2088,8 +2117,10 @@ def _screen(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Jso
     require(given.set == D.VALIDATION, "the screen runs on validation data")
     allow, data = _registered(given, solver)
     rows = run_screen(given.out, Policies(solver, given.out), allow, data, watch.check)
-    if given.streams is not None:
-        D.write_once(given.out / "benchmark_screened.json", screened(data, rows, given.streams))
+    if given.calibration is not None:
+        committed([given.calibration])
+        D.write_once(given.out / "benchmark_screened.json", screened(
+            data, rows, json.loads(given.calibration.read_bytes())))
     return {"starts": len(rows), "planning-relevant": [
         r.start for r in rows if D.planning_relevant(r.gaps)], "episodes": D.screen_totals(rows)}
 
@@ -2130,7 +2161,7 @@ COMMANDS: Mapping[str, Tuple[Callable[[argparse.Namespace, Solver, L.Watchdog], 
     "reference": (_reference, "decision 8: the bound policy of the true model"),
     "collect": (_collect, "the live pass of a registered set: answers and ledger"),
     "replay": (_replay, "every arm of a registered set, from the stored answers: the raw files"),
-    "screen": (_screen, "15.3 on validation data; with --streams the manifest after it"),
+    "screen": (_screen, "15.3 on validation data; with --calibration the manifest after it"),
     "open-loop": (_open_loop, "the open-loop units of a registered set"),
     "evaluate": (_evaluate, "the metrics of a finished run, and the verifier")}
 
@@ -2165,7 +2196,8 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             p.add_argument("--meanwhile", type=Path, metavar="DIR",
                            help="the folder of the replay, whose offline units run in a pause")
         if name == "screen":
-            p.add_argument("--streams", type=int, help="the streams that 13.7 chose")
+            p.add_argument("--calibration", type=Path, metavar="FILE",
+                           help="the evidence of stage 2 and of the power study (13.5 to 13.7)")
     return parser.parse_args(argv)
 
 

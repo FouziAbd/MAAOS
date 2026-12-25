@@ -9,6 +9,7 @@ import collections
 import dataclasses
 import json
 import random
+import re
 import shutil
 import subprocess
 import tempfile
@@ -41,6 +42,7 @@ from tests.t13_injections import removals
 from tests.t8_data import SETUPS
 from tests.test_t15_changes import FRESH
 from tests.test_t15_eval import literal
+from tests.test_t15_stats import evidence_with
 from shared.skill_ir import Bernoulli
 
 Json = Dict[str, Any]
@@ -331,6 +333,28 @@ def used() -> Json:
             "solver settings": D.settings().canonical(), "settings sha256": SETTINGS}
 
 
+def design_of(protocol: Json) -> Json:
+    """Made-up evidence that gives the design which a synthetic run states, with every secondary
+    endpoint calibrated but those that it names."""
+    x, designs = protocol["selection"], V.designs(protocol)
+    return dict(evidence_with(
+        x["starts"], ((x["units"], (), 400),) if x["confirmatory"] else (), lambda units: designs,
+        [(item, T.SECONDARY_NULLS[item][0], T.ENDPOINTS[item].tails[0])
+         for item in protocol["uncalibrated"]]))
+
+
+def evidenced(b: Json, tried: Any, over: Any = ()) -> Json:
+    """The screened manifest with made-up evidence at the units that it states itself."""
+    after = b["after the screen"]
+    units = after["streams of a planning-relevant start"]
+    with mock.patch.object(I, "selected", lambda evidence, starts: (units, True)), \
+            mock.patch.object(I, "exploratory", lambda *given: {}):
+        due = I.expected(b, "final")
+    after["calibration"] = dict(evidence_with(due["selection"]["starts"], tried,
+                                              lambda units: V.designs(due), over))
+    return b
+
+
 def benchmark_of(protocol: Json) -> Json:
     """A manifest in the form of `tests.t15_data.manifest`, with the parts the verifier reads, that
     asks for this protocol. Before the screen the strata B and O are one."""
@@ -354,6 +378,7 @@ def benchmark_of(protocol: Json) -> Json:
             "gaps": {s: ["1/10", "0"] if x["relevant"] else ["1/10", "-1/100"]
                      for s, x in starts.items()},
             "planning-relevant": [s for s, x in starts.items() if x["relevant"]],
+            "calibration": None if own else design_of(protocol),
             "streams of a planning-relevant start": protocol["selection"]["units"]},
         "units": {name: {"rows": units, "stream options of a planning-relevant start": [2, 30, 40],
                          "arms of an added unit": list(ARMS[:4])}
@@ -395,10 +420,13 @@ def policy_files(folder: Path) -> Path:
 def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop: int,
               confirmatory: bool = False, set_: str = "synthetic", idle: Sequence[str] = (),
               kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND,
-              undeployed: int = 0) -> Path:
-    """With `undeployed`, the look at 20 of S1 on unit 2 failed and held so many changes. `null` units of null starts, and `injected` starts of each kind with `streams` units. The
-    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. A run on
-    registered data has its benchmark and the approval of it beside it."""
+              undeployed: int = 0, undeployable: Sequence[int] = (),
+              uncalibrated: Sequence[str] = ()) -> Path:
+    """`null` units of null starts, and `injected` starts of each kind with `streams` units. The
+    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. With
+    `undeployed`, the look at 20 of S1 on unit 2 failed and held so many changes; on the units
+    `undeployable` each look of S1 failed. The endpoints `uncalibrated` did not meet the standard. A
+    run on registered data has its benchmark and the approval of it beside it."""
     starts = {"n0": ("null", "true"), **{f"e{i:02d}": ("E", REMOVALS[i % 3])
                                          for i in range(injected)},
               "b0": ("B", REMOVALS[1]), "b1": ("B", REMOVALS[2]), "o0": ("O", REMOVALS[2]),
@@ -411,7 +439,8 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                 units.append({"unit": len(units), "start": s, "stream": k,
                               "arms": list(ARMS) if k < 4 else list(ARMS[:4])})
     protocol = {
-        "format": V.RAW_FORMAT, "sources": I.sources(), "set": set_, "true": DP.sha256(DP.canonical(document("true"))), "budget": 50,
+        "format": V.RAW_FORMAT, "sources": I.sources(), "set": set_, "budget": 50,
+        "true": DP.sha256(DP.canonical(document("true"))),
         "looks": list(ENDS), "evaluation": {"10": 2, "20": 4},
         "held_out": 0 if set_ == "validation" else 30,
         "starts": {s: {"stratum": "R2" if set_ == "validation" and stratum in "BO" else stratum,
@@ -419,10 +448,13 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                        "relevant": set_ != "validation" and (s[0] in "eb" or s == "r0"),
                        "document": DP.sha256(DP.canonical(document(name)))}
                    for s, (stratum, name) in starts.items()},
-        "units": units, "open_loop": open_loop, "settings": SETTINGS,
+        "units": units, "open_loop": open_loop, "settings": SETTINGS, "uncalibrated": {},
         "open_loop_arms": list(LOOP_ARMS.get(set_, ("S1",))),
         "selection": {"starts": 0, "units": 0, "confirmatory": False} if set_ == "validation" else {
             "starts": injected, "units": streams, "confirmatory": confirmatory}}
+    protocol["uncalibrated"] = {item: "the calibration does not meet the standard ("
+                                f"{T.SECONDARY_NULLS[item][0]} {T.ENDPOINTS[item].tails[0]}: 344 of "
+                                f"10000)" for item in uncalibrated}
     folder.mkdir(parents=True, exist_ok=True)
     data = DP.canonical(benchmark_of(protocol)) + b"\n"
     protocol["benchmark"] = DP.sha256(data) if set_ in I.REGISTERED else None
@@ -453,6 +485,9 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             if undeployed and (unit, arm) == (2, "S1"):
                 names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
                                              "changes": undeployed}]
+            if arm == "S1" and unit in undeployable:
+                names, failed = names[:1], [{"look": k, "end": end, "reason": "solve: none",
+                                             "changes": 0} for k, end in enumerate(ENDS)]
             requests = [] if arm != "H1" or unit % 2 and unit > null else [
                 asked(unit, arm, 10), asked(unit, arm, 10, kind="revise"),
                 asked(unit, arm, 20, 1, answered=unit not in (4, 5, null))]
@@ -607,6 +642,52 @@ class TestTheGate(Case):
                          ([f"e{i:02d}" for i in range(22)], [30] * 22))
         self.assertEqual(items["11a"]["incomplete"], 1)
         self.assertGreater(items["10"]["episodes"], 20 * 1_000)
+        met = {"verdict": V.MET, "qualified": False}
+        self.assertEqual((report["gates"], results["gates"]), ({"G-CN": met, "G-CP": met},) * 2)
+        self.assertEqual([items[i]["implementation adequacy"]["verdict"] for i in "12"], [V.MET] * 2)
+
+    def test_what_keeps_a_pass_from_being_whole(self) -> None:
+        """A null unit of S1 on which nothing was deployed leaves item 1 met and its pass qualified
+        (A.8, 7); endpoints without a calibration leave G-CP without a verdict (A.8, 5). The verifier
+        finds both by itself, and a result that hides one of them is refused."""
+        folder = synthetic(self.root / "run", null=200, injected=22, streams=30, open_loop=1_000,
+                           confirmatory=True, set_="final", undeployable=(9, 77),
+                           uncalibrated=("5", "6", "11a"))
+        whole = evaluated(folder)
+        report, items = verify(sealed(folder)), whole["items"]
+        self.assertEqual(items["1"]["implementation adequacy"], {
+            "scheduled looks that deployed": 396, "scheduled looks that failed": 4,
+            "units without a scheduled deployment": [9, 77], "verdict": V.MISSED})
+        self.assertEqual([(items[i]["verdict"], items[i]["qualified"], items[i]["units"])
+                          for i in "12"], [(V.MET, True, 200), (V.MET, False, 200)])
+        self.assertEqual(report["gates"], {"G-CN": {"verdict": V.MET, "qualified": True},
+                                           "G-CP": {"verdict": V.NOT_EVALUABLE, "qualified": False}})
+        self.assertEqual({i for i, x in items.items() if x["verdict"] == V.NOT_EVALUABLE},
+                         {"5", "6", "11a"})
+        self.assertEqual([items[i]["entered_p"] for i in ("5", "11a")], ["1", "1"])
+        self.assertRegex(items["6"]["not_calibrated"], "C1 upper: 344 of 10000")
+        self.assertLess(F(items["6"]["p"]), F(1, 40))       # it is reported, and is no verdict
+
+        def hidden(reason: str, *changes: Tuple[Any, ...]) -> None:
+            results = json.loads(json.dumps(whole))
+            for *path, last, value in changes:
+                at = results
+                for k in path:
+                    at = at[k]
+                at[last] = value
+            V.write_json(folder / "results.json", results, False)
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                verify(sealed(folder))
+        adequacy = ("items", "1", "implementation adequacy")
+        hidden("item 1 is not", ("items", "1", "qualified", False))
+        hidden("item 1 is not", (*adequacy, "units without a scheduled deployment", []))
+        hidden("item 1 is not", (*adequacy, "verdict", V.MET), ("items", "1", "qualified", False))
+        hidden("the verdict of G-CN", ("gates", "G-CN", "qualified", False))
+        hidden("item 6: its calibration", ("items", "6", "not_calibrated", None),
+               ("items", "6", "verdict", V.MET), ("gates", "G-CP", "verdict", V.MET))
+        hidden("item 6", ("items", "6", "verdict", V.MET), ("gates", "G-CP", "verdict", V.MET))
+        hidden("the verdict of G-CP", ("gates", "G-CP", "verdict", V.MET))
+        hidden("the decision of the family|item 5", ("items", "5", "verdict", V.MET))
 
 
 # ── a run that did not happen as registered ─────────────────────────────────────────────────
@@ -913,6 +994,17 @@ class TestRefusals(Case):
         def better(rows: List[Any]) -> None:
             rows[-1]["better"] = -1 if rows[-1]["better"] == 1 else 1
         self.changed("held_out_metrics.jsonl", better, "held-out comparison")
+        # one row for a unit, with two means and nothing else (a second row was not looked at)
+        for change, reason in (
+                (lambda rows: rows.append(dict(rows[-1])), "or one twice"),
+                (lambda rows: rows.insert(0, {**rows[0], "better": -rows[0]["better"]}),
+                 "or one twice"),
+                (lambda rows: rows.reverse(), "or one twice"),
+                (lambda rows: rows.pop(), "or one twice"),
+                (lambda rows: rows[2]["log_mean"].append(0.5), "held-out comparison"),
+                (lambda rows: rows[2]["log_mean"].pop(), "held-out comparison"),
+                (lambda rows: rows[2].update(more=1), "held-out comparison")):
+            self.changed("held_out_metrics.jsonl", change, reason)
 
     def test_changed_raw_files(self) -> None:
         """The raw files are the ground of the rest: a change of one of them is found by the
@@ -2116,6 +2208,9 @@ class TestTheBenchmark(Case):
         def refused(change: Callable[[Json], Any], reason: str) -> None:
             verifier.benchmark = json.loads(json.dumps(whole))
             change(verifier.benchmark)
+            # The evidence of the design is that of the changed manifest: it hides nothing.
+            if re.match("starts|units", reason):
+                verifier.benchmark = evidenced(verifier.benchmark, ())
             with self.assertRaisesRegex(I.IntegrityError, reason), I.well_formed():
                 verifier.check_benchmark()
         verifier.check_benchmark()
@@ -2129,7 +2224,9 @@ class TestTheBenchmark(Case):
                     group="regression")),
                 ("starts of the protocol", lambda b: b["populations"]["starts"][0].update(
                     group="single")),
-                ("starts of the protocol", lambda b: b["populations"]["starts"].pop()),
+                ("starts of the protocol", lambda b: (
+                    b["populations"]["starts"].pop(), b["units"]["final"].update(rows=[
+                        r for r in b["units"]["final"]["rows"] if r["start"] != "r0"]))),
                 ("starts of the protocol", lambda b: b["strata before the screen"].update(n0="E")),
                 ("starts of the protocol", lambda b: b["after the screen"]["strata"].update(
                     b0="O")),
@@ -2143,8 +2240,12 @@ class TestTheBenchmark(Case):
                 ("not screened", lambda b: b["after the screen"]["strata"].update(o0="E")),
                 ("5 streams", lambda b: b["after the screen"].update({
                     "streams of a planning-relevant start": 5})),
-                ("units of the protocol", lambda b: b["after the screen"].update({
+                ("30 streams, which the evidence", lambda b: b["after the screen"].update({
                     "streams of a planning-relevant start": 30})),
+                ("evidence of the design is not of 0 starts", lambda b: b["populations"]["starts"][
+                    1].update(group="regression")),
+                ("calibrated at other designs", lambda b: b["units"]["final"]["rows"][2].update(
+                    stream=9, arms=[])),
                 ("units of the protocol", lambda b: b["units"]["final"]["rows"][2].update(
                     stream=9)),
                 ("units of the protocol", lambda b: b["units"]["final"]["rows"][2]["arms"].pop()),
@@ -2207,25 +2308,51 @@ class TestTheBenchmark(Case):
         design is confirmatory where 13.6 has it."""
         _, b = self.run_of()
         b["after the screen"]["streams of a planning-relevant start"] = 30
-        found = I.expected(b, "final")
         count = len(b["units"]["final"]["rows"])
+        with mock.patch.object(I, "selected", lambda evidence, starts: (30, True)), \
+                mock.patch.object(I, "exploratory", lambda *given: {}):
+            found = I.expected(b, "final")
         self.assertEqual([(u["unit"], u["start"], u["stream"]) for u in found["units"][count:]],
                          [(count + i, "e00", 2 + i) for i in range(28)])
-        self.assertEqual(found["selection"], {"starts": 1, "units": 30, "confirmatory": False})
-        for starts, streams, confirmatory in ((17, 40, True), (17, 30, False), (22, 30, True),
-                                              (16, 40, False), (22, 2, False)):
+        # 13.6 has no candidate for one start, whatever the evidence says of the units.
+        evidenced(b, [])["after the screen"]["calibration"]["candidates"] = [{"units": 30}]
+        with self.assertRaisesRegex(I.IntegrityError, "no candidate"):
+            I.expected(b, "final")
+
+        def screened(starts: int, streams: int) -> Json:
             ids = [f"e{i:02d}" for i in range(starts)]
             c = json.loads(json.dumps(b))
             c["populations"]["starts"] = [{"id": s, "group": "single", "document": ""} for s in ids]
             c["strata before the screen"] = {s: "E" for s in ids}
             c["units"]["final"]["rows"] = [{"unit": 0, "start": ids[0], "stream": 1, "arms": []}]
             c["after the screen"] = {"strata": {}, "gaps": {s: ["1/20", "1/20"] for s in ids},
-                                     "planning-relevant": ids,
+                                     "planning-relevant": ids, "calibration": None,
                                      "streams of a planning-relevant start": streams}
-            got = I.expected(c, "final")
+            return c
+        good, weak, failed = ((), 400), ((), 319), (("C3",), 0)
+        for starts, streams, tried in ((17, 40, [(40, *good)]), (22, 30, [(30, *good)]),
+                                       (22, 40, [(30, *weak), (40, *good)]), (16, 2, []),
+                                       (22, 2, [(30, *weak), (40, *failed)])):
+            got = I.expected(evidenced(screened(starts, streams), tried), "final")
             self.assertEqual(got["selection"], {"starts": starts, "units": streams,
-                                                "confirmatory": confirmatory})
+                                                "confirmatory": streams > 2})
             self.assertEqual(len(got["units"]), 1 + starts * (streams - 2))
+        # streams that the evidence does not give, and evidence of other candidates than 13.6's
+        for starts, streams, tried, reason in (
+                (17, 2, [(40, *good)], "2 streams, which the evidence"),
+                (17, 40, [(40, *weak)], "40 streams, which the evidence"),
+                (22, 40, [(30, *good)], "40 streams, which the evidence"),
+                (22, 40, [(40, *good)], "no evidence for the candidate of 30"),
+                (22, 2, [(30, *weak)], "no evidence for the candidate of 40"),
+                (22, 30, [(30, *good), (40, *good)], "after the selected one")):
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                I.expected(evidenced(screened(starts, streams), tried), "final")
+        for starts, units, reason in ((17, 30, "no evidence for the candidate of 40"),
+                                      (16, 40, "no candidate")):
+            c = evidenced(screened(starts, units), [])
+            c["after the screen"]["calibration"]["candidates"] = [{"units": units}]
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                I.expected(c, "final")
 
     def test_the_seeds(self) -> None:
         """Every range moved by one seed or onto another block is found, and a shared one between
@@ -2633,7 +2760,7 @@ class TestARealRun(Case):
                        for n, d in starts.items()},
             "units": [{"unit": u, "start": n, "stream": 0, "arms": ["START", "P", "S1"]}
                       for u, n in enumerate(names)],
-            "selection": {"starts": 1, "units": 10, "confirmatory": False}}
+            "selection": {"starts": 1, "units": 10, "confirmatory": False}, "uncalibrated": {}}
         arms = {"START": N.Arm("START", A.S1, None, False),
                 "P": N.Arm("P", A.S1, N.refit_only, False), "S1": N.Arm("S1", A.S1, H.look, True)}
         writer, rules = V.RawWriter(protocol, [written, *starts.values()]), V.Rules.of(written, 50)

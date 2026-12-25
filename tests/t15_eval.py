@@ -643,6 +643,8 @@ def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[J
                      "stream": units[unit]["stream"], "complete": x["complete"],
                      "fault_affected": x["fault_affected"], "changed": (unit, arm) in changed,
                      "failed_looks": sum(k["failed"] is not None for k in x["looks"]),
+                     "published_looks": sum(k["failed"] is None and k["end"] in run.protocol["looks"]
+                                            for k in x["looks"]),
                      "failed_changes": sum(k["undeployed"] > 0 for k in x["looks"])}
         returned = {e["end"]: sum(map(value, e["traces"]), Fraction(0)) / len(e["traces"])
                     for e in x["evaluations"]}
@@ -706,25 +708,41 @@ def faulted(units: int, affected: int) -> Json:
     return {"fault_affected": affected, "needs_review": 100 * affected > units}
 
 
+def units_of(protocol: Json, item: str) -> Dict[str, List[Json]]:
+    """The population of an item: its starts in the order of their identifiers, each with the units
+    that run both arms. A start without such a unit is not one of them."""
+    first, second, _, strata, relevant = PAIRED[item]
+    out: Dict[str, List[Json]] = {s: [] for s, x in sorted(protocol["starts"].items()) if x["gated"]
+                                  and x["stratum"] in strata and (x["relevant"] or not relevant)}
+    for u in protocol["units"]:
+        if u["start"] in out and {first, second} <= set(u["arms"]):
+            out[u["start"]].append(u)
+    return {s: units for s, units in out.items() if units}
+
+
+def designs(protocol: Json) -> Dict[str, T.Design]:
+    """The units of every start of each secondary endpoint, in the order of the starts: the design
+    it is calibrated at. A unit that turns out incomplete is counted here: the calibration is of the
+    registered design, and 16.4 bounds how many may be missing (5 percent) before the endpoint is
+    not evaluable."""
+    return {item: tuple(len(units) for units in units_of(protocol, item).values())
+            for item in T.SECONDARY_NULLS}
+
+
 def differences(protocol: Json, rows: Sequence[Json], held: Sequence[Json], item: str
                 ) -> Tuple[List[str], List[List[Fraction]], int, int, int]:
     """The paired differences of an item, start by start in the order of their identifiers and
     unit by unit; the units left out because an arm of theirs is incomplete; the units with an arm
     that a fault affected; and all the units. A start without a pair keeps its place, empty."""
-    first, second, name, strata, relevant = PAIRED[item]
+    first, second, name, *_ = PAIRED[item]
     # On a set without held-out data no unit has a value of item 9.
     no_value = name == "better" and not held
-    chosen = [s for s, x in sorted(protocol["starts"].items()) if x["gated"]
-              and x["stratum"] in strata and (x["relevant"] or not relevant)]
+    of = units_of(protocol, item)
     found = {(r["unit"], r["arm"]): r for r in rows}
     better = {h["unit"]: h["better"] for h in held}
-    out: Dict[str, List[Fraction]] = {s: [] for s in chosen}
-    listed: Dict[str, int] = {s: 0 for s in chosen}
+    out: Dict[str, List[Fraction]] = {s: [] for s in of}
     incomplete = affected = 0
-    for u in sorted(protocol["units"], key=lambda u: u["unit"]):
-        if u["start"] not in out or not {first, second} <= set(u["arms"]):
-            continue
-        listed[u["start"]] += 1
+    for u in sorted((u for units in of.values() for u in units), key=lambda u: u["unit"]):
         x, y = found.get((u["unit"], first)), found.get((u["unit"], second))
         affected += any(r is not None and r["fault_affected"] for r in (x, y))
         if x is None or y is None or not (x["complete"] and y["complete"]):
@@ -735,9 +753,7 @@ def differences(protocol: Json, rows: Sequence[Json], held: Sequence[Json], item
             out[u["start"]].append(Fraction(better[u["unit"]]))
         else:
             out[u["start"]].append(Fraction(x[name]) - Fraction(y[name]))
-    # A start whose units were not run with these arms is not of the population of the item.
-    chosen = [s for s in chosen if listed[s]]
-    return chosen, [out[s] for s in chosen], incomplete, affected, sum(listed.values())
+    return list(of), [out[s] for s in of], incomplete, affected, sum(map(len, of.values()))
 
 
 def outcome_json(outcome: T.Outcome, starts: Sequence[str], units: Sequence[int],
@@ -762,6 +778,11 @@ def null_item(protocol: Json, rows: Sequence[Json], item: str) -> Json:
     lost = {u for u in units if u not in mine or not mine[u]["complete"]}
     size, limit = NULL_LIMITS[item]
     events = departed | lost
+    # A unit on which the arm deployed nothing cannot depart. It stays among the units, and a pass
+    # that rests on it is qualified (A.8, 7).
+    idle = sorted(u for u in units if u not in mine or not mine[u]["published_looks"])
+    verdict = NOT_EVALUABLE if len(units) != size else MET if len(events) <= limit else MISSED
+    adequate = NOT_EVALUABLE if len(units) != size else MISSED if idle else MET
     of = collections.Counter(u["start"] for u in protocol["units"] if u["unit"] in events)
     return {"units": len(units), "departures": len(departed), "incomplete": len(lost),
             "both": len(departed & lost), "events": len(events), "limit": limit,
@@ -772,8 +793,12 @@ def null_item(protocol: Json, rows: Sequence[Json], item: str) -> Json:
                 u for u, r in mine.items() if r["failed_changes"]),
             "departures_at_most": len(departed) + len(lost - departed),
             **faulted(len(units), sum(r["fault_affected"] for r in mine.values())),
-            "verdict": NOT_EVALUABLE if len(units) != size
-            else MET if len(events) <= limit else MISSED}
+            "implementation adequacy": {
+                "scheduled looks that deployed": sum(r["published_looks"] for r in mine.values()),
+                "scheduled looks that failed": len(protocol["looks"]) * len(mine) - sum(
+                    r["published_looks"] for r in mine.values()),
+                "units without a scheduled deployment": idle, "verdict": adequate},
+            "qualified": verdict == MET and adequate != MET, "verdict": verdict}
 
 
 def over_models(counts: Sequence[int], units: int, rng: np.random.Generator) -> List[str]:
@@ -937,17 +962,39 @@ def recovery_table(protocol: Json, rows: Sequence[Json]) -> List[Json]:
     return out
 
 
-def judged(outcome: T.Outcome) -> str:
-    return NOT_EVALUABLE if outcome.not_evaluable else MET if outcome.rejects else MISSED
+def judged(outcome: T.Outcome, reason: Optional[str]) -> str:
+    return (NOT_EVALUABLE if reason or outcome.not_evaluable else
+            MET if outcome.rejects else MISSED)
+
+
+#: The two gates of several items: every item met, or the first of these that holds (Gate).
+GATES = {"G-CN": ("1", "2", "3"), "G-CP": ("4", "6")}
+
+
+def gates(items: Mapping[str, Json]) -> Json:
+    """A gate is met when each of its items is. One item missed misses it; otherwise an item that
+    is not evaluable or not calibrated leaves it without a verdict, and it is not passed."""
+    out: Json = {}
+    for name, mine in GATES.items():
+        said = [items[i]["verdict"] for i in mine]
+        out[name] = {"verdict": MISSED if MISSED in said else
+                     NOT_EVALUABLE if NOT_EVALUABLE in said else MET}
+        out[name]["qualified"] = out[name]["verdict"] == MET and any(
+            items[i].get("qualified", False) for i in mine)
+    return out
 
 
 def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
              analyse: Callable[..., T.Outcome] = T.analyse_item) -> Json:
     """Every item of the gate on the metrics of a run. Items 4 and 6 are judged at their fixed
-    level, the seven members of the family by Holm's procedure."""
+    level, the seven members of the family by Holm's procedure. An endpoint that the protocol names
+    as not calibrated keeps its numbers as exploratory ones, with the reason, and is not judged; a
+    member of the family enters with p = 1 (A.8, 5). Data other than the final ones have no
+    calibration and no statement on the gate."""
     p = run.protocol
     selection = T.Selection(p["selection"]["starts"], p["selection"]["units"],
                             p["selection"]["confirmatory"], (), "")
+    reasons: Dict[str, str] = p["uncalibrated"]
     outcomes: Dict[str, T.Outcome] = {}
     items: Dict[str, Json] = {"1": null_item(p, rows, "1"), "2": null_item(p, rows, "2"),
                               "3": open_loop_item(p, run.open_loop), "10": violations(run)}
@@ -958,13 +1005,15 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
             if values
             else T.Outcome(T.ENDPOINTS[item], T.TOO_FEW_PAIRS))
         items[item] = {**outcome_json(outcomes[item], starts, [len(v) for v in values], incomplete),
-                       **faulted(count, affected)}
+                       **faulted(count, affected), "not_calibrated": reasons.get(item)}
     for item in ("4", "6"):
-        items[item]["verdict"] = judged(outcomes[item])
-    for h in T.holm({i: outcomes[i] for i in T.FAMILY}):
+        items[item]["verdict"] = judged(outcomes[item], reasons.get(item))
+    for h in T.holm({i: outcomes[i] for i in T.FAMILY},
+                    {i: x for i, x in reasons.items() if i in T.FAMILY}):
         items[h.item].update(entered_p=str(h.p), threshold=str(h.threshold), verdict=(
-            NOT_EVALUABLE if outcomes[h.item].not_evaluable else MET if h.rejected else MISSED))
-    return {"set": p["set"], "items": items, "recovery": recovery_table(p, rows),
+            NOT_EVALUABLE if h.reason else MET if h.rejected else MISSED))
+    return {"set": p["set"], "items": items, "gates": gates(items),
+            "recovery": recovery_table(p, rows),
             "open loop": open_loop_table(p, run.open_loop), "incomplete": outages(p, rows),
             "episodes": tally_table(run)}
 
