@@ -361,7 +361,7 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
     """Traces that reach the goal with a probability `quality`, sooner or later."""
     rng = random.Random(f"{unit}/{arm}")
     lot = LOTS[unit % 3]
-    transactions = chain(names, lot, kind, arm)
+    transactions = chain(names, lot if arm != "T" else 0, kind, arm)      # one reference for all
     looks = len(names) > 1 or bool(failed)
 
     def reported(t: DP.Transaction) -> Tuple[int, str, str]:
@@ -473,6 +473,7 @@ def benchmark_of(protocol: Json) -> Json:
                   "generated models": {"final": {m: {"values": i, "streams": [10 + i, 20 + i]}
                                                  for i, m in enumerate(models)}}},
         "refitting": {"scheduled looks": list(ENDS)}, "live": dict(D.LIVE),
+        "reference policy": {"sha256": DP.sha256(policy_file("true", 0, 0))},
         "what a run is computed with": used(),
         "held-out": {"episodes": 30, "sets": ["final"]},
         "final B": {"models": models, "sampler streams of a model": streams,
@@ -517,8 +518,8 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
     arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. With
     `undeployed`, the look at 20 of S1 on unit 2 failed and held so many changes; on the units
     `undeployable` each look of S1 failed. The endpoints `uncalibrated` did not meet the standard. The
-    last request of H1 has no answer on the units `unanswered`. With `every`, the null units have L
-    and H0 too. A run on registered data has its benchmark and the approval of it beside it, and one
+    last request of H1 has no answer on the units `unanswered`. With `every`, the null units have L,
+    H0 and T too. A run on registered data has its benchmark and the approval of it beside it, and one
     on final data its live pass."""
     unanswered = (4, 5, null) if unanswered is None else unanswered
     starts = {"n0": ("null", "true"), **{f"e{i:02d}": ("E", REMOVALS[i % 3])
@@ -526,7 +527,8 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
               "b0": ("B", REMOVALS[1]), "b1": ("B", REMOVALS[2]), "o0": ("O", REMOVALS[2]),
               "r0": ("E", REMOVALS[0])}
     units: List[Json] = [{"unit": u, "start": "n0", "stream": u,
-                          "arms": ["P", "S1", *(("L", "H0") if every else ()), "H1"]}
+                          "arms": ["P", "S1", *(("L", "H0") if every else ()), "H1",
+                                   *(("T",) if every else ())]}
                          for u in range(null)]
     for s in sorted(starts):
         if s != "n0":
@@ -573,7 +575,7 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             elif unit in (3, 4) and arm in ("S1", "H1"):
                 names = [name, "wrong", name]
             quality = {"START": 0.2, "P": 0.4, "S0": 0.6}.get(arm, 0.95)
-            if arm == "START" or name == "true" and arm in idle:
+            if arm in I.STATIC or name == "true" and arm in idle:
                 names = names[:1]
             failed: List[Json] = []
             if unit == null + 1 and arm == "P":
@@ -968,6 +970,32 @@ class TestARunThatProvesNothing(Case):
         for what in ("benchmark", "approved"):
             shutil.copy(beside(folder, what), beside(new, what))
         return new
+
+
+class TestTheReferencePolicy(Case):
+
+    def test_the_arm_t_deploys_the_registered_policy(self) -> None:
+        """A policy that the solver would have bound to the same files and that says something else
+        is refused for what it is, in production; the run is in order but for it."""
+        def altered(name: str, i: int, seed: int, kind: str) -> str:
+            data = policy_file(name, i, seed, kind)
+            if (name, i, seed) == ("true", 0, 0):
+                data = DP.canonical({**json.loads(data), "of": "another action for every vector"})
+            return POLICIES.setdefault(DP.sha256(data), data) and DP.sha256(data)
+        for name, given in (("same", policy), ("altered", altered)):
+            with mock.patch(f"{__name__}.policy", given):
+                folder = synthetic(self.root / name, null=2, injected=1, streams=2, open_loop=20,
+                                   set_="final", every=True)
+            evaluated(folder)
+            sealed(folder)
+            rows = [r for r in V.read_json(folder, "deployments.jsonl", True) if r["arm"] == "T"]
+            self.assertEqual(len(rows), 2)
+            if given is policy:
+                verify(folder)
+            else:
+                with self.assertRaisesRegex(I.IntegrityError,
+                                            "unit 0, T: another policy than the registered ref"):
+                    verify(folder)
 
 
 class TestTheLivePass(Case):
@@ -2712,6 +2740,7 @@ class TestTheBenchmark(Case):
 
         def record(name: str, values_: DP.Values) -> Json:
             return {"record": {"document": bench(name).project(()).sha256,
+                               "policy_sha256": whole["reference policy"]["sha256"],
                                "values": json.loads(DP.canonical(values_.to_json()))}}
         true, start = document("true"), document(REMOVALS[0])
         fitted = DP.fitted_values(true, episodes(1, 10))
@@ -2732,6 +2761,11 @@ class TestTheBenchmark(Case):
                             ("S1", [mine, again, t])):
             with self.assertRaisesRegex(I.IntegrityError, "values of another mode"):
                 verifier.check_modes(arm, chain_, "x")
+        other = json.loads(json.dumps(t))
+        other["record"]["policy_sha256"] = "0" * 64
+        with self.assertRaisesRegex(I.IntegrityError, "than the registered reference"):
+            verifier.check_modes("T", [other], "x")
+        verifier.check_modes("S1", [{"record": {**mine["record"], "policy_sha256": "0" * 64}}], "x")
         verifier.benchmark = None                   # a fixture has no manifest to compare with
         verifier.check_modes("T", [moved], "x")
 

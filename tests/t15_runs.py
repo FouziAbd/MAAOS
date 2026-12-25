@@ -1044,19 +1044,26 @@ class Solved(NamedTuple):
 class Policies:
     """The policies of a run by the sha256 of the tables file: from the cache, or all the missing
     ones from one batch. A model without a policy, or with one that was solved from other files, is
-    solved once more alone; then it has none, and that is an outcome."""
+    solved once more alone; then it has none, and that is an outcome. The model that `reference` is
+    of has that policy and is not solved; another one for it in the cache stops the run."""
 
-    def __init__(self, solver: Solver, folder: Path) -> None:
+    def __init__(self, solver: Solver, folder: Path, reference: Optional[bytes] = None) -> None:
         self.solver = solver
         self.blobs = DP.BlobStore(folder / "blobs")
         self._cache = DP.PolicyCache(folder / "cache", self.blobs)
         self._settings = solver.settings.digest()
         self.solves = self.batches = self.reused = 0
         self.seconds = 0.0
+        self.reference: Dict[str, bytes] = {} if reference is None else {
+            DP.read_binding(reference, solver.kind).tables_sha256: reference}
 
     def of(self, wants: Mapping[str, bytes]) -> Dict[str, Solved]:
         out: Dict[str, Solved] = {}
-        for digest in sorted(wants):
+        for digest in sorted(set(wants) & set(self.reference)):
+            policy = self.reference[digest]
+            self._cache.store(self._settings, digest, policy, self.solver.kind, "the reference")
+            out[digest] = Solved(policy)
+        for digest in sorted(set(wants) - set(out)):
             found = self._cache.lookup(self._settings, digest)
             if found is not None:
                 out[digest] = Solved(self.blobs.get(found.policy_sha256))
@@ -1657,7 +1664,7 @@ class Run:
             name, allow, domain, true, starts, looks, protocol["budget"],
             None if live else evaluated(looks, protocol["evaluation"]), protocol["held_out"],
             solver.settings, name != D.DEVELOPMENT, self.sha256, folder / "work")
-        self.policies = Policies(solver, folder)
+        self.policies = Policies(solver, folder, registered_reference(solver, domain))
         self.waited = 0.0
 
     def begin(self) -> None:
@@ -1747,6 +1754,9 @@ class Run:
                 DP.prior_values(document))
             tables = DP.solver_input(DP.deployment_tables(document, values))
             wants[DP.sha256(tables)] = tables
+            require(not true or not self.policies.reference
+                    or DP.sha256(tables) in self.policies.reference,
+                    "the reference policy is of another model than the arm T deploys")
         missing = sorted(d for d, x in self.policies.of(wants).items() if x.policy is None)
         require(not missing, f"no first deployment: {len(missing)} models have no policy")
 
@@ -2041,7 +2051,8 @@ def protocol_of(data: bytes, name: str) -> Json:
                      "confirmatory": told.selection.confirmatory}
     generated = D.GENERATED[name]
     protocol = {
-        "format": V.RAW_FORMAT, "set": name, "benchmark": DP.sha256(data), "true": b["populations"]["true document"],
+        "format": V.RAW_FORMAT, "set": name, "benchmark": DP.sha256(data),
+        "true": b["populations"]["true document"],
         "budget": D.BUDGET, "settings": D.settings().digest(), "looks": list(N.SCHEDULED),
         "evaluation": {str(end): len(D.EVALUATED[end]) for end in N.SCHEDULED},
         "held_out": len(D.HELD_OUT) if name == D.FINAL else 0,
@@ -2074,8 +2085,8 @@ def development(domain: str, starts: Sequence[str], arms: Sequence[str], *, hori
     units = [D.Unit(FIRST_UNIT[domain] + u, name, k, tuple(arms)) for u, (name, k) in enumerate(
         (name, k) for name in starts for k in range(streams))]
     return {
-        "format": V.RAW_FORMAT, "set": D.DEVELOPMENT, "benchmark": None, "true": D.true_start(domain).sha256,
-        "budget": D.BUDGET, "settings": settings.digest(), "looks": looks,
+        "format": V.RAW_FORMAT, "set": D.DEVELOPMENT, "benchmark": None,
+        "true": D.true_start(domain).sha256, "budget": D.BUDGET, "settings": settings.digest(), "looks": looks,
         "evaluation": {str(n): episodes[n == horizon] for n in looks}, "held_out": held_out,
         "starts": _start_rows(((s, known[s].group, known[s].sha256) for s in starts),
                               {s: known[s].stratum for s in starts}, ()),
@@ -2175,7 +2186,19 @@ def run_screen(folder: Path, policies: Policies, allow: Optional[str], data: byt
     return [row for row in out if row is not None]
 
 
-# ── 13b. the reference policy of the arm T (decision 8) ─────────────────────────────────────
+# ── 13b. the reference policy of the arm T (decision 8; A.8, 10) ────────────────────────────
+def registered_reference(solver: Solver, domain: str) -> Optional[bytes]:
+    """The file that the arm T deploys under the pinned solver, which has to be the one that the
+    committed manifest names. None for the policies of the tests and for Jam, which has none."""
+    if (solver.kind, solver.settings.digest(), domain) != (
+            DP.JULIA_BOUND, D.settings().digest(), D.WEDGE):
+        return None
+    policy = (D.PROTOCOL / D.REFERENCE).read_bytes()
+    require(DP.sha256(policy) == manifest_of(D.MANIFEST.read_bytes())["reference policy"]["sha256"],
+            f"{D.REFERENCE} is not the reference policy that {D.MANIFEST.name} names")
+    return policy
+
+
 def reference(solver: Solver, domain: str = D.WEDGE) -> Tuple[bytes, Json]:
     """The policy of the true document at its true values with the binding that the solver writes,
     and its comparison with the frozen one, which has no binding and stays as it is."""

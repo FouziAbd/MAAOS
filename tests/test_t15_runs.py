@@ -45,6 +45,7 @@ from pomdp import store as S
 from pomdp.candidates import candidates
 from pomdp.fit import fitted_domain
 from pomdp.generation import accept
+from pomdp.policy import AlphaVectorPolicy
 from pomdp.repair import RepairRequest, repair_prompt_hash
 from pomdp.score import AttemptEpisode
 from tests import t9_live
@@ -3224,6 +3225,50 @@ class TestReference(Case):
         self.assertEqual((found["solver_differences"], found["action_differences"],
                           found["alpha_vectors"], found["value_b0_difference"], found["beliefs"]),
                          (["prunethresh"], [], [112, 112], 0.0, 58))
+
+    def test_the_arm_t_deploys_the_registered_file(self) -> None:
+        """A run under the pinned solver does not solve the true model: T has the committed file,
+        whatever the solver would give. The same policy with the first action at every vector
+        loads and has the same binding; it is refused for what it is, in the place of the file, in
+        the cache, and as the file of another model."""
+        policy = (D.PROTOCOL / D.REFERENCE).read_bytes()
+        data = json.loads(policy)
+        altered = DP.canonical({**data, "alpha_actions": [data["alpha_actions"][0]] * len(
+            data["alphas"])})
+        self.assertNotEqual(altered, policy)
+        AlphaVectorPolicy.from_json(json.loads(altered))
+        bound = DP.read_binding(policy, DP.JULIA_BOUND)
+        self.assertEqual(DP.read_binding(altered, DP.JULIA_BOUND), bound)
+        solver = dataclasses.replace(R.julia(), batch=lambda tables, settings: [altered] * len(
+            tables))
+
+        def run(name: str) -> R.Run:
+            return R.Run(self.root / name, R.development(
+                D.WEDGE, [D.regression()[0].id], ("T",), horizon=10, episodes=(1, 2),
+                settings=solver.settings), solver)
+        x = run("a")
+        R.replay(x)
+        rows = V.read_json(x.raw, "deployments.jsonl", True)
+        self.assertEqual([r["record"]["policy_sha256"] for r in rows], [DP.sha256(policy)])
+        self.assertEqual(x.policies.solves, 0)
+        y = run("b")                                      # an older run left another one there
+        DP.PolicyCache(self.root / "b" / "cache", y.policies.blobs).store(
+            bound.settings_sha256, bound.tables_sha256, altered, DP.JULIA_BOUND, "a solve")
+        with self.assertRaisesRegex(DP.DeploymentRefused, "two solves of one input differ"):
+            R.replay(y)
+        self.assertEqual(list((self.root / "b").glob("parts/*")), [])
+        shutil.copytree(D.PROTOCOL, self.root / "protocol")
+        (self.root / "protocol" / D.REFERENCE).write_bytes(altered)
+        with mock.patch.object(D, "PROTOCOL", self.root / "protocol"), \
+                self.assertRaisesRegex(R.Refused, "is not the reference policy that"):
+            run("c")
+        z = run("d")
+        z.policies.reference = {"0" * 64: policy}
+        with self.assertRaisesRegex(R.Refused, "of another model"):
+            R.replay(z)
+        # no reference is registered for Jam or for the policies of the tests
+        self.assertIsNone(R.registered_reference(solver, D.JAM))
+        self.assertIsNone(R.registered_reference(R.qmdp(), D.WEDGE))
 
     def test_the_command_takes_the_pinned_solver_alone(self) -> None:
         with self.assertRaisesRegex(R.Refused, "the pinned solver"):

@@ -16,7 +16,9 @@ where there is one:
     statistics    floating point on whole numbers, with the resamples of the registered stream; a
                   statistic within a rounding error of the observed one is compared in fractions
     provenance    the digests of every record, body and text, and the chain of the receipts; every
-                  policy one of the pinned solver, with the block the solver wrote into it
+                  policy one of the pinned solver, with the block the solver wrote into it; that
+                  of arm T is the registered reference. That the tables of another deployment are
+                  those of its document and values is not derived here: a regeneration shows it
     changes       the events an arm can make, and those a class-B fault closes; the answered
                   requests of an arm with a language model; the changes in effect in the log,
                   applied again to the start, give every deployed document
@@ -1897,8 +1899,9 @@ class Verifier:
                             f"{who}: {p['name']} is not the posterior mean of the evidence")
 
     def check_modes(self, arm: str, chain: Sequence[Json], who: str) -> None:
-        """Decision 8: arm T has the true values; every other arm begins at the prior means, and
-        what is deployed later is fitted."""
+        """Decision 8: arm T has the true values and, on registered data, the reference policy that
+        the benchmark names (A.8, 10); every other arm begins at the prior means, and what is
+        deployed later is fitted."""
         first = chain[0]["record"]["values"]
         stated = {p["name"]: Fraction(p["value"]) for p in first["parameters"]}
         priors = self.model(chain[0]["record"]["document"]).priors
@@ -1910,6 +1913,10 @@ class Verifier:
         require(first["mode"] == ("true values" if arm == "T" else "prior means")
                 and stated == due and {d["record"]["values"]["mode"] for d in chain[1:]}
                 <= {"fitted"}, f"{who}: values of another mode than registered")
+        require(arm != "T" or self.benchmark is None or {
+            d["record"]["policy_sha256"] for d in chain} == {
+                self.benchmark["reference policy"]["sha256"]},
+            f"{who}: another policy than the registered reference")
 
     def in_force(self) -> Tuple[int, int]:
         """Item 10: the episodes, and those that did not run under the deployment in force."""
