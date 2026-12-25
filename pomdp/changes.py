@@ -1128,6 +1128,18 @@ def abort(unit: Unit, transaction: Transaction, reason: str) -> Unit:
                        sum(e.kind == CHANGE for e in transaction.events)),))
 
 
+def decided(bench: Bench, transaction: Transaction) -> Dict[str, Any]:
+    """What a look decided, for the record of its failure: the sha256 of the document before it, its
+    events, and the sha256 of the document after each of them. An event whose document is another
+    than the one before it is a structural change; so is a change that a later event of the same look
+    takes back."""
+    log = transaction.before.log
+    after = [bench.project(log + transaction.events[:n]).sha256
+             for n in range(len(transaction.events) + 1)]
+    return {"head": after[0], "events": [e.to_json() for e in transaction.events],
+            "documents": after[1:]}
+
+
 def _of(unit: Unit, transaction: Transaction) -> None:
     if transaction.before != unit:
         raise ChangeError("the transaction was not made from this unit")
@@ -1138,6 +1150,6 @@ __all__ = [
     "Failure", "Log", "Missing", "PERMANENT", "PROVISIONAL", "Projection", "Proposer",
     "REPAIR_PENDING", "ROLLED_BACK", "Registered", "Registration", "STATUS", "SUPERSEDED",
     "SUPERSEDED_PROVISIONAL", "TRIALS", "Transaction", "Trials", "UNRESOLVED", "Unit",
-    "WITHDRAW", "WITHDRAWN", "Weighed", "abort", "log_text", "look", "needed_groups", "publish",
+    "WITHDRAW", "WITHDRAWN", "Weighed", "abort", "decided", "log_text", "look", "needed_groups", "publish",
     "signature", "stated", "statuses", "weigh",
 ]

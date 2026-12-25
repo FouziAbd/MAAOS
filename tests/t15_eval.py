@@ -59,6 +59,7 @@ from typing import (
 
 import numpy as np
 
+from pomdp.changes import STATUS
 from pomdp.deployment import Transaction, canonical, sha256
 from pomdp.fit import Episode
 from pomdp.generation import accept, canonical_key
@@ -296,6 +297,19 @@ def records_of(document: Mapping[str, Any], episodes: Iterable[Episode]) -> Reco
     return E.records_of(document, episodes)
 
 
+def sequences_of(document: Mapping[str, Any], episodes: Sequence[Optional[Episode]]
+                 ) -> List[Tuple[E.Record, ...]]:
+    """The records of every episode in their order; none for None. They are those of `records_of`: a
+    counter keeps the order in which it met its keys, and two transitions have two records."""
+    steps = list(dict.fromkeys(t for e in episodes if e is not None for t in e.transitions))
+    made = [r for r in records_of(document, [Episode(frozenset(), tuple(steps))]) if r[0] == "step"]
+    if len(made) != len(steps):
+        raise ValueError(f"{len(steps)} transitions and {len(made)} records")
+    of = dict(zip(steps, made))
+    return [() if e is None else (("initial", e.initial), *(of[t] for t in e.transitions))
+            for e in episodes]
+
+
 class Prediction:
     """The prospective predictor of a document after `learned`: every parameter starts from its
     declared prior and the counts of the records the document can explain. No price of structure
@@ -376,8 +390,9 @@ class HeldOut:
 RAW_FILES = {"protocol.json": False, "texts.jsonl": True, "records.jsonl": True,
              "unit_arms.jsonl": True, "deployments.jsonl": True, "policies.jsonl": True,
              "requests.jsonl": True, "held_out.jsonl": True, "open_loop.jsonl": True}
-#: /1 had neither the evidence of an open-loop unit nor the tallies of the episodes.
-RAW_FORMAT = "maaos-t15-raw/2"
+#: /1 had neither the evidence of an open-loop unit nor the tallies of the episodes; /2 had neither
+#: the evidence of every look, nor its status, nor what a look that failed had decided.
+RAW_FORMAT = "maaos-t15-raw/3"
 
 
 def write_json(path: Path, value: Any, lines: bool) -> None:
@@ -429,15 +444,18 @@ class RawRun:
                  has no answer; "tally" (`tests.t15_loop.Tally`) of its learning episodes: how many,
                  the most primitive steps of one, and every one that met the backend's limit or
                  was ended by a fault; "faults" [[episode, class], ...] of it, and
-                 "fault_affected", whether one is of class B; "looks" [{"end", "sequence", "failed",
-                 "undeployed", "status"}], the sequence being that of the deployment in force after
-                 the look, `undeployed` the structural changes that a failed look decided and that
-                 were not deployed, and the status what the look says of its head; "deviations", for
-                 an arm that asks, the positions of the episodes that `deviates` says of, else null;
+                 "fault_affected", whether one is of class B; "looks" [{"end", "sequence", "status",
+                 "failed", "stage", "decided"}], the sequence being that of the deployment in force
+                 after the look and the status what the look says of its head; of a look that failed
+                 also the reason, the stage and what it had decided (`pomdp.changes.decided`), of
+                 another one null; "deviations", for an arm that asks, the positions of the episodes
+                 that `deviates` says of, else null;
                  "episodes" [[sequence, tables, policy, count], ...] as the loop reported them,
                  "evaluations" [{"end", "sequence", "tables", "policy", "first", "traces",
                  "tally"}],
-                 "evidence" [[record, count], ...]
+                 "evidence", for every look the records since the look before it, [[record, count],
+                 ...]; "sequences", for an arm that asks, for every learning episode its records in
+                 their order, none for one whose initial state was not recorded, else null
     deployments  one row per deployment: "unit", "arm", "receipt", "bodies", and "record", the
                  record with its document and its lineage replaced by the digests of their
                  texts. The bodies are those of the events of its look; the last one, the record
@@ -483,7 +501,14 @@ class RawRun:
                       {r["unit"]: r["tally"] for r in got["held_out.jsonl"]})
 
     def counts(self, rows: Iterable[Sequence[int]]) -> Records:
-        return collections.Counter({self.records[i]: n for i, n in rows})
+        out: Records = collections.Counter()
+        for i, n in rows:
+            out[self.records[i]] += n
+        return out
+
+    def evidence(self, row: Json) -> Records:
+        """All the evidence of a unit under one arm."""
+        return self.counts(x for part in row["evidence"] for x in part)
 
 
 def bound_block(digest: str, kind: str, read: Callable[[str], bytes]) -> Json:
@@ -500,28 +525,34 @@ def deviates(e: RecordedEpisode) -> bool:
     return e.kind == GREEDY and e.end != GOAL or any(s.discrepancies for s in e.steps)
 
 
+def ordered(records: Mapping[E.Record, int]) -> List[List[Any]]:
+    """Records with their counts, written out, in the order of their text."""
+    return [[record_json(r), n] for r, n in sorted(
+        records.items(), key=lambda x: json.dumps(record_json(x[0])))]
+
+
 def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
               failed: Sequence[Mapping[str, Any]], episodes: Sequence[Tuple[int, str, str]],
-              evaluations: Sequence[Json], evidence: Mapping[E.Record, int],
+              evaluations: Sequence[Json], learned: Sequence[Sequence[E.Record]],
               policies: Callable[[str], bytes], tally: Json, requests: Sequence[Json] = (),
               deviations: Optional[Sequence[int]] = None) -> Json:
     """The raw rows of one unit under one arm as JSON, with its texts and records written out, so
     that they can be stored alone: from its committed transactions, the failed looks of its journal,
-    for every learning episode the deployment the loop reported, the tally of them, its evaluations,
-    its evidence and its requests. `deviations`: for an arm that asks, the positions of the episodes
-    that `deviates` says of; None for another one. `policies` gives the bytes of a policy file by
-    its sha256."""
+    for every learning episode the deployment the loop reported and its records in their order
+    (`learned`, none for one without a recorded initial state), the tally of them, its evaluations
+    and its requests. `deviations`: for an arm that asks, the positions of the episodes that
+    `deviates` says of; None for another one. `policies` gives the bytes of a policy file by its
+    sha256."""
     faults = [[s["episode"], s["class"]] for s in tally["stops"] if s["class"]]
-    looks = [{"end": f["end"], "failed": f["reason"], "undeployed": f["changes"],
-              "status": f["status"]}
-             for f in failed if f["look"] is not None]
+    looks = [{"end": f["end"], "failed": f["reason"], "stage": f["stage"], "status": f["status"],
+              "decided": f["decided"]} for f in failed if f["look"] is not None]
     rows, solved = [], {}
     for t in transactions:
         bodies, policy = list(t.events()), t.deployment.policy_sha256
         if policy not in solved:
             solved[policy] = bound_block(policy, t.deployment.policy_kind, policies)
-        looks += [{"end": b["end"], "failed": None, "undeployed": 0,
-                   "status": t.deployment.status}
+        looks += [{"end": b["end"], "failed": None, "stage": None,
+                   "status": t.deployment.status, "decided": None}
                   for b in bodies if b["kind"] == LOOK]
         rows.append({"receipt": t.receipt.to_json(), "record": t.deployment.to_json(),
                      "bodies": [b if is_event(b) else sha256(canonical(b)) for b in bodies]})
@@ -530,6 +561,11 @@ def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
     for k in looks:
         sequence += k["failed"] is None
         k["sequence"] = sequence
+    ends = [k["end"] for k in looks]
+    if len(learned) != len(episodes) or (ends or [0])[-1] != len(learned):
+        raise ValueError(f"unit {unit}, {arm}: {len(episodes)} episodes, the records of "
+                         f"{len(learned)}, and looks at {ends}")
+    windows = [learned[a:b] for a, b in zip([0, *ends], ends)]
     return {
         "unit": unit, "arm": arm, "deployments": rows, "policies": list(solved.values()),
         "requests": [{"unit": unit, "arm": arm, **r} for r in requests],
@@ -538,8 +574,9 @@ def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
             "tally": tally, "faults": faults, "fault_affected": any(c == "B" for _, c in faults),
             "looks": looks, "evaluations": list(evaluations),
             "deviations": None if deviations is None else list(deviations),
-            "evidence": [[record_json(r), n] for r, n in sorted(
-                evidence.items(), key=lambda x: json.dumps(record_json(x[0])))],
+            "evidence": [ordered(collections.Counter(r for e in w for r in e)) for w in windows],
+            "sequences": None if deviations is None else [
+                [record_json(r) for r in e] for e in learned],
             "episodes": [[*key, len(list(same))] for key, same in itertools.groupby(episodes)]}}
 
 
@@ -582,9 +619,11 @@ class RawWriter:
             if self._policies.setdefault(row["policy"], row) != row:
                 raise ValueError(f"the policy {row['policy']} is told in two ways")
         self._rows["requests.jsonl"] += part["requests"]
+        row = part["row"]
+        evidence = [self._counts({record_from_json(r): n for r, n in w}) for w in row["evidence"]]
         self._rows["unit_arms.jsonl"].append({
-            **part["row"], "evidence": self._counts({
-                record_from_json(r): n for r, n in part["row"]["evidence"]})})
+            **row, "evidence": evidence, "sequences": None if row["sequences"] is None else [
+                [self._records[record_from_json(r)] for r in e] for e in row["sequences"]]})
 
     def unit(self, unit: int, arm: str, **given: Any) -> None:
         """`unit_part`, added."""
@@ -617,6 +656,14 @@ class RawWriter:
 def is_event(body: Any) -> bool:
     """An event of the log, and not the record of a look."""
     return isinstance(body, dict) and body["kind"] != LOOK
+
+
+def structural(decided: Json) -> int:
+    """How many structural changes a look had decided (A.10, 2): each change it adopted, each
+    withdrawal it opened, and each status after which the document is another one."""
+    documents = [decided["head"], *decided["documents"]]
+    return sum(e["kind"] != STATUS or before != after for e, before, after in zip(
+        decided["events"], documents, documents[1:]))
 
 
 def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[Json], List[Json]]:
@@ -659,7 +706,9 @@ def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[J
                      "failed_looks": sum(k["failed"] is not None for k in x["looks"]),
                      "published_looks": sum(k["failed"] is None and k["end"] in run.protocol["looks"]
                                             for k in x["looks"]),
-                     "failed_changes": sum(k["undeployed"] > 0 for k in x["looks"])}
+                     "failed_decisions": [[k["end"], k["stage"], n] for k in x["looks"]
+                                          if k["failed"] is not None
+                                          and (n := structural(k["decided"]))]}
         returned = {e["end"]: sum(map(value, e["traces"]), Fraction(0)) / len(e["traces"])
                     for e in x["evaluations"]}
         # An arm without looks has the deployment it began with at every scheduled one.
@@ -675,7 +724,7 @@ def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[J
                          "after_event_look": any(e < k["end"] for e in extra)}
                         for k, y in zip(looks, course.looks)]
         own = look(start, start).inherited
-        evidence = run.counts(x["evidence"])
+        evidence = run.evidence(x)
         row.update(event_looks=len(extra), contradicted=contradicted(
             document[unit, arm, looks[-1]["sequence"]], evidence))
         row.update(recovered=course.recovered, first_recovery=course.first_recovery,
@@ -714,6 +763,10 @@ PAIRED: Dict[str, Tuple[str, str, str, Tuple[str, ...], bool]] = {
 MET, MISSED, NOT_EVALUABLE = "met", "missed", "not evaluable"
 #: The most units with an event that items 1, 2 and 3 allow, at their registered sizes.
 NULL_LIMITS = {"1": (200, 4), "2": (200, 4), "3": (1_000, 38)}
+#: Why item 3 has no pass.
+NOT_THE_SIZE = "not the registered units"
+TOO_FEW_UNITS = "at so few units no number of events meets the criterion"
+TOO_MANY_EVENTS = "more events than the limit"
 
 
 def faulted(units: int, affected: int) -> Json:
@@ -792,26 +845,28 @@ def null_item(protocol: Json, rows: Sequence[Json], item: str) -> Json:
     lost = {u for u in units if u not in mine or not mine[u]["complete"]}
     size, limit = NULL_LIMITS[item]
     events = departed | lost
-    # A unit on which the arm deployed nothing cannot depart. It stays among the units, and a pass
-    # that rests on it is qualified (A.8, 7).
+    # A unit on which the arm deployed nothing cannot depart, and a change that a look decided and
+    # did not deploy is no departure. Both stay among the units, and a pass that rests on them is
+    # qualified (A.8, 7; A.10, 1).
     idle = sorted(u for u in units if u not in mine or not mine[u]["published_looks"])
+    lost_changes = [{"unit": u, "end": end, "stage": stage, "structural changes": n}
+                    for u in sorted(mine) for end, stage, n in mine[u]["failed_decisions"]]
     verdict = NOT_EVALUABLE if len(units) != size else MET if len(events) <= limit else MISSED
-    adequate = NOT_EVALUABLE if len(units) != size else MISSED if idle else MET
+    adequate = NOT_EVALUABLE if len(units) != size else MISSED if idle or lost_changes else MET
     of = collections.Counter(u["start"] for u in protocol["units"] if u["unit"] in events)
     return {"units": len(units), "departures": len(departed), "incomplete": len(lost),
             "both": len(departed & lost), "events": len(events), "limit": limit,
             "events by start": dict(sorted(of.items())),
             "units with a failed look": sum(r["failed_looks"] > 0 for r in mine.values()),
-            # A structural change that was decided and not deployed is no event of the item.
-            "units with a failed look that held a change": sorted(
-                u for u, r in mine.items() if r["failed_changes"]),
             "departures_at_most": len(departed) + len(lost - departed),
             **faulted(len(units), sum(r["fault_affected"] for r in mine.values())),
             "implementation adequacy": {
                 "scheduled looks that deployed": sum(r["published_looks"] for r in mine.values()),
                 "scheduled looks that failed": len(protocol["looks"]) * len(mine) - sum(
                     r["published_looks"] for r in mine.values()),
-                "units without a scheduled deployment": idle, "verdict": adequate},
+                "units without a scheduled deployment": idle,
+                "looks that failed after a structural decision": lost_changes,
+                "verdict": adequate},
             "qualified": verdict == MET and adequate != MET, "verdict": verdict}
 
 
@@ -873,17 +928,20 @@ def outages(protocol: Json, rows: Sequence[Json]) -> Json:
 def open_loop_item(protocol: Json, rows: Sequence[Json]) -> Json:
     """Item 3, of S1. A model that the generator's own check refuses leaves the denominator, and
     the count allowed is then the largest whose exact one-sided 95 percent upper bound is below
-    0.05. Every such model is reported with the rule it breaks."""
+    0.05. With fewer than 59 units there is none, and the item is missed without a result on the
+    rule: `reason` tells the two apart (A.10, 12). Every such model is reported with the rule it
+    breaks."""
     rows = [r for r in rows if r["arm"] == "S1"]
     kept, excluded = whole_units(protocol, rows)
     size, limit = NULL_LIMITS["3"]
     if len(kept) != size and kept:
         limit = T.largest_count(len(kept), Fraction(1, 20))
     events = sum(bool(r["changes"]) for r in kept)
-    whole = len(rows) == protocol["open_loop"] == size
+    whole = len(rows) == protocol["open_loop"] == size and bool(kept)
     return {"units": len(kept), "refused": len(rows) - len(kept), "excluded models": excluded,
-            "events": events, "limit": limit, "verdict": NOT_EVALUABLE if not whole or not kept
-            else MET if events <= limit else MISSED}
+            "events": events, "limit": limit, "reason": None if whole and events <= limit
+            else NOT_THE_SIZE if not whole else TOO_FEW_UNITS if limit < 0 else TOO_MANY_EVENTS,
+            "verdict": NOT_EVALUABLE if not whole else MET if events <= limit else MISSED}
 
 
 def violations(run: RawRun) -> Json:

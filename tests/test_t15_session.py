@@ -406,12 +406,23 @@ class TestFailure(Case):
         before, unit = x.in_force(), x.unit
         self.assertIsInstance(x.next(), N.PolicyWanted)
         self.assertEqual(propose.asked, [0])
+        wanting = x._pending
+        assert wanting is not None and wanting.transaction is not None
         x.failed("the solver stopped")
         self.assertEqual(x.in_force(), before)
         self.assertEqual((x.unit.log, x.unit.boundary, x.unit.closures),
                          (unit.log, unit.boundary, unit.closures))
         self.assertEqual([(f["look"], f["end"], f["stage"]) for f in x.failures],
                          [(0, 10, "solve")])
+        # what it had decided is on the disk, and it is what the look was (A.10, 2)
+        said = self.session(WITH_LLM, propose=propose).journal.read()[-1]["decided"]
+        self.assertEqual(said, H.decided(x.bench, wanting.transaction))
+        self.assertEqual(x.failures, tuple(             # the same record in memory
+            {k: v for k, v in r.items() if k != "n"} for r in x.journal.read()
+            if r["kind"] == "failed"))
+        self.assertEqual(said["head"], A.text_sha256(H.Bench(before.document).project(()).text))
+        self.assertEqual(len(said["events"]), len(said["documents"]))
+        self.assertGreater(len({said["head"], *said["documents"]}), 1)
         kept = x.unit.ledgers
         spent = [s for y in kept.ledgers for s in y.spent]
         self.assertEqual((kept.rounds, len(spent)), (1, 3))
@@ -486,7 +497,8 @@ class TestFailure(Case):
         self.assertIsInstance(x.next(), N.PolicyWanted)
         x.failed("no solve")
         self.assertIsNone(x.next())
-        self.assertEqual([(f["look"], f["stage"]) for f in x.failures], [(None, "solve")])
+        self.assertEqual([(f["look"], f["stage"], f["decided"]) for f in x.failures],
+                         [(None, "solve", None)])
         self.assertIsNone(self.session().next())
 
     def test_a_final_run_takes_no_policy_of_the_tests(self) -> None:

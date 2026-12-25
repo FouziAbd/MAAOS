@@ -320,9 +320,10 @@ class Session:
             "settings": sha256(self.settings.dumps()), "final": self.final,
             "proposals": self._propose is not None, "plan_classes": self._plan_classes}
 
-    def _write(self, record: Dict[str, Any]) -> None:
-        """A record of the journal, with its place in it."""
+    def _write(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """A record of the journal, with its place in it. Returns what a recovery reads of it."""
         self.journal.append({"n": len(self.journal), **record})
+        return json.loads(canonical(record))
 
     def _opened(self) -> Tuple[Dict[str, Any], ...]:
         """The journal after its first record, which says whose it is."""
@@ -610,17 +611,18 @@ class Session:
         return self._pending
 
     def _abort(self, t: Optional[H.Transaction], stage: str, error: Union[str, Exception]) -> None:
-        """7.7: the look is over, and the unit is what it was with the durable state kept."""
+        """7.7: the look is over, and the unit is what it was with the durable state kept. The
+        journal keeps what the look had decided (A.10, 2)."""
         reason = error if isinstance(error, str) else f"{type(error).__name__}: {error}"
         record: Dict[str, Any] = {"kind": "failed", "look": None, "end": len(self.evidence),
                                   "stage": stage, "reason": f"{stage}: {reason}", "changes": 0,
-                                  "status": None}
+                                  "status": None, "decided": None}
         if t is not None:
             self.unit = H.abort(self.unit, t, record["reason"])
             last = self.unit.failures[-1]
-            record.update(look=last.look, changes=last.changes, status=t.status)
-        self._write(record)
-        self._failures.append(record)
+            record.update(look=last.look, changes=last.changes, status=t.status,
+                          decided=H.decided(self.bench, t))
+        self._failures.append(self._write(record))
         self._pending = None
 
     def deploy(self, policy: bytes, kind: str) -> bool:

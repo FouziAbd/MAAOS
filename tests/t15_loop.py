@@ -232,13 +232,14 @@ class Ran:
 
     def stop(self) -> Optional[Dict[str, Any]]:
         """What is reported of an episode that met the backend's limit or was ended by a fault. None
-        for every other one. An episode that met the limit and ended as others do has no fault."""
+        for every other one. An episode that met the limit and ended as others do has no fault.
+        `began`: whether its initial state was recorded, so that it is among the evidence."""
         if self.fault is None and self.primitive < BACKEND_STEPS:
             return None
         return {"episode": self.recorded.position, "end": self.recorded.end,
                 "reason": self.recorded.reason, "primitive": self.primitive,
                 "limit": self.primitive >= BACKEND_STEPS, "hidden": self.fault == CLASS_B,
-                "class": self.fault}
+                "began": self.recorded.initial is not None, "class": self.fault}
 
     def report(self) -> EpisodeReport:
         """What the session gets: the public and the privileged part, and no seed."""

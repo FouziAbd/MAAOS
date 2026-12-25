@@ -1618,9 +1618,12 @@ class TestUnits(Case):
         part = run.part(run.units[0])
         assert part is not None
         row = part["arms"][0]["row"]
-        self.assertEqual(row["looks"], [{"end": 10, "sequence": 1, "undeployed": 0,
-                                         "status": "refuted-unresolved",
-                                         "failed": "solve: the solver gave no policy"}])
+        look, = row["looks"]
+        head = part["arms"][0]["deployments"][0]["record"]["document"]
+        self.assertEqual({k: x for k, x in look.items() if k != "decided"}, {
+            "end": 10, "sequence": 1, "status": "refuted-unresolved", "stage": "solve",
+            "failed": "solve: the solver gave no policy"})
+        self.assertEqual(look["decided"], {"head": digests(head), "events": [], "documents": []})
         self.assertEqual([e["sequence"] for e in row["evaluations"]], [1])
 
     def test_a_change_whose_solve_fails_is_counted(self) -> None:
@@ -1634,18 +1637,31 @@ class TestUnits(Case):
             pending = m.session._pending
             assert pending is not None
             t = pending.transaction
-            changes = 0 if t is None else sum(e.kind == H.CHANGE for e in t.events)
+            changes = 0 if t is None else V.structural(H.decided(m.session.bench, t))
             if changes:
-                decided.append((t.evidence_end, changes))
+                decided.append((t.evidence_end, changes, H.decided(m.session.bench, t)))
                 m.give(R.Solved(None, "the solver gave no policy"), DP.TEST_QMDP)
             else:
                 m.give(*run.policies.of(wants).values(), DP.TEST_QMDP)
+        # the row is made from the journal on the disk, which has to be what the session holds
+        path = m.session.journal.path
+        whole = path.read_bytes()
+        for change in (lambda r: r["decided"]["events"].clear(), lambda r: r.update(decided=None),
+                       lambda r: r.update(stage="check"), lambda r: r.update(status="another"),
+                       lambda r: r.update(kind="another")):
+            lines = [json.loads(line) for line in whole.splitlines()]
+            change(next(r for r in lines if r["kind"] == "failed"))
+            path.write_bytes(b"".join(DP.canonical(r) + b"\n" for r in lines))
+            with self.assertRaisesRegex(R.Refused, "the journal tells of other failed looks"):
+                m.part()
+        path.write_bytes(whole)
         row = x.finish()["arms"][0]
         self.assertTrue(decided)
-        self.assertEqual([(k["end"], k["undeployed"]) for k in row["row"]["looks"]
-                          if k["failed"]], decided)
+        self.assertEqual([(k["end"], V.structural(k["decided"]), k["decided"])
+                          for k in row["row"]["looks"] if k["failed"]], decided)
         self.assertEqual(len({digests(d["record"]["document"]) for d in row["deployments"]}), 1)
-        self.assertTrue(all(k["undeployed"] == 0 for k in row["row"]["looks"] if not k["failed"]))
+        self.assertTrue(all((k["stage"], k["decided"]) == (None, None)
+                            for k in row["row"]["looks"] if not k["failed"]))
 
     def test_without_a_first_deployment_the_run_stops(self) -> None:
         solver = dataclasses.replace(R.qmdp(), batch=lambda tables, settings: [None] * len(tables))
@@ -1984,7 +2000,7 @@ class TestAWholeRun(unittest.TestCase):
                          (len(MIXED[0] + MIXED[1]), said["policies"]))
 
         def values(part: Json) -> None:
-            part["arms"][2]["row"]["evidence"][0][1] += 1
+            part["arms"][2]["row"]["evidence"][0][0][1] += 1
 
         def letters(part: Json) -> None:
             part["arms"][2]["row"]["evaluations"][0]["traces"].pop()
@@ -3200,14 +3216,23 @@ class TestCommands(Case):
         self.assertEqual(given, [(out / "raw", {"fixture": True, "benchmark": None,
                                                 "policies": out / "blobs"})])
 
-    def test_the_first_development_runs_are_kept_and_refused(self) -> None:
-        """Stage 9a in the raw format before A.8, which has no tallies of the episodes and no
-        evidence of an open-loop unit. The files are what they were: the last manifest, whose digest
-        is written here, holds the digests of all of them. The code of now reads them as nothing."""
-        for domain, last in (
-                (D.JAM, "7a2ef043b3176edf44f15f06af7ad7a5f6189abda7358b43685630b9e937d473"),
-                (D.WEDGE, "f61c6322e007deb48b0dd809f7dfc9d9e65cf7df1c0065ed5b180c758dfb1ce2")):
-            folder = D.PROTOCOL.parent / "development" / domain
+    def test_the_earlier_development_runs_are_kept_and_refused(self) -> None:
+        """Stage 9a in the raw formats before A.8, which has no tallies of the episodes and no
+        evidence of an open-loop unit, and before A.10, which has the evidence of a unit and not of
+        its looks. The files are what they were: the last manifest, whose digest is written here,
+        holds the digests of all of them. The code of now reads them as nothing."""
+        for run, domain, last, missing in (
+                ("development", D.JAM,
+                 "7a2ef043b3176edf44f15f06af7ad7a5f6189abda7358b43685630b9e937d473",
+                 {"format", "sources", "uncalibrated"}),
+                ("development", D.WEDGE,
+                 "f61c6322e007deb48b0dd809f7dfc9d9e65cf7df1c0065ed5b180c758dfb1ce2",
+                 {"format", "sources", "uncalibrated"}),
+                ("development_v2", D.JAM,
+                 "62cc0299e9e2091cd0563cc5d160eef5905e2d35102a54e0f731121d9db19a9b", set()),
+                ("development_v2", D.WEDGE,
+                 "c9c9700fcec481103b37dbe0c451f9a17e721a186cff433472d7319754bb1227", set())):
+            folder = D.PROTOCOL.parent / run / domain
             there = files(folder)
             self.assertEqual(DP.sha256(there[I.manifest_name("metrics")]), last)
             sealed: Set[str] = set()
@@ -3218,39 +3243,11 @@ class TestCommands(Case):
                     self.assertEqual(DP.sha256(there[file]), digest, file)
                     sealed.add(file)
             self.assertEqual(set(there) - sealed, {I.manifest_name("metrics")})
-            with self.assertRaisesRegex(ValueError, "maaos-t15-raw/2"):
+            with self.assertRaisesRegex(ValueError, "maaos-t15-raw/3"):
                 V.RawRun.load(folder)
-            self.assertEqual(I.STATED ^ set(json.loads(there["protocol.json"])),
-                             {"format", "sources", "uncalibrated"})
+            self.assertEqual(I.STATED ^ set(json.loads(there["protocol.json"])), missing)
             with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
                 I.verify(folder, fixture=True)
-
-    def test_the_second_development_runs(self) -> None:
-        """The same runs on the code after A.8. The metrics of the raw files have the same bytes when
-        they are computed again, and the verifier takes the run as a fixture. What the first runs
-        hold on models, policies and evidence has not changed: those files have the same bytes. The
-        arm T of the benchmark's domain deployed the registered policy."""
-        metrics = {"metrics.jsonl", "held_out_metrics.jsonl", "results.json",
-                   I.manifest_name("metrics")}
-        for domain in (D.JAM, D.WEDGE):
-            there = files(D.PROTOCOL.parent / "development_v2" / domain)
-            first = files(D.PROTOCOL.parent / "development" / domain)
-            self.assertEqual(set(there), set(first))
-            for name in ("deployments.jsonl.gz", "held_out_metrics.jsonl", "policies.jsonl.gz",
-                         "records.jsonl.gz", "requests.jsonl.gz", "texts.jsonl.gz"):
-                self.assertEqual(there[name], first[name], name)
-            again = self.root / domain
-            again.mkdir()
-            for name in set(there) - metrics:
-                (again / name).write_bytes(there[name])
-            R.evaluate(again)
-            self.assertEqual(files(again), there)
-            said = I.verify(again, fixture=True)
-            self.assertEqual((said["set"], said["gate"], said["unit arms"]),
-                             (D.DEVELOPMENT, None, 33))
-        deployed = {x["record"]["policy_sha256"] for x in V.RawRun.load(again).deployments
-                    if x["arm"] == "T"}
-        self.assertEqual(deployed, {json.loads(D.MANIFEST.read_bytes())["reference policy"]["sha256"]})
 
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):

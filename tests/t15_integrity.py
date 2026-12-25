@@ -17,15 +17,21 @@ where there is one:
                   statistic within a rounding error of the observed one is compared in fractions
     provenance    the digests of every record, body and text, and the chain of the receipts; every
                   policy one of the pinned solver, with the block the solver wrote into it; that
-                  of arm T is the registered reference. That the tables of another deployment are
-                  those of its document and values is not derived here: a regeneration shows it
+                  of arm T is the registered reference. The values of every deployment are the
+                  posterior means of the evidence up to its look, and its tables file is compiled
+                  again from its document and values, by the compiler of the run. That a policy is
+                  what the solver gives for its tables a regeneration shows, not this module
     changes       the events an arm can make, and those a class-B fault closes; the answered
                   requests of an arm with a language model; the changes in effect in the log,
-                  applied again to the start, give every deployed document
+                  applied again to the start, give every deployed document. What a look decided that
+                  then failed is applied to the same log, and gives the documents that it names
+    looks         what each says of its head: whether a record up to it contradicts the document
     live pass     the committed ledger, event by event against 16.4 and the approved budget, and the
                   stored answers; every request of the raw rows is in it, as it was made, and none
                   that they do not name; and an arm asked at the looks that the triggers and the
-                  rounds give. Which episodes gave a trigger is raw data: it is not in the evidence
+                  rounds give. The episodes that gave a trigger are found from their records: a
+                  greedy one that did not reach the goal, and one with an observation that no state
+                  of the belief allows under the model in force
     open loop     every unit drawn again from the registered generator and sampler: which models
                   break a rule of the generator and which, the seed, the true values, the number
                   of episodes, and the digest of the evidence at every look; the head after every
@@ -129,6 +135,8 @@ FORMS = {"T": {"add_parameter", "split_case", "narrow_case"},
          "F1": {"add_parameter", "set_distribution"},
          "F2": {"add_effect"}}
 FORCED = ("F1", "F2")
+#: Where a look can fail once it has decided (7.7).
+STAGES = ("fit", "compile", "solve", "stage", "check", "publish")
 #: The informative trials that make a withdrawal permanent (7.6), and the most changes of a look.
 TRIALS, MOST_CHANGES = 59, 12
 #: What a look can say of its head: "repair pending" when it made all the changes that a look can
@@ -152,7 +160,7 @@ APPROVED = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol" / "approved
 #: another and is refused (A.8).
 BENCHMARK_FORMAT = "maaos-t15-benchmark/2"
 APPROVED_FORMAT = "maaos-t15-approved/1"
-RAW_FORMAT = "maaos-t15-raw/2"
+RAW_FORMAT = "maaos-t15-raw/3"
 #: The backend's limit on the primitive steps of an episode (A.8, 3).
 BACKEND_STEPS = 200
 #: What a run says of itself, and nothing else.
@@ -334,7 +342,8 @@ class Model:
         self.g = Grounding(self.domain, self.problem)
         self.m = ReferenceModel(self.g)
         self.actions = {a.name: a for a in self.g.actions}
-        self.told: Dict[str, Optional[List[Tuple[str, bool]]]] = {}
+        self.told: Dict[Any, Optional[List[Tuple[str, bool]]]] = {}
+        self._next: Dict[Tuple[State, str], List[Tuple[State, Any]]] = {}
 
     def reachable(self) -> Tuple[State, ...]:
         seen = {s for s, _ in self.g.initial_support()}
@@ -384,6 +393,36 @@ class Model:
                     return None, [chosen.then_label]
                 return None, [chosen.label]
         return None, [declared.default]
+
+
+    def surprised(self, steps: Iterable[Sequence[Any]]) -> bool:
+        """Whether an observation of an episode has probability 0 under the belief that the ones
+        before it leave: no state that is still possible can give it."""
+        belief = {s for s, _ in self.g.initial_support()}
+        for _, _, call, post, symbols in steps:
+            seen, action = (self.m.visible(state_of(post)), tuple(symbols)), self.actions[call]
+            now: Set[State] = set()
+            for s in belief:
+                if (s, call) not in self._next:
+                    self._next[s, call] = list(self.m.step(s, action))
+                now |= {after for after, given in self._next[s, call] if given == seen}
+            if not now:
+                return True
+            belief = now
+        return False
+
+
+@functools.lru_cache(maxsize=1 << 14)
+def compiled(document: bytes, values: bytes) -> Tuple[str, str]:
+    """The sha256 of the tables file that the solver reads for a document at these values, and its
+    planning digest. The one place where the verifier runs code of what it verifies: the compiler and
+    the form of the file, on a document and values that it has checked itself."""
+    from pomdp.bundle import planning_digest
+    from pomdp.compile import compile_tables
+    from pomdp.deployment import solver_input
+    model = Model(json.loads(document), {n: Fraction(v) for n, v in json.loads(values).items()})
+    tables = compile_tables(model.domain, model.problem)
+    return sha(solver_input(tables)), planning_digest(tables)
 
 
 def all_calls(model: Model) -> Tuple[str, ...]:
@@ -493,6 +532,11 @@ def structure(model: Model, states: Sequence[State], calls: Sequence[str]
 
 
 # ── records ─────────────────────────────────────────────────────────────────────────────────
+def fixed(x: Any) -> Any:
+    """A record of the raw files with tuples for its lists, so that it can be looked up."""
+    return tuple(map(fixed, x)) if isinstance(x, (list, tuple)) else x
+
+
 def state_of(data: Iterable[Sequence[Any]]) -> State:
     return frozenset((name, tuple(args)) for name, args in data)
 
@@ -500,7 +544,7 @@ def state_of(data: Iterable[Sequence[Any]]) -> State:
 def trials(model: Model, record: Sequence[Any]) -> Optional[List[Tuple[str, bool]]]:
     """The parameters a record tells of, each with the side that was seen; None for a record the
     document makes impossible. Kept for each record: a run repeats few of them many times."""
-    key = json.dumps(record)
+    key = fixed(record) if isinstance(record, list) else record
     if key not in model.told:
         model.told[key] = _trials(model, record)
     return model.told[key]
@@ -1291,13 +1335,13 @@ class Events:
     document allows a record, and `records` are the evidence of the unit, None where the raw files
     have none (the open loop). What the event says of its reason is not taken: the reason is
     computed again. Two reasons are read and not computed: a ratio of likelihoods and the counts of
-    a withdrawal's trials. The raw files do not have the order of the records, and the segment that
-    both rest on cannot be made from them."""
+    a withdrawal's trials. `records` are those up to the look whose events are judged."""
 
     def __init__(self, arm: str, head: Callable[[Sequence[Json]], Head],
                  possible: Callable[[str, Sequence[Any]], bool],
-                 records: Optional[Sequence[Sequence[Any]]]) -> None:
+                 records: Optional[Sequence[Sequence[Any]]], unit: int = -1) -> None:
         self.arm, self.head, self.possible, self.records = arm, head, possible, records
+        self.unit = unit
         self.log: List[Json] = []
 
     def add(self, e: Json, closed: bool, where: str) -> None:
@@ -1374,12 +1418,26 @@ class Events:
                     f"{where}: the reverse test of a change that was not tested")
             return
         before, after = self.head(self.log)[0], self.head([*self.log, e])[0]
-        against = [told(x) for x in details["against"]]
+        against = [fixed(told(x)) for x in details["against"]]
         require(bool(against) and all(
             not self.possible(before, r) and self.possible(after, r) for r in against),
             f"{where}: rolled back by R1 with no record against it")
-        require(self.records is None or all(r in self.records for r in against),
+        require(self.records is None or set(against) <= set(map(fixed, self.records)),
                 f"{where}: rolled back by a record that the unit does not have")
+
+
+def structural(events: Sequence[Json], documents: Sequence[str]) -> int:
+    """How many structural changes these events are, with the document before the first and after
+    each (A.10, 2): every adoption and every withdrawal, and a status only when the document after it
+    is another one."""
+    return sum(e["kind"] in ("change", "withdrawal") or documents[i] != documents[i + 1]
+               for i, e in enumerate(events))
+
+
+def greedy(episode: int) -> bool:
+    """Whether a learning episode follows the policy: below 80 every even one, from 80 on all but
+    those that leave 1 when divided by 4 (16.4)."""
+    return episode % (2 if episode < 80 else 4) != 1
 
 
 def replayed(start: Json, events: Sequence[Json]) -> Tuple[Json, List[Json], FrozenSet[int]]:
@@ -1429,20 +1487,25 @@ Generator = Callable[[str, str, int, Sequence[int]], Drawn]
 
 def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
     """What is said of the episodes of one collection (A.8, 3), numbered from `first`: how many,
-    and each that met the backend's limit or was ended by a fault, once."""
+    and each that met the backend's limit or was ended by a fault, once. An episode whose initial
+    state was not recorded made no step, and its fault is of class B."""
     stops = tally["stops"]
     require(set(tally) == {"episodes", "most", "stops"} and tally["episodes"] == episodes
-            and type(tally["most"]) is int and tally["most"] >= 0, f"{who}: the count of episodes")
+            and type(tally["most"]) is int and 0 <= tally["most"] <= BACKEND_STEPS,
+            f"{who}: the count of episodes")
     at = [s["episode"] for s in stops]
     require(at == sorted(set(at)) and all(first <= e < first + episodes for e in at),
             f"{who}: an episode that is not of it")
     for s in stops:
-        require(set(s) == {"episode", "end", "reason", "primitive", "limit", "hidden", "class"}
+        require(set(s) == {"episode", "end", "reason", "primitive", "limit", "hidden", "began",
+                           "class"}
                 and s["class"] in ("A", "B", None) and s["hidden"] is (s["class"] == "B")
                 and (s["end"] == "faulted") == (s["class"] is not None)
                 and type(s["primitive"]) is int and 0 <= s["primitive"] <= tally["most"]
                 and s["limit"] is (s["primitive"] >= BACKEND_STEPS)
-                and (s["limit"] or s["class"] is not None), f"{who}: the episode {s['episode']}")
+                and (s["limit"] or s["class"] is not None) and (s["began"] is True or (
+                    s["began"] is False and (s["class"], s["primitive"]) == ("B", 0))),
+                f"{who}: the episode {s['episode']}")
     require(tally["most"] < BACKEND_STEPS or any(s["limit"] for s in stops),
             f"{who}: an episode at the limit that is not named")
 
@@ -1490,7 +1553,8 @@ class Verifier:
         self.requests: Dict[Tuple[int, str], List[Json]] = collections.defaultdict(list)
         for r in raw["requests.jsonl"]:
             self.requests[r["unit"], r["arm"]].append(r)
-        self.records, self.open_loop = raw["records.jsonl"], raw["open_loop.jsonl"]
+        self.records: List[Any] = [fixed(r) for r in raw["records.jsonl"]]
+        self.open_loop = raw["open_loop.jsonl"]
         self.texts = {r["digest"]: r["text"] for r in raw["texts.jsonl"]}
         self.rows = {(r["unit"], r["arm"]): r for r in raw["unit_arms.jsonl"]}
         self.held = {r["unit"]: [(self.records[i], n) for i, n in r["records"]]
@@ -1510,7 +1574,11 @@ class Verifier:
         self.calls = all_calls(self.true)
         self.horizon = self.protocol["looks"][-1]
         self.reward = Reward(self.true, self.protocol["budget"])
+        #: Of every unit and arm the failed looks that had decided a structural change: the end, the
+        #: stage and how many. `check_changes` finds them.
+        self.undeployed: Dict[Tuple[int, str], List[List[Any]]] = collections.defaultdict(list)
         self._models: Dict[str, Model] = {}
+        self._written: Dict[str, bytes] = {}
         self._replayed: Dict[Tuple[str, str], Head] = {}
         self._documents: Dict[str, Json] = {}             # of heads, beside those of `texts`
         self._edges: Dict[str, FrozenSet[Any]] = {}
@@ -1520,6 +1588,12 @@ class Verifier:
         if digest not in self._models:
             self._models[digest] = Model(self.texts.get(digest) or self._documents[digest])
         return self._models[digest]
+
+    def written(self, digest: str) -> bytes:
+        """The canonical text of a document of the run."""
+        if digest not in self._written:
+            self._written[digest] = canonical(self.texts[digest])
+        return self._written[digest]
 
     def edges(self, digest: str) -> FrozenSet[Any]:
         if digest not in self._edges:
@@ -1534,8 +1608,20 @@ class Verifier:
 
     def looks(self, row: Json) -> List[Json]:
         """The looks of an arm; for one that never learns, the start at the scheduled ones."""
-        return row["looks"] or [{"end": e, "sequence": 1, "failed": None, "undeployed": 0}
+        return row["looks"] or [{"end": e, "sequence": 1, "failed": None}
                                 for e in self.protocol["looks"]]
+
+    def evidence(self, row: Json, looks: Optional[int] = None) -> Dict[int, int]:
+        """The records of a unit under one arm with their counts: up to the look of this number, or
+        all."""
+        out: Dict[int, int] = {}
+        for part in row["evidence"][:None if looks is None else looks + 1]:
+            for i, n in part:
+                out[i] = out.get(i, 0) + n
+        return out
+
+    def counted(self, row: Json) -> List[Tuple[Any, int]]:
+        return [(self.records[i], n) for i, n in self.evidence(row).items()]
 
     def document(self, row: Json, sequence: int) -> str:
         digest: str = self.chains[row["unit"], row["arm"]][sequence - 1]["record"]["document"]
@@ -1558,8 +1644,8 @@ class Verifier:
             require(ends == sorted(set(ends)) and set(ends) <= {e for e in GRID
                                                                 if e <= self.horizon},
                     f"{who}: looks {ends}")
-            require(all(type(n) is int and n > 0 for *_, n in row["episodes"] + row["evidence"]),
-                    f"{who}: a count that is not positive")
+            require(all(type(n) is int and n > 0 for *_, n in itertools.chain(
+                row["episodes"], *row["evidence"])), f"{who}: a count that is not positive")
             learns = arm not in STATIC
             require(set(self.protocol["looks"] if learns else ()) <= set(ends)
                     and (learns or not ends), f"{who}: a scheduled look is missing, or one is taken "
@@ -1568,17 +1654,23 @@ class Verifier:
                     f"{who}: a look between the scheduled ones")
             episodes = sum(n for *_, n in row["episodes"])
             require(episodes == (self.horizon if learns else 0), f"{who}: {episodes} episodes")
-            starts = sum(n for i, n in row["evidence"] if self.records[i][0] == "initial")
             faults = row["faults"]
             check_tally(row["tally"], episodes, who)
+            # Every episode has its initial state in the evidence of its look, but for those that a
+            # fault ended before it was recorded.
+            unread = [s["episode"] for s in row["tally"]["stops"] if not s["began"]]
+            begun = [end - before - sum(before <= e < end for e in unread)
+                     for before, end in zip([0, *ends], ends)]
+            require([sum(n for i, n in part if self.records[i][0] == "initial")
+                     for part in row["evidence"]] == begun,
+                    f"{who}: the evidence of its looks is not that of {begun} episodes")
+            self.check_sequences(arm, row, set(unread), who)
             require(faults == [[s["episode"], s["class"]] for s in row["tally"]["stops"]
                                if s["class"] is not None], f"{who}: other faults than its episodes")
             require([e for e, _ in faults] == sorted({e for e, _ in faults if 0 <= e < episodes})
                     and {c for _, c in faults} <= {"A", "B"}
                     and row["fault_affected"] == any(c == "B" for _, c in faults),
                     f"{who}: the faults {faults}")
-            require(episodes - len(faults) <= starts <= episodes,
-                    f"{who}: {starts} records of a start in {episodes} episodes")
             got = {e["end"]: e for e in row["evaluations"]}
             require(len(got) == len(row["evaluations"]) and {
                 e: len(x["traces"]) for e, x in got.items()} == scheduled,
@@ -1595,16 +1687,54 @@ class Verifier:
             n = sum(n for r, n in records if r[0] == "initial")
             tally = self.held_tallies[unit]
             check_tally(tally, self.protocol["held_out"], f"unit {unit}, held out")
-            # An episode that a fault ended at its reset has no record of its start.
-            lost = self.protocol["held_out"] - n
-            require(0 <= lost <= sum(s["class"] == "B" and not s["primitive"]
-                                     for s in tally["stops"]),
+            require(n == self.protocol["held_out"] - sum(not s["began"] for s in tally["stops"]),
                     f"unit {unit}: {n} held-out episodes")
         of = collections.Counter(r["arm"] for r in self.open_loop)
         once = {(r["model"], r["stream"], r["arm"]) for r in self.open_loop}
         require(len(once) == len(self.open_loop) and set(of) <= set(self.protocol["open_loop_arms"])
                 and {of[a] for a in self.protocol["open_loop_arms"]} <= {self.protocol["open_loop"]},
                 "the open-loop units differ")
+
+    def check_sequences(self, arm: str, row: Json, unread: Set[int], who: str) -> None:
+        """The records of the episodes of an arm that asks: each begins with its initial state, goes
+        on from where it stood and not after the goal, and has at most the calls of the budget;
+        together they are the evidence of the looks."""
+        found = row["sequences"]
+        require((found is not None) == (arm in LIVE), f"{who}: the records of its episodes")
+        if found is None:
+            return
+        require(len(found) == self.horizon and {i for i, e in enumerate(found) if not e} == unread,
+                f"{who}: the records of other episodes")
+        for position, episode in enumerate(found):
+            records = [self.records[i] for i in episode]
+            require([r[0] for r in records] == (["initial"] + ["step"] * (len(records) - 1))[
+                :len(records)] and len(records) <= 1 + self.protocol["budget"],
+                f"{who}, episode {position}: its records")
+            at = [state_of(r[1] if r[0] == "initial" else r[3]) for r in records]
+            require(all(state_of(r[1]) == before and not self.true.g.is_goal(before)
+                        for before, r in zip(at, records[1:])),
+                    f"{who}, episode {position}: a record that does not follow the one before it")
+        for before, k, part in zip([0, *(k["end"] for k in row["looks"])], row["looks"],
+                                   row["evidence"]):
+            require(collections.Counter(i for e in found[before:k["end"]] for i in e)
+                    == {i: n for i, n in part},
+                    f"{who}: the evidence of the look at {k['end']} is not that of its episodes")
+
+    def triggers(self, row: Json) -> List[int]:
+        """The episodes that give a look its trigger (16.4), from their records: a greedy one that did
+        not end at the goal, and one that surprised the model in force."""
+        ended = {e for e, _ in row["faults"]}
+        models = [self.document(row, sequence) for sequence, _, _, n in row["episodes"]
+                  for _ in range(n)]
+        out = []
+        for e, (episode, model) in enumerate(zip(row["sequences"], models)):
+            records = [self.records[i] for i in episode]
+            last = records[-1] if records else None
+            arrived = last is not None and e not in ended and self.true.g.is_goal(
+                state_of(last[1] if last[0] == "initial" else last[3]))
+            if greedy(e) and not arrived or self.model(model).surprised(records[1:]):
+                out.append(e)
+        return out
 
     def check_requests(self) -> None:
         """Decision 16.4 on the logical requests: who asks, in which rounds, at which looks; one
@@ -1664,11 +1794,11 @@ class Verifier:
         """The looks at which an arm has to ask (16.4): an episode since the look before it gave the
         trigger, and the arm has a round left. H1 also needs a head that no record contradicts and
         no fault that closed its tests; L and H0 ask at every such look."""
-        given, episodes = row["deviations"], sum(n for *_, n in row["episodes"])
+        given = row["deviations"]
         require((given is not None) == (arm in LIVE), f"the triggers of {arm}")
         if given is None:
             return []
-        require(given == sorted({d for d in given if type(d) is int and 0 <= d < episodes}),
+        require(given == self.triggers(row),
                 f"unit {row['unit']}, {arm}: the episodes that give a trigger")
         out: List[int] = []
         since = 0
@@ -1782,29 +1912,62 @@ class Verifier:
     def check_changes(self) -> None:
         """The events of an arm are those its rule can make; a change of a language model stands
         beside an answer; and the document of every deployment is the one that the changes in
-        effect in the log give, applied again to the start of the unit."""
+        effect in the log give, applied again to the start of the unit. The events of a look that
+        failed are judged as the others are, after the same log, and are not added to it."""
         for (unit, arm), row in self.rows.items():
             who, chain = f"unit {unit}, {arm}", self.chains.get((unit, arm), [])
-            answered = {r["end"] for r in self.requests.get((unit, arm), []) if r["usable"]}
-            at = {k["sequence"]: (i, k["end"]) for i, k in enumerate(row["looks"])
-                  if k["failed"] is None}
-            fault = self.closed_at(row)
-            events = Events(arm, self.head_of(chain[0]["record"]["document"] if chain else ""),
-                            self.possible, [self.records[i] for i, _ in row["evidence"]])
-            for d in chain:
-                number, end = at.get(d["receipt"]["sequence"], (-1, 0))
-                where = f"{who}, the look at {end}"
-                for e in (b for b in d["bodies"] if isinstance(b, dict) and b["kind"] != "look"):
-                    require(e["look"] == number, f"{where}: an event of the look {e['look']}")
-                    events.add(e, end > fault, where)
-                    if e["kind"] == "change":
-                        source = {x["source"] for x in e["details"].get("entries", ())}
-                        require(arm != "L" or end in answered, f"{where}: a change without an "
-                                                               f"answer")
-                        require("proposal" not in source or arm == "H1"
-                                and any(x <= end for x in answered),
-                                f"{where}: a change that nobody proposed")
-                self.check_document(events, d["record"], where)
+            head = self.head_of(chain[0]["record"]["document"])
+            events = Events(arm, head, self.possible, [], unit)
+            require(not chain[0]["bodies"], f"{who}: an event before the first episode")
+            self.check_document(events, chain[0]["record"], who)
+            for number, k in enumerate(row["looks"]):
+                where = f"{who}, the look at {k['end']}"
+                events.records = [self.records[i] for i in self.evidence(row, number)]
+                if k["failed"] is None:
+                    d = chain[k["sequence"] - 1]
+                    self.judge(events, [b for b in d["bodies"] if isinstance(b, dict)
+                                        and b["kind"] != "look"], number, k["end"], where)
+                    self.check_document(events, d["record"], where)
+                    after = events
+                else:
+                    after = Events(arm, head, self.possible, events.records, unit)
+                    after.log, given = list(events.log), k["decided"]
+                    require(set(given) == {"head", "events", "documents"}
+                            and given["head"] == events.now(where)[0], f"{where}: what it decided")
+                    self.judge(after, given["events"], number, k["end"], where)
+                    require(given["documents"] == [
+                        head(after.log[:len(events.log) + i + 1])[0]
+                        for i in range(len(given["events"]))],
+                        f"{where}: its events give other documents")
+                    n = structural(given["events"], [given["head"], *given["documents"]])
+                    if n:
+                        self.undeployed[unit, arm].append([k["end"], k["stage"], n])
+                self.check_status(after, k, where, sum(
+                    e["kind"] == "change" for e in after.log if e["look"] == number))
+
+    def judge(self, events: Events, given: Sequence[Json], number: int, end: int, where: str
+              ) -> None:
+        """The events of one look, after those before it."""
+        unit, arm = events.unit, events.arm
+        answered = {r["end"] for r in self.requests.get((unit, arm), []) if r["usable"]}
+        for e in given:
+            require(e["look"] == number, f"{where}: an event of the look {e['look']}")
+            events.add(e, end > self.closed_at(self.rows[unit, arm]), where)
+            if e["kind"] == "change":
+                source = {x["source"] for x in e["details"].get("entries", ())}
+                require(arm != "L" or end in answered, f"{where}: a change without an answer")
+                require("proposal" not in source or arm == "H1"
+                        and any(x <= end for x in answered),
+                        f"{where}: a change that nobody proposed")
+
+    def check_status(self, events: Events, look: Json, where: str, changes: int) -> None:
+        """What a look says of its head: it is consistent when no record up to the look contradicts
+        the document, and has a repair pending only after as many changes as a look can make."""
+        document = events.now(where)[0]
+        against = not all(self.possible(document, r) for r in events.records or ())
+        require(look["status"] in STATUSES and (look["status"] != STATUSES[0]) == against
+                and (look["status"] != STATUSES[1] or changes == MOST_CHANGES),
+                f"{where}: the status {look['status']!r}")
 
     def check_document(self, events: Events, record: Json, where: str) -> None:
         """A deployed document, and the lineage recorded beside it, are what the changes in effect
@@ -1892,7 +2055,8 @@ class Verifier:
 
     def check_deployments(self) -> None:
         """The chain of every unit and arm; each look published one deployment or none; the start
-        deployed the start; the last values are the posterior means of the evidence."""
+        deployed the start; the values of each look are the posterior means of the evidence up to
+        it; and the tables of every deployment are those of its document and values."""
         for (unit, arm), row in self.rows.items():
             who, chain = f"unit {unit}, {arm}", self.chains.get((unit, arm), [])
             check_chain(chain, self.texts, who)
@@ -1909,26 +2073,42 @@ class Verifier:
                 sequence += k["failed"] is None
                 require(k["sequence"] == sequence, f"{who}: the look at {k['end']} names the "
                                                    f"deployment {k['sequence']}")
-                require(k["status"] in STATUSES if k["failed"] is not None else
-                        k["status"] == chain[k["sequence"] - 1]["record"]["status"],
+                require(k["failed"] is not None
+                        or k["status"] == chain[k["sequence"] - 1]["record"]["status"],
                         f"{who}: the status at the look at {k['end']}")
-                require(set(k) == {"end", "failed", "sequence", "undeployed", "status"}
-                        and type(k["undeployed"]) is int
-                        and 0 <= k["undeployed"] <= (0 if k["failed"] is None else math.inf),
-                        f"{who}: the changes that the look at {k['end']} did not deploy")
+                require(set(k) == {"end", "failed", "stage", "sequence", "decided", "status"}
+                        and (k["stage"], k["decided"]) == (None, None) if k["failed"] is None else
+                        k["stage"] in STAGES and k["failed"].startswith(f"{k['stage']}: ")
+                        and isinstance(k["decided"], dict),
+                        f"{who}: the failure of the look at {k['end']}")
             start = self.protocol["starts"][self.units[unit]["start"]]["document"]
             first = self.protocol["true"] if arm == "T" else start
             require(chain[0]["record"]["document"] == first, f"{who}: another start")
             self.check_modes(arm, chain, who)
-            last = row["looks"][-1] if row["looks"] else None
-            if last is not None and last["failed"] is None and last["end"] == self.horizon:
-                record = chain[-1]["record"]
-                model = self.model(record["document"])
-                counts, _ = tally(model, ((self.records[i], n) for i, n in row["evidence"]))
-                for p in record["values"]["parameters"]:
-                    (a, b), (u, v) = model.priors[p["name"]], counts[p["name"]]
-                    require(Fraction(p["value"]) == (a + u) / (a + b + u + v),
-                            f"{who}: {p['name']} is not the posterior mean of the evidence")
+            for number, k in enumerate(row["looks"]):
+                if k["failed"] is None:
+                    self.check_values(chain[k["sequence"] - 1]["record"], self.evidence(
+                        row, number), f"{who}, the look at {k['end']}")
+            for d in chain:
+                record = d["record"]
+                require(compiled(self.written(record["document"]), canonical({
+                    p["name"]: p["value"] for p in record["values"]["parameters"]})) == (
+                        record["tables_sha256"], record["planning_digest"]),
+                        f"{who}, deployment {d['receipt']['sequence']}: the tables of another "
+                        f"document or of other values")
+
+    def check_values(self, record: Json, evidence: Mapping[int, int], where: str) -> None:
+        """The values of a deployment are the posterior means of these records."""
+        model = self.model(record["document"])
+        counts, _ = tally(model, ((self.records[i], n) for i, n in evidence.items()))
+        stated = record["values"]["parameters"]
+        require([p["name"] for p in stated] == [p.name for p in model.domain.parameters],
+                f"{where}: other parameters than the document's")
+        for p in stated:
+            (a, b), (u, v) = model.priors[p["name"]], counts[p["name"]]
+            require((Fraction(p["value"]), p["successes"], p["trials"]) == (
+                (a + u) / (a + b + u + v), u, u + v),
+                f"{where}: {p['name']} is not the posterior mean of the evidence")
 
     def check_modes(self, arm: str, chain: Sequence[Json], who: str) -> None:
         """Decision 8: arm T has the true values and, on registered data, the reference policy that
@@ -1997,7 +2177,7 @@ class Verifier:
                     "return": returned.get(k["end"]),
                     "after_event_look": bool(between) and min(between) < k["end"]})
             _, against = tally(self.model(self.document(row, self.looks(row)[-1]["sequence"])),
-                               ((self.records[i], n) for i, n in row["evidence"]))
+                               self.counted(row))
             right = [k["end"] for k in looks if k["recovered"]]
             out[key] = {
                 "looks": looks, "return": returned.get(self.horizon),
@@ -2009,7 +2189,7 @@ class Verifier:
                 "own": len(before - true), "cleared": min(
                     [k["end"] for k in looks if not k["inherited"] and before - true], default=None),
                 "failed": sum(k["failed"] is not None for k in row["looks"]),
-                "undeployed": sum(k["undeployed"] > 0 for k in row["looks"]),
+                "undeployed": self.undeployed[key],
                 "published": sum(k["failed"] is None for k in row["looks"]
                                  if k["end"] in self.protocol["looks"]),
                 "relapses": [b["end"] for a, b in zip(looks, looks[1:])
@@ -2032,8 +2212,8 @@ class Verifier:
                 "start", "stream", "complete", "fault_affected", "changed", "recovered",
                 "first_recovery", "restricted_time", "at_risk", "relapses", "ever_incorrect",
                 "ever_introduced", "event_looks", "contradicted", "start_incorrect", "cleared",
-                "failed_looks", "failed_changes", "published_looks")} == {
-                "failed_changes": x["undeployed"], "published_looks": x["published"],
+                "failed_looks", "failed_decisions", "published_looks")} == {
+                "failed_decisions": x["undeployed"], "published_looks": x["published"],
                 "start_incorrect": x["own"], "cleared": x["cleared"], "failed_looks": x["failed"],
                 "event_looks": x["event looks"], "contradicted": x["contradicted"],
                 "start": unit["start"], "stream": unit["stream"], "complete": row["complete"],
@@ -2055,7 +2235,7 @@ class Verifier:
             for arm in ("S1", "P"):
                 row = self.rows[unit, arm]
                 model = self.model(self.document(row, self.looks(row)[-1]["sequence"]))
-                learned, _ = tally(model, ((self.records[i], n) for i, n in row["evidence"]))
+                learned, _ = tally(model, self.counted(row))
                 counts, impossible = tally(model, held)
                 scores.append(Fraction(0) if impossible
                               else predictive(model.priors, learned, counts))
@@ -2138,18 +2318,20 @@ class Verifier:
             by_start = collections.Counter(self.units[u]["start"] for u in lost | departed)
             deployed = sum(mine[u, arm]["published"] for u in null)
             idle = sorted(u for u in null if not mine[u, arm]["published"])
-            adequate = "not evaluable" if len(null) != 200 else "missed" if idle else "met"
+            gone = [{"unit": u, "end": end, "stage": stage, "structural changes": n}
+                    for u in sorted(null) for end, stage, n in mine[u, arm]["undeployed"]]
+            adequate = "not evaluable" if len(null) != 200 else "met" if not idle and not gone \
+                else "missed"
             require(items[item] == {
                 "units": len(null), "departures": len(departed), "incomplete": len(lost),
                 "both": len(departed) + len(lost) - count, "events": count, "limit": 4,
                 "departures_at_most": count, "verdict": verdict, "events by start": by_start,
                 "units with a failed look": sum(mine[u, arm]["failed"] > 0 for u in null),
-                "units with a failed look that held a change": sorted(
-                    u for u in null if mine[u, arm]["undeployed"]),
                 "implementation adequacy": {
                     "scheduled looks that deployed": deployed,
                     "scheduled looks that failed": len(null) * len(self.protocol["looks"])
-                    - deployed, "units without a scheduled deployment": idle, "verdict": adequate},
+                    - deployed, "units without a scheduled deployment": idle,
+                    "looks that failed after a structural decision": gone, "verdict": adequate},
                 "qualified": verdict == "met" and adequate == "missed",
                 **self.faulted(len(null), sum(self.rows[u, arm]["fault_affected"] for u in null))},
                 f"item {item} is not what the raw files give")
@@ -2157,12 +2339,15 @@ class Verifier:
         kept = [r for r in asked if r["refused"] is None]
         count = sum(bool(r["changes"]) for r in kept)
         limit = 38 if len(kept) in (0, 1_000) else self.allowed(len(kept))
-        whole = self.protocol["open_loop"] == 1_000 and kept
+        whole = self.protocol["open_loop"] == 1_000 and bool(kept)
+        reason = "not the registered units" if not whole else None if count <= limit else (
+            "more events than the limit" if len(kept) >= 59 else
+            "at so few units no number of events meets the criterion")
         require(items["3"] == {
             "units": len(kept), "refused": len(asked) - len(kept), "events": count,
             "excluded models": {r["model"]: r["refused"] for r in asked
                                 if r["refused"] is not None},
-            "limit": limit, "verdict": "not evaluable" if not whole
+            "limit": limit, "reason": reason, "verdict": "not evaluable" if not whole
             else "met" if count <= limit else "missed"}, "item 3 is not what the raw files give")
         total, bad = self.in_force()
         require(items["10"] == {"episodes": total, "violations": bad,

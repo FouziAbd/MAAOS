@@ -11,8 +11,9 @@ from unittest import mock
 from fractions import Fraction as F
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from pomdp import changes as H
 from pomdp import deployment as DP
 from pomdp import patch as P
 from pomdp import session as N
@@ -425,7 +426,7 @@ def row(unit: int, arm: str, value: Any = 0, complete: bool = True, **more: Any)
     return {"unit": unit, "arm": arm, "complete": complete, "horizon_return": str(value),
             "recovered": False, "ever_incorrect": False, "ever_introduced": False,
             "restricted_time": 640, "changed": False, "fault_affected": False, "failed_looks": 0,
-            "failed_changes": 0, "published_looks": 7, **more}
+            "failed_decisions": [], "published_looks": 7, **more}
 
 
 class TestItems(unittest.TestCase):
@@ -578,11 +579,13 @@ class TestItems(unittest.TestCase):
         units stands beside it."""
         p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": ["S1"]}
                             for u in range(200)])
-        x = V.null_item(p, [row(u, "S1", failed_looks=7, failed_changes=u in (5, 8),
-                                published_looks=0) for u in range(200)], "1")
+        x = V.null_item(p, [row(u, "S1", failed_looks=7, failed_decisions=[[20, "solve", 2]] * (
+            u in (5, 8)), published_looks=0) for u in range(200)], "1")
         self.assertEqual((x["verdict"], x["units with a failed look"], x["events"]),
                          (V.MET, 200, 0))
-        self.assertEqual(x["units with a failed look that held a change"], [5, 8])
+        self.assertEqual(
+            x["implementation adequacy"]["looks that failed after a structural decision"],
+            [{"unit": u, "end": 20, "stage": "solve", "structural changes": 2} for u in (5, 8)])
         self.assertEqual((x["qualified"], x["implementation adequacy"]["verdict"]),
                          (True, V.MISSED))
 
@@ -605,6 +608,7 @@ class TestItems(unittest.TestCase):
                     "scheduled looks that deployed": 1_400 - looks,
                     "scheduled looks that failed": looks,
                     "units without a scheduled deployment": idle,
+                    "looks that failed after a structural decision": [],
                     "verdict": V.MISSED if idle else V.MET})
                 self.assertEqual((x["verdict"], x["qualified"]), (V.MET, bool(idle)))
             # a missed item is missed, and nothing about it is qualified
@@ -615,6 +619,76 @@ class TestItems(unittest.TestCase):
                             item)
             self.assertEqual((x["verdict"], x["implementation adequacy"]["verdict"],
                               x["qualified"]), (V.NOT_EVALUABLE, V.NOT_EVALUABLE, False))
+
+    def test_a_decision_that_was_not_deployed_qualifies_a_pass(self) -> None:
+        """A.10, 1: the cases that the ADR asks for. The events, the limit and the verdict are what
+        they are without the failed look, wherever it is; a pass with one is qualified, through the
+        gate; a miss is a miss."""
+        scheduled, event = [40, "solve", 1], [30, "check", 1]
+        cases: List[Tuple[Any, ...]] = [
+            # departures, incomplete units, the failed looks of units, verdict, qualified
+            (0, (), {}, V.MET, False), (4, (), {}, V.MET, False), (5, (), {}, V.MISSED, False),
+            (0, (), {9: [scheduled]}, V.MET, True), (4, (), {9: [scheduled]}, V.MET, True),
+            (4, (), {2: [scheduled]}, V.MET, True),     # in a unit that departed anyway
+            (5, (), {9: [scheduled]}, V.MISSED, False), (1, (), {9: [event]}, V.MET, True),
+            (1, (), {9: [scheduled, event], 3: [event]}, V.MET, True)]
+        live = [(3, (2,), {}, V.MET, False), (3, (2, 3), {}, V.MET, False),
+                (3, (2, 3, 4), {}, V.MISSED, False), (3, (2, 3), {9: [event]}, V.MET, True),
+                (3, (2, 3), {2: [event]}, V.MET, True), (4, (7,), {7: [event]}, V.MISSED, False)]
+        for item, arm, mine in (("1", "S1", cases), ("2", "H1", cases + live)):
+            p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": [arm]}
+                                for u in range(200)])
+            for departed, lost, failed, verdict, qualified in mine:
+                # a failed look is one of the seven that did not deploy, and the others did
+                x = V.null_item(p, [row(u, arm, changed=u < departed, complete=u not in lost,
+                                        failed_looks=len(failed.get(u, ())),
+                                        failed_decisions=failed.get(u, []),
+                                        published_looks=7 - sum(k == scheduled for k in failed.get(
+                                            u, ()))) for u in range(200)], item)
+                with self.subTest(item=item, departed=departed, lost=lost, failed=failed):
+                    self.assertEqual((x["events"], x["limit"], x["verdict"], x["qualified"]), (
+                        len(set(range(departed)) | set(lost)), 4, verdict, qualified))
+                    adequacy = x["implementation adequacy"]
+                    self.assertEqual(adequacy["verdict"], V.MISSED if failed else V.MET)
+                    self.assertEqual(
+                        adequacy["looks that failed after a structural decision"],
+                        [{"unit": u, "end": e, "stage": s, "structural changes": n}
+                         for u in sorted(failed) for e, s, n in failed[u]])
+                    self.assertEqual(adequacy["units without a scheduled deployment"], [])
+                    gate = V.gates({**{i: {"verdict": V.MET, "qualified": False}
+                                       for i in ("1", "2", "3", "4", "6")}, item: x})
+                    self.assertEqual(gate["G-CN"], {"verdict": verdict, "qualified": qualified})
+                    self.assertEqual(gate["G-CP"], {"verdict": V.MET, "qualified": False})
+
+    def test_what_is_a_structural_decision(self) -> None:
+        """A.10, 2: an adoption, a withdrawal, and a status after which the document is another one.
+        Two that cancel are two; a refit and a status alone are none."""
+        change, away, status = ({"kind": k} for k in (H.CHANGE, H.WITHDRAW, H.STATUS))
+        for events, documents, count in (
+                ([], [], 0), ([status], ["a"], 0), ([status], ["b"], 1), ([change], ["b"], 1),
+                ([away], ["b"], 1), ([change, status], ["b", "b"], 1),
+                ([change, status], ["b", "a"], 2),              # taken back in the same look
+                ([status, status, change], ["b", "b", "a"], 2), ([status, status], ["b", "a"], 2)):
+            self.assertEqual(V.structural({"head": "a", "events": events, "documents": documents}),
+                             count, (events, documents))
+
+    def test_why_item_3_is_not_met(self) -> None:
+        """A.10, 12: more events than the limit is a result on the rule; so few units that no count
+        could be allowed is none. The cutoff and the verdict are what they were."""
+        def judged(kept: int, events: int, size: int = 1_000) -> Json:
+            units = [{"arm": "S1", "model": f"G{u}", "episodes": 640,
+                      "refused": None if u < kept else "(G2)", "changes": [1] * (u < events)}
+                     for u in range(size)]
+            return V.open_loop_item(protocol(looks=[640], open_loop=size), units)
+        for given, limit, verdict, reason in (
+                ((1_000, 38), 38, V.MET, None), ((1_000, 39), 38, V.MISSED, V.TOO_MANY_EVENTS),
+                ((59, 0), 0, V.MET, None), ((59, 1), 0, V.MISSED, V.TOO_MANY_EVENTS),
+                ((58, 0), -1, V.MISSED, V.TOO_FEW_UNITS), ((58, 3), -1, V.MISSED, V.TOO_FEW_UNITS),
+                ((0, 0), 38, V.NOT_EVALUABLE, V.NOT_THE_SIZE),
+                ((999, 0, 999), None, V.NOT_EVALUABLE, V.NOT_THE_SIZE)):
+            x = judged(*given)
+            self.assertEqual((x["verdict"], x["reason"]), (verdict, reason), given)
+            self.assertIn(limit, (None, x["limit"]))
 
     def test_the_two_gates(self) -> None:
         met = {i: {"verdict": V.MET, "qualified": False} for i in ("1", "2", "3", "4", "6")}
@@ -701,7 +775,8 @@ class TestRawFiles(unittest.TestCase):
                     {"model": "G1", "stream": 0, "arm": "S1", **whole, "start": start},
                     {"model": "G2", "stream": 0, "arm": "S0", **nothing}])
             self.assertEqual(len(list(Path(folder).iterdir())), 17)
-            for format_ in ({}, {"format": "maaos-t15-raw/1"}):         # files of the older form
+            for format_ in ({}, {"format": "maaos-t15-raw/1"}, {"format": "maaos-t15-raw/2"}):
+                # files of the older forms
                 V.write_json(Path(folder) / "protocol.json", {"set": "x", **format_}, False)
                 (Path(folder) / "protocol.json.gz").unlink(missing_ok=True)
                 with self.assertRaisesRegex(ValueError, "of another format"):
@@ -726,7 +801,7 @@ class TestRawFiles(unittest.TestCase):
             tally = {"episodes": 9, "most": 200, "stops": [
                 {"episode": e, "class": c} for e, c in (*faults, (8, None))]}
             row_ = V.unit_part(0, "S1", transactions=(), failed=(), episodes=(), evaluations=(),
-                               evidence={}, policies=lambda _: b"", tally=tally)["row"]
+                               learned=(), policies=lambda _: b"", tally=tally)["row"]
             self.assertEqual((row_["fault_affected"], row_["faults"], row_["tally"]),
                              (flag, [list(f) for f in faults], tally))
 
@@ -739,7 +814,8 @@ class TestRawFiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             V.bound_block("0" * 64, "julia-bound", lambda _: data)
         part = {"unit": 0, "arm": "P", "deployments": [], "policies": [row], "requests": [],
-                "row": {"unit": 0, "arm": "P", "evidence": [[V.record_json(pressed(True)), 2]]}}
+                "row": {"unit": 0, "arm": "P", "sequences": None, "evidence": [
+                    [[V.record_json(pressed(True)), 2]], [[V.record_json(pressed(True)), 1]]]}}
         writer = V.RawWriter({"set": "x", "format": V.RAW_FORMAT})
         writer.add(part)
         writer.add(json.loads(json.dumps(part)))
@@ -749,8 +825,7 @@ class TestRawFiles(unittest.TestCase):
             writer.write(Path(folder))
             run = V.RawRun.load(Path(folder))
             self.assertEqual(run.policies, [row])
-            self.assertEqual([run.counts(r["evidence"]) for r in run.unit_arms[:2]],
-                             [{pressed(True): 2}] * 2)
+            self.assertEqual([run.evidence(r) for r in run.unit_arms[:2]], [{pressed(True): 3}] * 2)
 
 
 if __name__ == "__main__":

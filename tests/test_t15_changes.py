@@ -23,6 +23,7 @@ from pomdp.fit import Episode, Transition
 from shared.skill_ir import Bernoulli, Deterministic, LiftedLiteral, Predicate
 from tests import t12_corpus as C
 from tests import t13_data as D
+from tests import t15_eval as V
 from tests.t13_eval import compare_families
 from tests.t13_injections import removals
 from tests.test_t13_score import FIRM, LIT, SOFT, atom, one, press, toy, two
@@ -1059,6 +1060,46 @@ class TestStageT(unittest.TestCase):
         self.assertEqual(after.failures, (H.Failure(2, "the solver stopped", 1),))  # the failure
         with self.assertRaises(A.LedgerError):               # a consumed slot is not given again
             after.ledgers.register(new[0].head, A.Slot(1, 0), 3, 40, None, ())
+        # what the look had decided, for its record (A.10, 2)
+        self.assertEqual(H.decided(x.bench, failed), {
+            "head": document, "events": [e.to_json() for e in failed.events],
+            "documents": [x.bench.project(before.log + failed.events[:n]).sha256 for n in (1, 2)]})
+        self.assertEqual(V.structural(H.decided(x.bench, failed)), 2)
+
+    def test_what_a_look_decided(self) -> None:
+        """A.10, 2: the document before a look and after each of its events. A withdrawal and a
+        rollback change it; a refit has no event, and a status that settles a change leaves it. Two
+        events that cancel leave the document of the look what it was, and both are there."""
+        x = Relaxed()
+        opened = x.look(1)
+        self.assertEqual((V.structural(H.decided(x.bench, opened)), kinds(opened)),
+                         (1, [(H.WITHDRAW, M.WITHDRAWAL)]))
+        x.step(1)
+        x.see(*separated(30, 3), press(SOFT, False))
+        back = x.look(2)
+        said = H.decided(x.bench, back)
+        self.assertEqual((said["head"], said["documents"][0]), (x.head.sha256, x.before))
+        self.assertEqual(V.structural(said), len(back.events))
+        # a status alone, and a look without an event
+        y = Case().see(press(FIRM, False))
+        y.step(1)
+        y.see(press(FIRM, True)).step(2)
+        y.see(press(FIRM, False))
+        settled = y.look(3)
+        self.assertEqual(kinds(settled), [(H.STATUS, (0, H.PERMANENT))])
+        said = H.decided(y.bench, settled)
+        self.assertEqual((said["documents"], V.structural(said)), ([said["head"]], 0))
+        quiet = Case().see(press(SOFT, True)).look(1)
+        self.assertEqual((quiet.events, V.structural(H.decided(Case().bench, quiet))), ((), 0))
+        # a change that the same look takes back
+        z = Case().see(press(FIRM, False))
+        made = z.look(1)
+        self.assertEqual(kinds(made), [(H.CHANGE, M.F1)])
+        both = dataclasses.replace(made, events=made.events + (H.Event(
+            1, H.STATUS, 1, 1, refers=0, status=H.ROLLED_BACK),))
+        said = H.decided(z.bench, both)
+        self.assertEqual((said["documents"][1], V.structural(said)), (said["head"], 2))
+        self.assertNotEqual(said["documents"][0], said["head"])
 
     def test_a_retry_crosses_again_with_the_same_weights(self) -> None:
         x = Case(FLAT, alpha=Fraction(1, 5)).see(*separated(14, 14))

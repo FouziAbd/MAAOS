@@ -1247,13 +1247,21 @@ class Member:
         self.evaluated += self.unit.evaluated - before
 
     def part(self) -> Json:
-        """The raw rows of the arm."""
+        """The raw rows of the arm. What is said of a look that failed is read from the journal on
+        the disk, and it is what the session holds (A.10, 2)."""
         x = self.session
-        learned = S.learning_episodes(x.evidence.view(), x.evidence.states())
+        view, states = x.evidence.view(), x.evidence.states()
+        failed = [{k: v for k, v in r.items() if k != "n"}
+                  for r in S.Journal(x.journal.path).read() if r["kind"] == "failed"]
+        require(DP.canonical(failed) == DP.canonical(list(x.failures)),
+                f"unit {self.unit.unit.unit}, {self.name}: the journal tells of other failed looks")
+        whole = iter(S.learning_episodes(view, states))
         return V.unit_part(
             self.unit.unit.unit, self.name, transactions=x.deployments.history(),
-            failed=x.failures, episodes=self.ran, evaluations=self.evaluations,
-            evidence=V.records_of(self.unit.job.true, learned), policies=x.deployments.blobs.get,
+            failed=failed, episodes=self.ran, evaluations=self.evaluations,
+            learned=V.sequences_of(self.unit.job.true, [
+                None if s.initial is None else next(whole) for s in states]),
+            policies=x.deployments.blobs.get,
             requests=self.writer.rows, tally=self.tally.to_json(),
             deviations=None if ARMS[self.name].asks is None else self.deviations)
 

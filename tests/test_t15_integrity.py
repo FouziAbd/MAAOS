@@ -6,6 +6,7 @@ real executive on development seeds. Neither draws from the registered analysis 
 from __future__ import annotations
 
 import collections
+import contextlib
 import dataclasses
 import inspect
 import json
@@ -13,12 +14,24 @@ import random
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from fractions import Fraction as F
 from functools import lru_cache, partial
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Tuple,
+)
 from unittest import mock
 
 import numpy as np
@@ -29,6 +42,8 @@ from pomdp import deployment as DP
 from pomdp import patch as P
 from pomdp import session as N
 from pomdp import store as S
+from pomdp.belief import initial_belief, observation_likelihood, update
+from pomdp.bundle import planning_digest
 from pomdp.admissible import record_text
 from pomdp.fit import Episode, Transition
 from pomdp.repair import RepairRequest
@@ -74,18 +89,18 @@ def sealed(folder: Path) -> Path:
     return folder
 
 
-def policy_file(name: str, i: int, seed: int, kind: str = DP.JULIA_BOUND) -> bytes:
+def policy_file(tables: str, planning: str, kind: str = DP.JULIA_BOUND) -> bytes:
     """A stand-in for a policy: what the solver would write into it."""
-    return DP.canonical({"of": f"p{name}/{i}/{seed}/{kind}", **({} if kind != DP.JULIA_BOUND else {
-        "bound": {"tables_sha256": DP.sha256(f"{name}/{i}/{seed}".encode()),
-                  "planning_digest": "3" * 64, "settings_sha256": SETTINGS}})})
+    return DP.canonical({"of": f"{tables}/{kind}", **({} if kind != DP.JULIA_BOUND else {
+        "bound": {"tables_sha256": tables, "planning_digest": planning,
+                  "settings_sha256": SETTINGS}})})
 
 
 POLICIES: Dict[str, bytes] = {}
 
 
-def policy(name: str, i: int, seed: int, kind: str) -> str:
-    data = policy_file(name, i, seed, kind)
+def policy(tables: str, planning: str, kind: str) -> str:
+    data = policy_file(tables, planning, kind)
     return POLICIES.setdefault(DP.sha256(data), data) and DP.sha256(data)
 
 
@@ -99,6 +114,9 @@ REMOVALS = ("R1:Goto/outcome:at(B,handle_left)", "R3:ClearJam:freed:-:wedged(doo
 #: The evidence of a unit is one of three lots of episodes. In the first ten of each a record asks
 #: for the effect that the second start does not have.
 LOTS = (4, 6, 8)
+#: Evidence that gives an arm no reason to ask: every episode reaches the goal and surprises none of
+#: the documents. One such unit goes on with a lot of the others after its first look.
+QUIET, LATE = -1, -2
 
 
 #: What a unit can hold at a look: its start; the start with its one repair ("true"); that with a
@@ -129,13 +147,16 @@ def wrong(lineage: P.Lineage) -> Tuple[P.Operation, ...]:
 @lru_cache(maxsize=None)
 def log(names: Tuple[str, ...], historical: bool = False) -> Tuple[Tuple[H.Event, ...], ...]:
     """The events of every look of a unit that held these at its start and after each look: a step
-    forward is a change, a step back rolls the last change back."""
+    forward is a change, a step back rolls the last change back. A name after `!` is what a look had
+    decided that then failed: the unit holds what it held before it."""
     base, out = bench(names[0]), []
     events: Tuple[H.Event, ...] = ()
+    was = names[0]
 
     def level(name: str) -> int:
         return 2 if name == "wrong" else int(name == "true" != names[0])
-    for look, (was, now) in enumerate(zip(names, names[1:])):
+    for look, now in enumerate(names[1:]):
+        failed, now = now.startswith("!"), now.lstrip("!")
         mine: List[H.Event] = []
         n, head = len(events), base.project(events)
         if level(now) > level(was):
@@ -155,7 +176,8 @@ def log(names: Tuple[str, ...], historical: bool = False) -> Tuple[Tuple[H.Event
             mine.append(H.Event(n, H.STATUS, look, ENDS[look], refers=last.number,
                                 status=H.ROLLED_BACK, details=json.dumps(
                                     {"rule": "R2" if last.category == "T" else "R1"})))
-        events += tuple(mine)
+        if not failed:
+            events, was = events + tuple(mine), now
         out.append(tuple(mine))
     return tuple(out)
 
@@ -163,7 +185,9 @@ def log(names: Tuple[str, ...], historical: bool = False) -> Tuple[Tuple[H.Event
 @lru_cache(maxsize=None)
 def held(names: Tuple[str, ...], look: int, historical: bool = False) -> H.Projection:
     """What a unit holds after this many looks."""
-    return bench(names[0]).project(tuple(e for x in log(names, historical)[:look] for e in x))
+    return bench(names[0]).project(tuple(
+        e for name, x in zip(names[1:look + 1], log(names, historical)) for e in x
+        if not name.startswith("!")))
 
 
 def document(name: str) -> Json:
@@ -175,6 +199,10 @@ def document(name: str) -> Json:
 @lru_cache(maxsize=None)
 def episodes(seed: int, count: int) -> Tuple[Episode, ...]:
     """Episodes drawn from the true document at a half for every parameter."""
+    if seed == LATE:
+        return (episodes(QUIET, ENDS[0]) + episodes(LOTS[1], ENDS[-1])[ENDS[0]:])[:count]
+    if seed == QUIET:
+        return quiet()[:count]
     model = I.Model(document("true"), {n: F(1, 2) for n in I.Model(document("true")).priors})
     rng, out = random.Random(seed), []
     channels = [c.name for c in model.m.channels]
@@ -193,6 +221,68 @@ def episodes(seed: int, count: int) -> Tuple[Episode, ...]:
             state = post
         out.append(Episode(initial, tuple(steps)))
     return tuple(out)
+
+
+@lru_cache(maxsize=None)
+def tables_of(text: str) -> Any:
+    return DP.deployment_tables(json.loads(text), DP.prior_values(json.loads(text)))
+
+
+@lru_cache(maxsize=None)
+def surprised(text: str, episode: Episode) -> bool:
+    """Whether the belief of the runtime refutes the model in an episode."""
+    tables = tables_of(text)
+    belief = initial_belief(tables)
+    for t in episode.transitions:
+        action = tables.actions.index(t.action)
+        if t.observation not in tables.observations:
+            return True
+        seen = tables.observations.index(t.observation)
+        if not observation_likelihood(tables, belief, action, seen):
+            return True
+        belief = update(tables, belief, action, seen)
+    return False
+
+
+def quiet() -> Tuple[Episode, ...]:
+    """Episodes of random calls that reach the goal and surprise no document of the tests. In the
+    first ten a record asks for the effect that the second start does not have."""
+    model = I.Model(document("true"))
+    rng, out, channels = random.Random(1), [], [c.name for c in model.m.channels]
+    texts = [json.dumps(document(n), sort_keys=True) for n in ("true", "wrong", *REMOVALS)]
+    while len(out) < ENDS[-1]:
+        state = initial = rng.choice([s for s, _ in model.g.initial_support()])
+        steps = []
+        while not model.g.is_goal(state) and len(steps) < 30:
+            action = rng.choice([a for a in model.g.actions if model.m.applicable(state, a)])
+            post, (visible, symbols) = rng.choice(sorted(
+                model.m.step(state, action), key=lambda x: (
+                    sorted(x[0]), sorted(x[1][0]), x[1][1])))
+            steps.append(Transition(state, action.name, post,
+                                    observation_text(visible, symbols, channels)))
+            state = post
+        episode = Episode(initial, tuple(steps))
+        asks = any(t.action.startswith("ClearJam") and ("wedged", ("door",)) in t.pre
+                   and ("wedged", ("door",)) not in t.post for t in steps)
+        if model.g.is_goal(state) and (out or asks) and not any(
+                surprised(text, episode) for text in texts):
+            out.append(episode)
+    return tuple(out)
+
+
+@lru_cache(maxsize=None)
+def sequences(seed: int, count: int) -> Tuple[Tuple[E.Record, ...], ...]:
+    return tuple(V.sequences_of(document("true"), episodes(seed, count)))
+
+
+@lru_cache(maxsize=None)
+def contradicted(text: str, seed: int, count: int) -> bool:
+    model = E.RecordModel(json.loads(text))
+    return any(model(r) is None for r in counted(seed, count))
+
+
+def status_of(text: str, seed: int, count: int) -> str:
+    return "refuted-unresolved" if contradicted(text, seed, count) else "consistent"
 
 
 @lru_cache(maxsize=None)
@@ -221,14 +311,22 @@ TESTED = body(log(("true", "wrong"))[0][0])
 HISTORICAL = body(log(("true", "wrong"), True)[0][0])
 
 
+@lru_cache(maxsize=None)
+def compiled(text: str, found: DP.Values) -> Tuple[str, str]:
+    tables = DP.deployment_tables(json.loads(text), found)
+    return DP.sha256(DP.solver_input(tables)), planning_digest(tables)
+
+
 def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND,
           arm: str = "S1") -> List[DP.Transaction]:
     """The committed transactions of a unit that held these: the first before any episode, one
-    more at each look, with the events of its look."""
+    more at each look that did not fail, with the events of its look."""
     out: List[DP.Transaction] = []
     root, receipt, parent = DP.EMPTY_ROOT, None, None
     events = log(tuple(names), arm == "S0")
     for i in range(len(names)):
+        if names[i].startswith("!"):
+            continue
         now_held = held(tuple(names), i, arm == "S0")
         bodies = [body(e) for e in events[i - 1]] if i else []
         if i:
@@ -238,15 +336,17 @@ def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i
         text = now_held.text
         found = (values(text, seed, ENDS[i - 1]) if i
                  else true_values() if arm == "T" else values(text, None))
-        name, lineage = names[i], DP.canonical(now_held.to_json())
+        lineage = DP.canonical(now_held.to_json())
+        tables, planning = compiled(text, found)
         d = DP.Deployment(
             document=DP.canonical(json.loads(text)).decode(), log_root=now,
             lineage=lineage.decode(), lineage_digest=DP.sha256(lineage), problem_digest="2" * 64,
-            values=found, planning_digest="3" * 64,
-            tables_sha256=DP.sha256(f"{name}/{i}/{seed}".encode()), settings_digest=SETTINGS,
-            policy_sha256=policy(name, i, seed, kind(i)), policy_kind=kind(i),
-            version=f"t15.r{i + 1}", parent=parent, restores=None, status="consistent")
-        r = DP.Receipt(i + 1, receipt, root, now, tuple(DP.sha256(b) for b in data), d.digest())
+            values=found, planning_digest=planning, tables_sha256=tables, settings_digest=SETTINGS,
+            policy_sha256=policy(tables, planning, kind(i)), policy_kind=kind(i),
+            version=f"t15.r{len(out) + 1}", parent=parent, restores=None,
+            status=status_of(text, seed, ENDS[i - 1]) if i else "consistent")
+        r = DP.Receipt(len(out) + 1, receipt, root, now, tuple(DP.sha256(b) for b in data),
+                       d.digest())
         t = DP.Transaction(DP.sha256(r.dumps()), r, d, data)
         out.append(t)
         root, receipt, parent = now, DP.sha256(r.dumps()), t.deployment_digest
@@ -257,7 +357,7 @@ def tally(episodes: int, faults: Sequence[Tuple[int, str]] = ()) -> Json:
     """What is said of made-up episodes, of which these were ended by a fault."""
     return {"episodes": episodes, "most": 12, "stops": [
         {"episode": e, "end": "faulted", "reason": "made up", "primitive": 5, "limit": False,
-         "hidden": c == "B", "class": c} for e, c in faults]}
+         "hidden": c == "B", "began": True, "class": c} for e, c in faults]}
 
 
 def ended(row: Json, *faults: Tuple[int, str]) -> None:
@@ -278,22 +378,78 @@ def asked(unit: int, arm: str, end: int, round_: int = 0, kind: str = "request",
             "attempts": attempts if attempts is not None else 0 if reused else 1 if answered else 6}
 
 
-def requests_of(unit: int, arm: str, arms: Sequence[str], unanswered: Sequence[int]) -> List[Json]:
-    """The requests of an arm that asks: a round of two at the look at 10, the first answer of an
-    even unit cut, and one of one request at 20, which has no answer on the units `unanswered`; the
-    fourth of them finds no pause any more. The arms of a unit make the same requests, and which of
-    them sends goes round. On unit 1, with L and H0, H1 asks at 20 what they have at 10, and it is H1
-    that sent it."""
-    mine = [a for a in arms if a in I.LIVE]
-    reused, whole = arm != mine[unit % len(mine)], unit % 2 == 1
+def lot_of(unit: int, arm: str, arms: Sequence[str], null: int) -> int:
+    """The evidence of a unit under an arm."""
+    if arm in I.LIVE and unit % 2 and unit > null:
+        return QUIET
+    return LATE if unit == 1 and arm == "H1" and "L" in arms else LOTS[unit % 3]
+
+
+@lru_cache(maxsize=None)
+def triggers(names: Tuple[str, ...], lot: int) -> Tuple[int, ...]:
+    """The episodes that give a look its trigger, by the belief of the runtime."""
+    out, true = [], I.Model(document("true"))
+    for e, episode in enumerate(episodes(lot, ENDS[-1])):
+        text = held(names, sum(end <= e for end in ENDS)).text
+        reached = true.g.is_goal(
+            episode.transitions[-1].post if episode.transitions else episode.initial)
+        if N.kind_of(e) == S.GREEDY and not reached or surprised(text, episode):
+            out.append(e)
+    return tuple(out)
+
+
+def decided(names: Tuple[str, ...], look: int, historical: bool = False) -> List[H.Projection]:
+    """The heads of a look: before its events and after each of them, whether it failed or not."""
+    before = tuple(e for name, x in zip(names[1:look + 1], log(names, historical)) for e in x
+                   if not name.startswith("!"))
+    mine = log(names, historical)[look]
+    return [bench(names[0]).project(before + mine[:n]) for n in range(len(mine) + 1)]
+
+
+@lru_cache(maxsize=None)
+def dues(names: Tuple[str, ...], lot: int, arm: str) -> List[int]:
+    """The looks at which an arm asks: one episode since the look before gives the trigger, and for H1
+    the head is consistent."""
+    if len(names) == 1:
+        return []
+    found, last, out = triggers(names, lot), 0, []
+    for i, end in enumerate(ENDS):
+        text = decided(names, i)[-1].text
+        if any(last <= e < end for e in found) and (
+                arm != "H1" or status_of(text, lot, end) == "consistent"):
+            out.append(end)
+        last = end
+    return out
+
+
+def requests_of(unit: int, due: Dict[str, List[int]], unanswered: Sequence[int]
+                ) -> Dict[str, List[Json]]:
+    """The requests of the arms of a unit at the looks where they ask: a first round of two, the first
+    answer of an even unit cut, and then rounds of one. The last request has no answer on the units
+    `unanswered`; the fourth of them finds no pause any more. The arms of a unit make the same
+    requests, and which of them sends goes round. On unit 1, with L and H0, H1 asks at 20 what they
+    have at 10, and it is H1 that sent it."""
+    mine, out = list(due), {}
     if unit == 1 and len(mine) > 1:
-        return [asked(1, arm, 20, first=10)] if arm == "H1" else [
+        return {arm: [asked(1, arm, 20, first=10)] if arm == "H1" else [
             asked(1, arm, 10, reused=True), asked(1, arm, 20, 1, reused=arm != mine[0])]
-    lost = unit in unanswered
-    return [asked(unit, arm, 10, reused=reused, usable=whole),
-            asked(unit, arm, 10, kind="revise", reused=reused),
-            asked(unit, arm, 20, 1, answered=not lost, reused=reused, attempts=(
-                I.CYCLE if not reused and lost and unit in unanswered[I.SECOND_CYCLES:] else None))]
+            for arm in mine}
+    for arm in mine:
+        rows = [asked(unit, arm, end, k, kind, usable=unit % 2 == 1 or (k, kind) != (0, "request"))
+                for k, end in enumerate(due[arm])
+                for kind in (("request", "revise") if k == 0 else ("request",))]
+        if rows and unit in unanswered:
+            gone = rows[-1]
+            rows[-1] = asked(unit, arm, gone["end"], gone["round"], gone["kind"], answered=False,
+                             attempts=I.CYCLE if unit in unanswered[I.SECOND_CYCLES:] else None)
+        out[arm] = rows
+    sent = set()
+    for arm in [*mine[unit % len(mine):], *mine[:unit % len(mine)]] if mine else []:
+        for r in out[arm]:
+            if r["request"] in sent:
+                r.update(reused=True, attempts=0)
+            sent.add(r["request"])
+    return out
 
 
 # ── the live pass of a synthetic run ────────────────────────────────────────────────────────
@@ -354,15 +510,27 @@ def live_pass(folder: Path, changed: Optional[Json] = None) -> Path:
     return place
 
 
+def failure(names: Tuple[str, ...], look: int, lot: int, historical: bool) -> Json:
+    """The journal's record of a look that failed at the solver."""
+    mine, heads = log(names, historical)[look], decided(names, look, historical)
+    return {"kind": "failed", "look": look, "end": ENDS[look], "stage": "solve",
+            "reason": "solve: none", "status": status_of(heads[-1].text, lot, ENDS[look]),
+            "changes": sum(e.kind == H.CHANGE for e in mine), "decided": {
+                "head": heads[0].sha256, "events": [e.to_json() for e in mine],
+                "documents": [h.sha256 for h in heads[1:]]}}
+
+
 def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], quality: float,
-             requests: Sequence[Json] = (), failed: Sequence[Json] = (),
+             requests: Sequence[Json] = (), lot: Optional[int] = None,
              kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND,
              faults: Sequence[Tuple[int, str]] = ()) -> None:
     """Traces that reach the goal with a probability `quality`, sooner or later."""
     rng = random.Random(f"{unit}/{arm}")
-    lot = LOTS[unit % 3]
+    lot, names = LOTS[unit % 3] if lot is None else lot, tuple(names)
     transactions = chain(names, lot if arm != "T" else 0, kind, arm)      # one reference for all
-    looks = len(names) > 1 or bool(failed)
+    looks = len(names) > 1
+    failed = [failure(names, i, lot, arm == "S0") for i, name in enumerate(names[1:])
+              if name.startswith("!")]
 
     def reported(t: DP.Transaction) -> Tuple[int, str, str]:
         return t.receipt.sequence, t.deployment.tables_sha256, t.deployment.policy_sha256
@@ -383,9 +551,9 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
                             "traces": [trace() for _ in range(2 + 2 * (end == ENDS[-1]))]})
         evaluations[-1]["tally"] = tally(len(evaluations[-1]["traces"]))
     writer.unit(unit, arm, transactions=transactions, failed=failed, evaluations=evaluations,
-                deviations=sorted({r["end"] - 1 for r in requests}) if arm in I.LIVE else None,
+                deviations=None if arm not in I.LIVE else triggers(names, lot) if looks else [],
                 episodes=[reported(force(e)) for e in range(ENDS[-1])] if looks else [],
-                evidence=counted(lot, ENDS[-1]) if looks else {}, requests=requests,
+                learned=sequences(lot, ENDS[-1]) if looks else [], requests=requests,
                 policies=POLICIES.__getitem__, tally=tally(ENDS[-1] if looks else 0, faults))
 
 
@@ -473,7 +641,8 @@ def benchmark_of(protocol: Json) -> Json:
                   "generated models": {"final": {m: {"values": i, "streams": [10 + i, 20 + i]}
                                                  for i, m in enumerate(models)}}},
         "refitting": {"scheduled looks": list(ENDS)}, "live": dict(D.LIVE),
-        "reference policy": {"sha256": DP.sha256(policy_file("true", 0, 0))},
+        "reference policy": {"sha256": DP.sha256(policy_file(*compiled(
+            held(("true",), 0).text, true_values())))},
         "what a run is computed with": used(),
         "held-out": {"episodes": 30, "sets": ["final"]},
         "final B": {"models": models, "sampler streams of a model": streams,
@@ -511,13 +680,14 @@ def policy_files(folder: Path) -> Path:
 def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop: int,
               confirmatory: bool = False, set_: str = "synthetic", idle: Sequence[str] = (),
               kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND,
-              undeployed: int = 0, undeployable: Sequence[int] = (),
+              holds: Mapping[Tuple[int, str], Sequence[str]] = {},
+              undeployable: Sequence[int] = (),
               uncalibrated: Sequence[str] = (), unanswered: Optional[Sequence[int]] = None,
               every: bool = False) -> Path:
     """`null` units of null starts, and `injected` starts of each kind with `streams` units. The
-    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. With
-    `undeployed`, the look at 20 of S1 on unit 2 failed and held so many changes; on the units
-    `undeployable` each look of S1 failed. The endpoints `uncalibrated` did not meet the standard. The
+    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. `holds`
+    says what a unit holds under an arm (`log`), and on the units `undeployable` each look of S1
+    failed. The endpoints `uncalibrated` did not meet the standard. The
     last request of H1 has no answer on the units `unanswered`. With `every`, the null units have L,
     H0 and T too. A run on registered data has its benchmark and the approval of it beside it, and one
     on final data its live pass."""
@@ -563,7 +733,7 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
     writer = V.RawWriter(protocol, [document(n) for n in ("true", *REMOVALS)])
     for u in units:
         unit, name = u["unit"], starts[u["start"]][1]
-        rng = random.Random(unit)
+        rng, plan = random.Random(unit), {}
         for arm in u["arms"]:
             names = [name] * 3
             if arm in ("S1", "S1h", "H1") and name != "true":
@@ -577,21 +747,17 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             quality = {"START": 0.2, "P": 0.4, "S0": 0.6}.get(arm, 0.95)
             if arm in I.STATIC or name == "true" and arm in idle:
                 names = names[:1]
-            failed: List[Json] = []
             if unit == null + 1 and arm == "P":
-                names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
-                                               "status": "consistent", "changes": 0}]
-            if undeployed and (unit, arm) == (2, "S1"):
-                names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
-                                             "status": "consistent", "changes": undeployed}]
+                names = [*names[:2], "!" + names[1]]
             if arm == "S1" and unit in undeployable:
-                names, failed = names[:1], [{"look": k, "end": end, "reason": "solve: none",
-                                             "status": "consistent", "changes": 0}
-                                            for k, end in enumerate(ENDS)]
-            requests = [] if arm not in I.LIVE or unit % 2 and unit > null else requests_of(
-                unit, arm, u["arms"], unanswered)
-            add_unit(writer, unit, arm, names, quality, failed=failed, kind=partial(kind, unit, arm),
-                     requests=requests)
+                names = [names[0], *["!" + names[0]] * len(ENDS)]
+            names = list(holds.get((unit, arm), names))
+            plan[arm] = names, quality, lot_of(unit, arm, u["arms"], null)
+        requests = requests_of(unit, {a: dues(tuple(names), lot, a) for a, (names, _, lot)
+                                      in plan.items() if a in I.LIVE}, unanswered)
+        for arm, (names, quality, lot) in plan.items():
+            add_unit(writer, unit, arm, names, quality, kind=partial(kind, unit, arm), lot=lot,
+                     requests=requests.get(arm, ()))
         if protocol["held_out"]:
             writer.held_out(unit, counted(100 + unit % 5, 30), tally(30))
     start, moved = writer.text(document("true")), held(("true", "wrong"), 1).sha256
@@ -612,6 +778,11 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
     if set_ == "final":
         live_pass(folder)
     return folder
+
+
+def stated_triggers() -> Any:
+    """What a row says of its triggers taken as it is, for the checks behind it."""
+    return mock.patch.object(I.Verifier, "triggers", lambda self, row: sorted(row["deviations"]))
 
 
 def verify(folder: Path, **given: Any) -> Json:
@@ -749,21 +920,31 @@ class TestTheGate(Case):
 
     def test_what_keeps_a_pass_from_being_whole(self) -> None:
         """A null unit of S1 on which nothing was deployed leaves item 1 met and its pass qualified
-        (A.8, 7); endpoints without a calibration leave G-CP without a verdict (A.8, 5). The verifier
+        (A.8, 7), and so does a look of H1 that had decided a change and failed, for item 2, though the
+        next look of the unit deployed (A.10, 1); endpoints without a calibration leave G-CP without a verdict (A.8, 5). The verifier
         finds both by itself, and a result that hides one of them is refused."""
         folder = synthetic(self.root / "run", null=200, injected=22, streams=30, open_loop=1_000,
                            confirmatory=True, set_="final", undeployable=(9, 77),
-                           uncalibrated=("5", "6", "11a"))
+                           uncalibrated=("5", "6", "11a"),
+                           holds={(12, "H1"): ("true", "!wrong", "true")})
         whole = evaluated(folder)
         report, items = verify(sealed(folder)), whole["items"]
         self.assertEqual(items["1"]["implementation adequacy"], {
             "scheduled looks that deployed": 396, "scheduled looks that failed": 4,
-            "units without a scheduled deployment": [9, 77], "verdict": V.MISSED})
+            "units without a scheduled deployment": [9, 77],
+            "looks that failed after a structural decision": [], "verdict": V.MISSED})
         self.assertEqual([(items[i]["verdict"], items[i]["qualified"], items[i]["units"])
-                          for i in "12"], [(V.MET, True, 200), (V.MET, False, 200)])
+                          for i in "12"], [(V.MET, True, 200), (V.MET, True, 200)])
+        lost = "looks that failed after a structural decision"
+        self.assertEqual(items["2"]["implementation adequacy"], {
+            "scheduled looks that deployed": 399, "scheduled looks that failed": 1,
+            "units without a scheduled deployment": [], lost: [
+                {"unit": 12, "end": 10, "stage": "solve", "structural changes": 1}],
+            "verdict": V.MISSED})
+        self.assertEqual((items["2"]["events"], items["2"]["departures"]), (3, 2))
         self.assertEqual(report["gates"], {"G-CN": {"verdict": V.MET, "qualified": True},
                                            "G-CP": {"verdict": V.NOT_EVALUABLE, "qualified": False}})
-        self.assertEqual([report["gate"][i] for i in "12"], ["met, qualified", V.MET])
+        self.assertEqual([report["gate"][i] for i in "12"], ["met, qualified"] * 2)
         self.assertEqual({i for i, x in items.items() if x["verdict"] == V.NOT_EVALUABLE},
                          {"5", "6", "11a"})
         self.assertEqual([items[i]["entered_p"] for i in ("5", "11a")], ["1", "1"])
@@ -784,6 +965,11 @@ class TestTheGate(Case):
         hidden("item 1 is not", ("items", "1", "qualified", False))
         hidden("item 1 is not", (*adequacy, "units without a scheduled deployment", []))
         hidden("item 1 is not", (*adequacy, "verdict", V.MET), ("items", "1", "qualified", False))
+        second = ("items", "2", "implementation adequacy")
+        hidden("item 2 is not", ("items", "2", "qualified", False))
+        hidden("item 2 is not", (*second, lost, []))
+        hidden("item 2 is not", (*second, lost, []), (*second, "verdict", V.MET),
+               ("items", "2", "qualified", False))
         hidden("the verdict of G-CN", ("gates", "G-CN", "qualified", False))
         hidden("item 6: its calibration", ("items", "6", "not_calibrated", None),
                ("items", "6", "verdict", V.MET), ("gates", "G-CP", "verdict", V.MET))
@@ -978,9 +1164,11 @@ class TestTheReferencePolicy(Case):
     def test_the_arm_t_deploys_the_registered_policy(self) -> None:
         """A policy that the solver would have bound to the same files and that says something else
         is refused for what it is, in production; the run is in order but for it."""
-        def altered(name: str, i: int, seed: int, kind: str) -> str:
-            data = policy_file(name, i, seed, kind)
-            if (name, i, seed) == ("true", 0, 0):
+        reference = compiled(held(("true",), 0).text, true_values())
+
+        def altered(tables: str, planning: str, kind: str) -> str:
+            data = policy_file(tables, planning, kind)
+            if (tables, planning) == reference:
                 data = DP.canonical({**json.loads(data), "of": "another action for every vector"})
             return POLICIES.setdefault(DP.sha256(data), data) and DP.sha256(data)
         for name, given in (("same", policy), ("altered", altered)):
@@ -1065,20 +1253,29 @@ class TestTheLivePass(Case):
                 V.write_json(folder / name, edit(V.read_json(folder, name, True)), True)
             again = evaluated(folder)["items"]["2"]
             self.assertEqual(again["verdict"], V.MET)           # the evaluator reads the rows
-            with self.assertRaisesRegex(I.IntegrityError, reason):
-                verify(sealed(folder))
+            if change is never:                                 # the records of the episodes say it
+                with self.assertRaisesRegex(I.IntegrityError, "198, H1: the episodes that give"):
+                    verify(sealed(folder))
+            with stated_triggers() if change is never else contextlib.nullcontext():
+                with self.assertRaisesRegex(I.IntegrityError, reason):
+                    verify(sealed(folder))
 
     def rows(self, change: Callable[[List[Json]], Any], reason: str,
-             arms: Callable[[List[Json]], Any] = lambda rows: None) -> None:
+             arms: Optional[Callable[[List[Json]], Any]] = None) -> None:
         """The raw rows changed, and everything after them made again: the live pass is as it was."""
         folder = self.copy(f"r{len(list(self.root.iterdir()))}")
-        for name, edit in (("requests.jsonl", change), ("unit_arms.jsonl", arms)):
+        for name, edit in (("requests.jsonl", change), *(
+                [("unit_arms.jsonl", arms)] if arms is not None else [])):
             rows = V.read_json(folder, name, True)
             edit(rows)
             V.write_json(folder / name, rows, True)
         evaluated(folder)
-        with self.assertRaisesRegex(I.IntegrityError, reason):
-            verify(sealed(folder))
+        if arms is not None:                                # the records of the episodes say it
+            with self.assertRaisesRegex(I.IntegrityError, "the episodes that give a trigger"):
+                verify(sealed(folder))
+        with stated_triggers():
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                verify(sealed(folder))
 
     def test_rows_that_the_ledger_does_not_give(self) -> None:
         def of(rows: List[Json], unit: int, end: int, kind: str = "request") -> List[Json]:
@@ -1115,11 +1312,11 @@ class TestTheLivePass(Case):
 
         def more(rows: List[Json]) -> None:          # H1 of unit 7 asks nothing
             source = next(r for r in rows if r["arm"] == "H1" and r["end"] == 10)
-            rows.append({**source, "unit": 7, "request": "7" * 64, "usable": True,
+            rows.append({**source, "unit": 7, "end": 20, "request": "7" * 64, "usable": True,
                          "reused": False, "attempts": 1})
 
         def trigger(rows: List[Json]) -> None:
-            next(r for r in rows if (r["unit"], r["arm"]) == (7, "H1"))["deviations"] = [3]
+            next(r for r in rows if (r["unit"], r["arm"]) == (7, "H1"))["deviations"] = [13]
         for name, (change, reason, *arms) in {
                 "another answer": (every(0, 20, answer="0" * 64), "another outcome"),
                 "an answer that is whole": (every(0, 10, usable=True), "another outcome"),
@@ -1321,8 +1518,8 @@ class TestRefusals(Case):
         rows = V.read_json(folder, "unit_arms.jsonl", True)
         row = next(x for x in rows if x["arm"] == "S1")
         ends = [k["end"] for k in row["looks"]]
-        row["looks"].insert(1, {"end": 15, "failed": "x", "undeployed": 0,
-                                "status": "consistent",
+        row["looks"].insert(1, {"end": 15, "failed": "x", "stage": "solve", "status": "consistent",
+                                "decided": {"head": "", "events": [], "documents": []},
                                 "sequence": row["looks"][0]["sequence"]})
         V.write_json(folder / "unit_arms.jsonl", rows, True)
         found = next(x for x in V.measure(V.RawRun.load(folder))[0]
@@ -1456,11 +1653,15 @@ class TestRefusals(Case):
             arm(rows)["looks"].pop(0)
 
         def evidence(rows: List[Any]) -> None:
-            x = arm(rows)["evidence"]
+            x = arm(rows)["evidence"][-1]
             x[-1][1] += 1                       # one more step record: the posterior moves
 
         def initial(rows: List[Any]) -> None:
-            arm(rows)["evidence"].pop(0)        # sorted: the initial records come first
+            arm(rows)["evidence"][0].pop(0)     # sorted: the initial records come first
+
+        def moved(rows: List[Any]) -> None:     # the same evidence, and none of it at the first look
+            x = arm(rows)["evidence"]
+            x[:] = [[], [[i, n] for part in x for i, n in part]]
 
         def fewer(rows: List[Any]) -> None:
             arm(rows)["episodes"][0][3] -= 1
@@ -1512,7 +1713,8 @@ class TestRefusals(Case):
         for change, reason in (
                 (trace, "measures at the looks"), (count, "evaluation episodes"),
                 (seeds, "other seeds"), (look, "scheduled look"), (evidence, "posterior mean"),
-                (initial, "records of a start"), (fewer, "episodes"),
+                (initial, "the evidence of its looks"), (moved, "the evidence of its looks"),
+                (fewer, "episodes"),
                 (negative, "not positive"), (none, "not positive"),
                 (shorter, "S1: 19 episodes"), (longer, "S1: 21 episodes"),
                 (unlearned, "scheduled look"), (learned, "never learns"),
@@ -1559,18 +1761,21 @@ class TestRefusals(Case):
             rows[0]["records"][0][1] -= 1       # sorted: the initial records come first
         self.changed("held_out.jsonl", held_fewer, "29 held-out episodes")
 
-        def lost(primitive: int, kind: str = "B") -> Callable[[List[Any]], None]:
+        def lost(primitive: int, kind: str = "B", began: Any = False
+                 ) -> Callable[[List[Any]], None]:
             def change(rows: List[Any]) -> None:
                 held_fewer(rows)
                 rows[0]["tally"]["most"] = 5
                 rows[0]["tally"]["stops"] = [{
                     "episode": 3, "end": "faulted", "reason": "x", "primitive": primitive,
-                    "limit": False, "hidden": kind == "B", "class": kind}]
+                    "limit": False, "hidden": kind == "B", "began": began, "class": kind}]
             return change
-        # a fault of class B at the reset alone can cost an episode the record of its start
+        # a fault of class B at the reset alone can cost an episode the record of its start, and it
+        # is one that says so
         self.changed("held_out.jsonl", lost(0), "another held-out comparison")
-        self.changed("held_out.jsonl", lost(5), "29 held-out episodes")
-        self.changed("held_out.jsonl", lost(0, "A"), "29 held-out episodes")
+        self.changed("held_out.jsonl", lost(0, began=True), "29 held-out episodes")
+        for bad in (lost(5), lost(0, "A"), lost(0, began=None), lost(0, began=0)):
+            self.changed("held_out.jsonl", bad, "the episode 3")
 
         def unit(rows: List[Any]) -> None:
             rows[0]["units"].pop()
@@ -1656,8 +1861,8 @@ class TestRefusals(Case):
         # H1 of unit 0 asks at 10 and at 20: a trigger that is not there, one that was not taken,
         # one of no episode, and none said; an arm that asks nothing says none
         for change, reason in (
-                (triggers([9]), r"asks at the looks \[10, 20\], and .* give \[10\]"),
-                (triggers([19]), r"give \[20\]"), (triggers([]), r"give \[\]"),
+                (triggers([9]), "give a trigger"),
+                (triggers([19]), "give a trigger"), (triggers([]), "give a trigger"),
                 (triggers([10, 9]), "give a trigger"), (triggers([9, 9, 15]), "give a trigger"),
                 (triggers([9, 20]), "give a trigger"), (triggers([-1, 9]), "give a trigger"),
                 (triggers([9, True]), "give a trigger"),
@@ -1706,11 +1911,12 @@ class TestRefusals(Case):
             "deviations": sorted({r["end"] - 1 for r in rows if r["arm"] == a}), "looks": [
                 {"end": e, "status": "consistent"} for e in (10, 20, 30, 40)]} for a in arms}
         verifier.requests = {(0, a): [r for r in rows if r["arm"] == a] for a in arms}
-        if refused is None:
-            verifier.check_requests()
-        else:
-            with self.assertRaisesRegex(I.IntegrityError, refused):
+        with stated_triggers():
+            if refused is None:
                 verifier.check_requests()
+            else:
+                with self.assertRaisesRegex(I.IntegrityError, refused):
+                    verifier.check_requests()
 
     def test_changed_policies(self) -> None:
         """What the solver wrote of the files it read, against what a deployment names; and the
@@ -1929,9 +2135,11 @@ class TestRefusals(Case):
                      details={"entries": [{"source": source}]})
             verifier.horizon, verifier.texts, verifier._replayed = 20, {}, {}
             verifier._documents, verifier._models, verifier.records = {}, {}, []
-            verifier.rows = {(0, arm): {"faults": [], "evidence": [], "looks": [
-                {"end": 5, "sequence": 1, "failed": "a solve"},
-                {"end": 10, "sequence": 2, "failed": None}]}}
+            head = held(("true", "wrong"), 0, old).sha256
+            verifier.rows = {(0, arm): {"faults": [], "evidence": [[], []], "looks": [
+                {"end": 5, "sequence": 1, "failed": "a solve", "status": "consistent",
+                 "decided": {"head": head, "events": [], "documents": []}},
+                {"end": 10, "sequence": 2, "failed": None, "status": "consistent"}]}}
             verifier.requests = {(0, arm): [{"end": abs(n), "answer": "a", "usable": n > 0}
                                                  for n in answered]}
             verifier.chains = {(0, arm): []}
@@ -1960,9 +2168,28 @@ class TestRefusals(Case):
         texts = {t["digest"]: t["text"] for t in V.read_json(folder, "texts.jsonl", True)}
         chain_ = [d for d in rows if (d["unit"], d["arm"]) == (unit, arm)]
         change(chain_, texts)
-        for end, d in zip(ENDS, chain_[1:]):
-            d["record"]["values"] = DP.fitted_values(
-                texts[d["record"]["document"]], episodes(LOTS[unit % 3], end)).to_json()
+        arms = V.read_json(folder, "unit_arms.jsonl", True)
+        policies = {r["policy"]: r for r in V.read_json(folder, "policies.jsonl", True)}
+        row = next(r for r in arms if (r["unit"], r["arm"]) == (unit, arm))
+        for i, d in enumerate(chain_):
+            record, text = d["record"], json.dumps(texts[d["record"]["document"]])
+            found = values(text, LOTS[unit % 3] if i else None, ENDS[i - 1] if i else 0)
+            tables, planning = compiled(text, found)
+            named = policy(tables, planning, DP.JULIA_BOUND)
+            record.update(values=found.to_json(), tables_sha256=tables, planning_digest=planning,
+                          policy_sha256=named, status=status_of(
+                              text, LOTS[unit % 3], ENDS[i - 1]) if i else "consistent")
+            policies[named] = {"policy": named, "kind": DP.JULIA_BOUND, "bound": json.loads(
+                POLICIES[named])["bound"]}
+            for k in row["looks"]:
+                k["status"] = record["status"] if k["sequence"] == i + 1 else k["status"]
+            for e in row["episodes"]:
+                e[1:3] = [tables, named] if e[0] == i + 1 else e[1:3]
+            for e in row["evaluations"]:
+                e.update({"tables": tables, "policy": named} if e["sequence"] == i + 1 else {})
+        V.write_json(folder / "unit_arms.jsonl", arms, True)
+        named = {d["record"]["policy_sha256"] for d in rows}
+        V.write_json(folder / "policies.jsonl", [policies[p] for p in sorted(named)], True)
         root, receipt, parent = DP.EMPTY_ROOT, None, None
         for d in chain_:
             record = d["record"]
@@ -2144,10 +2371,11 @@ class TestRefusals(Case):
 
         def due(arm: str, deviations: Sequence[int], statuses: Sequence[str] = (fine,) * 5,
                 faults: Any = ()) -> List[int]:
-            return verifier.due(arm, {
-                "unit": 0, "deviations": list(deviations), "episodes": [[1, "", "", 50]],
-                "faults": [list(f) for f in faults],
-                "looks": [{"end": e, "status": s} for e, s in zip(ends, statuses)]})
+            with stated_triggers():
+                return verifier.due(arm, {
+                    "unit": 0, "deviations": list(deviations), "episodes": [[1, "", "", 50]],
+                    "faults": [list(f) for f in faults],
+                    "looks": [{"end": e, "status": s} for e, s in zip(ends, statuses)]})
         every = [0, 10, 29, 39, 49]
         for arm in ("L", "H0", "H1"):
             self.assertEqual(due(arm, []), [])
@@ -2166,42 +2394,86 @@ class TestRefusals(Case):
                              [[10, 20, 30]] * 2)
 
     def test_a_change_that_a_failed_look_did_not_deploy(self) -> None:
-        """It is no departure of item 1, whose measure is a deployment. The raw row says it, the
-        results list the unit, and the verifier holds the two against each other."""
-        folder = synthetic(self.root / "run", null=6, injected=2, streams=2, open_loop=20,
-                           undeployed=2)
-        name = "units with a failed look that held a change"
+        """It is no departure of item 1, whose measure is a deployment. The raw row says what the look
+        had decided, the results list it, and the verifier applies the events to the log of the unit
+        itself. Unit 2: an adoption at the last look; 5: one at the first, and the next look deploys;
+        3: the withdrawal of a change that was deployed; 1: a look that decided nothing."""
+        true, wrong = "true", "wrong"
+        folder = synthetic(self.root / "run", null=6, injected=2, streams=2, open_loop=20, holds={
+            (2, "S1"): (true, true, "!wrong"), (5, "S1"): (true, "!wrong", true),
+            (3, "S1"): (true, wrong, "!true"), (1, "S1"): (true, "!true", true),
+            (0, "P"): (true, "!true", true)})
         item = evaluated(folder)["items"]["1"]
-        self.assertEqual((item[name], item["departures"]), ([2], 2))    # the units 3 and 4 departed
+        name = "looks that failed after a structural decision"
+        self.assertEqual((item["implementation adequacy"][name], item["departures"]), ([
+            {"unit": u, "end": e, "stage": "solve", "structural changes": 1}
+            for u, e in ((2, 20), (3, 20), (5, 10))], 2))               # the units 3 and 4 departed
+        self.assertEqual((item["units with a failed look"], item["events"]), (4, 2))
         verify(sealed(folder))
         whole = (folder / "unit_arms.jsonl").read_bytes()
-        for look, value in ((1, -1), (1, True), (1, 1.0), (1, None), (0, 1)):
+
+        def look(rows: List[Json], unit: int, i: int) -> Any:
+            return next(r for r in rows if (r["unit"], r["arm"]) == (unit, "S1"))["looks"][i]
+
+        def put(unit: int, i: int, *path: Any, value: Any) -> Callable[[List[Json]], Any]:
+            def change(rows: List[Json]) -> None:
+                at = look(rows, unit, i)
+                for k in path[:-1]:
+                    at = at[k]
+                at[path[-1]] = value
+            return change
+
+        def another(rows: List[Json]) -> None:          # a rollback of a change that is not there
+            look(rows, 1, 0)["decided"] = look(rows, 3, 1)["decided"]
+
+        def twice(rows: List[Json]) -> None:
+            x = look(rows, 2, 1)["decided"]
+            x["events"], x["documents"] = x["events"] * 2, x["documents"] * 2
+        other = DP.sha256(b"another")
+        for change, reason in (
+                (put(2, 1, "decided", "documents", value=[other]), "give other documents"),
+                (put(2, 1, "decided", "documents", value=[]), "give other documents|index"),
+                (put(2, 1, "decided", "events", value=[]), "give other documents|index"),
+                (put(2, 1, "decided", "head", value=other), "what it decided"),
+                (put(3, 1, "decided", "head", value=other), "what it decided"),
+                (put(2, 1, "decided", "note", value=1), "what it decided"),
+                (put(2, 1, "decided", "events", 0, "look", value=0), "an event of the look 0"),
+                (put(2, 1, "decided", "events", 0, "number", value=1), "in the place of"),
+                (put(2, 1, "decided", "events", 0, "category", value="F1"), "as a change 'F1'"),
+                (put(2, 1, "decided", value=None), "the failure of the look at 20"),
+                (put(2, 1, "stage", value="solved"), "the failure of the look at 20"),
+                (put(2, 1, "stage", value="check"), "the failure of the look at 20"),
+                (put(2, 1, "failed", value="none"), "the failure of the look at 20"),
+                (put(2, 0, "stage", value="solve"), "the failure of the look at 10"),
+                (put(2, 0, "decided", value={"head": other, "events": [], "documents": []}),
+                 "the failure of the look at 10"),
+                (another, "not in effect|what it decided"), (twice, "in the place of")):
             rows = [json.loads(line) for line in whole.splitlines()]
-            next(r for r in rows if (r["unit"], r["arm"]) == (2, "S1"))["looks"][look][
-                "undeployed"] = value
+            change(rows)
             V.write_json(folder / "unit_arms.jsonl", rows, True)
-            with self.subTest(look=look, value=value):
-                if value is not None:
+            with self.subTest(reason):
+                with contextlib.suppress(Exception):    # the evaluator can refuse the row as well
                     evaluated(folder)
-                with self.assertRaisesRegex(I.IntegrityError, "did not deploy"):
+                with self.assertRaisesRegex(I.IntegrityError, reason):
                     verify(sealed(folder))
-        # a failed look can say of its head whatever a look can say, and nothing else
+        # what a look says of its head is what the records up to it say
         self.assertEqual(set(I.STATUSES), {H.CONSISTENT, H.REPAIR_PENDING, H.UNRESOLVED})
-        for status in (*I.STATUSES, "pending", None):
-            rows = [json.loads(line) for line in whole.splitlines()]
-            next(r for r in rows if (r["unit"], r["arm"]) == (2, "S1"))["looks"][1][
-                "status"] = status
-            V.write_json(folder / "unit_arms.jsonl", rows, True)
-            evaluated(folder)
-            with self.subTest(status=status):
-                if status in I.STATUSES:
-                    verify(sealed(folder))
-                    continue
-                with self.assertRaisesRegex(I.IntegrityError, "the status at the look at 20"):
-                    verify(sealed(folder))
+        for unit in (2, 6):                             # one that failed, and one that deployed
+            for status in (*I.STATUSES, "pending", None):
+                rows = [json.loads(line) for line in whole.splitlines()]
+                at, right = look(rows, unit, 1), look(rows, unit, 1)["status"]
+                at["status"] = status
+                V.write_json(folder / "unit_arms.jsonl", rows, True)
+                evaluated(folder)
+                with self.subTest(unit=unit, status=status):
+                    if status == right:
+                        verify(sealed(folder))
+                        continue
+                    with self.assertRaisesRegex(I.IntegrityError, "the status "):
+                        verify(sealed(folder))
         (folder / "unit_arms.jsonl").write_bytes(whole)
         results = evaluated(folder)
-        results["items"]["1"][name] = []
+        results["items"]["1"]["implementation adequacy"][name].pop()
         V.write_json(folder / "results.json", results, False)
         with self.assertRaisesRegex(I.IntegrityError, "item 1 is not what the raw files give"):
             verify(sealed(folder))
@@ -2210,7 +2482,7 @@ class TestRefusals(Case):
         """What is said of the episodes of every phase (A.8, 3): one at the limit is named, with
         whether its outcome may be hidden, and the table is counted from the rows."""
         limit, base = I.BACKEND_STEPS, {"episode": 1, "end": "faulted", "reason": "x", "primitive": 200,
-                                        "limit": True, "hidden": False, "class": "A"}
+                                        "limit": True, "hidden": False, "began": True, "class": "A"}
         self.assertEqual((limit, L.BACKEND_STEPS), (200, 200))
 
         def of(count: int, *stops: Json, most: int = 200, first: int = 0, **more: Any) -> Json:
@@ -2220,6 +2492,11 @@ class TestRefusals(Case):
         cases = [(of(20, {}), ""), (of(20, {"class": "B", "hidden": True}), ""),
                  (of(20, {"primitive": 7, "limit": False}, most=9), ""),
                  (of(20, {"class": None, "end": "goal_reached"}), ""),
+                 (of(20, {"class": "B", "hidden": True, "began": False, "primitive": 0,
+                          "limit": False}, most=9), ""),
+                 (of(20, {"class": "B", "hidden": True, "began": False, "primitive": 1,
+                          "limit": False}, most=9), which),
+                 (of(20, {"began": False}), which), (of(20, {}, most=201), count),
                  (of(19, {}), count), (of(21, {}), count), (of(20, {}, more=1), count),
                  (of(20, {}, most=-1), count), (of(20, {}, most=True), count),
                  (of(20, {}, {}), no), (of(20, {"episode": 20}), no),
@@ -2303,10 +2580,12 @@ class TestRefusals(Case):
             def change(rows: List[Any]) -> None:
                 x = arm(rows)
                 ended(x, (3, "B"))
-                x["evidence"][0][1] -= count
+                x["evidence"][0][0][1] -= count
             return change
-        self.assertGreater(arm(V.read_json(self.whole, "unit_arms.jsonl", True))["evidence"][0][1], 2)
-        self.changed("unit_arms.jsonl", lost(2), "records of a start")
+        first = arm(V.read_json(self.whole, "unit_arms.jsonl", True))["evidence"][0][0]
+        self.assertGreater(first[1], 2)
+        self.changed("unit_arms.jsonl", lost(2), "the evidence of its looks")
+        self.changed("unit_arms.jsonl", lost(1), "the evidence of its looks")   # it says it began
         folder = self.copy("affected")
         rows = V.read_json(folder, "unit_arms.jsonl", True)
         x = arm(rows)
@@ -2321,6 +2600,84 @@ class TestRefusals(Case):
         self.assertEqual(V.faulted(200, 3), {"fault_affected": 3, "needs_review": True})
         self.assertEqual([I.Verifier.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))],
                          [V.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))])
+
+    def test_changed_records_of_the_episodes(self) -> None:
+        """A.10, 3: the records of every episode of an arm that asks are in the order in which they
+        came, are the evidence of the looks, and give the triggers."""
+        records = V.read_json(self.whole, "records.jsonl", True)
+
+        def of(name: str, change: Callable[[List[List[int]]], Any]) -> Callable[[List[Any]], None]:
+            def apply(rows: List[Any]) -> None:
+                x = next(r for r in rows if r["arm"] == name and r["unit"] == 7)
+                x["sequences"] = change(x["sequences"]) or x["sequences"]
+            return apply
+        whole = next(r for r in V.read_json(self.whole, "unit_arms.jsonl", True)
+                     if (r["unit"], r["arm"]) == (7, "H1"))["sequences"]
+        long = next(i for i, e in enumerate(whole) if len(e) > 2)
+        ends = max(range(20), key=lambda i: len(whole[i]))
+        first = next(i for i, r in enumerate(records) if r[0] == "initial" and i != whole[long][0]
+                     and r[1] != records[whole[long][0]][1])
+        for name, change, reason in (
+                ("H1", lambda x: [None] and x.clear(), "records of other episodes"),
+                ("H1", lambda x: x[:-1], "records of other episodes"),
+                ("H1", lambda x: x + [x[0]], "records of other episodes"),
+                ("H1", lambda x: x[long].clear(), "records of other episodes"),
+                ("H1", lambda x: x[long].reverse(), f"episode {long}: its records"),
+                ("H1", lambda x: x[long].pop(0) and None, f"episode {long}: its records"),
+                ("H1", lambda x: x[long].append(x[long][0]), f"episode {long}: its records"),
+                ("H1", lambda x: x[long].__setitem__(0, first), "does not follow the one before"),
+                ("H1", lambda x: x[long].pop(1) and None, "does not follow|not that of its episodes"),
+                ("H1", lambda x: x[ends].append(x[ends][-1]), "does not follow|evidence of the look"),
+                ("H1", lambda x: x.reverse(), "the evidence of the look at 10 is not that")):
+            with self.subTest(reason):
+                self.changed("unit_arms.jsonl", of(name, change), reason)
+        # an arm that asks nothing states none, and one that asks cannot be silent
+        def swapped(rows: List[Any]) -> None:
+            x = {r["arm"]: r for r in rows if r["unit"] == 7}
+            x["S1"]["sequences"] = x["H1"]["sequences"]
+
+        def silent(rows: List[Any]) -> None:
+            next(r for r in rows if r["arm"] == "H1" and r["unit"] == 7)["sequences"] = None
+        for bad in (swapped, silent):
+            self.changed("unit_arms.jsonl", bad, "the records of its episodes")
+        # the calls of an episode are at most the budget's
+        verifier = I.Verifier(self.copy("budget"), stream, True, generator=generator)
+        row = verifier.rows[7, "H1"]
+        most = max(len(e) for e in whole) - 1
+        verifier.protocol["budget"] = most
+        verifier.check_sequences("H1", row, set(), "here")
+        verifier.protocol["budget"] = most - 1
+        with self.assertRaisesRegex(I.IntegrityError, "its records"):
+            verifier.check_sequences("H1", row, set(), "here")
+
+    def test_what_gives_a_trigger(self) -> None:
+        """16.4, from the records alone and against the belief of the runtime: a greedy episode that
+        did not reach the goal, one lost to a fault, and one that the model in force cannot explain."""
+        verifier = I.Verifier(self.copy(), stream, True, generator=generator)
+        row = verifier.rows[7, "H1"]
+        found = verifier.triggers(row)
+        self.assertEqual(found, row["deviations"])
+        greedy = [e for e in range(20) if N.kind_of(e) == S.GREEDY]
+        self.assertEqual([e for e in range(20) if I.greedy(e)], greedy)
+        calm = next(e for e in greedy if e not in found)
+        lost = verifier.triggers({**row, "faults": [[calm, "A"]]})
+        self.assertEqual(lost, sorted([*found, calm]))
+        other = next(e for e in range(20) if e not in greedy and e not in found)
+        self.assertEqual(verifier.triggers({**row, "faults": [[other, "A"]]}), found)
+        none = [list(e) for e in row["sequences"]]
+        none[calm] = []                                     # nothing was recorded of it
+        self.assertEqual(verifier.triggers({**row, "sequences": none}), lost)
+
+    def test_tables_of_other_values(self) -> None:
+        """A deployment whose tables file or planning digest is of other values than it states, with
+        every digest, receipt and pointer written again."""
+        real, here = compiled, sys.modules[__name__]
+        verify(self.rechained(7, "S1", lambda chain_, texts: None))
+        for wrong in (lambda a, b: (DP.sha256(b"other"), b), lambda a, b: (a, DP.sha256(b"other"))):
+            with mock.patch.object(here, "compiled", lambda text, found: wrong(*real(text, found))):
+                folder = self.rechained(7, "S1", lambda chain_, texts: None)
+            with self.assertRaisesRegex(I.IntegrityError, "S1, deployment 1: the tables of another"):
+                verify(folder)
 
     def test_changed_open_loop(self) -> None:
         """The heads and the log of a unit are two records: neither changes alone."""
@@ -2390,8 +2747,9 @@ class TestRefusals(Case):
         at a grid point up to the horizon."""
         verifier = I.Verifier.__new__(I.Verifier)
         verifier.protocol = {"looks": [10, 20, 40], "evaluation": {}, "held_out": 0, "open_loop": 0,
-                             "open_loop_arms": []}
-        verifier.horizon, verifier.records, verifier.held, verifier.open_loop = 40, [["initial"]], {}, []
+                             "open_loop_arms": [], "budget": 50}
+        verifier.records, verifier.held, verifier.open_loop = [["initial", []]], {}, []
+        verifier.horizon = 40
         between, grid = "between the scheduled ones", r"looks \["
         self.assertTrue({30, 60} <= set(I.GRID) and 15 not in I.GRID)
         for arm, ends, refused in (("P", (10, 20, 40), ""), ("P", (10, 20, 30, 40), between),
@@ -2404,7 +2762,8 @@ class TestRefusals(Case):
             verifier.rows = {(0, arm): {
                 "tally": tally(40), "complete": True, "faults": [], "fault_affected": False, "evaluations": [],
                 "looks": [{"end": e} for e in ends], "episodes": [[1, "t", "p", 40]],
-                "evidence": [[0, 40]]}}
+                "evidence": [[[0, b - a]] for a, b in zip((0, *ends), ends)],
+                "sequences": [[0]] * 40 if arm in I.LIVE else None}}
             if refused:
                 with self.assertRaisesRegex(I.IntegrityError, refused):
                     verifier.check_coverage()
@@ -3249,8 +3608,8 @@ class TestAgreement(unittest.TestCase):
 
     def test_it_shares_no_code_with_what_it_verifies(self) -> None:
         """At the top it imports the meaning of a document and the application of a patch; in
-        `broken_rule` the rules of the generator, and in `registered_model` the registered generator
-        and sampler. Nothing else."""
+        `broken_rule` the rules of the generator, in `registered_model` the registered generator and
+        sampler, and in `compiled` the compiler of the tables files. Nothing else."""
         import ast
 
         def ours(nodes: Iterable[ast.AST]) -> Any:
@@ -3264,6 +3623,7 @@ class TestAgreement(unittest.TestCase):
                "shared.skill_ir"}
         self.assertEqual(ours(tree.body), top)
         inside = {"broken_rule": {"pomdp", "shared"},      # both rule lists, and two file names
+                  "compiled": {"pomdp.bundle", "pomdp.compile", "pomdp.deployment"},   # A.10, 3
                   "registered_model": {"tests.t12_corpus", "tests.t13_data"}}
         for n in tree.body:
             if n not in tree.body or isinstance(n, (ast.Import, ast.ImportFrom)):
@@ -3376,7 +3736,7 @@ class TestARealRun(Case):
         self.assertFalse(x.fault_affected)
         writer.unit(unit, arm.name, transactions=x.deployments.history(), failed=x.failures,
                     episodes=ran, evaluations=evaluations,
-                    evidence=V.records_of(document, x._episodes), tally=learned.to_json(),
+                    learned=V.sequences_of(document, x._episodes), tally=learned.to_json(),
                     policies=x.deployments.blobs.get)
 
 

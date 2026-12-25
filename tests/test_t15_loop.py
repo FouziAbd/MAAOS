@@ -599,7 +599,8 @@ class TestFaults(Case):
             self.assertEqual(ran.recorded.steps, whole.recorded.steps)
             self.assertEqual(ran.stop(), {
                 "episode": 0, "end": whole.recorded.end, "reason": whole.recorded.reason,
-                "primitive": whole.primitive, "limit": True, "hidden": False, "class": None})
+                "primitive": whole.primitive, "limit": True, "hidden": False, "began": True,
+                "class": None})
 
 
 # ── exploration ─────────────────────────────────────────────────────────────────────────────
