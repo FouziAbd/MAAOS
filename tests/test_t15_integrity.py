@@ -8,8 +8,9 @@ from __future__ import annotations
 import collections
 import contextlib
 import dataclasses
-import inspect
 import gzip
+import inspect
+import itertools
 import json
 import random
 import re
@@ -3033,6 +3034,42 @@ class TestRefusals(Case):
             x["sequences"][i], x["sequences"][j] = x["sequences"][j], x["sequences"][i]
         self.changed("unit_arms.jsonl", over, "the evidence of the look at 10 is not that")
 
+        # the evaluator reads them against the lines with its own code
+        run = V.RawRun.load(self.whole)
+        checks = V.Checks(run.texts[run.protocol["true"]], run.protocol["budget"])
+        row = next(r for r in run.unit_arms if (r["unit"], r["arm"]) == (7, "H1"))
+        told, moving = row["tally"], next(i for i, e in enumerate(whole) if any(
+            records[r][0] == "step" and records[r][1] != records[r][3] for r in e))
+        goal = next(i for i, x in enumerate(told["lines"].split(" ")) if x[0] == "g")
+
+        def said(i: int, word: str, *stops: Json) -> Json:
+            words = told["lines"].split(" ")
+            return {**told, "stops": list(stops), "lines": " ".join([*words[:i], word, *words[i + 1:]])}
+        read = I.read_lines(told, "the arm")
+        at, here = read[goal], read[moving]
+        none, late = f"n{at.made}.{at.whole}.{at.steps}", f"f{at.made}.{at.whole}.{at.steps}"
+        for name, sequences, tally, problem in (
+                ("as it is", whole, told, None),
+                ("a fault after the goal was seen", whole, said(goal, late, {
+                    "episode": goal, "class": "B"}), None),
+                ("a fault that hid nothing, after the goal", whole, said(goal, late, {
+                    "episode": goal, "class": "A"}), f"episode {goal}: "),
+                ("the goal, and another end", whole, said(goal, none), f"episode {goal}: "),
+                ("a step less", [e[:-1] if i == long else e for i, e in enumerate(whole)], told,
+                 f"episode {long}: "),
+                ("a step less, and the last one is there", [
+                    [*e[:1], *e[2:]] if i == long else e for i, e in enumerate(whole)], told,
+                 f"episode {long}: "),
+                ("moves without a primitive step", whole, said(moving, f"{here.end}{here.made}."
+                                                               f"{here.whole}.0"), f"episode {moving}: "),
+                ("an episode less", whole[:-1], told, "the records of other episodes")):
+            with self.subTest(name):
+                found = checks.sequences([[run.records[i] for i in e] for e in sequences], tally)
+                if problem is None:
+                    self.assertIsNone(found)
+                else:
+                    self.assertTrue(str(found).startswith(problem), found)
+
         # an arm that asks nothing states none, and one that asks cannot be silent
         def swapped(rows: List[Any]) -> None:
             x = {r["arm"]: r for r in rows if r["unit"] == 7}
@@ -3227,6 +3264,10 @@ class TestRefusals(Case):
         (folder / I.manifest_name("metrics")).unlink()
         with self.assertRaisesRegex(FileExistsError, "deployments"):
             I.seal(folder, "deployments")
+        with mock.patch.object(Path, "rename", side_effect=OSError(28, "no space")), \
+                self.assertRaises(OSError):
+            I.seal(folder, "metrics")                       # a cut leaves no half of a manifest
+        self.assertFalse((folder / I.manifest_name("metrics")).exists())
         I.seal(folder, "metrics")
         verify(folder)
         (folder / I.manifest_name("deployments")).unlink()
@@ -3749,6 +3790,57 @@ class TestAgreement(unittest.TestCase):
                      for c, t, x in I.structure(I.Model(d), states, calls)})
             self.assertGreater(recovered, 5)
             self.assertGreater(len(documents) - recovered, 20)
+
+    def test_every_episode_that_an_executive_can_have(self) -> None:
+        """A.11, 1. A small executive, three attempts and a backend with a limit of 30 steps, is
+        followed through everything that can happen to it. Each implementation accepts exactly the
+        episodes that this gives, among every end, number of attempts, of whole attempts and of
+        primitive steps with every kind of stop."""
+        budget, limit, walk = 3, 30, 21
+        can = set()
+
+        def end(letter: str, made: int, whole: int, steps: int, kind: Optional[str],
+                began: bool = True) -> None:
+            stop = (kind, began) if kind or steps == limit else None
+            can.add((letter, made, whole, steps, stop))
+
+        def follow(made: int, steps: int) -> None:
+            """After so many whole attempts, not at the goal."""
+            end("f", made, made, steps, "B")
+            if made == budget:
+                end("b", made, made, steps, None)
+                return
+            end("n", made, made, steps, None)
+            end("f", made, made, steps, "A")
+            for more in range(min(walk, limit - steps) + 1):
+                end("f", made + 1, made, steps + more, "B")        # its result is missing
+                if more:
+                    end("g", made + 1, made + 1, steps + more, None)
+                    end("f", made + 1, made + 1, steps + more, "B")
+                if (made + 1, steps + more) not in seen:
+                    seen[made + 1, steps + more] = True
+                    follow(made + 1, steps + more)
+        seen: Dict[Tuple[int, int], bool] = {}
+        end("f", 0, 0, 0, "B", began=False)
+        follow(0, 0)
+        kinds = (None, (None, True), ("A", True), ("B", True), ("B", False))
+        with mock.patch.object(I, "BACKEND_STEPS", limit), mock.patch.object(
+                L, "BACKEND_STEPS", limit):
+            for x in itertools.product("gnbf", range(6), range(6), range(limit + 2), kinds):
+                letter, made, whole, steps, stop = x
+                said = {"episodes": 1, "most": steps, "lines": f"{letter}{made}.{whole}.{steps}",
+                        "stops": [] if stop is None else [{
+                            "episode": 0, "end": I.ENDS[letter], "reason": "", "primitive": steps,
+                            "limit": steps == limit, "hidden": stop[0] == "B", "began": stop[1],
+                            "class": stop[0]}]}
+                self.assertEqual(L.tally_problem(said, 1, budget) is None, x in can, x)
+                try:
+                    I.check_tally(said, 1, "a tally", budget=budget)
+                except I.IntegrityError:
+                    self.assertNotIn(x, can)
+                else:
+                    self.assertIn(x, can)
+        self.assertGreater(len(can), 300)
 
     @staticmethod
     def shown(target: str) -> str:

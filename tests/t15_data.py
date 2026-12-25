@@ -61,6 +61,7 @@ import gzip
 import hashlib
 import itertools
 import json
+import os
 import random
 import re
 import time
@@ -1670,14 +1671,19 @@ def read_manifest(data: bytes) -> Json:
 
 
 def write_once(path: Path, data: bytes) -> None:
-    """Write a file, or leave the one that already has these bytes. Another content is refused."""
+    """Write a file, whole or not at all, or leave the one that already has these bytes. Another
+    content is refused."""
     if path.exists():
         if path.read_bytes() != data:
             raise FileExistsError(f"{path} is there with other bytes")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "xb") as f:
+    temporary = path.with_name(f".tmp-{path.name}")
+    with open(temporary, "wb") as f:
         f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temporary, path)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:

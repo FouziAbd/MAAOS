@@ -333,7 +333,9 @@ def seal(folder: Path, kind: str) -> None:
     there = [k for k in later if (folder / manifest_name(k)).exists()]
     if there:
         raise FileExistsError(f"the manifest of {there[0]} is there")
-    (folder / manifest_name(kind)).write_bytes(_sealed(folder, kind))
+    temporary = folder / f".tmp-{manifest_name(kind)}"
+    temporary.write_bytes(_sealed(folder, kind))
+    temporary.rename(folder / manifest_name(kind))         # whole, or not there
 
 
 def check_files(folder: Path, kinds: Sequence[str] = tuple(MANIFESTS)) -> None:
@@ -345,11 +347,19 @@ def check_files(folder: Path, kinds: Sequence[str] = tuple(MANIFESTS)) -> None:
     check_seals(folder, kinds)
 
 
+def cut_off(folder: Path) -> List[Path]:
+    """What a publication that was cut off can have left beside the raw files, where the manifest of
+    the metrics is not there: some of its files, and one that was being written."""
+    names = {name for n in MANIFESTS["metrics"] for name in (n, f"{n}.gz")}
+    names |= {f".tmp-{name}" for name in (*names, manifest_name("metrics"))}
+    return sorted(p for p in folder.iterdir() if p.name in names)
+
+
 def check_raw(folder: Path) -> None:
     """The raw files of a run before their evaluation: the whole chain of their seals, and nothing
     beside them but what a publication that was cut off can have left."""
-    left = {name for n in MANIFESTS["metrics"] for name in (n, f"{n}.gz")}
-    found = {p.name for p in folder.iterdir()} - {f"times_{kind}.json" for kind in MANIFESTS} - left
+    found = {p.name for p in folder.iterdir()} - {f"times_{kind}.json" for kind in MANIFESTS} - {
+        p.name for p in cut_off(folder)}
     due = {stored(folder, n).name for n in RAW} | {manifest_name(kind) for kind in RAW_KINDS}
     require(found == due, f"the folder and its manifests differ in {sorted(found ^ due)}")
     check_seals(folder, RAW_KINDS)

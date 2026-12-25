@@ -2143,8 +2143,8 @@ class Live:
                 "logical requests": requests, "provider attempts": attempts_for(requests),
                 "pauses": PAUSES}})
         if not self.header.exists():
-            require(not self.folder.is_dir() or not any(self.folder.iterdir()),
-                    "a live run without its header")
+            there = {p.name for p in self.folder.iterdir()} if self.folder.is_dir() else set()
+            require(there <= {f".tmp-{self.header.name}"}, "a live run without its header")
             write_durably(self.header, data)
         require(self.header.read_bytes() == data, "the header is of another live run")
         return self._files(requests, account)
@@ -2309,14 +2309,17 @@ def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.ver
     committed run that a regeneration has to give again, byte for byte."""
     with alone(folder):
         to_evaluate(folder)
-        left = [folder / n for n in (*I.MANIFESTS["metrics"], *(
-            f"{n}.gz" for n in I.MANIFESTS["metrics"])) if (folder / n).exists()]
-        if left:                                          # a publication that was cut off
-            cut = Path(tempfile.mkdtemp(dir=folder.parent, prefix="evaluation-"))
+        mine = f"evaluation-{folder.name}-"
+        for stage in sorted(p for p in folder.parent.iterdir()       # with eight characters after it
+                            if p.name.startswith(mine) and len(p.name) == len(mine) + 8):
+            set_aside(folder, stage, "the evaluation was cut off")
+        left = I.cut_off(folder)
+        if left:
+            cut = Path(tempfile.mkdtemp(dir=folder.parent, prefix=mine))
             for path in left:
                 path.rename(cut / path.name)
             set_aside(folder, cut, "results without their manifest: a publication was cut off")
-        stage = Path(tempfile.mkdtemp(dir=folder.parent, prefix="evaluation-"))
+        stage = Path(tempfile.mkdtemp(dir=folder.parent, prefix=mine))
         try:
             for path in folder.iterdir():
                 shutil.copyfile(path, stage / path.name)

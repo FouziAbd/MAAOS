@@ -2371,6 +2371,8 @@ class TestUnits(Case):
             other = self.run_("a", names=(WRONG, TWICE), horizon=20)
             run.job.work_of(two.unit).rename(folder)
             R.Working(other.job, one, R._nobody, lambda: None)
+        with self.assertRaisesRegex(R.Refused, "or other code"):
+            R.Working(dataclasses.replace(run.job, code="0" * 64), one, R._nobody, lambda: None)
         (folder / "unit.json").unlink()
         with self.assertRaisesRegex(R.Refused, "of no unit"):
             R.Working(run.job, one, R._nobody, lambda: None)
@@ -2691,6 +2693,21 @@ class TestAWholeRun(unittest.TestCase):
         with self.assertRaisesRegex(R.Refused, "another protocol"):
             R.Live(self.root / "live").read(R.Run(self.root / "x", other, R.qmdp()).sha256, CODE,
                                             False)
+        with self.assertRaisesRegex(R.Refused, "the live run was made by other code"):
+            R.Live(self.root / "live").read(self.one.sha256, "0" * 64, False)
+
+    def test_a_header_that_was_being_written(self) -> None:
+        """Nothing was sent then, and the same pass begins again."""
+        live, asked = R.Live(self.root / "cut header"), R.asked_with({"dspy": "0"})
+        with mock.patch.object(os, "replace", side_effect=Cut), self.assertRaises(Cut):
+            live.open(self.one.sha256, CODE, asked, R.MOST_REQUESTS)
+        self.assertEqual([p.name for p in live.folder.iterdir()], [".tmp-header.json"])
+        live.open(self.one.sha256, CODE, asked, R.MOST_REQUESTS)
+        self.assertEqual([p.name for p in live.folder.iterdir() if p.is_file()], ["header.json"])
+        (self.root / "other files").mkdir()
+        (self.root / "other files" / "ledger.jsonl").write_bytes(b"")
+        with self.assertRaisesRegex(R.Refused, "without its header"):
+            R.Live(self.root / "other files").open(self.one.sha256, CODE, asked, R.MOST_REQUESTS)
 
     def test_a_live_folder_is_of_one_run(self) -> None:
         live, asked = R.Live(self.root / "live"), R.asked_with({"dspy": "0"})
@@ -2899,6 +2916,46 @@ class TestPublication(Case):
         kept = [set(files(p)) for p in self.failed()]
         self.assertEqual(sum("protocol.json" in x for x in kept), count)     # each candidate
         self.assertEqual(sorted(len(x) - 1 for x in kept if "protocol.json" not in x), [1, 2, 3])
+
+    def test_a_process_that_is_killed(self) -> None:
+        """At every rename that an evaluation makes: what is there then is what the kernel leaves, a
+        file that was being written and the folder of the candidate among it. The next try is not
+        stopped by it, keeps it for a diagnosis and publishes the whole."""
+        class Killed(BaseException):
+            """Nothing of the program runs after it."""
+        real, renamed, at = os.replace, [0], [-1]
+
+        def replace(a: Any, b: Any) -> None:
+            if Path(b).parent == self.raw:
+                if renamed[0] == at[0]:
+                    raise Killed
+                renamed[0] += 1
+            real(a, b)
+        other = self.raw.parent / f"evaluation-{self.raw.name}-2-abcdefgh"        # of another run
+        other.mkdir()
+        with mock.patch.object(os, "replace", replace), mock.patch.object(R, "set_aside") as aside:
+            for at[0] in range(len(self.after) - len(self.before)):
+                renamed[0] = 0
+                with self.assertRaises(Killed):
+                    evaluated(self.raw)
+                aside.assert_called_once()                # its own, which a kill does not leave time for
+                there = files(self.raw)
+                self.assertEqual((sum(x.startswith(".tmp-") for x in there), len(there), I.
+                                  manifest_name("metrics") in there),
+                                 (1, len(self.before) + at[0] + 1, False))
+                aside.reset_mock()
+                kept = len(self.failed())
+                with mock.patch.object(R, "set_aside", self.aside), mock.patch.object(
+                        V, "write_evaluation", side_effect=ValueError):
+                    with self.assertRaises(ValueError):
+                        evaluated(self.raw)               # what is left is put away before anything else
+                self.assertEqual((files(self.raw), len(self.failed()) - kept), (self.before, 3))
+        other.rmdir()
+        self.published()
+        self.assertEqual({(p / "reason.txt").read_text().split(":")[0] for p in self.failed()}, {
+            "the evaluation was cut off\n", "results without their manifest", "ValueError"})
+
+    aside = staticmethod(R.set_aside)
 
     def test_files_that_change_during_an_evaluation(self) -> None:
         def another(place: Path) -> None:
@@ -3193,6 +3250,61 @@ class TestTheCode(unittest.TestCase):
         self.assertEqual(files(self.root / "runs" / "open" / "open"),
                          files(self.root / "runs" / "whole" / "open"))
         self.assertIn("results.json", files(self.root / "runs" / "evaluated" / "raw"))
+
+    def test_a_file_that_changes_under_a_run(self) -> None:
+        """The process has loaded the files. When one of them is another one later, nothing that is
+        computed after it is kept, and with the file as it was the run gives the same bytes."""
+        real, changed = D.run_code, [False]
+
+        def code() -> Json:
+            return {**real(), "pomdp/*.py": "0" * 64} if changed[0] else real()
+
+        def change(then: Callable[..., Any]) -> Callable[..., Any]:
+            def first(*given: Any, **named: Any) -> Any:
+                changed[0] = True
+                return then(*given, **named)
+            return first
+
+        def new(name: str) -> R.Run:
+            return R.Run(self.root / name, small((("P",), ("P",)), open_loop_units=2), R.qmdp())
+        R.replay(new("one process"))
+        refused = "changed after this process loaded it"
+        with mock.patch.object(D, "run_code", code):
+            for name, owner, at, after in (
+                    ("nothing", R.Run, "begin", set()),
+                    ("the protocol", R.Run, "run", {"raw"}),
+                    ("no unit", R.Run, "keep", {"raw", "work"}),
+                    ("the units", R.Run, "run_open_loop", {"raw", "blobs", "parts", "times"}),
+                    ("no row", R, "open_loop_rows", {"raw", "blobs", "parts", "times"}),
+                    ("the rows", R.Run, "assemble", {"raw", "blobs", "parts", "times", "open"})):
+                with self.subTest(name):
+                    changed[0] = False
+                    run = new("under way")
+                    with mock.patch.object(owner, at, change(getattr(owner, at))), \
+                            self.assertRaisesRegex(R.Refused, refused):
+                        R.replay(run)
+                    there = {x.split("/")[0] for x in files(run.folder)}
+                    self.assertLessEqual(after, there | {"work"})
+                    self.assertLessEqual(there, after | {"cache", "blobs", "work"})
+                    self.assertFalse((run.raw / I.manifest_name("raw")).exists())
+        changed[0] = False
+        R.replay(new("under way"))
+        for place in ("raw", "parts", "open"):
+            self.assertEqual(files(self.root / "under way" / place),
+                             files(self.root / "one process" / place))
+
+    def test_one_part_of_other_code_stops_every_unit(self) -> None:
+        """Also when the units that are asked for are others: nothing is computed beside it."""
+        run = R.Run(self.root / "one part", small((("P",), ("P",))), R.qmdp())
+        run.begin()
+        run.run(units=run.units[:1])
+        path, = (run.folder / "parts").iterdir()
+        part = json.loads(path.read_bytes())
+        part["of"]["code"] = "0" * 64
+        path.write_bytes(DP.canonical(part))
+        with self.assertRaisesRegex(R.Refused, "unit_0.json was computed by other code"):
+            run.run(units=run.units[1:])
+        self.assertEqual([p.name for p in (run.folder / "parts").iterdir()], [path.name])
 
     def test_the_list_has_every_module_that_a_run_loads(self) -> None:
         """A run with its evaluation, in a process that loads nothing else. The verifier is the one
@@ -4428,8 +4540,9 @@ class TestCommands(Case):
     def test_the_earlier_development_runs_are_kept_and_refused(self) -> None:
         """Stage 9a in the raw formats before A.8, which has no tallies of the episodes and no
         evidence of an open-loop unit, before A.10, which has the evidence of a unit and not of its
-        looks, and before A.11, which has no line of an episode. The files are what they were: the last manifest, whose digest is written here,
-        holds the digests of all of them. The code of now reads them as nothing."""
+        looks, and before A.11, which has no line of an episode. The files are what they were: the
+        last manifest, whose digest is written here, holds the digests of all of them. The code of
+        now reads them as nothing."""
         for run, domain, last, missing in (
                 ("development", D.JAM,
                  "7a2ef043b3176edf44f15f06af7ad7a5f6189abda7358b43685630b9e937d473",
@@ -4579,6 +4692,15 @@ class TestSmallThings(Case):
             path.write_bytes(data)
             with self.assertRaises(R.Refused):
                 R.read_canonical(path)
+
+    def test_a_worker_of_other_code_does_nothing(self) -> None:
+        """A new interpreter loads the files as they are when it starts."""
+        pipe = mock.Mock()
+        with mock.patch.object(R.resource, "setrlimit"), mock.patch.object(R, "Team") as team:
+            R._serve(pipe, mock.Mock(), mock.Mock(code="0" * 64))
+        (kind, text), = [x.args[0] for x in pipe.send.call_args_list]
+        self.assertEqual((kind, pipe.recv.called, team.called), ("raised", False, False))
+        self.assertIn("this worker has loaded other code than the run", text)
 
     def test_a_held_worker_ends_with_the_main_process(self) -> None:
         """In a pause a worker waits; when nobody is left to end the pause it does not stay."""

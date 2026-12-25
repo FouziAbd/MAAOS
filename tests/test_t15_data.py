@@ -1307,6 +1307,19 @@ class TestTheManifest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             D.main([])
 
+    def test_a_write_that_is_cut_off_leaves_no_file(self) -> None:
+        """Else the half of it would be refused as another content for ever."""
+        with tempfile.TemporaryDirectory() as held:
+            path = Path(held) / "file.json"
+            with mock.patch.object(os, "replace", side_effect=OSError(28, "no space")), \
+                    self.assertRaises(OSError):
+                D.write_once(path, b"whole")
+            self.assertFalse(path.exists())
+            D.write_once(path, b"whole")
+            D.write_once(path, b"whole")
+            self.assertEqual({p.name: p.read_bytes() for p in Path(held).iterdir()},
+                             {"file.json": b"whole"})
+
     def test_the_populations_with_every_document(self) -> None:
         got = manifest()["populations"]
         self.assertEqual((got["removals"], got["pairs of meaning-changing removals"]), (33, 406))

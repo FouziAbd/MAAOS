@@ -736,7 +736,16 @@ class TestEvidence(unittest.TestCase):
                  "this problem cannot have"),
                 ("a goal that no episode ended at", of(won, f"n{len(won)}.{len(won)}.{len(won) + 5}"),
                  "other arrivals",
-                 "arrivals at the goal")):
+                 "arrivals at the goal"),
+                ("a goal, and a fault that hid nothing", of(
+                    won, f"f{len(won)}.{len(won)}.{len(won) + 5}", stopped(0, primitive=len(won) + 5)),
+                 "other arrivals", "arrivals at the goal"),
+                ("a step after the goal", of(
+                    (*won, ("step", won[-1][3], "Goto(A,handle_right)", won[-1][1], ("ok", "none"))),
+                    f"g{len(won) + 1}.{len(won) + 1}.{len(won) + 5}"), "a step after the goal",
+                 "a step after the goal"),
+                ("an episode without an initial state, and no fault", of((), "n0.0.0", change=without),
+                 "the records of other episodes", "its evidence is of 499 episodes")):
             rows = json.loads(DP.canonical(self.rows))
             rows[place] = row
             folder = put(self.root, rows)
@@ -1119,9 +1128,10 @@ def looked(*looks: Tuple[int, int]) -> Json:
             "sums": [total([[begun, n]]) for n in since]}
 
 
-def write_run(folder: Path, benchmark: Json, digest: str, change: Callable[[Json], None]) -> Path:
+def write_run(folder: Path, benchmark: Json, digest: str, change: Callable[[Json], None],
+              source: Optional[Json] = None) -> Path:
     """The files of a validation run, with the rows of S1 and P that the study reads. `change` works
-    on them before the manifests are written."""
+    on them before the manifests are written. `source`: another code than that of now."""
     units = benchmark["units"]["validation"]["rows"]
     arms, chains = [], []
     for u in (x["unit"] for x in units):
@@ -1154,7 +1164,7 @@ def write_run(folder: Path, benchmark: Json, digest: str, change: Callable[[Json
             V.write_json(folder / f"{name}.gz", made.get(name, [] if lines else {}), lines)
     for name in (I.IMPLEMENTATION, I.SOURCE):
         (folder / f"{name}.gz").unlink()
-    coded(folder)
+    coded(folder, source)
     for kind in I.MANIFESTS:
         I.seal(folder, kind)
     return folder
@@ -1400,6 +1410,11 @@ class TestHandoff(unittest.TestCase):
                 I.check_study_input(json.loads(self.input) | {"run": json.loads(made)["run"], "starts":
                                                               json.loads(made)["starts"]},
                                     self.benchmark, run, self.design)
+        # the code of a validation run is that of a commit
+        run = write_run(self.here / "no commit", self.benchmark, self.digest, lambda made: None,
+                        snapshot(files_of(D.RUN_CODE), commit=None))
+        with self.assertRaisesRegex(I.IntegrityError, "the code of the run is of no commit"):
+            I.check_study_input(json.loads(self.input), self.benchmark, run, self.design)
         path = next((self.here / name).glob("unit_arms*"))
         path.write_bytes(path.read_bytes() + b" ")                   # not the file of its manifest
         with self.assertRaisesRegex(I.IntegrityError, "not the file of the manifest"):
@@ -2275,9 +2290,11 @@ class TestTheSource(unittest.TestCase):
         """A changed text, a file too few or too many, a tree of another content, one that is left
         out or added, and the same of a commit that has more files of the patterns."""
         files, patterns = files_of(D.SCREEN_CODE), D.SCREEN_CODE
-        good = snapshot(files, patterns=patterns, more=("README.md", "tests/other.py", "docs/a/b.md", "pomdp/x.txt",
-                                     "domains/box_push/environment.py", "shared/contracts/a.txt"))
+        more = ("README.md", "tests/other.py", "docs/a/b.md", "pomdp/x.txt",
+                "domains/box_push/environment.py", "shared/contracts/a.txt")
+        good = snapshot(files, patterns=patterns, more=more)
         self.assertEqual(self.both(good), code())
+        docs = snapshot(files, patterns=("docs/*",), more=more)["trees"]["docs"]
 
         def changed(change: Callable[[Json], None]) -> Json:
             made = copy.deepcopy(good)
@@ -2291,6 +2308,9 @@ class TestTheSource(unittest.TestCase):
                 "a blob": lambda s: s["trees"]["pomdp"][0].__setitem__(2, "0" * 40),
                 "a tree less": lambda s: s["trees"].pop("pomdp"),
                 "a tree more": lambda s: s["trees"].update({"docs": []}),
+                "a tree more, as it is": lambda s: s["trees"].update({"docs": docs}),
+                "a folder less, with its files": lambda s: (s["trees"].pop("pomdp"), s.update(
+                    files={k: x for k, x in s["files"].items() if not k.startswith("pomdp/")})),
                 "the root less": lambda s: s["trees"].pop(""),
                 "a row less": lambda s: s["trees"]["pomdp"].pop(),
                 "another root": lambda s: s.update(tree="0" * 40),
