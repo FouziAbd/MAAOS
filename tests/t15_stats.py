@@ -1448,6 +1448,7 @@ def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers:
     ready = [population(RULE, outer_draw(plan, given, i), given).laws is not None for i in draws]
     also = agreement_samples(ready, plan.rule_samples, plan.agreement)
     out: Json = {"design": f"{starts}x{units}", "plan": plan.name, "target": TARGET,
+                 "resamples": plan.resamples,
                  "starts without a loss at L_floor": sum(size <= 0 for size in given.floors),
                  "constructions": {}}
     for name in CONSTRUCTIONS:
@@ -1515,6 +1516,7 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
         meets = holds([Fraction(k, plan.rule_samples) for k in made[RULE]["rejections"]])
         whole(same(row, as_stored({
             "design": f"{starts}x{units}", "plan": plan.name, "target": TARGET,
+            "resamples": plan.resamples,
             "starts without a loss at L_floor": sum(size <= 0 for size in given.floors),
             "constructions": made, "agreement": {
                 "compared": seen, "differ": differ, "computed again at 9,999":

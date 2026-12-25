@@ -1023,19 +1023,34 @@ class TestPlanningRelevance(unittest.TestCase):
                            "at the limit without a fault": 20, "class A": 0, "class B": 0}})
 
     def test_the_code_of_a_screen_is_all_that_makes_a_row(self) -> None:
-        """Every file of the repository that is loaded for the episodes and the solves of a screen
-        belongs to its code, apart from harnesses of earlier phases that are imported for a name;
-        and a file that is changed, added or renamed gives another digest."""
-        made = subprocess.run(
-            [sys.executable, "-B", "-c", "import json, sys\nfrom tests import t15_data as D, "
-             "t15_loop as L, t15_runs\nD.collect_screen(L.SETUPS['jam'], D.jam_starts()[0], "
-             "[20_000_000])\nprint(json.dumps([m.__file__ for m in sys.modules.values() if "
-             "getattr(m, '__file__', None)]))"], cwd=D.ROOT, capture_output=True, text=True, check=True)
+        """Two rows of the screen on development seeds, one of each domain. Every file of the
+        repository of which a function runs belongs to the code, and so does every module of a
+        package that is loaded. A file that is changed, added or renamed gives another digest."""
+        script = """
+import json, sys, tempfile
+from pathlib import Path
+from tests import t15_data as D, t15_runs as R
+ran = set()
+with tempfile.TemporaryDirectory() as folder:
+    policies = R.Policies(R.qmdp(), Path(folder))
+    for start in (D.jam_starts()[0], D.regression()[0]):
+        sys.setprofile(lambda frame, *_: ran.add(frame.f_code.co_filename))
+        R.screen_start(start, 0, policies, D.DEVELOPMENT, collected=range(2), evaluated_on=range(2))
+        sys.setprofile(None)
+print(json.dumps([sorted(ran), [m.__file__ for m in sys.modules.values()
+                                if getattr(m, "__file__", None)]]))
+"""
+        made = subprocess.run([sys.executable, "-B", "-c", script], cwd=D.ROOT, capture_output=True,
+                              text=True, check=True)
         code = {p for files in D.SCREEN_CODE for p in D.ROOT.glob(files)}
+        ran, modules = json.loads(made.stdout)
+        used = {Path(f) for f in ran if D.ROOT in Path(f).parents and ".venv" not in f}
+        self.assertGreater(len(used), 40)
+        self.assertEqual(used - code, set())
         packages = [D.ROOT / name for name in (
             "pomdp", "shared", "runtime", "kit", "app", "domains", "domain", "nl", "symbolic",
             "functional_layer")]
-        loaded = {Path(f) for f in json.loads(made.stdout)}
+        loaded = {Path(f) for f in modules}
         mine = {p for p in loaded if any(at in p.parents for at in packages)}
         self.assertGreater(len(mine), 60)
         self.assertEqual(mine - code, set())

@@ -1425,7 +1425,7 @@ def study_of(starts: int, units: int, rejections: int = 400, compared: int = 2_0
          rejections if name == T.RULE else 100, f"kind {kind}": 1}
         for kind in T.kinds_of(validation(starts), T.REGISTERED, name)]) for name in T.CONSTRUCTIONS}
     return T.as_stored({
-        "design": f"{starts}x{units}", "plan": "registered", "target": T.TARGET,
+        "design": f"{starts}x{units}", "plan": "registered", "target": T.TARGET, "resamples": 999,
         "starts without a loss at L_floor": 1, "constructions": made, "agreement": {
             "compared": compared, "differ": differ, "computed again at 9,999": differ > 20},
         "meets the power rule": rejections >= 320})
@@ -1622,6 +1622,7 @@ class Evidence(unittest.TestCase):
         wrong += [put(x, "constructions", name, key) for name in T.CONSTRUCTIONS for key, x in (
             ("median", "9/10"), ("90th percentile", "1/7"), ("draws", {"scale": 199}))]
         wrong += [put("22x30", "design"), put("small", "plan"), put("1/10", "target"),
+                  put(99, "resamples"), put(0, "agreement", "compared"),
                   put(False, "meets the power rule"), put(1, "meets the power rule"),
                   put({}, "constructions"), put(1_999, "agreement", "compared"),
                   put(2_001, "agreement", "differ"), put(21, "agreement", "differ"),

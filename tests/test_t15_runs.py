@@ -2682,7 +2682,14 @@ class TestProtocols(Case):
                 ({"scale": 199}, (*sparse, "draws"), "sparse", "another result"),
                 (-1, (*sparse, "not evaluable samples"), "sparse", "no count"),
                 (None, (*power, "agreement"), "agreement", "does not have its form"),
+                (99, (*power, "resamples"), "24x30", "another study"),
                 (2_001, (*power, "agreement", "compared"), "9,999", "no count"),
+                (0, (*power, "agreement", "compared"), "9,999", "comparison with 9,999"),
+                (21, (*power, "agreement", "differ"), "24x30", "comparison with 9,999"),
+                (True, (*power, "agreement", "computed again at 9,999"), "24x30",
+                 "comparison with 9,999"),
+                ({"scale": 199, T.INFEASIBLE: 1}, (*first, *rule, "draws"), "24x30",
+                 "without a population"),
                 (2_001, (*power, "agreement", "differ"), "9,999", "no count"),
                 ([0.5] * 24, ("input", "floors"), "form", "not in its form"),
                 ("2/2", ("input", "largest"), "form", "not in its form"),
@@ -3219,6 +3226,33 @@ class TestCommands(Case):
                              {"format", "sources", "uncalibrated"})
             with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
                 I.verify(folder, fixture=True)
+
+    def test_the_second_development_runs(self) -> None:
+        """The same runs on the code after A.8. The metrics of the raw files have the same bytes when
+        they are computed again, and the verifier takes the run as a fixture. What the first runs
+        hold on models, policies and evidence has not changed: those files have the same bytes. The
+        arm T of the benchmark's domain deployed the registered policy."""
+        metrics = {"metrics.jsonl", "held_out_metrics.jsonl", "results.json",
+                   I.manifest_name("metrics")}
+        for domain in (D.JAM, D.WEDGE):
+            there = files(D.PROTOCOL.parent / "development_v2" / domain)
+            first = files(D.PROTOCOL.parent / "development" / domain)
+            self.assertEqual(set(there), set(first))
+            for name in ("deployments.jsonl.gz", "held_out_metrics.jsonl", "policies.jsonl.gz",
+                         "records.jsonl.gz", "requests.jsonl.gz", "texts.jsonl.gz"):
+                self.assertEqual(there[name], first[name], name)
+            again = self.root / domain
+            again.mkdir()
+            for name in set(there) - metrics:
+                (again / name).write_bytes(there[name])
+            R.evaluate(again)
+            self.assertEqual(files(again), there)
+            said = I.verify(again, fixture=True)
+            self.assertEqual((said["set"], said["gate"], said["unit arms"]),
+                             (D.DEVELOPMENT, None, 33))
+        deployed = {x["record"]["policy_sha256"] for x in V.RawRun.load(again).deployments
+                    if x["arm"] == "T"}
+        self.assertEqual(deployed, {json.loads(D.MANIFEST.read_bytes())["reference policy"]["sha256"]})
 
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):

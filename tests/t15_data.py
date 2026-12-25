@@ -758,10 +758,12 @@ class Screened:
                 "tally": {name: list(found) for name, found in self.tally.items()}}
 
 
-#: The code that makes a row of the screen: the harness, the learning core, the runtime with the
-#: domains and their backend, and the solver's scripts. The starts are in the identity themselves.
-SCREEN_CODE = ("tests/t8_data.py", "tests/t15_data.py", "tests/t15_eval.py", "tests/t15_loop.py",
-               "tests/t15_runs.py", "pomdp/*.py", "shared/**/*.py", "runtime/*.py", "kit/*.py",
+#: The code that makes a row of the screen: the harness with what it takes from earlier ones, the
+#: learning core, the runtime with the domains and their backend, and the solver's scripts. The
+#: starts are in the identity themselves.
+SCREEN_CODE = ("tests/t6_evaluation.py", "tests/t7_evaluation.py", "tests/t8_data.py",
+               "tests/t15_data.py", "tests/t15_eval.py", "tests/t15_loop.py", "tests/t15_runs.py",
+               "pomdp/*.py", "shared/**/*.py", "runtime/*.py", "kit/*.py",
                "app/*.py", "domains/__init__.py", "domains/cooperative_grid_*po/*.py",
                "functional_layer/custom_env/cooperative_grid/*.py", "julia/*.jl")
 SCREEN_FORMAT = "maaos-t15-screen/1"

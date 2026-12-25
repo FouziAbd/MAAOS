@@ -932,12 +932,14 @@ STAGE_2: Json = {"stage": "standard", "replications": REPLICATIONS, "resamples":
 #: The outer draws, the samples of a draw under the rule's construction, and the rejections that the
 #: 100th and the 20th smallest draw need: 0.80 and 0.50 of the samples (13.7).
 DRAWS, SAMPLES, MEDIAN, LOW = 200, 400, 320, 200
-#: Every construction of a power study with the samples of a draw, and the samples on which the
-#: cheaper setting is compared with the registered one.
+#: Every construction of a power study with the samples of a draw, its resamples, the samples of the
+#: rule on which they are compared with the registered number, and the kinds of a draw that gives no
+#: population and so no sample.
 STUDY = {"a*": SAMPLES, **{name: 200 for name in (
     "sparse", "null check", *(f"rare loss q={q} L={size}" for q in ("0.005", "0.01", "0.02")
                               for size in ("L_floor", "L_max")))}}
-COMPARED = 2_000
+STUDY_RESAMPLES, COMPARED = 999, 2_000
+NO_POPULATION = ("only zeros", "infeasible")
 
 
 @functools.lru_cache(maxsize=None)
@@ -1002,21 +1004,28 @@ def powered(row: Json, starts: int, units: int) -> bool:
     to be whole: every construction with every draw, its percentiles, and the comparison with the
     registered number of resamples."""
     where, made = f"the power study of {starts}x{units}", row["constructions"]
-    require((row["design"], row["plan"], row["target"], {
+    require((row["design"], row["plan"], row["target"], row["resamples"], {
         name: x["samples of a draw"] for name, x in made.items()}) == (
-            f"{starts}x{units}", "registered", "1/20", STUDY), f"{where}: another study")
+            f"{starts}x{units}", "registered", "1/20", STUDY_RESAMPLES, STUDY),
+            f"{where}: another study")
     ranked = {}
     for name, x in made.items():
         counts = sorted(whole_number(k, STUDY[name], where) for k in x["rejections"])
         require(len(counts) == DRAWS, f"{where}: {len(counts)} draws")
         whole_number(x["not evaluable samples"], DRAWS * STUDY[name] - sum(counts), where)
+        empty = sum(whole_number(x["draws"].get(kind, 0), DRAWS, where) for kind in NO_POPULATION)
+        require(not any(counts[:empty]), f"{where}: a rejection of a draw without a population")
+        if name == "a*":
+            seen, differ = (whole_number(row["agreement"][k], COMPARED, where)
+                            for k in ("compared", "differ"))
+            require(seen == min(COMPARED, (DRAWS - empty) * SAMPLES) and differ <= seen
+                    and row["agreement"]["computed again at 9,999"] is (100 * differ > seen),
+                    f"{where}: the comparison with 9,999 resamples")
         require([Fraction(x[of]) for of in ("10th percentile", "median", "90th percentile")]
                 == [Fraction(counts[DRAWS * at // 10 - 1], STUDY[name]) for at in (1, 5, 9)]
                 and sum(whole_number(k, DRAWS, where) for k in x["draws"].values()) == DRAWS,
                 f"{where}: another result than its draws give")
         ranked[name] = counts
-    whole_number(row["agreement"]["differ"], whole_number(
-        row["agreement"]["compared"], COMPARED, where), where)
     rule = ranked["a*"]
     meets = rule[DRAWS // 2 - 1] >= MEDIAN and rule[DRAWS // 10 - 1] >= LOW
     require(row["meets the power rule"] is meets, f"{where}: another result than its draws give")
