@@ -922,6 +922,86 @@ class TestHandoff(unittest.TestCase):
                     R.main([*argv, *more])
 
 
+    def test_the_command_of_the_study(self) -> None:
+        """`study` on made-up files, with a study that does nothing in the place of the real one. It
+        begins only under the approval that names this input, from committed files that give this
+        input, with committed code; it uses the one account; and it writes the evidence once."""
+        design, out, approval = self.screen(), self.here / "out", self.here / "approved.json"
+        argv = ["study", "--design", str(design), "--run", str(self.run_), "--out", str(out),
+                "--workers", "2"]
+        said: List[Json] = []
+        asked: List[Any] = []
+        held: List[Path] = []
+
+        def study(given: T.Validation, designs: T.Designs, account: T.Account, rate: T.Rate,
+                  prepared: str, workers: int) -> Json:
+            asked.append((T.input_json(given), designs(40), account.path, rate((30,) * 17, 9_999),
+                          prepared, workers))
+            return self.evidence
+
+        def approve(**entries: str) -> None:
+            approval.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **entries}) + b"\n")
+        digest = DP.sha256(self.input)
+        with contextlib.ExitStack() as stack:
+            for target, name, value in (
+                    (R, "APPROVED", approval), (I, "code_of", lambda commit: code()),
+                    (T, "study", study), (R, "committed", lambda paths: held.extend(paths))):
+                stack.enter_context(mock.patch.object(target, name, value))
+            stack.enter_context(mock.patch("builtins.print", lambda text: said.append(
+                json.loads(text))))
+            for entries, what in (({}, "no manifest is approved for validation"),
+                                  ({D.VALIDATION: self.digest}, "no study input is approved"),
+                                  ({D.VALIDATION: self.digest, "study": self.digest},
+                                   "another study input is approved"),
+                                  ({D.VALIDATION: digest, "study": digest}, "another manifest")):
+                approve(**entries)
+                with self.subTest(entries), self.assertRaisesRegex(R.Refused, what):
+                    R.main(argv)
+            approve(validation=self.digest, study=digest)
+            with mock.patch.object(R, "committed", side_effect=R.Refused("it is not committed")), \
+                    self.assertRaisesRegex(R.Refused, "not committed"):
+                R.main(argv)
+            wrong = json.loads(self.input)                       # approved, and made by hand
+            wrong["input"]["differences"][0][0] = "1/2"
+            (design / D.STUDY_INPUT).write_bytes(DP.canonical(wrong) + b"\n")
+            approve(validation=self.digest, study=DP.sha256((design / D.STUDY_INPUT).read_bytes()))
+            with self.assertRaisesRegex(R.Refused, "not what the committed run and screen give"):
+                R.main(argv)
+            (design / D.STUDY_INPUT).write_bytes(self.input)
+            approve(validation=self.digest, study=digest)
+            with mock.patch.object(I, "check_study_input", side_effect=I.IntegrityError("no")), \
+                    self.assertRaises(I.IntegrityError):
+                R.main(argv)
+            self.assertEqual((asked, out.exists()), ([], False))
+            held.clear()
+            R.main(argv)
+            after = {r["start"]: r["stratum"] for r in self.rows}
+            self.assertEqual(len(asked), 1)
+            given, others, account, rate, prepared, workers = asked[0]
+            self.assertEqual((given, account, prepared, workers), (
+                json.loads(self.input)["input"], T.ACCOUNT, digest, 2))
+            self.assertEqual({k: len(d) for k, d in others.items()},
+                             {k: len(d) for k, d in self.evidence["designs"].items()})
+            self.assertEqual(len(after), 64)
+            self.assertGreater(rate, 0)
+            self.assertEqual((out / R.STUDY_EVIDENCE).read_bytes(),
+                             DP.canonical(self.evidence) + b"\n")
+            self.assertLessEqual({"t15_stats.py", "t15_eval.py", "t15_data.py", "t15_integrity.py",
+                                  "t15_runs.py", "benchmark.json", D.STUDY_INPUT, D.SCREEN_HEADER,
+                                  D.SCREEN_ROWS, "unit_arms.jsonl.gz", "manifest_raw.json"},
+                                 {p.name for p in held})
+            with self.assertRaisesRegex(R.Refused, "the study is over"):
+                R.main(argv)
+            (out / R.STUDY_EVIDENCE).unlink()
+            with mock.patch.object(T, "study", lambda *_: {**self.evidence, "source": "0" * 64}), \
+                    self.assertRaisesRegex(R.Refused, "the evidence of the design"):
+                R.main(argv)
+            self.assertEqual(list(out.iterdir()), [])
+        self.assertEqual((said[0]["units of a start"], said[0]["confirmatory"],
+                          said[0]["processor-hours"]), (40, True, self.evidence["processor-hours"]))
+        self.assertFalse(D.PROTOCOL.joinpath("approved.json").exists())
+
+
 class TestTheCodeOfACommit(unittest.TestCase):
 
     def test_both_readers_give_the_digests_of_the_files(self) -> None:

@@ -159,6 +159,9 @@ FIXTURES = ("development", "synthetic")
 #: benchmark the project owner has approved for each. It is committed with the approval; a run
 #: cannot bring another.
 REGISTERED = ("validation", "final")
+#: The entry of the approval file for stage 2 and the power study: the sha256 of their committed input
+#: (A.10, 13). It is none of the sets, and a set or a live budget does not imply it.
+STUDY_APPROVED = "study"
 ROOT = Path(__file__).resolve().parent.parent
 APPROVED = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol" / "approved.json"
 #: The format of the one manifest that a run is verified against. The first one, `benchmark.json`, had
@@ -244,17 +247,19 @@ def budget_of(entry: Any) -> None:
 
 def approval_of(path: Path) -> Json:
     """The approval file: one canonical JSON value and a line end, which refuses a key that is
-    written twice, with the digest of a manifest for each set it names, the live budgets by set, and
-    nothing unknown."""
+    written twice, with the digest of a manifest for each set it names, the digest of the input of the
+    study, the live budgets by set, and nothing unknown."""
     require(path.is_file(), f"no benchmark was approved: {path.name} is not there")
     data = path.read_bytes()
     stated: Json = json.loads(data)
     require(isinstance(stated, dict) and canonical(stated) + b"\n" == data,
             f"{path.name} is not in canonical form")
-    require(stated.get("format") == APPROVED_FORMAT and set(stated) <= {"format", "live",
-                                                                        *REGISTERED}
+    named = (*REGISTERED, STUDY_APPROVED)
+    require(stated.get("format") == APPROVED_FORMAT and set(stated) <= {"format", "live", *named}
             and all(isinstance(stated[s], str) and re.fullmatch("[0-9a-f]{64}", stated[s])
-                    for s in REGISTERED if s in stated), f"{path.name}: not {APPROVED_FORMAT}")
+                    for s in named if s in stated), f"{path.name}: not {APPROVED_FORMAT}")
+    require(STUDY_APPROVED not in stated or "validation" in stated,
+            f"{path.name}: a study without an approved manifest for validation")
     live = stated.get("live", {})
     require(isinstance(live, dict) and set(live) <= set(stated) & set(REGISTERED),
             f"{path.name}: a live budget of a set without an approved manifest")

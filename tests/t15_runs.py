@@ -2237,6 +2237,22 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
 
 
 HANDED_OVER = "handed over"
+STUDY_EVIDENCE = "study_evidence.json"
+
+
+def found_by_screen(b: Json, rows: Sequence[D.Screened]) -> Json:
+    """What the rows of the screen give to its manifest: the strata of the starts with an R2 component,
+    the gaps of every start, the planning-relevant ones and the episodes it took."""
+    strata = b["strata before the screen"]
+    require([r.start for r in rows] == [s["id"] for s in b["populations"]["starts"]],
+            "the screen is not of the starts of the manifest")
+    require(all(r.stratum in (D.B, D.O) for r in rows if strata[r.start] == D.WITH_R2),
+            "a start with an R2 component has no stratum")
+    return {
+        "strata": {r.start: r.stratum for r in rows if strata[r.start] == D.WITH_R2},
+        "gaps": {r.start: [str(g) for g in r.gaps] for r in rows},
+        "planning-relevant": [r.start for r in rows if D.planning_relevant(r.gaps)],
+        "episodes": D.screen_totals(rows)}
 
 
 def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json, handed: Mapping[str, str]
@@ -2247,18 +2263,9 @@ def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json, handed: Ma
     that number. `handed`: the digests of the header of the screen and of the study input that all of
     it follows from (A.10, 6)."""
     b = manifest_of(data)
-    strata, after = b["strata before the screen"], b["after the screen"]
-    require(after["planning-relevant"] is None and HANDED_OVER not in b,
+    require(b["after the screen"]["planning-relevant"] is None and HANDED_OVER not in b,
             "the manifest has the result of a screen")
-    require([r.start for r in rows] == [s["id"] for s in b["populations"]["starts"]],
-            "the screen is not of the starts of the manifest")
-    require(all(r.stratum in (D.B, D.O) for r in rows if strata[r.start] == D.WITH_R2),
-            "a start with an R2 component has no stratum")
-    found = {
-        "strata": {r.start: r.stratum for r in rows if strata[r.start] == D.WITH_R2},
-        "gaps": {r.start: [str(g) for g in r.gaps] for r in rows},
-        "planning-relevant": [r.start for r in rows if D.planning_relevant(r.gaps)],
-        "episodes": D.screen_totals(rows), "calibration": evidence}
+    found = {**found_by_screen(b, rows), "calibration": evidence}
     b["after the screen"] = {**found, STREAMS: judged(evidence, b, found).selection.units}
     b[HANDED_OVER] = dict(handed)
     return DP.canonical(b) + b"\n"
@@ -2494,16 +2501,19 @@ def committed(paths: Iterable[Path]) -> None:
             require(done.returncode == 0, f"{path.name} is not committed as it is")
 
 
-def check_approved(path: Path, name: str, benchmark: str) -> Json:
-    """The committed approval, for this set, of the manifest with this sha256."""
+def check_approved(path: Path, name: str, digest: str) -> Json:
+    """The committed approval of the manifest with this sha256 for this set, or of the study input
+    with this one for stage 2."""
     require(path.is_file(), f"no approval: {path.name} is not there")
     committed([path])
     try:
         stated = I.approval_of(path)
     except (I.IntegrityError, ValueError) as error:
         raise Refused(f"{path.name}: {error}") from error
-    require(name in stated, f"no manifest is approved for {name} data")
-    require(stated[name] == benchmark, f"another manifest is approved for {name} data")
+    thing, use = (("study input", "stage 2") if name == I.STUDY_APPROVED
+                  else ("manifest", f"{name} data"))
+    require(name in stated, f"no {thing} is approved for {use}")
+    require(stated[name] == digest, f"another {thing} is approved for {use}")
     return stated
 
 
@@ -2645,6 +2655,31 @@ def _study_input(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
             "input": stated["input"]}
 
 
+def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    """Stage 2 and the power study on the approved input, and their evidence for the owner's review
+    (A.10, 13). The input is made again from the committed files before any of the ceiling is used."""
+    data, path = _handed(given), given.design / D.STUDY_INPUT
+    timing, out = T.RESULTS / "benchmark.json", given.out / STUDY_EVIDENCE
+    committed([path, timing, *raw_files(given.run),
+               Path(__file__), *(Path(str(m.__file__)) for m in (T, V, D, I))])
+    prepared = path.read_bytes()
+    check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(prepared))
+    require(not out.exists(), f"{out.name} is there: the study is over")
+    require(study_input(data, given.run, given.design) == prepared,
+            "the study input is not what the committed run and screen give")
+    I.check_study_input(json.loads(prepared), json.loads(data), given.run, given.design)
+    b = manifest_of(data)
+    after = found_by_screen(b, read_screen(given.design, data))
+    evidence = T.study(T.input_of(json.loads(prepared)["input"]), designs_at(b, after), T.Account(),
+                       T.rate_of(json.loads(timing.read_bytes())["rows"]), DP.sha256(prepared),
+                       max(1, given.workers))
+    said = judged(evidence, b, after)
+    D.write_once(out, DP.canonical(evidence) + b"\n")
+    return {"evidence": DP.sha256(out.read_bytes()), "processor-hours": evidence["processor-hours"],
+            "units of a start": said.selection.units, "confirmatory": said.selection.confirmatory,
+            "endpoints that did not calibrate": sorted(said.uncalibrated)}
+
+
 def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """The committed screen, study input and evidence of stage 2 to the manifest of the final run,
     which is not approved by this."""
@@ -2696,6 +2731,7 @@ COMMANDS: Mapping[str, Tuple[Callable[[argparse.Namespace, Solver, L.Watchdog], 
     "screen": (_screen, "15.3 on validation data: the rows of the starts and their header"),
     "study-input": (_study_input, "13.7: the input of the study, from the committed validation run "
                                   "and screen; it runs nothing"),
+    "study": (_study, "13.5 to 13.7: stage 2 and the power study on their approved input"),
     "design": (_design, "15.6: the manifest after the screen, from committed files; it runs nothing"),
     "open-loop": (_open_loop, "the open-loop units of a registered set"),
     "evaluate": (_evaluate, "the metrics of a finished run, and the verifier")}
@@ -2718,7 +2754,7 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             continue
         if name == "reference":
             continue
-        if name in ("study-input", "design"):
+        if name in ("study-input", "study", "design"):
             p.add_argument("--benchmark", type=Path, metavar="FILE", default=D.MANIFEST)
             p.add_argument("--design", type=Path, metavar="DIR", default=D.DESIGN,
                            help="the committed files of the screen, and of the study input")
@@ -2727,7 +2763,7 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             if name == "study-input":
                 p.add_argument("--policies", type=Path, metavar="DIR", required=True,
                                help="the policy files of the validation run")
-            else:
+            if name == "design":
                 p.add_argument("--evidence", type=Path, metavar="FILE", required=True,
                                help="the committed evidence of stage 2 and of the power study")
             continue

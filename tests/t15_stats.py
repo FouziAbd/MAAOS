@@ -1740,11 +1740,16 @@ class Account:
     process is held up for longer than that, the total can pass the ceiling before it is read. It is
     then written down and the study is over all the same; it is found late, and not prevented.
 
-    A process holds the account alone. The file protects against accidents, and not against somebody
-    who removes it or sets it back."""
+    What a finished batch gave is kept in a file beside the account, in a folder of its procedure, its
+    versions and its input, under the digest of its jobs. A launch after a cut takes it from there and
+    spends nothing on it (A.10, 14).
 
-    def __init__(self, path: Optional[pathlib.Path] = None) -> None:
+    A process holds the account alone. The files protect against accidents, and not against somebody
+    who removes them, sets them back or writes one."""
+
+    def __init__(self, path: Optional[pathlib.Path] = None, prepared: str = "") -> None:
         self.path = ACCOUNT if path is None else path
+        self.prepared = prepared                          # the input that the batches are of
         self._since: Optional[float] = None               # of a launch: charged up to here
         self._before = self._seen = 0.0                   # of a batch: the total, its last reading
 
@@ -1863,6 +1868,43 @@ class Account:
         self._charge("between the batches")
         return self.used()
 
+    def _kept(self) -> pathlib.Path:
+        """The folder of the finished batches of this procedure on this input."""
+        name = "|".join((source(), platform.python_version(), np.__version__, self.prepared))
+        return self.path.with_name("batches") / hashlib.sha256(name.encode()).hexdigest()
+
+    def left(self, what: str, hours: float, perhaps: float = 0.0) -> float:
+        """The forecast of a piece of the study less that of its batches that are finished. What it
+        needs `perhaps` counts before it begins, and not after a cut, when it may be known already
+        that it is not needed; its batches are admitted one by one in any case."""
+        batches = [json.loads(path.read_text(encoding="utf-8"))
+                   for path in sorted(self._kept().glob("*.json"))]
+        done = [batch["forecast"] for batch in batches if batch["what"] == what]
+        return max(hours - sum(done), 0.0) if done else hours + perhaps
+
+    def _once(self, name: str, what: str, hours: float, work: Callable[[Any], "Counter[str]"],
+              jobs: Sequence[Any], workers: int) -> List["Counter[str]"]:
+        """A batch, computed now or finished before."""
+        said = f"{work.__module__}.{work.__qualname__}|{list(jobs)!r}"
+        path = self._kept() / f"{hashlib.sha256(said.encode()).hexdigest()}.json"
+        if path.is_file():
+            batch = json.loads(path.read_text(encoding="utf-8"))
+            whole(set(batch) == {"what", "forecast", "gave"} and batch["what"] == what
+                  and len(batch["gave"]) == len(jobs) and all(
+                      type(n) is int and n >= 0 for each in batch["gave"] for n in each.values()),
+                  f"{name}: what is kept of it")
+            return [Counter(each) for each in batch["gave"]]
+        done: List["Counter[str]"] = self.run(name, hours, functools.partial(
+            self._watched, name, work, jobs, workers), workers)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_suffix(".part")
+        with open(part, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"what": what, "forecast": hours, "gave": done}))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(part, path)                            # whole, or not there
+        return done
+
     def batches(self, what: str, hours: Callable[[Any], float], workers: int) -> Doing:
         """How a study does its jobs: in batches of at most `BATCH_HOURS` by the forecast of each
         job, one after the other, each in its own worker processes. What a job gives does not depend
@@ -1882,9 +1924,8 @@ class Account:
                 cut[-1].append(job)
                 free -= each
             for i, batch in enumerate(cut):
-                name = f"{what}, batch {i + 1} of {len(cut)}"
-                out += self.run(name, sum(map(hours, batch)), functools.partial(
-                    self._watched, name, work, batch, workers), workers)
+                out += self._once(f"{what}, batch {i + 1} of {len(cut)}", what, sum(
+                    map(hours, batch)), work, batch, workers)
             return out
         return do
 
@@ -2006,15 +2047,17 @@ def study(given: Validation, designs: Designs, account: Account, rate: Rate, pre
           workers: int = 1) -> Json:
     """Stage 2 and the power study, in the order of 13.6, as the evidence that `judged` reads; then
     the secondary endpoints, at the units that the selected design gives them. `prepared` is the
-    sha256 of the committed file that `given` was read from. A piece that does not fit in what is
-    left of the ceiling is not begun; one that is begun is done in batches of the account. When the
+    sha256 of the committed file that `given` was read from. A piece whose unfinished batches do not
+    fit in what is left of the ceiling is not begun; one that is begun is done in batches of the
+    account, and a batch that an earlier launch finished is not done again. When the
     total is above the ceiling there is no result, also when nothing is left to do. It is run after
     the owner's approval of this input and before the protocol freeze, whose manifest holds its
     result (A.10, 8), and never on data that is not the registered validation run."""
     whole(is_digest(prepared), "the file of the input has no sha256")
+    account.prepared = prepared
 
     def cells_of(what: str, cells: Sequence[Cell]) -> Any:
-        account.fits(what, hours_of_cells(rate, cells), workers)
+        account.fits(what, account.left(what, hours_of_cells(rate, cells)), workers)
         return as_stored(run_cells(STANDARD, cells, workers, account.batches(
             what, functools.partial(hours_of_block, rate), workers)))
     with account.alone():
@@ -2024,7 +2067,8 @@ def study(given: Validation, designs: Designs, account: Account, rate: Rate, pre
             name = design_name(design)
             rows, power = cells_of(f"stage 2, item 4, {name}", standard_cells(starts, units)), None
             if meets_standard(rows, starts, units):
-                account.fits(f"power, {name}", sum(hours_of_power(rate, design)), workers)
+                account.fits(f"power, {name}", account.left(
+                    f"power, {name}", *hours_of_power(rate, design)), workers)
                 power = as_stored(power_study(given, units, workers=workers, do=account.batches(
                     f"power, {name}", functools.partial(hours_of_draw, rate), workers)))
             tried.append({"units": units, "cells": rows, "power": power})

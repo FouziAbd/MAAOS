@@ -3659,6 +3659,26 @@ class TestGuards(Case):
         with mock.patch.object(R, "committed", lambda paths: None):
             R.check_approved(self.approval, D.VALIDATION, digest)
 
+    def test_the_approval_of_the_study(self) -> None:
+        """It names a study input; it is another entry than those of the sets; none implies it."""
+        digest = "a" * 64
+        with mock.patch.object(R, "committed", lambda paths: None):
+            for entries, what in (
+                    ({D.VALIDATION: digest, D.FINAL: digest}, "no study input is approved for stage 2"),
+                    ({D.VALIDATION: digest, "study": "b" * 64}, "another study input is approved"),
+                    ({"study": digest}, "without an approved manifest for validation"),
+                    ({D.FINAL: digest, "study": digest}, "without an approved manifest"),
+                    ({D.VALIDATION: digest, "study": digest[1:]}, f"not {R.APPROVED_FORMAT}"),
+                    ({D.VALIDATION: digest, "study": {"input": digest}}, f"not {R.APPROVED_FORMAT}"),
+                    ({D.VALIDATION: digest, "Study": digest}, f"not {R.APPROVED_FORMAT}")):
+                approve(self.approval, **entries)
+                with self.subTest(entries), self.assertRaisesRegex(R.Refused, what):
+                    R.check_approved(self.approval, I.STUDY_APPROVED, digest)
+            approve(self.approval, validation="b" * 64, study=digest)
+            R.check_approved(self.approval, I.STUDY_APPROVED, digest)
+            with self.assertRaisesRegex(R.Refused, "no manifest is approved for final"):
+                R.check_approved(self.approval, D.FINAL, digest)
+
     def test_the_mode_of_an_evaluation_is_the_callers(self) -> None:
         """`--fixture` or the set of `--open`, one of them; what the run says of itself opens
         nothing: a registered run is no fixture, and a development run is no registered one."""

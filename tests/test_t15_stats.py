@@ -2167,7 +2167,8 @@ class Accounting(unittest.TestCase):
             self.assertEqual(self.account().batches("threads", lambda job: 0.0, 2)(
                 threads, [0, 1]), [Counter({"1": 1})] * 2)
 
-    def whole_study(self, after: Callable[[Any], None] = lambda job: None, workers: int = 3) -> Any:
+    def whole_study(self, after: Callable[[Any], None] = lambda job: None, workers: int = 3,
+                    drawn: Callable[[Any], None] = lambda job: None) -> Any:
         """A study at its registered sizes whose jobs do nothing: each gives made-up counts here, in
         the place of a worker. The candidate of 30 units fails under C5, and that of 40 passes."""
         given_, self.done = validation(), []
@@ -2180,6 +2181,7 @@ class Accounting(unittest.TestCase):
 
         def draw(job: T.PowerJob) -> "Counter[str]":
             self.done.append((job.name, job.draw, job.resamples))
+            drawn(job)
             kind = T.kinds_of(job.given, job.plan, job.name)[job.draw]
             return Counter({f"kind {kind}": 1, "checked": job.checked, "checked, differ": 0,
                             "rejections": 0 if kind in (T.ALL_ZERO, T.INFEASIBLE) else job.samples})
@@ -2244,6 +2246,125 @@ class Accounting(unittest.TestCase):
                 self.assertEqual([job[1].design[0] for job in self.done],
                                  [n for n in held for _ in range(900)])
                 self.assertNotIn("overrun", self.kinds())
+
+    def kept(self) -> List[pathlib.Path]:
+        return sorted(self.path.with_name("batches").rglob("*.json"))
+
+    def test_a_study_that_was_cut(self) -> None:
+        """Cut in a batch of the calibration, in one of the power study and in one of the last piece,
+        with an account that has room for one study: every finished batch is computed once, the last
+        piece is admitted by what is left of it, and the evidence is that of a study without a cut,
+        but for the hours."""
+        whole_, every = self.whole_study(), list(self.done)
+        self.path = self.path.parents[1] / "cut" / "a.jsonl"
+        rate, cuts, done = self.rate(), [1_700, 2_400, len(every) - 150], []
+        self.account().run("before", 0.0, self.works(4.5))
+
+        def cut() -> None:
+            if cuts and len(done) + len(self.done) == cuts[0]:
+                cuts.pop(0)
+                raise KeyboardInterrupt                            # nobody writes that it is over
+
+        def after(job: T.Job) -> None:
+            self.now += T.hours_of_block(rate, job) * T.EXCESS * 3600
+            cut()
+
+        def drawn(job: T.PowerJob) -> None:
+            self.now += T.hours_of_draw(rate, job) * T.EXCESS * 3600
+            cut()
+        for _ in range(3):
+            with self.assertRaises(KeyboardInterrupt):
+                self.whole_study(after, drawn=drawn)
+            done += self.done
+            self.assertIn(self.kinds()[-1], ("reserved", "seen"))
+        got = self.whole_study(after, drawn=drawn)
+        done += self.done
+        hours = got.pop("processor-hours")
+        whole_.pop("processor-hours")
+        self.assertEqual(got, whole_)
+        self.assertEqual(hours, self.account().used())
+        self.assertLess(hours, T.CEILING_HOURS)
+        self.assertEqual({str(job) for job in done}, {str(job) for job in every})
+        again = len(done) - len(every)                    # the three batches that were cut
+        self.assertGreater(again, 0)
+        self.assertLess(again, 3 * max(len(json.loads(p.read_bytes())["gave"]) for p in self.kept()))
+        last = sum(T.hours_of_cells(rate, [cell]) for cell in T.secondary_cells(
+            Evidence().designs(40))) * T.EXCESS
+        self.assertGreater(hours + last - 0.2, T.CEILING_HOURS)      # it would not be begun again
+
+    def test_what_is_kept_of_a_batch(self) -> None:
+        """It is of these jobs, of this work, of this procedure and of this input; it is whole; and a
+        batch that failed or was stopped keeps nothing."""
+        worked: List[int] = []
+
+        def work(job: int) -> "Counter[str]":
+            worked.append(job)
+            return Counter({"job": job, "none": 0})
+
+        def other(job: int) -> "Counter[str]":
+            return work(job)
+
+        def do(jobs: Sequence[int], prepared: str = "", what: str = "a", doing: Any = work) -> Any:
+            account = T.Account(self.path, prepared)
+            worked.clear()
+            return account.batches(what, lambda job: 0.02, 1)(doing, jobs)
+        self.patched(T.Account, "_watched", lambda account, what, work, jobs, count: [
+            work(job) for job in jobs])
+        first = do([1, 2, 3])
+        self.assertEqual((first, worked), ([Counter({"job": k, "none": 0}) for k in (1, 2, 3)],
+                                           [1, 2, 3]))
+        before = self.path.read_bytes()
+        self.assertEqual((do([1, 2, 3]), worked), (first, []))
+        self.assertEqual(self.path.read_bytes(), before)            # nothing is reserved for it
+        self.assertEqual((do([1, 2, 4])[2]["job"], worked), (4, [4]))
+        for again in (lambda: do([1, 2], prepared="1" * 64), lambda: do([1, 2], doing=other)):
+            again()
+            self.assertEqual(worked, [1, 2])
+        for name, value in (("source", lambda: "another procedure"), ("np", mock.Mock(
+                __version__="0"))):
+            with mock.patch.object(T, name, value):
+                do([1, 2])
+            self.assertEqual(worked, [1, 2], name)
+        with mock.patch.object(T.platform, "python_version", lambda: "0"):
+            do([1, 2])
+        self.assertEqual(worked, [1, 2])
+
+        account = T.Account(self.path)                      # three batches of "a" are of this study
+        self.assertAlmostEqual(account.left("a", 1.0), 1 - 0.04 - 0.02 - 0.02 - 0.04)
+        self.assertEqual((account.left("b", 1.0), account.left("a", 0.05)), (1.0, 0.0))
+        self.assertEqual((account.left("b", 1.0, 0.5), account.left("a", 0.12, 0.5)), (1.5, 0.0))
+
+        def fails(job: int) -> "Counter[str]":
+            raise ValueError("it fails")
+        count = len(self.kept())
+        with self.assertRaises(ValueError):
+            do([9], doing=fails)
+        self.assertEqual(len(self.kept()), count)
+        path = next(p for p in self.kept() if json.loads(p.read_bytes())["gave"] == [
+            {"job": 3, "none": 0}])
+        whole_ = json.loads(path.read_bytes())
+        for name, wrong in (("a result less", {**whole_, "gave": []}),
+                            ("a count that is none", {**whole_, "gave": [{"job": -3}]}),
+                            ("a fraction", {**whole_, "gave": [{"job": 0.5}]}),
+                            ("another piece", {**whole_, "what": "b"}),
+                            ("a field more", {**whole_, "more": 1})):
+            path.write_text(json.dumps(wrong))
+            with self.subTest(name), self.assertRaisesRegex(T.Malformed, "what is kept of it"):
+                do([1, 2, 3])
+        path.write_text(json.dumps(whole_)[:-9])
+        with self.assertRaises(ValueError):
+            do([1, 2, 3])
+
+    def test_a_batch_that_ends_the_study_keeps_nothing(self) -> None:
+        def work(job: int) -> "Counter[str]":
+            self.now += 9 * 3600
+            return Counter({"job": job})
+        self.patched(T.Account, "_watched", lambda account, what, work, jobs, count: [
+            work(job) for job in jobs])
+        with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+            self.account().batches("a", lambda job: 0.01, 1)(work, [1])
+        self.assertEqual(self.kept(), [])
+        self.over()
 
     def test_the_time_of_live_and_ended_workers(self) -> None:
         """A worker is counted while it runs, and counted once after it ended."""
