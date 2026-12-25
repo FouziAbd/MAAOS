@@ -2302,7 +2302,7 @@ class Accounting(unittest.TestCase):
 
     def test_what_is_kept_of_a_batch(self) -> None:
         """It is of these jobs, of this work, of this procedure and of this input; it is whole; and a
-        batch that failed or was stopped keeps nothing."""
+        batch that failed keeps nothing."""
         worked: List[int] = []
 
         def work(job: int) -> "Counter[str]":
@@ -2363,7 +2363,37 @@ class Accounting(unittest.TestCase):
         with self.assertRaises(ValueError):
             do([1, 2, 3])
 
-    def test_a_batch_that_ends_the_study_keeps_nothing(self) -> None:
+    def test_a_cut_before_a_batch_is_charged(self) -> None:
+        """What a batch gave is in its file before its processor time is in the account: a cut in
+        between leaves the reservation charged and nothing to compute again."""
+        worked: List[int] = []
+
+        def work(job: int) -> "Counter[str]":
+            worked.append(job)
+            self.now += 36
+            return Counter({"job": job})
+
+        def do() -> Any:
+            return self.account().batches("a", lambda job: 0.04, 1)(work, [1, 2, 3])
+        self.patched(T.Account, "_watched", lambda account, what, work, jobs, count: [
+            work(job) for job in jobs])
+        charge, cuts = T.Account._charge, [2]
+
+        def cut(account: T.Account, what: str, stopped: bool = False) -> None:
+            cuts[0] -= 1
+            if not cuts[0]:
+                raise KeyboardInterrupt
+            charge(account, what, stopped)
+        with mock.patch.object(T.Account, "_charge", cut), self.assertRaises(KeyboardInterrupt):
+            do()
+        self.assertEqual((worked, len(self.kept()), self.kinds()[-1]), ([1, 2], 2, "reserved"))
+        self.assertEqual([each["job"] for each in do()], [1, 2, 3])
+        self.assertEqual(worked, [1, 2, 3])
+        self.assertGreaterEqual(self.account().used(),
+                                T.before_the_account() + 0.02 + 0.04 * T.EXCESS)
+
+    def test_a_batch_that_ends_the_study(self) -> None:
+        """Its file is there and opens nothing: the study is over."""
         def work(job: int) -> "Counter[str]":
             self.now += 9 * 3600
             return Counter({"job": job})
@@ -2371,8 +2401,13 @@ class Accounting(unittest.TestCase):
             work(job) for job in jobs])
         with self.assertRaisesRegex(T.OverBudget, "the study is over"):
             self.account().batches("a", lambda job: 0.01, 1)(work, [1])
-        self.assertEqual(self.kept(), [])
+        self.assertEqual(len(self.kept()), 1)
         self.over()
+        self.now = 0.0
+        account = self.account()
+        with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+            account.batches("a", lambda job: 0.01, 1)(work, [1])
+        self.assertEqual(self.now, 0.0)
 
     def test_the_time_of_live_and_ended_workers(self) -> None:
         """A worker is counted while it runs, and counted once after it ended."""
@@ -2416,7 +2451,7 @@ class Accounting(unittest.TestCase):
         code = ("import pathlib, sys\nfrom tests import t15_stats as T, test_t15_stats as X\n"
                 "T.POLL = 0.1\n"
                 "T.Account(pathlib.Path(sys.argv[1])).batches('killed', lambda job: 1e-6, 2)("
-                "X.burn, [60.0, 60.0])")
+                "X.burn, [150.0, 150.0])")                       # longer than `until` waits
         launch = subprocess.Popen([sys.executable, "-B", "-c", code, str(self.path)],
                                   cwd=pathlib.Path(T.__file__).parents[1])
         self.addCleanup(launch.wait)

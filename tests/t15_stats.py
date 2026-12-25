@@ -1893,7 +1893,8 @@ class Account:
 
     def _once(self, name: str, what: str, hours: float, work: Callable[[Any], "Counter[str]"],
               jobs: Sequence[Any], workers: int) -> List["Counter[str]"]:
-        """A batch, computed now or finished before."""
+        """A batch, computed now or finished before, while the study is not over."""
+        self._settle()
         said = f"{work.__module__}.{work.__qualname__}|{list(jobs)!r}"
         path = self._kept() / f"{hashlib.sha256(said.encode()).hexdigest()}.json"
         if path.is_file():
@@ -1903,16 +1904,21 @@ class Account:
                       type(n) is int and n >= 0 for each in batch["gave"] for n in each.values()),
                   f"{name}: what is kept of it")
             return [Counter(each) for each in batch["gave"]]
-        done: List["Counter[str]"] = self.run(name, hours, functools.partial(
-            self._watched, name, work, jobs, workers), workers)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        part = path.with_suffix(".part")
-        with open(part, "w", encoding="utf-8") as f:
-            f.write(json.dumps({"what": what, "forecast": hours, "gave": done}))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(part, path)                            # whole, or not there
-        return done
+
+        def kept() -> List["Counter[str]"]:
+            """What the batch gave, in its file before it is charged: a cut in between leaves the
+            reservation charged and nothing to compute again."""
+            done = self._watched(name, work, jobs, workers)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_suffix(".part")
+            with open(part, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"what": what, "forecast": hours, "gave": done}))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(part, path)                        # whole, or not there
+            return done
+        gave: List["Counter[str]"] = self.run(name, hours, kept, workers)
+        return gave
 
     def batches(self, what: str, hours: Callable[[Any], float], workers: int) -> Doing:
         """How a study does its jobs: in batches of at most `BATCH_HOURS` by the forecast of each

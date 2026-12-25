@@ -3573,7 +3573,7 @@ class TestAgreement(unittest.TestCase):
                 self.assertEqual(reward(t), V.episode_return(rules, V.decode(rules, t)))
         for bad in ("a*b", "z", "A*", "a" * 51, "1", "*", "*a", "a**", "a*b*", "a ", "f", "F", "a\n",
                     "\u0430", 7, None, ["a"]):
-            with I.well_formed(), self.assertRaises((I.IntegrityError, TypeError)):
+            with self.assertRaises(I.IntegrityError), I.well_formed():
                 reward(bad)                               # type: ignore[arg-type]
             with self.assertRaisesRegex(ValueError, "no episode has the attempts"):
                 V.decode(rules, bad)                      # type: ignore[arg-type]

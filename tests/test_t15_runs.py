@@ -750,7 +750,7 @@ class TestSending(Case):
         sent = {"event": "sent", **key.row(), "bytes": key.bytes, "run": "", "cycle": 1,
                 "left": {"rounds": 2, "requests": 5_375, "attempts": 16_134}}
         end = {"event": "cycle", "unit": 0, "request": key.sha256, "cycle": 1, "attempts": 3,
-               "log": [], "ok": False, "billed": False, "interrupted": False,
+               "log": [{}, {}, {}], "ok": False, "billed": False, "interrupted": False,
                "tokens": [None, None]}
         pause = {"event": "pause", "unit": 0, "arm": "H1", "request": key.sha256, "pause": 1}
         shared = {"event": "shared", "unit": 0, "arm": "L", "end": 10, "round": 0,
@@ -786,8 +786,12 @@ class TestSending(Case):
                 "a cycle after the answer": [sent, {**end, "ok": True}, second],
                 "an end without a beginning": [end],
                 "an end twice": [sent, end, end],
-                "four attempts": [sent, {**end, "attempts": 4}],
-                "no attempt": [sent, {**end, "attempts": 0}],
+                "four attempts": [sent, {**end, "attempts": 4, "log": [{}] * 4}],
+                "no attempt": [sent, {**end, "attempts": 0, "log": []}],
+                "an attempt less than the log has": [sent, {**end, "attempts": 2}],
+                "an interruption of two attempts": [sent, {**end, "attempts": 2, "log": [{}] * 2,
+                                                           "interrupted": True}],
+                "the end of a pass without the pause": [sent, end, over],
                 "a pause without a failure": [sent, {**end, "ok": True}, pause],
                 "a pause twice": [sent, end, pause, resumed, {**pause, "pause": 2}],
                 "a pause with another number": [sent, end, {**pause, "pause": 2}],
@@ -821,7 +825,7 @@ class TestSending(Case):
                     lines += [{"event": "sent", **q.row(), "bytes": 9, "run": "", "cycle": cycle,
                                "left": {"rounds": 2, "requests": 5_375 - i, "attempts": attempts}},
                         {"event": "cycle", "unit": 0, "request": q.sha256, "cycle": cycle,
-                         "attempts": 3, "log": [], "ok": False, "billed": False,
+                         "attempts": 3, "log": [{}, {}, {}], "ok": False, "billed": False,
                          "interrupted": False, "tokens": [None, None]}]
                     if cycle == 1:
                         lines += [{"event": "pause", "unit": 0, "arm": "H1", "request": q.sha256,
@@ -1544,6 +1548,7 @@ class TestTheLimits(Case):
                 ("two in flight", [a, b, failed], sending),
                 ("sent in a pause", [a, failed, pause, b], sending),
                 ("sent without the pause", [a, failed, b], "without its pause"),
+                ("the end without the pause", [a, failed, ended], "without its pause"),
                 ("a first cycle numbered 2", [{**b, "cycle": 2}], sending),
                 ("a second cycle numbered 1", [a, failed, pause, resumed, {**again, "cycle": 1}],
                  sending),
@@ -3664,6 +3669,9 @@ class TestGuards(Case):
         there = mock.patch.object(R, "handed_over")         # `tests.test_t15_screen` has the files
         self.handed = there.start()
         self.addCleanup(there.stop)
+        there = mock.patch.object(I, "check_handoff")
+        self.verified = there.start()
+        self.addCleanup(there.stop)
         there = mock.patch.object(R, "commit_of_code", lambda: "a" * 40)
         there.start()
         self.addCleanup(there.stop)
@@ -3715,6 +3723,7 @@ class TestGuards(Case):
             for command in ("collect", "replay", "screen", "open-loop", "evaluate"):
                 argv = self.argv(command, name)
                 self.handed.reset_mock()
+                self.verified.reset_mock(side_effect=True)
                 with self.subTest(command=command, set=name):
                     if command == "screen" and name == D.FINAL:
                         self.refused(argv, env, "validation data")
@@ -3797,8 +3806,16 @@ class TestGuards(Case):
                         R.main(argv)
                     if name == D.VALIDATION or command == "evaluate":
                         self.handed.assert_not_called()
+                        self.verified.assert_not_called()
                     else:                       # the files behind the manifest, before the run
                         self.handed.assert_called_with(self.manifest.read_bytes())
+                        self.verified.assert_called_with(json.loads(self.manifest.read_bytes()),
+                                                         D.DESIGN, D.VALIDATION_RUN)
+                        self.verified.side_effect = I.IntegrityError("of another run")
+                        with mock.patch.dict(os.environ, env), \
+                                mock.patch.object(R, "committed", lambda paths: None), \
+                                self.assertRaisesRegex(I.IntegrityError, "of another run"):
+                            R.main(argv)
                     for left in ("out", "live"):
                         shutil.rmtree(self.root / left, ignore_errors=True)
 

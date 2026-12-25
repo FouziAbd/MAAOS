@@ -504,6 +504,7 @@ class Ledger:
         self.uses: Dict[Key, List[Tuple[str, int, int]]] = {}     # the arm, look and round of each
         self.pauses = 0
         self._pause: Dict[Key, int] = {}                 # the pause that a request brought
+        self._owed = False                               # a failed cycle waits for its pause
         self.stopped: Optional[Json] = None
         self.ended: Optional[Json] = None
         lines = self._journal.read()
@@ -622,6 +623,8 @@ class Ledger:
         require(self.ended is None, "the ledger goes on after the end of the pass")
         require(not self.breach or event == "stopped" and e["reason"] == CEILING,
                 f"the ledger goes on after a cycle above the approval: {', '.join(self.breach)}")
+        require(not self._owed or event in ("pause", "stopped"), "a failed cycle without its pause")
+        self._owed = False
         if event == "sent":
             require(self.open is None, "a request is sent while another one is in flight")
             require(self.paused is None, "a request is sent in a pause")
@@ -639,7 +642,9 @@ class Ledger:
                 self.uses[key].append((e["arm"], e["end"], e["round"]))
         elif event == "cycle":
             require(key == self.open, "a cycle ends that was not sent")
-            require(1 <= e["attempts"] <= CYCLE, f"{e['attempts']} attempts in a cycle")
+            require(type(e["attempts"]) is int and 1 <= e["attempts"] <= CYCLE and e["attempts"]
+                    == (CYCLE if e["interrupted"] else len(e["log"])),
+                    f"{e['attempts']} attempts in a cycle")
             require(counted(e.get("tokens")),
                     f"token counts that are none: {e.get('tokens')!r}")
             self.cycles.setdefault(key, []).append(e)
@@ -648,6 +653,7 @@ class Ledger:
                 (known, aside), (more, held) = self._money, self.prices.cost(e)
                 self._money = known + more, aside + held
             self.breach = self._above(key, e["tokens"])
+            self._owed = not e["ok"] and not done and self.pauses < PAUSES
         elif event == "pause":
             require(key == self.last and self.open is None and self.paused is None
                     and len(done) == 1 and not self.answered(key) and key not in self.resumed
@@ -2445,8 +2451,9 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
     the range of a return. It runs nothing of the study."""
     rows = read_screen(screen, data)
     try:
+        I.check_files(run)                                    # the files are the sealed ones
         raw = V.RawRun.load(run)
-    except (KeyError, ValueError, OSError) as error:
+    except (KeyError, ValueError, OSError, I.IntegrityError) as error:
         raise Refused(f"the validation run: {error}") from error
     p, rules = raw.protocol, V.Rules.of(D.true_start().document, D.BUDGET)
     require((p["set"], p["benchmark"]) == (D.VALIDATION, DP.sha256(data)),
@@ -2672,9 +2679,11 @@ def _development(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
 
 
 def _protocol(data: bytes, name: str) -> Json:
-    """The protocol of a registered set, on final data after the files behind its manifest."""
+    """The protocol of a registered set, on final data after the files behind its manifest, which
+    the runner and the verifier read each with its own code before anything of the set is made."""
     if name == D.FINAL:
         handed_over(data)
+        I.check_handoff(json.loads(data), D.DESIGN, D.VALIDATION_RUN)
     return protocol_of(data, name)
 
 
@@ -2767,11 +2776,12 @@ def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json
 
 
 def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
-    """The committed screen, study input and evidence of stage 2 to the manifest of the final run,
-    which is not approved by this."""
+    """The committed run, screen, study input and evidence of stage 2 to the manifest of the final
+    run, which is not approved by this. It needs the approval of this study input, as the study."""
     data = _handed(given)
     paths = [given.design / name for name in (D.STUDY_INPUT, D.STUDY_EVIDENCE)]
-    committed(paths)
+    committed([*paths, *raw_files(given.run)])
+    check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(paths[0].read_bytes()))
     made = designed(data, given.design, *(path.read_bytes() for path in paths))
     I.check_handoff(json.loads(made), given.design, given.run)
     D.write_once(given.out / "benchmark_screened.json", made)

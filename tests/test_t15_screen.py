@@ -602,6 +602,15 @@ class TestEvidence(unittest.TestCase):
         self.checked(self.root)
         with self.assertRaisesRegex(I.IntegrityError, "other code than that of the commit"):
             self.checked(self.root, {**code(), "pomdp/*.py": zero})
+        # a whole screen of another benchmark, set or solver, whose rows say the same
+        for field, value, mine in (("benchmark", zero, "another benchmark"),
+                                   ("set", "final", "another benchmark or set"),
+                                   ("policy kind", "test-qmdp", "another solver"),
+                                   ("settings", zero, "another solver")):
+            other = self.root / f"other {field}"
+            put(other, [{**r, "of": {**r["of"], field: value}} for r in self.rows])
+            with self.subTest(whole=field):
+                self.refused(other, mine, "")
         lines = gzip.decompress(rows)
         for data in (lines[:-1], lines.replace(b'"relevant":true', b'"relevant": true', 1),
                      lines + b"\n"):
@@ -822,7 +831,7 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(len(rows), 64)
 
     def test_a_floor_that_is_not_positive(self) -> None:
-        """P never reaches the goal in a start: its floor is 0, and it is handed over as it is."""
+        """P never reaches the goal: every floor is below 0, and it is handed over as it is."""
         def change(made: Json) -> None:
             for r in made["unit_arms.jsonl"]:
                 if r["arm"] == "P":
@@ -989,6 +998,21 @@ class TestHandoff(unittest.TestCase):
             **I.expected(final, D.FINAL), "set": D.FINAL, "benchmark": DP.sha256(self.final)})
         R.handed_over(self.final, self.design, self.run_)
         I.check_handoff(final, self.design, self.run_, code=lambda _: code())
+
+    def test_a_run_whose_files_are_not_the_sealed_ones(self) -> None:
+        """A raw file that was changed after the seal of the run: both readers refuse the run."""
+        run = write_run(self.here / "run", self.benchmark, self.digest, lambda made: None)
+        self.assertEqual(R.study_input(self.manifest, run, self.design), self.input)
+        rows = V.read_json(run, "unit_arms.jsonl", True)
+        rows[0]["evaluations"][1]["traces"][0] = ""
+        (run / "unit_arms.jsonl.gz").unlink()
+        V.write_json(run / "unit_arms.jsonl.gz", rows, True)
+        what = "unit_arms.jsonl.gz is not the file of the manifest"
+        with self.assertRaisesRegex(R.Refused, what):
+            R.study_input(self.manifest, run, self.design)
+        with self.assertRaisesRegex(I.IntegrityError, what):
+            I.check_study_input(json.loads(self.input), self.benchmark, run, self.design,
+                                code=lambda _: code())
 
     def test_a_manifest_that_the_files_do_not_give(self) -> None:
         name = next(r["start"] for r in self.rows if r["stratum"] == "E")
@@ -1165,6 +1189,14 @@ class TestHandoff(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, D.STUDY_INPUT):
                 R.main(second)
             (design / D.STUDY_INPUT).write_bytes(self.input)
+            for more, what in (({}, "no study input is approved"),
+                               ({"study": self.digest}, "another study input is approved"),
+                               ({"study": DP.sha256(self.input)}, None)):
+                approval.write_bytes(DP.canonical({
+                    "format": R.APPROVED_FORMAT, D.VALIDATION: self.digest, **more}) + b"\n")
+                if what is not None:
+                    with self.assertRaisesRegex(R.Refused, what):
+                        R.main(second)
             with self.assertRaisesRegex(FileNotFoundError, D.STUDY_EVIDENCE):
                 R.main(second)
             (design / D.STUDY_EVIDENCE).write_bytes(evidence)
@@ -1198,8 +1230,9 @@ class TestHandoff(unittest.TestCase):
         design, approval = self.screen(), self.here / "approved.json"
         evidence = DP.canonical(self.evidence) + b"\n"
         (design / D.STUDY_EVIDENCE).write_bytes(evidence)
-        approval.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT,
-                                           D.VALIDATION: self.digest}) + b"\n")
+        approval.write_bytes(DP.canonical({
+            "format": R.APPROVED_FORMAT, D.VALIDATION: self.digest,
+            "study": DP.sha256(self.input)}) + b"\n")
         asked: List[Path] = []
         rows, run = {design / D.SCREEN_HEADER, design / D.SCREEN_ROWS}, set(R.raw_files(self.run_))
         self.assertEqual({p.name.replace(".gz", "") for p in run}, {
@@ -1214,7 +1247,7 @@ class TestHandoff(unittest.TestCase):
                      {*rows, given, found, *run}),
                     (lambda: R.main(["study-input", *argv, "--policies", str(self.here)]),
                      {D.MANIFEST, approval, *rows, *run}),
-                    (lambda: R.main(["design", *argv]), {D.MANIFEST, approval, *rows, given, found})):
+                    (lambda: R.main(["design", *argv]), {D.MANIFEST, approval, *rows, given, found, *run})):
                 asked.clear()
                 step()
                 self.assertEqual(set(asked), due)
