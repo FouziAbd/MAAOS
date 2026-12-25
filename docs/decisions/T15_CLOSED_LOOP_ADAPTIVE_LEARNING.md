@@ -228,13 +228,15 @@ allocation, arm, unit, threshold or hypothesis changes.
 | 4 | **How an invalid generated model is recognised** (A.8, 2). The text of an exception is not read. A model is refused when a rule list names a problem, or when a `raise` statement of the typed representation itself raised a plain `ValueError` with no other exception behind it. Anything else stops the run: a `MemoryError`, a `RuntimeError`, an operation that failed inside the representation, a failure of the infrastructure, and any case in which the two cannot be told apart | 15.6 | The denominator of item 3 gets smaller for a broken rule alone. The verifier applies the rule again with its own code |
 | 5 | **The figures of the statistical study**, in processor-hours. Used: 0.914 and 0.863 for stage 1 and 0.030 for stage 0, which had not been counted, together 1.807. Still to run, by the forecast of stage 0: 5.84. Total 7.64, and 8.50 when the rest costs what stage 1 cost over its own forecast (0.9140 against 0.7971, a factor of 1.147) | 13.5; A.8, 4 | A.8 gives 1.78, 7.62 and 8.43. It left out stage 0 and rounded that factor to 1.14; 0.914 over a rounded 0.80 gives 8.45, and no rounding gives 8.47, before stage 0 is counted. The ceiling of 10 is not affected |
 
-### A.10 Amendments after the third independent review (project owner, 2026-12-25)
+### A.10 Amendments after the third independent review (2026-12-25)
 
 The third independent review read the tree at `23cf609` and asked for changes. No validation or
 final data had been generated, no live request sent, stage 2 of the calibration and the power study
 not run, and nothing approved for a run. No threshold, sample size, seed, population, arm,
 estimator, null family or gate item changes. The passages of Part B that change are marked "A.10"
-there.
+there. The project owner decided rows 1 and 2 (N3), accepted the five readings of row 11, and asked
+for the corrections and for the command of row 8. The other rows, 13 to 15 among them, say how that is
+carried out. They are put to the owner with the pull request.
 
 | # | Decision | Where | What it means |
 |---|---|---|---|
@@ -2340,7 +2342,8 @@ Decided by the owner on 2026-12-24:
 | F3 | Stage 9a | approved: offline development, opt-in Julia solves on development data included |
 
 Decided by the owner on 2026-12-25: the six amendments of A.7, the fifteen of A.8, the five of A.9 and
-the fifteen of A.10.
+N3 with the five readings (A.10, rows 1, 2 and 11). The other rows of A.10 are put to the owner with
+the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
