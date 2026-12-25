@@ -34,10 +34,12 @@ from unittest import mock
 from pomdp import anytime as A
 from pomdp import changes as H
 from pomdp import deployment as DP
+from pomdp import hybrid as proposals
 from pomdp import hybrid_r1 as R1
 from pomdp import learn as K
 from pomdp import order_c
 from pomdp import patch as P
+from pomdp import score
 from pomdp import session as N
 from pomdp import store as S
 from pomdp.candidates import candidates
@@ -105,6 +107,12 @@ def setUpModule() -> None:
     quick = mock.patch("os.fsync", lambda _: None)
     quick.start()
     unittest.addModuleCleanup(quick.stop)
+    # no test may touch the account of a real budget
+    place = tempfile.TemporaryDirectory(prefix="t15-accounts-")
+    unittest.addModuleCleanup(place.cleanup)
+    accounts = mock.patch.object(R, "ACCOUNTS", Path(place.name))
+    accounts.start()
+    unittest.addModuleCleanup(accounts.stop)
     # one model is solved once in the module: the policy is a function of the tables
     one = functools.lru_cache(maxsize=None)(lambda tables: solve([tables], b"")[0])
     solve = R._qmdp_batch
@@ -395,13 +403,27 @@ class Cut(BaseException):
     """The process dies here."""
 
 
+#: What the tests approve: 4 dollars for a million prompt tokens, 20 for a million tokens of an
+#: answer; an attempt costs 0.70 at most.
+AUTHORIZED: Json = {
+    "approval": "test-1", "protocol": "0" * 64, "folder": "live", "logical requests": 5_376,
+    "provider attempts": 16_137, "pauses": 3, "US dollars at most": "12.5",
+    "US dollars for a million prompt tokens": "4",
+    "US dollars for a million completion tokens": "20",
+    "prompt tokens of an attempt at most": 11_160,
+    "completion tokens of an attempt at most": 32_768, "set": "development", "benchmark": None}
+MOST_OF_AN_ATTEMPT = F(11_160 * 4 + 32_768 * 20, 10 ** 6)
+
+
 class TestSending(Case):
 
     def sender(self, provider: Provider, folder: str = "live", most: int = R.MOST_REQUESTS,
-               **given: Any) -> R.Sender:
-        """A sender on the files of a folder, as a new process opens them."""
+               account: Optional[Json] = None, **given: Any) -> R.Sender:
+        """A sender on the files of a folder, as a new process opens them. `account`: an
+        authorization, whose account is beside the folder."""
         self.clock = Clock()
-        return R.Sender(provider, R.Ledger(self.root / folder / "ledger.jsonl", most),
+        kept = None if account is None else R.Account(self.root / f"{folder}-account", account)
+        return R.Sender(provider, R.Ledger(self.root / folder / "ledger.jsonl", most, "", kept),
                         R.Answers(self.root / folder / "answers"), clock=self.clock,
                         sleep=self.clock.sleep, **given)
 
@@ -424,7 +446,8 @@ class TestSending(Case):
         again = self.sender(provider)
         self.assertEqual(again.ask(question(3, 0)), line)
         self.assertEqual((provider.samples, self.clock.slept), ([3], []))
-        self.assertEqual([e["event"] for e in self.events()], ["sent", "cycle"])
+        self.assertEqual([(e["event"], e.get("arm"), e.get("end")) for e in self.events()], [
+            ("sent", "H1", 20), ("cycle", None, None), ("shared", "L", 10), ("shared", "H1", 10)])
 
     def test_the_budgets_left_are_logged_with_every_request(self) -> None:
         x = self.sender(Provider(lambda request, n: None if n == 0 else GARBAGE), most=10)
@@ -444,7 +467,7 @@ class TestSending(Case):
                 self.assertEqual(line["answer"].encode("utf-8"),
                                  text.encode("utf-8", "backslashreplace"))
                 self.assertEqual((provider.attempts, x.ledger.pauses), (1, 0))
-                self.assertEqual(x.ledger.counts()["billed requests"], 1)
+                self.assertEqual(x.ledger.counts()["attempts known to be billed"], 1)
 
     def test_a_failed_cycle_is_followed_by_a_pause_and_one_more(self) -> None:
         provider = Provider(lambda request, n: None if n in (0, 2, 3) else GARBAGE)
@@ -458,14 +481,15 @@ class TestSending(Case):
         self.assertEqual([e["event"] for e in self.events()], [
             "sent", "cycle", "pause", "resumed", "sent", "cycle"] * 2)
         self.assertEqual(x.ledger.counts(), {
-            "logical requests": 2, "provider attempts": 3 + 1 + 6, "billed requests": 1,
+            "logical requests": 2, "provider attempts": 3 + 1 + 6,
+            "attempts known to be billed": 1, "attempts whose billing is not known": 3 + 6,
             "pauses": 2, "interrupted cycles": 0})
         self.assertEqual(x.ledger.attempts, provider.attempts)
 
     def test_the_ledger_names_the_arms_that_an_outage_hit(self) -> None:
         """Every pause and second cycle with its unit and arm, and every other arm of the unit that
-        makes the same request, also when the second cycle has the answer; once each, also after a
-        restart. A request that did not fail names nobody."""
+        makes the same request, whatever became of it; once each, also after a restart. The outages
+        are the requests that had a failed cycle."""
         provider = Provider(lambda request, n: None if n in (0, 2, 3) else GARBAGE)
         x = self.sender(provider)
         for n, arms in ((0, ("L", "H1", "L")), (1, ("H0", "L")), (2, ("L", "H1"))):
@@ -477,7 +501,9 @@ class TestSending(Case):
         self.assertEqual([(e["event"], e["arm"]) for e in self.events() if "arm" in e], [
             ("sent", "L"), ("pause", "L"), ("sent", "L"), ("shared", "H1"),
             ("sent", "H0"), ("pause", "H0"), ("sent", "H0"), ("shared", "L"), ("sent", "L"),
-            ("shared", "H1")])
+            ("shared", "H1"), ("shared", "H1")])
+        self.assertEqual([e["request"] for e in self.events()[-2:]],
+                         [question(0, n).sha256 for n in (2, 1)])
         self.assertEqual(x.ledger.outages(), [
             {"unit": 0, "request": question(0, n).sha256, "arms": arms, "pause": n + 1,
              "cycles": 2, "answered": n == 0}
@@ -504,7 +530,8 @@ class TestSending(Case):
                 self.assertIsNone(x.ask(question(n % 700, n))["answer"])
             self.assertEqual(provider.attempts, 16_137)
             self.assertEqual(x.ledger.counts(), {
-                "logical requests": 5_376, "provider attempts": 16_137, "billed requests": 0,
+                "logical requests": 5_376, "provider attempts": 16_137,
+                "attempts known to be billed": 0, "attempts whose billing is not known": 16_137,
                 "pauses": 3, "interrupted cycles": 0})
             with self.assertRaises(R.CeilingReached):
                 x.ask(question(0, R.MOST_REQUESTS))
@@ -623,29 +650,37 @@ class TestSending(Case):
                 real(journal, record)
             return append
         self.seen: Dict[str, int] = {}
-        whole = self.sender(Provider(self.script), "whole")
+        whole = self.sender(Provider(self.script), "whole", account=AUTHORIZED)
         for q in every:
             whole.ask(q)
-        writes = len(self.events("whole")) + 4
-        self.assertEqual(writes, 20)
-        for at in range(writes):
-            for when in ("before", "torn", "after"):
-                with self.subTest(at=at, when=when):
-                    name, self.seen = f"cut-{at}-{when}", {}
+        self.assertEqual(len(self.events("whole")), 16)
+        # with an account every event is written twice
+        cases = [(None, at, when) for at in range(16 + 4) for when in ("before", "torn", "after")]
+        cases += [(AUTHORIZED, at, when) for at in range(2 * 16 + 4)
+                  for when in ("before", "torn", "after")]
+        for account, at, when in cases:
+                with self.subTest(at=at, when=when, account=account is not None):
+                    name, self.seen = f"cut-{at}-{when}-{account is not None}", {}
                     provider = Provider(self.script)
                     with mock.patch.object(S.Journal, "append", dying(at, when)), \
                             self.assertRaises(Cut):
-                        x = self.sender(provider, name)
+                        x = self.sender(provider, name, account=account)
                         for q in every:
                             x.ask(q)
-                    before = R.Ledger(self.root / name / "ledger.jsonl")
+                    kept = None if account is None else R.Account(
+                        self.root / f"{name}-account", account)
+                    before = R.Ledger(self.root / name / "ledger.jsonl", account=kept)
                     counted, lost = before.counts(), before.open is not None
+                    self.assertGreaterEqual(before.attempts, provider.attempts)
+                    aside = sum(before.cost())
                     stored = R.Answers(self.root / name / "answers")
                     had = {n for n, q in enumerate(every) if stored.find(q) is not None}
                     calls = len(provider.records)
-                    x = self.sender(provider, name)
+                    x = self.sender(provider, name, account=account)
                     now = x.ledger.counts()
-                    self.assertTrue(all(now[k] >= counted[k] for k in counted), (counted, now))
+                    self.assertTrue(all(now[k] >= counted[k] for k in counted if k not in (
+                        "US dollars", "attempts whose billing is not known")), (counted, now))
+                    self.assertEqual(sum(x.ledger.cost()), aside)
                     self.assertEqual(now["interrupted cycles"], lost)
                     lines = [x.ask(q) for q in every]
                     asked = [r.request_sha256 for r in provider.records[calls:]]
@@ -656,8 +691,10 @@ class TestSending(Case):
                     self.assertEqual([lines[n]["answer"] for n in (0, 3)], [GARBAGE, ""])
                     self.assertIsNone(lines[2]["answer"])
                     R.agree(x.ledger, x.answers)
-                    self.assertEqual(self.sender(provider, name).ledger.counts(),
-                                     x.ledger.counts())
+                    self.assertEqual(self.sender(provider, name, account=account
+                                                 ).ledger.counts(), x.ledger.counts())
+                    if kept is not None:
+                        self.assertEqual(list(kept.events()), self.events(name))
 
     def test_a_cycle_that_was_interrupted_after_its_answer_is_billed(self) -> None:
         """A cut before the answer is stored loses what the provider may have billed: the count is
@@ -677,8 +714,10 @@ class TestSending(Case):
             with mock.patch.object(S.Journal, "append", append), self.assertRaises(Cut):
                 self.sender(provider, place).ask(question(0, 0))
             counts = self.sender(provider, place).ledger.counts()
-            self.assertEqual((counts["billed requests"], counts["interrupted cycles"],
-                              len(provider.records)), (due, 1, 1))
+            self.assertEqual((counts["attempts known to be billed"],
+                              counts["attempts whose billing is not known"],
+                              counts["interrupted cycles"], len(provider.records)),
+                             (due, 3 - due, 1, 1))
 
     def test_an_interrupted_pause_is_waited_again_and_counted_once(self) -> None:
         def cut(left: Callable[[], float]) -> None:
@@ -706,9 +745,11 @@ class TestSending(Case):
         sent = {"event": "sent", **key.row(), "run": "", "cycle": 1,
                 "left": {"rounds": 2, "requests": 5_375, "attempts": 16_134}}
         end = {"event": "cycle", "unit": 0, "request": key.sha256, "cycle": 1, "attempts": 3,
-               "log": [], "ok": False, "billed": False, "interrupted": False}
+               "log": [], "ok": False, "billed": False, "interrupted": False,
+               "tokens": [None, None]}
         pause = {"event": "pause", "unit": 0, "arm": "H1", "request": key.sha256, "pause": 1}
-        shared = {"event": "shared", "unit": 0, "arm": "L", "request": key.sha256}
+        shared = {"event": "shared", "unit": 0, "arm": "L", "end": 10, "round": 0,
+                  "kind": "request", "request": key.sha256}
         resumed = {"event": "resumed"}
         left = {"rounds": 2, "requests": 5_375, "attempts": 16_131}
         second = {**sent, "cycle": 2, "left": left}
@@ -724,7 +765,9 @@ class TestSending(Case):
             return R.Ledger(path)
         self.assertEqual(ledger("good", good).attempts, 6)
         self.assertEqual(ledger("open", [sent]).attempts, 3)
-        self.assertEqual(ledger("shared", [*good, shared]).arms, {(0, key.sha256): ["H1", "L"]})
+        self.assertEqual(ledger("shared", [*good, shared, {**shared, "arm": "H1", "end": 20}]).uses,
+                         {(0, key.sha256): [("H1", 10, 0), ("L", 10, 0), ("H1", 20, 0)]})
+        self.assertEqual(ledger("shared, answered", [sent, {**end, "ok": True}, shared]).attempts, 3)
         self.assertEqual(ledger("over", [*good, over]).ended, over)
         other = question(0, 1)
         last = {**sent, **other.row(), "left": {"rounds": 2, "requests": 5_374,
@@ -747,7 +790,7 @@ class TestSending(Case):
                 "shared twice": [*good, shared, shared],
                 "shared with the arm that sent it": [*good, {**shared, "arm": "H1"}],
                 "shared before its end": [sent, end, pause, shared],
-                "shared without a failure": [sent, {**end, "ok": True}, shared],
+                "shared by a request of another kind": [*good, {**shared, "kind": "revise"}],
                 "resumed without a pause": [resumed],
                 "another budget": [{**sent, "left": left}],
                 "an unknown event": [{"event": "paid"}],
@@ -774,7 +817,7 @@ class TestSending(Case):
                         "rounds": 2, "requests": 5_375 - i, "attempts": attempts}},
                         {"event": "cycle", "unit": 0, "request": q.sha256, "cycle": cycle,
                          "attempts": 3, "log": [], "ok": False, "billed": False,
-                         "interrupted": False}]
+                         "interrupted": False, "tokens": [None, None]}]
                     if cycle == 1:
                         lines += [{"event": "pause", "unit": 0, "arm": "H1", "request": q.sha256,
                                    "pause": i + 1}, {"event": "resumed"}]
@@ -809,6 +852,230 @@ class TestSending(Case):
         with self.assertRaisesRegex(R.Refused, "differ"):
             self.sender(provider)
         self.assertEqual(len(provider.records), 2)
+
+
+class TestAccount(Case):
+    """One budget for one authorization, whatever happens to the folder of the live pass (A.8, 15),
+    and money that is reserved before a request is sent (A.8, 14). No provider but a stand-in."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.place = self.root / "accounts" / "live-development"
+
+    def sender(self, provider: Provider, folder: str = "live", changed: Optional[Json] = None
+               ) -> R.Sender:
+        authorization, clock = {**AUTHORIZED, **(changed or {})}, Clock()
+        ledger, answers = R.Live(self.root / folder).open(
+            "0" * 64, R.asked_with({}), authorization["logical requests"],
+            R.Account(self.place, authorization))
+        return R.Sender(provider, ledger, answers, clock=clock, sleep=clock.sleep)
+
+    def test_nothing_gives_the_budget_a_second_time(self) -> None:
+        """Three requests are answered. Then a second folder, a copy, an older ledger, a deleted
+        folder, a changed approval and a missing account: each is refused before a request, and the
+        run itself goes on with what is left."""
+        provider = Provider(lambda request, n: GARBAGE)
+        x, live = self.sender(provider), self.root / "live"
+        x.ask(question(0, 0))
+        shutil.copytree(live, self.root / "older")
+        for n in (1, 2):
+            x.ask(question(0, n))
+        counted, spent = x.ledger.counts(), len(provider.records)
+        behind = "is not what the account says"
+
+        def refused(place: str, reason: str, changed: Optional[Json] = None) -> None:
+            with self.assertRaisesRegex(R.Refused, reason):
+                self.sender(provider, place, changed).ask(question(0, 9))
+        with self.subTest("another folder"):
+            refused("another", behind)
+        with self.subTest("an older copy in another folder"):
+            refused("older", behind)
+        live.rename(self.root / "kept")
+        with self.subTest("the folder was deleted"):
+            refused("live", behind)
+        (self.root / "live").rename(self.root / "new")
+        with self.subTest("an older ledger was restored"):
+            shutil.copytree(self.root / "older", live)
+            refused("live", behind)
+        shutil.rmtree(live)
+        (self.root / "kept").rename(live)
+        for name, value in {"approval": "test-2", "benchmark": "1" * 64, "protocol": "1" * 64,
+                            "folder": "x", "US dollars at most": "13", "logical requests": 5_375,
+                            "US dollars for a million prompt tokens": "3"}.items():
+            with self.subTest(changed=name):
+                refused("live", "another authorization", {name: value})
+                refused(f"of-{name}", "another authorization", {name: value})
+        with self.subTest("the account is missing"):
+            account = self.place / "account.jsonl"
+            whole = account.read_bytes()
+            account.unlink()
+            refused("live", behind)
+            account.write_bytes(whole)
+        with self.subTest("the account is older"):
+            account.write_bytes(b"".join(whole.splitlines(keepends=True)[:-2]))
+            refused("live", behind)
+            account.write_bytes(whole)
+        self.assertEqual(len(provider.records), spent)
+        x = self.sender(provider)
+        self.assertEqual(x.ledger.counts(), counted)
+        x.ask(question(0, 9))
+        self.assertEqual(len(provider.records), spent + 1)
+
+    def test_a_copy_that_is_up_to_date_spends_the_same_budget(self) -> None:
+        """The folder is copied, and the copy goes on: what it spends is of the one account, and the
+        first folder is then behind."""
+        provider = Provider(lambda request, n: GARBAGE)
+        x = self.sender(provider)
+        x.ask(question(0, 0))
+        shutil.copytree(self.root / "live", self.root / "copy")
+        y = self.sender(provider, "copy")
+        y.ask(question(0, 1))
+        self.assertEqual(y.ledger.counts()["logical requests"], 2)
+        with self.assertRaisesRegex(R.Refused, "is not what the account says"):
+            self.sender(provider)
+
+    def test_the_worst_cost_is_reserved_before_the_request_is_sent(self) -> None:
+        """When the provider is called, the account and the ledger both have the event, with what is
+        left when every attempt of the cycle costs the most."""
+        seen: List[Tuple[Any, Any]] = []
+
+        def say(request: Any, n: int) -> str:
+            seen.append((S.Journal(self.place / "account.jsonl").read()[-1],
+                         S.Journal(self.root / "live" / "ledger.jsonl").read()[-1]))
+            return GARBAGE
+        x = self.sender(Provider(say))
+        for n in range(2):
+            x.ask(question(0, n))
+        cost = F(7 * 4 + len(GARBAGE) * 20, 10 ** 6)             # of the first answer
+        for n, (account, ledger) in enumerate(seen):
+            self.assertEqual(account, ledger)
+            self.assertEqual((account["event"], F(account["left"]["US dollars"])),
+                             ("sent", F("12.5") - n * cost - 3 * MOST_OF_AN_ATTEMPT))
+
+    def test_the_limit_in_money(self) -> None:
+        """An attempt can cost 0.70 at most and 5 dollars are approved. The first request fails its
+        first cycle and is answered in the second: 3 attempts are set aside, the cost of the answer
+        is known. The third cycle fits, and it fails too; the fourth does not fit and is not sent,
+        also after a restart."""
+        provider = Provider(lambda request, n: GARBAGE if n == 1 else None)
+        x = self.sender(provider, changed={"US dollars at most": "5"})
+        x.ask(question(0, 0))
+        known = F(7 * 4 + len(GARBAGE) * 20, 10 ** 6)
+        self.assertEqual(x.ledger.cost(), (known, 3 * MOST_OF_AN_ATTEMPT))
+        left = float(F(5) - known - 3 * MOST_OF_AN_ATTEMPT)
+        self.assertEqual(x.ledger.counts()["US dollars"], {
+            "known": float(known), "left": left,
+            "set aside for attempts whose billing is not known": float(3 * MOST_OF_AN_ATTEMPT)})
+        for _ in range(2):
+            with self.assertRaisesRegex(R.CeilingReached, "a ceiling"):
+                x.ask(question(0, 1))
+            self.assertEqual(len(provider.records), 3)
+            self.assertEqual(sum(x.ledger.cost()), known + 6 * MOST_OF_AN_ATTEMPT)
+            x = self.sender(provider, changed={"US dollars at most": "5"})
+
+    def test_an_interrupted_cycle_is_not_taken_for_free(self) -> None:
+        """The process dies while a request is in flight. Whether it was billed is not known: all
+        of its attempts stay set aside."""
+        def dying(request: Any, n: int) -> Any:
+            raise Cut
+        with self.assertRaises(Cut):
+            self.sender(Provider(dying)).ask(question(0, 0))
+        x = self.sender(Provider(lambda request, n: GARBAGE))
+        counts = x.ledger.counts()
+        self.assertEqual((counts["attempts known to be billed"],
+                          counts["attempts whose billing is not known"]), (0, 3))
+        self.assertEqual(x.ledger.cost(), (0, 3 * MOST_OF_AN_ATTEMPT))
+
+    def test_an_answer_larger_than_the_prices_assume_stops_the_sending(self) -> None:
+        most = len(GARBAGE) - 1
+        given = {"completion tokens of an attempt at most": most}
+        provider = Provider(lambda request, n: GARBAGE)
+        for _ in range(2):
+            x = self.sender(provider, changed=given)
+            self.assertEqual(x.ask(question(0, 0))["answer"], GARBAGE)
+            with self.assertRaises(R.CeilingReached):
+                x.ask(question(0, 1))
+        self.assertEqual(len(provider.records), 1)
+        # the ledger that sent all the same is refused when it is read
+        path, kept = self.root / "more.jsonl", self.place / "account.jsonl"
+        lines = [e for e in S.Journal(self.root / "live/ledger.jsonl").read()
+                 if e["event"] != "stopped"]
+        q = question(0, 1)
+        left = str(F(lines[0]["left"]["US dollars"])
+                   - F(7 * 4 + len(GARBAGE) * 20, 10 ** 6))
+        lines.append({"n": 2, "event": "sent", **q.row(), "run": lines[0]["run"], "cycle": 1,
+                      "left": {"rounds": 2, "requests": 5_374, "attempts": 16_137 - 1 - 3,
+                               "US dollars": left}})
+        head = kept.read_bytes().splitlines(keepends=True)[0]
+        for place, first in ((path, b""), (kept, head)):
+            place.write_bytes(first + b"".join(DP.canonical(e) + b"\n" for e in lines))
+        with self.assertRaisesRegex(R.Refused, "larger than the prices"):
+            R.Ledger(path, 5_376, lines[0]["run"], R.Account(self.place, {**AUTHORIZED, **given}))
+
+    # through `collect`
+    def pass_(self, name: str, provider: Any, live: str = "live", accounts: str = "accounts",
+              **changed: Any) -> Json:
+        run = R.Run(self.root / name, small((("L",), ("L", "H1"))), R.qmdp(), live=True)
+        authorization = {**AUTHORIZED, "protocol": run.sha256, "folder": str(self.root / "live"),
+                         "US dollars at most": "900", **changed}
+        with mock.patch.object(R, "ACCOUNTS", self.root / accounts):
+            return R.collect(run, R.Live(self.root / live), provider, {},
+                             authorization=authorization)
+
+    def test_a_pass_under_an_authorization(self) -> None:
+        """It ends, says what it cost, and is replayed where there is no account. Taken again it
+        sends nothing; another folder, set or protocol is refused before anything is made."""
+        provider = Provider(repaired)
+        said = self.pass_("work", provider)
+        sent = len(provider.records)
+        self.assertEqual(said["US dollars"], {
+            "known": float(sum(F(7 * 4 + r.completion_tokens * 20, 10 ** 6)
+                               for r in provider.records)),
+            "set aside for attempts whose billing is not known": 0.0,
+            "left": 900 - said["US dollars"]["known"]})
+        header = R.read_canonical(self.root / "live" / "header.json")
+        self.assertEqual(header["ceilings"], {
+            "logical requests": 5_376, "provider attempts": 16_137, "pauses": 3})
+        self.assertEqual(header["authorization"]["approval"], "test-1")
+        with mock.patch.object(R, "Account", side_effect=Fired):
+            R.replay(R.Run(self.root / "replay", small((("L",), ("L", "H1"))), R.qmdp()),
+                     R.Live(self.root / "live"))
+        self.assertEqual(self.pass_("work", provider), said)
+        # the verifier reads the same pass with its own code. It asks this of registered data alone
+        evaluated(self.root / "replay" / "raw")
+        x = I.Verifier(self.root / "replay" / "raw", stream, True)
+        self.assertIsNone(x.check_live())
+        x.fixture, x.live, x.committed = False, self.root / "live", lambda path: None
+        x.budget = header["authorization"]
+        x.benchmark = {"live": {**D.LIVE, "set": D.DEVELOPMENT, "folder": x.budget["folder"]}}
+        self.assertEqual(x.check_live(), {
+            **{k: said[k] for k in ("logical requests", "provider attempts", "pauses")},
+            "US dollars at most": round(said["US dollars"]["known"], 6)})
+        x.requests[1, "H1"].pop()
+        with self.assertRaisesRegex(I.IntegrityError, "unit 1, request .*made as"):
+            x.check_live()
+        for reason, given in (("is not the live folder", {"live": "other"}),
+                              ("of another run", {"set": D.VALIDATION}),
+                              ("of another run", {"protocol": "0" * 64})):
+            with self.subTest(reason, **given), self.assertRaisesRegex(R.Refused, reason):
+                self.pass_("work-2", provider, **given)
+        with self.assertRaisesRegex(R.Refused, "another live run"):
+            R.collect(R.Run(self.root / "work-3", small((("L",), ("L", "H1"))), R.qmdp(),
+                            live=True), R.Live(self.root / "live"), provider, {})
+        self.assertEqual(len(provider.records), sent)
+
+    def test_a_registered_set_needs_its_authorization(self) -> None:
+        run = mock.Mock(live=True, units=[mock.Mock(arms=("L",))], protocol={"set": D.VALIDATION})
+        with self.assertRaisesRegex(R.Refused, "needs its authorization"):
+            R.collect(run, R.Live(self.root / "live"), mock.Mock(side_effect=Fired), {})
+        self.assertFalse((self.root / "live").exists())
+
+    def test_two_processes_with_one_authorization(self) -> None:
+        """The second one waits for nothing and sends nothing, whatever folder it is given."""
+        (self.root / "accounts").mkdir()
+        with R.alone(self.place), self.assertRaisesRegex(R.Refused, "another process works in"):
+            self.pass_("work", mock.Mock(side_effect=Fired))
+        self.assertFalse((self.root / "live").exists())
 
 
 class TestAnswers(Case):
@@ -847,30 +1114,49 @@ class TestAnswers(Case):
             (folder / "unit_x.jsonl").write_bytes(b"")
             R.Answers(folder).units()
 
-    def test_the_rows_of_a_unit_say_which_request_was_sent(self) -> None:
-        """`reused` follows from the order of the arms, and not from the order of the sending."""
-        def row(request: str, answer: Optional[str] = "a", attempts: int = 2) -> Json:
-            return {"request": request, "answer": answer, "attempts": attempts, "reused": False}
-        rows = R.shared([row("x"), row("y"), row("x"), row("z", None, 6), row("z", None, 6)])
-        self.assertEqual([(r["reused"], r["attempts"]) for r in rows],
-                         [(False, 2), (False, 2), (True, 0), (False, 6), (True, 0)])
+    def test_the_rows_of_an_arm_say_who_sent_the_request(self) -> None:
+        """The stored line has the arm, the look and the round that sent it. The order of the arms
+        and the first look that made the request do not say it: here L makes it at 20, before H1
+        has it at 10, and H1 again at 40."""
+        x = R.Sender(Provider(lambda request, n: GARBAGE), R.Ledger(self.root / "ledger.jsonl"),
+                     R.Answers(self.root / "answers"))
+        request = question(3, 0).request
+        writers = {arm: R.Asking(3, arm, x.ask) for arm in ("H1", "L")}
+        for arm, at in (("L", (20, 1)), ("H1", (10, 0)), ("H1", (40, 2))):
+            writers[arm].at = at
+            writers[arm].complete(request, 3)
+        again = {arm: R.Asking(3, arm, x.answers.stored) for arm in ("H1", "L")}
+        for arm, at in (("H1", (10, 0)), ("H1", (40, 2)), ("L", (20, 1))):      # a replay
+            again[arm].at = at
+            again[arm].complete(request, 3)
+        for made in (writers, again):
+            self.assertEqual([(r["reused"], r["attempts"]) for r in made["L"].rows], [(False, 1)])
+            self.assertEqual([(r["reused"], r["attempts"]) for r in made["H1"].rows],
+                             [(True, 0)] * 2)
+        self.assertEqual(x.ledger.uses, {(3, question(3, 0).sha256): [
+            ("L", 20, 1), ("H1", 10, 0), ("H1", 40, 2)]})
 
 
 # ── 4. rounds, through the session ──────────────────────────────────────────────────────────
 def told(answer: Optional[str], cycles: int = 1) -> Json:
     """The part of a stored line that a writer reads."""
-    return {"answer": answer, "cycles": cycles, "attempts": [{"cycle": cycles}]}
+    return {"answer": answer, "cycles": cycles, "attempts": [{"cycle": cycles}], "cut": False,
+            "finish": "stop"}
 
 
 class Asked:
-    """An `ask` that answers by `say(question, n)` and keeps the questions."""
+    """An `ask` that answers by `say(question, n)` and keeps the questions. The first one that makes
+    a request is the one that sent it."""
 
     def __init__(self, say: Callable[[Any, int], Optional[str]]) -> None:
         self.say, self.questions = say, [][:0]
+        self.sent: Dict[str, Json] = {}
 
     def __call__(self, question: R.Question) -> Json:
         self.questions.append(question)
-        return told(self.say(question.request, len(self.questions) - 1))
+        sent = self.sent.setdefault(question.sha256, question.row())
+        return {**told(self.say(question.request, len(self.questions) - 1)),
+                **{k: sent[k] for k in ("arm", "end", "round")}}
 
     def of(self, arm: str) -> List[Tuple[int, int, str]]:
         return [(q.end, q.round, q.row()["kind"]) for q in self.questions if q.arm == arm]
@@ -1025,6 +1311,114 @@ class TestRounds(Case):
         cut = R.hybrid(lineage, evidence, R.Asking(4, "H0", Asked(
             lambda request, n: None if n else GARBAGE)), 4)
         self.assertEqual((len(with_all) > 0, len(cut)), (True, 0))
+
+    def test_an_answer_that_is_not_whole_is_not_read(self) -> None:
+        """An alternative that could be read, in a completion that is cut, or of which nothing says
+        that it is whole: the proposer gets an empty text, live and in a replay, and asks for the
+        one revision. The answer is stored as it came and is not a failure of the provider."""
+        document = JAM[TWICE].document
+        evidence = A.History(H.Bench(document).start, explored(TWICE, 10)).segment(0)
+        lineage = P.open_lineage(document)
+        good = as_text([as_written(list(candidates(lineage))[3], lineage, random.Random(5))])
+        self.assertEqual(len(R.alternatives(lineage, evidence, Provider(lambda r, n: good), 0)), 1)
+
+        def script(ends: Sequence[Tuple[str, Any, Any]]) -> Provider:
+            """The text, the end and the cut of every call."""
+            def say(request: Any, n: int) -> str:
+                return ends[n][0]
+            provider = Provider(say)
+            real = provider._answer
+
+            def answer(request: Any, sample: int) -> str:
+                text = real(request, sample)
+                record = provider.records[-1]
+                record.finish_reason, record.cut = ends[len(provider.records) - 1][1:]
+                return text
+            setattr(provider, "_answer", answer)
+            return provider
+        whole = (good, "stop", False)
+        for n, (first, second, usable, given) in enumerate((
+                (whole, None, [True], 1),
+                ((good, "length", True), whole, [False, True], 1),
+                ((good, "content_filter", False), whole, [False, True], 1),
+                ((good, "length", False), whole, [False, True], 1),
+                ((good, None, None), whole, [False, True], 1),
+                (("", "stop", False), whole, [False, True], 1),
+                ((" \n", "stop", False), whole, [False, True], 1),
+                ((good[:-9], "length", True), whole, [False, True], 1),
+                ((good, "length", True), (good, "length", True), [False, False], 0),
+                ((GARBAGE, "stop", False), (good, "length", True), [True, False], 0))):
+            with self.subTest(n):
+                provider = script([first, *([] if second is None else [second])])
+                x = R.Sender(provider, R.Ledger(self.root / str(n) / "ledger.jsonl"),
+                             R.Answers(self.root / str(n) / "answers"))
+                live, again = R.Asking(4, "H1", x.ask), R.Asking(4, "H1", x.answers.stored)
+                for writer in (live, again):
+                    self.assertEqual(len(R.alternatives(lineage, evidence, writer, 4)), given)
+                    self.assertEqual([r["usable"] for r in writer.rows], usable)
+                self.assertEqual(live.rows, again.rows)
+                self.assertEqual([x.answers.of(4)[r["request"]]["completion"] for r in live.rows],
+                                 [first[0], *([] if second is None else [second[0]])])
+                counts = x.ledger.counts()
+                self.assertEqual((counts["attempts known to be billed"], counts["pauses"]),
+                                 (len(usable), 0))
+
+    def test_a_cut_answer_of_one_arm_is_cut_for_every_arm(self) -> None:
+        """The first answer that each arm gets is cut. L and H0 make the same request: it is sent
+        once and read by neither, and their revision is one request too. H1 has another one."""
+        provider = Provider(repaired)
+        real = provider._answer
+
+        def answer(request: Any, sample: int) -> str:
+            text = real(request, sample)
+            if isinstance(request, RepairRequest):
+                provider.records[-1].finish_reason, provider.records[-1].cut = "length", True
+            return text
+        setattr(provider, "_answer", answer)
+        s = R.Sender(provider, R.Ledger(self.root / "ledger.jsonl"),
+                     R.Answers(self.root / "answers"))
+        x = self.working(WRONG, ("L", "H0", "H1"), s.ask, 10)
+        self.go(x)
+        rows = {a["arm"]: a["requests"] for a in x.finish()["arms"]}
+        self.assertEqual({arm: [(r["kind"], r["usable"], r["reused"]) for r in mine]
+                          for arm, mine in rows.items()}, {
+            arm: [("request", False, arm == "H0"), ("revise", True, arm == "H0")] for arm in rows})
+        self.assertEqual([[r["request"] for r in rows[a]] for a in ("L",)],
+                         [[r["request"] for r in rows["H0"]]])
+        self.assertEqual(len(provider.records), 4)
+
+    def test_a_failure_of_the_software_is_no_refused_alternative(self) -> None:
+        """T14's reader takes every exception of the loader for a refusal of the model. An
+        alternative is lost only when its document breaks a rule: here the loader runs out of
+        memory, once or each time, in the arms L, H0 and H1; and a document outside of the grammar
+        is refused as before."""
+        document = JAM[TWICE].document
+        evidence = A.History(H.Bench(document).start, explored(TWICE, 10)).segment(0)
+        lineage = P.open_lineage(document)
+        two = [as_written(c, lineage, random.Random(5)) for c in list(candidates(lineage))[3:5]]
+        text = as_text(two)
+        real, lost = score.start_model, P.open_lineage(document).text
+
+        def failing(times: int) -> Callable[[Any], Any]:
+            left = [times]
+
+            def start(given: Any) -> Any:
+                if P.open_lineage(given).text != lost and left[0]:
+                    left[0] -= 1
+                    with mock.patch.object(score, "accept", side_effect=MemoryError):
+                        return real(given)
+                return real(given)
+            return start
+        for propose in (R.first_valid, R.hybrid, R.alternatives):
+            for times in (1, 10 ** 6):
+                with self.subTest(propose.__name__, times=times), mock.patch.object(
+                        proposals, "start_model", failing(times)), self.assertRaisesRegex(
+                        R.Refused, "breaks no rule"):
+                    propose(lineage, evidence, Provider(lambda request, n: text), 0)
+        broken = {**document, "domain": {**document["domain"], "skills": []}}
+        R.confirmed(broken)
+        with self.assertRaisesRegex(R.Refused, "breaks no rule"):
+            R.confirmed(document)
 
     def test_an_alternative_without_a_price_is_none(self) -> None:
         document = with_reset()
@@ -1220,6 +1614,7 @@ class TestUnits(Case):
         assert part is not None
         row = part["arms"][0]["row"]
         self.assertEqual(row["looks"], [{"end": 10, "sequence": 1, "undeployed": 0,
+                                         "status": "refuted-unresolved",
                                          "failed": "solve: the solver gave no policy"}])
         self.assertEqual([e["sequence"] for e in row["evaluations"]], [1])
 
@@ -1519,8 +1914,9 @@ class TestAWholeRun(unittest.TestCase):
                          {"header.json", "ledger.jsonl", "answers"})
         self.assertFalse((self.root / "live-work" / "raw").exists())
         self.assertEqual(set(self.said), {
-            "logical requests", "provider attempts", "billed requests", "pauses",
-            "interrupted cycles", "requests without an answer", "seconds paused", "outages"})
+            "logical requests", "provider attempts", "attempts known to be billed",
+            "attempts whose billing is not known", "pauses", "interrupted cycles",
+            "requests without an answer", "seconds paused", "outages"})
         outages = self.said["outages"]
         self.assertEqual([(o["unit"], o["cycles"], o["answered"]) for o in outages],
                          [(1, 2, False)])
@@ -1530,7 +1926,8 @@ class TestAWholeRun(unittest.TestCase):
                             if k != "outages"))
         self.assertEqual((self.said["pauses"], self.said["requests without an answer"]), (1, 1))
         self.assertEqual(self.said["provider attempts"], self.provider.attempts)
-        self.assertEqual(self.said["billed requests"], self.said["logical requests"] - 1)
+        self.assertEqual(self.said["attempts known to be billed"],
+                         self.said["logical requests"] - 1)
         part = R.read_canonical(self.root / "live-work" / "parts" / "unit_0.json")
         self.assertEqual((part["arms"], part["held_out"], part["of"]["live"]), (None, None, True))
 
@@ -1553,7 +1950,7 @@ class TestAWholeRun(unittest.TestCase):
 
     def test_the_rows_say_what_16_4_says(self) -> None:
         """The arm that asked for what has no answer is incomplete, and has all its episodes; the
-        first arm in the order carries the attempts of a request."""
+        arm that sent a request carries its attempts, and the ledger has every other use of it."""
         run = V.RawRun.load(self.one.raw)
         rows = {(r["unit"], r["arm"]): r for r in run.unit_arms}
         lost = {(r["unit"], r["arm"]) for r in run.requests if r["answer"] is None}
@@ -1566,6 +1963,13 @@ class TestAWholeRun(unittest.TestCase):
         sent = {(r["unit"], r["request"]): r for r in run.requests if not r["reused"]}
         self.assertEqual(len(sent), self.said["logical requests"])
         self.assertEqual(sum(r["attempts"] for r in run.requests), self.provider.attempts)
+        ledger = R.Live(self.root / "live").read(self.one.sha256, False)[0]
+        self.assertEqual(
+            sorted((r["unit"], r["request"], r["arm"], r["end"], r["round"]) for r in run.requests),
+            sorted((*key, *use) for key, uses in ledger.uses.items() for use in uses))
+        self.assertEqual({(r["unit"], r["request"], r["arm"], r["end"]) for r in run.requests
+                          if not r["reused"]}, {(*key, e["arm"], e["end"])
+                                                for key, e in ledger.sent.items()})
 
     def test_the_verifier_takes_the_run_and_no_changed_number(self) -> None:
         blobs = self.root / "one" / "blobs"
@@ -2536,7 +2940,7 @@ class TestGuards(Case):
         else:
             given += ["--set", name]
         if command == "collect":
-            given += ["--live", str(self.root / "live"), "--ceiling", "100"]
+            given += ["--approval", "test-1"]
         return given
 
     def refused(self, argv: Sequence[str], env: Dict[str, str], reason: str,
@@ -2559,7 +2963,10 @@ class TestGuards(Case):
             self.manifest.write_bytes(benchmark() if name == D.VALIDATION else R.screened(
                 benchmark(), screen_rows(17), evidence_for(screen_rows(17))))
             digest = DP.sha256(self.manifest.read_bytes())
-            live = {R.LIVE_REQUESTS: {name: 100}}
+            protocol = R.protocol_of(self.manifest.read_bytes(), name)
+            budget = {**{k: v for k, v in AUTHORIZED.items() if k not in ("set", "benchmark")},
+                      "protocol": DP.sha256(DP.canonical(protocol) + b"\n"), "folder": D.LIVE["folder"]}
+            live: Json = {"live": {name: budget}}
             approve(self.approval, **{name: digest}, **live)
             env = {R.TOKEN: name, t9_live.LIVE_ENV: "1"}
             other = next(x for x in I.REGISTERED if x != name)
@@ -2607,23 +3014,42 @@ class TestGuards(Case):
                     self.refused([*argv, "--solver", "qmdp"], env, "pinned solver")
                     if command == "collect":
                         self.refused(argv, {R.TOKEN: name}, "opt-in: set MAAOS_LIVE_LM=1")
-                        at = argv.index("--ceiling")
-                        self.refused(argv[:at] + argv[at + 2:], env, "--ceiling")
-                        for ceiling in ("0", "5377"):
-                            self.refused([*argv[:at + 1], ceiling], env, "--ceiling")
-                        self.refused([*argv[:at + 1], "99"], env, "99 live requests are not app")
-                        for budget in ({}, {R.LIVE_REQUESTS: {other: 100}}, {R.LIVE_REQUESTS: 100},
-                                       {R.LIVE_REQUESTS: {name: 101}},
-                                       {R.LIVE_REQUESTS: {name: "100"}},
-                                       {R.LIVE_REQUESTS: {name: 100.0}},
-                                       {R.LIVE_REQUESTS: {name: 100, "x": 1}}):
-                            approve(self.approval, **{name: digest}, **budget)
-                            self.refused(argv, env, "100 live requests are not approved")
+                        at = argv.index("--approval")
+                        none, theirs = f"no live budget is approved for {name}", D.LIVE["set"]
+                        self.refused(argv[:at], env, none if name != theirs else "says None")
+                        self.refused([*argv[:at + 1], "test-2"], env,
+                                     none if name != theirs else "says 'test-2'")
+                        form = "ceilings of a live budget|has other entries|name or the protocol|" \
+                               "amount of money"
+                        for change, reason in (
+                                ({"protocol": "0" * 64}, "another protocol"),
+                                ({"folder": "elsewhere"}, "another folder"),
+                                ({"completion tokens of an attempt at most": 32_767},
+                                 "assume fewer"),
+                                ({"logical requests": 5_377, "provider attempts": 16_140}, form),
+                                ({"logical requests": 0, "provider attempts": 9}, form),
+                                ({"logical requests": 100}, form),
+                                ({"logical requests": "100"}, form),
+                                ({"pauses": 4}, form), ({"US dollars at most": "0"}, form),
+                                ({"US dollars at most": 12.5}, form),
+                                ({"US dollars at most": "1e3"}, form),
+                                ({"US dollars for a million prompt tokens": "-1"}, form),
+                                ({"prompt tokens of an attempt at most": 0}, form),
+                                ({"approval": ""}, form), ({"note": "x"}, form)):
+                            approve(self.approval, **{name: digest},
+                                    live={name: {**budget, **change}})
+                            self.refused(argv, env, none if name != theirs and reason != form
+                                         else reason)
+                        for listed in ({}, {"live": {}}, {"live": {other: budget}}, {"live": 100}):
+                            approve(self.approval, **{name: digest}, **listed)
+                            self.refused(argv, env, "no live budget is approved|without an approved "
+                                                    "manifest")
                         approve(self.approval, **{name: digest}, **live)
+                    refused = command == "evaluate" or name == D.FINAL and command == "replay" \
+                        or name == D.VALIDATION and command == "collect"        # no arm asks there
                     with mock.patch.dict(os.environ, env), \
                             mock.patch.object(R, "committed", lambda paths: None), \
-                            self.assertRaises(R.Refused if command in ("evaluate", "replay") and
-                                              name == D.FINAL or command == "evaluate" else Fired):
+                            self.assertRaises(R.Refused if refused else Fired):
                         R.main(argv)
                     for left in ("out", "live"):
                         shutil.rmtree(self.root / left, ignore_errors=True)

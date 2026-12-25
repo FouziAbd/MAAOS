@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import collections
 import dataclasses
+import inspect
 import json
 import random
 import re
@@ -30,6 +31,7 @@ from pomdp import session as N
 from pomdp import store as S
 from pomdp.admissible import record_text
 from pomdp.fit import Episode, Transition
+from pomdp.repair import RepairRequest
 from pomdp.compile import observation_text
 from tests import t12_corpus as C
 from tests import t13_eval as E
@@ -37,7 +39,9 @@ from tests import t15_data as D
 from tests import t15_eval as V
 from tests import t15_integrity as I
 from tests import t15_loop as L
+from tests import t15_runs as R
 from tests import t15_stats as T
+from tests import test_t15_runs as runs
 from tests.t13_injections import removals
 from tests.t8_data import SETUPS
 from tests.test_t15_changes import FRESH
@@ -263,12 +267,91 @@ def ended(row: Json, *faults: Tuple[int, str]) -> None:
 
 
 def asked(unit: int, arm: str, end: int, round_: int = 0, kind: str = "request",
-          answered: bool = True, reused: bool = False, attempts: Optional[int] = None) -> Json:
-    """A logical request. Two arms that ask the same of a unit get one answer."""
-    text = DP.sha256(f"{unit}/{end}/{round_}/{kind}".encode())
+          answered: bool = True, reused: bool = False, attempts: Optional[int] = None,
+          usable: bool = True, first: Optional[int] = None) -> Json:
+    """A logical request. Two arms that ask the same of a unit get one answer. `first`: the look at
+    which another arm has the same request."""
+    text = DP.sha256(f"{unit}/{first or end}/{round_}/{kind}".encode())
     return {"end": end, "round": round_, "kind": kind, "request": text,
-            "answer": DP.sha256(f"answer/{text}".encode()) if answered else None, "reused": reused,
+            "answer": DP.sha256(f"answer/{text}".encode()) if answered else None,
+            "usable": answered and usable, "reused": reused,
             "attempts": attempts if attempts is not None else 0 if reused else 1 if answered else 6}
+
+
+def requests_of(unit: int, arm: str, arms: Sequence[str], unanswered: Sequence[int]) -> List[Json]:
+    """The requests of an arm that asks: a round of two at the look at 10, the first answer of an
+    even unit cut, and one of one request at 20, which has no answer on the units `unanswered`; the
+    fourth of them finds no pause any more. The arms of a unit make the same requests, and which of
+    them sends goes round. On unit 1, with L and H0, H1 asks at 20 what they have at 10, and it is H1
+    that sent it."""
+    mine = [a for a in arms if a in I.LIVE]
+    reused, whole = arm != mine[unit % len(mine)], unit % 2 == 1
+    if unit == 1 and len(mine) > 1:
+        return [asked(1, arm, 20, first=10)] if arm == "H1" else [
+            asked(1, arm, 10, reused=True), asked(1, arm, 20, 1, reused=arm != mine[0])]
+    lost = unit in unanswered
+    return [asked(unit, arm, 10, reused=reused, usable=whole),
+            asked(unit, arm, 10, kind="revise", reused=reused),
+            asked(unit, arm, 20, 1, answered=not lost, reused=reused, attempts=(
+                I.CYCLE if not reused and lost and unit in unanswered[I.SECOND_CYCLES:] else None))]
+
+
+# ── the live pass of a synthetic run ────────────────────────────────────────────────────────
+@dataclasses.dataclass(frozen=True)
+class MadeUp(R.Question):
+    """A request of a synthetic run: a digest without a text."""
+    made: Json = dataclasses.field(default_factory=dict)
+
+    @property
+    def sha256(self) -> str:
+        return str(self.made["request"])
+
+    def row(self) -> Json:
+        return {**{k: self.made[k] for k in ("unit", "arm", "end", "round", "kind", "request")},
+                "sample": self.unit}
+
+
+def live_of(folder: Path) -> Path:
+    return folder.parent / f"{folder.name}-live"
+
+
+def live_pass(folder: Path, changed: Optional[Json] = None) -> Path:
+    """The live pass that made the requests of a synthetic run on final data, by the ledger, the
+    account and the sender of the runner with a provider that has the answers, and the approval of
+    its budget beside the run."""
+    rows = V.read_json(folder, "requests.jsonl", True)
+    benchmark = DP.sha256(beside(folder, "benchmark").read_bytes())
+    budget = {**{k: v for k, v in runs.AUTHORIZED.items() if k not in ("set", "benchmark")},
+              "protocol": DP.sha256((folder / "protocol.json").read_bytes()),
+              "folder": D.LIVE["folder"], "US dollars at most": "9000", **(changed or {})}
+    place, clock = live_of(folder), runs.Clock()
+    shutil.rmtree(place, ignore_errors=True)
+    said: List[Json] = []
+
+    def say(request: Any, n: int) -> Optional[str]:
+        return f"answer/{said[-1]['request']}" if said[-1]["answer"] else None
+    provider = runs.Provider(say)
+    real = provider._answer
+
+    def answer(request: Any, sample: int) -> str:
+        text = real(request, sample)
+        if not said[-1]["usable"]:
+            provider.records[-1].finish_reason, provider.records[-1].cut = "length", True
+        return text
+    setattr(provider, "_answer", answer)
+    with tempfile.TemporaryDirectory() as account, mock.patch("os.fsync", lambda _: None):
+        ledger, answers = R.Live(place).open(
+            budget["protocol"], R.asked_with({"dspy": "0"}), budget["logical requests"],
+            R.Account(Path(account), {**budget, "set": "final", "benchmark": benchmark}))
+        x = R.Sender(provider, ledger, answers, clock=clock, sleep=clock.sleep)
+        order = {r["request"]: i for i, r in reversed(list(enumerate(rows)))}
+        for r in sorted(rows, key=lambda r: (r["unit"], order[r["request"]], r["reused"])):
+            said.append(r)
+            x.ask(MadeUp(r["unit"], r["arm"], r["end"], r["round"],
+                         RepairRequest(*"inmaefh"), r))
+        ledger.write("ended", answers=answers.digests())
+    write_approval(folder, final=benchmark)
+    return place
 
 
 def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], quality: float,
@@ -300,6 +383,7 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
                             "traces": [trace() for _ in range(2 + 2 * (end == ENDS[-1]))]})
         evaluations[-1]["tally"] = tally(len(evaluations[-1]["traces"]))
     writer.unit(unit, arm, transactions=transactions, failed=failed, evaluations=evaluations,
+                deviations=sorted({r["end"] - 1 for r in requests}) if arm in I.LIVE else None,
                 episodes=[reported(force(e)) for e in range(ENDS[-1])] if looks else [],
                 evidence=counted(lot, ENDS[-1]) if looks else {}, requests=requests,
                 policies=POLICIES.__getitem__, tally=tally(ENDS[-1] if looks else 0, faults))
@@ -388,7 +472,7 @@ def benchmark_of(protocol: Json) -> Json:
                   "evaluation indices by look": {"10": [0, 1], "20": [1_000, 1_003]},
                   "generated models": {"final": {m: {"values": i, "streams": [10 + i, 20 + i]}
                                                  for i, m in enumerate(models)}}},
-        "refitting": {"scheduled looks": list(ENDS)},
+        "refitting": {"scheduled looks": list(ENDS)}, "live": dict(D.LIVE),
         "what a run is computed with": used(),
         "held-out": {"episodes": 30, "sets": ["final"]},
         "final B": {"models": models, "sampler streams of a model": streams,
@@ -403,8 +487,14 @@ def beside(folder: Path, what: str) -> Path:
 
 
 def write_approval(folder: Path, **digests: str) -> Path:
-    path = beside(folder, "approved")
-    path.write_bytes(DP.canonical({"format": I.APPROVED_FORMAT, **digests}) + b"\n")
+    """The approval of these manifests; with one for final data, of the budget too that the live
+    pass of the run has in its header."""
+    path, header = beside(folder, "approved"), live_of(folder) / "header.json"
+    live = {}
+    if header.is_file() and "final" in digests:
+        entry = json.loads(header.read_bytes())["authorization"]
+        live = {"live": {"final": {k: v for k, v in entry.items() if k not in ("set", "benchmark")}}}
+    path.write_bytes(DP.canonical({"format": I.APPROVED_FORMAT, **digests, **live}) + b"\n")
     return path
 
 
@@ -421,23 +511,30 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
               confirmatory: bool = False, set_: str = "synthetic", idle: Sequence[str] = (),
               kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND,
               undeployed: int = 0, undeployable: Sequence[int] = (),
-              uncalibrated: Sequence[str] = ()) -> Path:
+              uncalibrated: Sequence[str] = (), unanswered: Optional[Sequence[int]] = None,
+              every: bool = False) -> Path:
     """`null` units of null starts, and `injected` starts of each kind with `streams` units. The
     arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. With
     `undeployed`, the look at 20 of S1 on unit 2 failed and held so many changes; on the units
-    `undeployable` each look of S1 failed. The endpoints `uncalibrated` did not meet the standard. A
-    run on registered data has its benchmark and the approval of it beside it."""
+    `undeployable` each look of S1 failed. The endpoints `uncalibrated` did not meet the standard. The
+    last request of H1 has no answer on the units `unanswered`. With `every`, the null units have L
+    and H0 too. A run on registered data has its benchmark and the approval of it beside it, and one
+    on final data its live pass."""
+    unanswered = (4, 5, null) if unanswered is None else unanswered
     starts = {"n0": ("null", "true"), **{f"e{i:02d}": ("E", REMOVALS[i % 3])
                                          for i in range(injected)},
               "b0": ("B", REMOVALS[1]), "b1": ("B", REMOVALS[2]), "o0": ("O", REMOVALS[2]),
               "r0": ("E", REMOVALS[0])}
-    units: List[Json] = [{"unit": u, "start": "n0", "stream": u, "arms": ["P", "S1", "H1"]}
+    units: List[Json] = [{"unit": u, "start": "n0", "stream": u,
+                          "arms": ["P", "S1", *(("L", "H0") if every else ()), "H1"]}
                          for u in range(null)]
     for s in sorted(starts):
         if s != "n0":
             for k in range(streams):
                 units.append({"unit": len(units), "start": s, "stream": k,
                               "arms": list(ARMS) if k < 4 else list(ARMS[:4])})
+    if set_ == "validation":                    # no arm asks on validation data
+        units = [{**u, "arms": [a for a in u["arms"] if a not in I.LIVE]} for u in units]
     protocol = {
         "format": V.RAW_FORMAT, "sources": I.sources(), "set": set_, "budget": 50,
         "true": DP.sha256(DP.canonical(document("true"))),
@@ -481,16 +578,16 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             failed: List[Json] = []
             if unit == null + 1 and arm == "P":
                 names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
-                                               "changes": 0}]
+                                               "status": "consistent", "changes": 0}]
             if undeployed and (unit, arm) == (2, "S1"):
                 names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none",
-                                             "changes": undeployed}]
+                                             "status": "consistent", "changes": undeployed}]
             if arm == "S1" and unit in undeployable:
                 names, failed = names[:1], [{"look": k, "end": end, "reason": "solve: none",
-                                             "changes": 0} for k, end in enumerate(ENDS)]
-            requests = [] if arm != "H1" or unit % 2 and unit > null else [
-                asked(unit, arm, 10), asked(unit, arm, 10, kind="revise"),
-                asked(unit, arm, 20, 1, answered=unit not in (4, 5, null))]
+                                             "status": "consistent", "changes": 0}
+                                            for k, end in enumerate(ENDS)]
+            requests = [] if arm not in I.LIVE or unit % 2 and unit > null else requests_of(
+                unit, arm, u["arms"], unanswered)
             add_unit(writer, unit, arm, names, quality, failed=failed, kind=partial(kind, unit, arm),
                      requests=requests)
         if protocol["held_out"]:
@@ -510,6 +607,8 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                     [end, moved if events and end == 20 else start, made.evidence[end]]
                     for end in ENDS]})
     writer.write(folder)
+    if set_ == "final":
+        live_pass(folder)
     return folder
 
 
@@ -517,7 +616,7 @@ def verify(folder: Path, **given: Any) -> Json:
     """A run on registered data as it is verified in production; another one as a fixture."""
     if beside(folder, "benchmark").exists():
         given = {"benchmark": beside(folder, "benchmark"), "approved": beside(folder, "approved"),
-                 "policies": policy_files(folder), **given}
+                 "policies": policy_files(folder), "live": live_of(folder), **given}
     else:
         given = {"fixture": True, **given}
     return I.verify(folder, stream, **{"generator": generator, "committed": lambda path: None,
@@ -811,9 +910,11 @@ class TestARunThatProvesNothing(Case):
         """In production git has both, as they are. A real approval stands at `I.APPROVED`; here it is
         in a repository of the test, so that the file of this one, there or not, plays no part."""
         folder = self.run_of("final", "final")
-        self.assertIs(I.verify.__defaults__[-1], I.committed)
-        self.assertIs(I.Verifier.__init__.__defaults__[-1], I.committed)
-        self.assertEqual(I.verify.__defaults__[-3], I.APPROVED)
+        for made in (I.verify, I.Verifier.__init__):
+            given = inspect.signature(made).parameters
+            self.assertIs(given["committed"].default, I.committed)
+            self.assertIsNone(given["live"].default)
+        self.assertEqual(inspect.signature(I.verify).parameters["approved"].default, I.APPROVED)
 
         def git(*said: str) -> None:
             subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t",
@@ -832,6 +933,13 @@ class TestARunThatProvesNothing(Case):
         refused("benchmark")
         git("add", benchmark.name)
         git("commit", "-qm", "the benchmark")
+        for name in ("answers/unit_0.jsonl", "header.json", "ledger.jsonl"):
+            with self.assertRaisesRegex(I.IntegrityError, "is not committed as it is"):
+                verify(folder, committed=I.committed)       # the live pass is not whole in git
+            git("add", str((live_of(folder) / name).relative_to(self.root)))
+            git("commit", "-qm", name)
+        git("add", str(live_of(folder).relative_to(self.root)))
+        git("commit", "-qm", "the live pass")
         verify(folder, committed=I.committed)
         whole = approved.read_bytes()
         stated = json.loads(whole)
@@ -849,7 +957,7 @@ class TestARunThatProvesNothing(Case):
             I.main([str(self.root), "--benchmark", "b", "--policies", "p"])
         self.assertEqual(verify_.call_args.kwargs, {
             "fixture": False, "benchmark": Path("b"), "policies": Path("p")})
-        for flag in ("--committed", "--approved", "--generator"):
+        for flag in ("--committed", "--approved", "--generator", "--live"):
             with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
                 I.main([str(self.root), flag, "x"])
 
@@ -860,6 +968,299 @@ class TestARunThatProvesNothing(Case):
         for what in ("benchmark", "approved"):
             shutil.copy(beside(folder, what), beside(new, what))
         return new
+
+
+class TestTheLivePass(Case):
+    """The verifier reads the live pass itself (A.8, 13): what the raw rows say of the requests is
+    what the ledger, the answers and the triggers give, and what the ledger says is what 16.4 and
+    the approved budget give."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        held = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(held.cleanup)
+        cls.whole = synthetic(Path(held.name) / "run", null=6, injected=1, streams=2, open_loop=20,
+                              set_="final", every=True, unanswered=(2, 4, 5))
+        evaluated(cls.whole)
+        sealed(cls.whole)
+
+    def copy(self, name: str = "run") -> Path:
+        """The run with what stands beside it."""
+        folder = self.root / name
+        shutil.copytree(self.whole, folder)
+        shutil.copytree(live_of(self.whole), live_of(folder))
+        for what in ("benchmark", "approved"):
+            shutil.copy(beside(self.whole, what), beside(folder, what))
+        return folder
+
+    def test_what_is_spent_is_recounted(self) -> None:
+        folder = self.copy()
+        rows = V.read_json(folder, "requests.jsonl", True)
+        self.assertEqual({r["arm"] for r in rows}, {"L", "H0", "H1"})
+        sent = [r for r in rows if not r["reused"]]
+        self.assertEqual({r["arm"] for r in sent}, {"L", "H0", "H1"})
+        header = json.loads((live_of(folder) / "header.json").read_bytes())
+        ledger, _ = R.Live(live_of(folder)).read(header["protocol"], False)
+        self.assertEqual(verify(folder)["live"], {
+            "logical requests": len(sent), "provider attempts": sum(r["attempts"] for r in sent),
+            "pauses": 3, "US dollars at most": round(float(sum(ledger.cost())), 6)})
+        # the request that L and H0 have at 10 and H1 at 20 was sent by H1, the later look
+        one = [r for r in rows if r["unit"] == 1 and r["round"] == 0]
+        self.assertEqual([(r["arm"], r["end"], r["reused"]) for r in one],
+                         [("L", 10, True), ("H0", 10, True), ("H1", 20, False)])
+        self.assertEqual(len({r["request"] for r in one}), 1)
+
+    def test_a_request_without_an_answer_cannot_be_left_out(self) -> None:
+        """Two departures and four units without an answer, one of them in both: five events in 200
+        units, item 2 is missed. Without the last request of unit 198, and its arm called complete,
+        the files agree with each other and item 2 would be met; the ledger has the request."""
+        folder = synthetic(self.root / "run", null=200, injected=1, streams=2, open_loop=20,
+                           set_="final", unanswered=(4, 5, 100, 198))
+        item = evaluated(folder)["items"]["2"]
+        self.assertEqual(item["verdict"], V.MISSED)
+        self.assertEqual(verify(sealed(folder))["gate"]["2"], V.MISSED)
+
+        def without(rows: List[Json]) -> List[Json]:
+            return [r for r in rows if not (r["unit"] == 198 and r["answer"] is None)]
+
+        def whole(rows: List[Json]) -> List[Json]:
+            row = next(r for r in rows if (r["unit"], r["arm"]) == (198, "H1"))
+            row["complete"] = True
+            return rows
+
+        def never(rows: List[Json]) -> List[Json]:
+            next(r for r in whole(rows) if (r["unit"], r["arm"]) == (198, "H1"))["deviations"] = [9]
+            return rows
+        for change, reason in ((whole, "gives|give"), (never, "unit 198, request .*made as")):
+            for name, edit in (("requests.jsonl", without), ("unit_arms.jsonl", change)):
+                V.write_json(folder / name, edit(V.read_json(folder, name, True)), True)
+            again = evaluated(folder)["items"]["2"]
+            self.assertEqual(again["verdict"], V.MET)           # the evaluator reads the rows
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                verify(sealed(folder))
+
+    def rows(self, change: Callable[[List[Json]], Any], reason: str,
+             arms: Callable[[List[Json]], Any] = lambda rows: None) -> None:
+        """The raw rows changed, and everything after them made again: the live pass is as it was."""
+        folder = self.copy(f"r{len(list(self.root.iterdir()))}")
+        for name, edit in (("requests.jsonl", change), ("unit_arms.jsonl", arms)):
+            rows = V.read_json(folder, name, True)
+            edit(rows)
+            V.write_json(folder / name, rows, True)
+        evaluated(folder)
+        with self.assertRaisesRegex(I.IntegrityError, reason):
+            verify(sealed(folder))
+
+    def test_rows_that_the_ledger_does_not_give(self) -> None:
+        def of(rows: List[Json], unit: int, end: int, kind: str = "request") -> List[Json]:
+            return [r for r in rows if (r["unit"], r["end"], r["kind"]) == (unit, end, kind)]
+
+        def every(unit: int, end: int, kind: str = "request", **fields: Any
+                  ) -> Callable[[List[Json]], None]:
+            return lambda rows: [r.update(fields) for r in of(rows, unit, end, kind)] and None
+
+        def other_sender(rows: List[Json]) -> None:
+            same = of(rows, 0, 20)
+            sent = next(r for r in same if not r["reused"])
+            other = next(r for r in same if r["reused"])
+            sent["attempts"], other["attempts"] = 0, sent["attempts"]
+            sent["reused"], other["reused"] = True, False
+
+        def earliest(rows: List[Json]) -> None:      # what the order of the looks would say
+            same = [r for r in rows if r["unit"] == 1 and r["round"] == 0]
+            for r in same:
+                r["reused"], r["attempts"] = r["arm"] != "L", int(r["arm"] == "L")
+
+        def another_unit(rows: List[Json]) -> None:
+            for r, x in zip(of(rows, 3, 20), of(rows, 0, 20)):
+                r["request"], r["answer"] = x["request"], x["answer"]
+
+        def out(arm: str) -> Tuple[Callable[[List[Json]], Any], Callable[[List[Json]], Any]]:
+            """An arm that reused a request says that it never made it, and had no trigger."""
+            def rows_(rows: List[Json]) -> None:
+                rows.remove(next(r for r in of(rows, 0, 20) if r["arm"] == arm))
+
+            def arms(rows: List[Json]) -> None:
+                next(r for r in rows if (r["unit"], r["arm"]) == (0, arm))["deviations"] = [9]
+            return rows_, arms
+
+        def more(rows: List[Json]) -> None:          # H1 of unit 7 asks nothing
+            source = next(r for r in rows if r["arm"] == "H1" and r["end"] == 10)
+            rows.append({**source, "unit": 7, "request": "7" * 64, "usable": True,
+                         "reused": False, "attempts": 1})
+
+        def trigger(rows: List[Json]) -> None:
+            next(r for r in rows if (r["unit"], r["arm"]) == (7, "H1"))["deviations"] = [3]
+        for name, (change, reason, *arms) in {
+                "another answer": (every(0, 20, answer="0" * 64), "another outcome"),
+                "an answer that is whole": (every(0, 10, usable=True), "another outcome"),
+                "an answer that is cut": (every(3, 10, usable=False), "another outcome"),
+                "another arm sent it": (other_sender, "another outcome"),
+                "the earliest look sent it": (earliest, "another outcome"),
+                "more attempts": (lambda rows: next(
+                    r for r in of(rows, 0, 20) if not r["reused"]).update(attempts=2),
+                                  "another outcome"),
+                "another request": (every(0, 20, request="0" * 64), "made as|does not have it"),
+                "of another unit": (another_unit, "made as|does not have it"),
+                "a reuse left out": (*out("H0")[:1], "request .*made as", *out("H0")[1:]),
+                "a request too many": (more, "does not have it", trigger)}.items():
+            with self.subTest(name):
+                self.rows(change, reason, *arms)
+
+    def live(self, change: Callable[[Path], Any], reason: str) -> None:
+        folder = self.copy(f"l{len(list(self.root.iterdir()))}")
+        change(live_of(folder))
+        with self.assertRaisesRegex(I.IntegrityError, reason):
+            verify(folder)
+
+    @staticmethod
+    def lines(name: str, change: Callable[[List[Json]], Any], ended: bool = False
+              ) -> Callable[[Path], None]:
+        """A file of the live pass with its lines changed. `ended`: the end of the ledger names the
+        answers as they then are."""
+        def edit(place: Path) -> None:
+            path = place / name
+            rows = [json.loads(x) for x in path.read_bytes().splitlines()]
+            rows = change(rows) or rows
+            path.write_bytes(b"".join(DP.canonical(r) + b"\n" for r in rows))
+            if ended:
+                ledger = [json.loads(x) for x in (place / "ledger.jsonl").read_bytes().splitlines()]
+                ledger[-1]["answers"][path.stem[5:]] = DP.sha256(path.read_bytes())
+                (place / "ledger.jsonl").write_bytes(b"".join(
+                    DP.canonical(r) + b"\n" for r in ledger))
+        return edit
+
+    def test_a_live_pass_that_is_not_what_16_4_gives(self) -> None:
+        """Each file of the pass changed alone or with the others after it."""
+        def header(**fields: Any) -> Callable[[Path], None]:
+            def edit(place: Path) -> None:
+                x = json.loads((place / "header.json").read_bytes())
+                (place / "header.json").write_bytes(DP.canonical({**x, **fields}))
+            return edit
+
+        def numbered(rows: List[Json]) -> List[Json]:
+            return [{**r, "n": i} for i, r in enumerate(rows)]
+
+        def event(kind: str, **fields: Any) -> Callable[[List[Json]], None]:
+            return lambda rows: next(r for r in rows if r["event"] == kind).update(fields)
+
+        def without(kind: str, last: bool = False) -> Callable[[List[Json]], List[Json]]:
+            def change(rows: List[Json]) -> List[Json]:
+                gone = [r for r in rows if r["event"] == kind][-1 if last else 0]
+                return numbered([r for r in rows if r is not gone])
+            return change
+
+        def second_sent(rows: List[Json]) -> List[Json]:       # one request less, with its end
+            at = next(i for i, r in enumerate(rows) if r["event"] == "sent" and i)
+            return numbered(rows[:at] + rows[at + 2:])
+
+        def a_fourth_pause(rows: List[Json]) -> List[Json]:
+            return numbered([r if r["event"] != "ended" else {
+                "event": "pause", "unit": rows[-2]["unit"], "arm": "L", "pause": 4,
+                "request": rows[-2].get("request", "")} for r in rows])
+
+        def answer(**fields: Any) -> Callable[[List[Json]], None]:
+            return lambda rows: rows[-1].update(fields)
+        ledger, unit = partial(self.lines, "ledger.jsonl"), partial(self.lines,
+                                                                    "answers/unit_0.jsonl")
+        for name, (change, reason) in {
+                "no header": (lambda x: (x / "header.json").unlink(), "live pass is not in"),
+                "no ledger": (lambda x: (x / "ledger.jsonl").unlink(), "live pass is not in"),
+                "another protocol": (header(protocol="0" * 64), "another run or budget"),
+                "no authorization": (header(authorization=None), "another run or budget"),
+                "other ceilings": (header(ceilings={}), "another run or budget"),
+                "another model": (header(**{"asked with": {"model": "x"}}), "ledger, line 0"),
+                "a file more": (lambda x: (x / "note").write_bytes(b""), "other files"),
+                "a unit more": (lambda x: (x / "answers/unit_99.jsonl").write_bytes(b""),
+                                "other files"),
+                "a unit less": (lambda x: (x / "answers/unit_0.jsonl").unlink(), "other files"),
+                "not ended": (ledger(without("ended")), "has not ended"),
+                "on after its end": (ledger(lambda rows: [*rows, {
+                    "event": "resumed", "n": len(rows)}]), "after the end"),
+                "a line lost": (ledger(lambda rows: rows[:3] + rows[4:]), "a line is missing"),
+                "a request lost": (ledger(second_sent), "other budgets than|does not give|not made"),
+                "a reuse lost": (ledger(without("shared")), "made as"),
+                "a pause lost": (ledger(without("pause")), "without its pause"),
+                "a pause too many": (ledger(a_fourth_pause), "does not give|without its pause"),
+                "a pause that goes on": (ledger(without("resumed")), "does not give|end of no"),
+                "another run": (ledger(event("sent", run="0" * 64)), "does not give"),
+                "a budget left": (ledger(event("sent", left={
+                    "rounds": 2, "requests": 5_375, "attempts": 16_134, "US dollars": "9000"})),
+                                  "other budgets than"),
+                "fewer attempts": (ledger(event("cycle", attempts=0)), "the end of another cycle"),
+                "attempts of an interruption": (ledger(event("cycle", interrupted=True)),
+                                                "the end of another cycle"),
+                "fewer tokens": (ledger(event("cycle", tokens=[1, 1])), "other budgets than"),
+                "a defect": (ledger(lambda rows: numbered([*rows[:-1], {
+                    "event": "stopped", "reason": "defect"}, rows[-1]])), "'defect'"),
+                "an answer changed": (unit(answer(answer="x")), "not what it was at the end"),
+                "an answer changed, and the end": (unit(answer(answer="x"), True),
+                                                   "another outcome"),
+                "no answer, and the end": (unit(answer(answer=None), True),
+                                           "the ledger and the answer differ"),
+                "other tokens, and the end": (unit(answer(tokens=[1, 1]), True),
+                                              "the ledger and the answer differ"),
+                "a cut answer, and the end": (unit(answer(cut=True), True), "another outcome"),
+                "a length, and the end": (unit(answer(finish="length"), True), "another outcome"),
+                "sent by another, and the end": (unit(answer(end=10), True),
+                                                 "the ledger and the answer differ"),
+                "of another model, and the end": (unit(answer(model="x"), True), "not of this"),
+                "of another unit, and the end": (unit(answer(unit=3), True), "not of this"),
+                "twice, and the end": (unit(lambda rows: [*rows, rows[-1]], True), "not of this"),
+                "one lost, and the end": (unit(lambda rows: rows[:-1], True),
+                                          "not of the same requests")}.items():
+            with self.subTest(name):
+                self.live(change, reason)
+
+    def test_the_budget_is_the_approved_one(self) -> None:
+        """A pass within its ceilings; one whose money or requests do not reach is refused, also
+        when the pass itself was made with them. The approval is of this protocol and folder."""
+        folder = self.copy()
+        verify(folder)
+        approved = json.loads(beside(folder, "approved").read_bytes())
+        entry = approved["live"]["final"]
+        for change, reason in (
+                ({"US dollars at most": "8999"}, "another run or budget"),
+                ({"approval": "test-2"}, "another run or budget"),
+                ({"protocol": "0" * 64}, "another protocol or folder"),
+                ({"folder": "elsewhere"}, "another protocol or folder"),
+                ({"logical requests": 10}, "are not those of 16.4"),
+                ({"pauses": 4, "provider attempts": 16_140}, "are not those of 16.4"),
+                ({"US dollars at most": 9000}, "other entries"), ({"x": 1}, "other entries")):
+            beside(folder, "approved").write_bytes(DP.canonical({
+                **approved, "live": {"final": {**entry, **change}}}) + b"\n")
+            with self.subTest(change=change), self.assertRaisesRegex(I.IntegrityError, reason):
+                verify(folder)
+        for live in ({}, {"validation": entry}):
+            beside(folder, "approved").write_bytes(DP.canonical({**approved, "live": live}) + b"\n")
+            with self.assertRaisesRegex(I.IntegrityError, "no live budget is approved|without an"):
+                verify(folder)
+        with self.assertRaises(R.CeilingReached):
+            live_pass(folder, {"US dollars at most": "10"})
+        live_pass(folder, {"folder": "elsewhere"})              # approved and sent, elsewhere
+        with self.assertRaisesRegex(I.IntegrityError, "another protocol or folder"):
+            verify(folder)
+
+    def test_a_ledger_past_the_money(self) -> None:
+        """Written by hand, since the runner does not send it: the budgets left are what the prices
+        give, and the last request does not fit."""
+        place = live_of(self.copy())
+        lines = [json.loads(x) for x in (place / "ledger.jsonl").read_bytes().splitlines()]
+        header = json.loads((place / "header.json").read_bytes())
+        budget, run = header["authorization"], DP.sha256((place / "header.json").read_bytes())
+        _, _, spent = I.spending(lines, run, budget)
+        last = min(F(e["left"]["US dollars"]) for e in lines if e["event"] == "sent")
+        for limit, fits in ((F(9000) - last, True), (F(9000) - last - F(1, 10 ** 6), False)):
+            for e in lines:
+                if e["event"] == "sent":
+                    e["left"]["US dollars"] = str(F(e["left"]["US dollars"]) + limit - F(
+                        budget["US dollars at most"]))
+            budget = {**budget, "US dollars at most": str(limit)}
+            if fits:
+                self.assertEqual(I.spending(lines, run, budget)[2], spent)
+            else:
+                with self.assertRaisesRegex(I.IntegrityError, "other budgets than"):
+                    I.spending(lines, run, budget)
 
 
 # ── what is refused ─────────────────────────────────────────────────────────────────────────
@@ -892,6 +1293,7 @@ class TestRefusals(Case):
         row = next(x for x in rows if x["arm"] == "S1")
         ends = [k["end"] for k in row["looks"]]
         row["looks"].insert(1, {"end": 15, "failed": "x", "undeployed": 0,
+                                "status": "consistent",
                                 "sequence": row["looks"][0]["sequence"]})
         V.write_json(folder / "unit_arms.jsonl", rows, True)
         found = next(x for x in V.measure(V.RawRun.load(folder))[0]
@@ -1190,13 +1592,37 @@ class TestRefusals(Case):
                 (put(2, round=2), "other rounds"), (put(2, end=10), "other rounds"),
                 (put(2, end=15), "other rounds"), (put(1, end=20), "other rounds"),
                 (put(0, answer=None), "complete is True"),
-                (lambda rows: of(rows, 4)[-1].update(attempts=3), "given up after one")):
+                (lambda rows: of(rows, 4)[-1].update(attempts=3), "given up after one"),
+                (put(1, usable=1), "the form of a request"),
+                (lambda rows: of(rows, 4)[-1].update(usable=True), "the form of a request"),
+                (lambda rows: rows.remove(of(rows, 0)[1]), "and no revision"),
+                (lambda rows: rows.remove(of(rows, 0)[2]), "asks at the looks")):
             with self.subTest(reason):
                 self.changed("requests.jsonl", change, reason)
 
         def flag(rows: List[Any]) -> None:
             next(r for r in rows if (r["unit"], r["arm"]) == (4, "H1"))["complete"] = True
         self.changed("unit_arms.jsonl", flag, "complete is True")
+
+        def triggers(value: Any, arm: str = "H1") -> Callable[[List[Any]], None]:
+            return lambda rows: next(r for r in rows if (r["unit"], r["arm"]) == (
+                0, arm)).update(deviations=value)
+
+        def status(rows: List[Any]) -> None:
+            next(r for r in rows if (r["unit"], r["arm"]) == (0, "H1"))["looks"][1][
+                "status"] = "refuted-unresolved"
+        # H1 of unit 0 asks at 10 and at 20: a trigger that is not there, one that was not taken,
+        # one of no episode, and none said; an arm that asks nothing says none
+        for change, reason in (
+                (triggers([9]), r"asks at the looks \[10, 20\], and .* give \[10\]"),
+                (triggers([19]), r"give \[20\]"), (triggers([]), r"give \[\]"),
+                (triggers([10, 9]), "give a trigger"), (triggers([9, 9, 15]), "give a trigger"),
+                (triggers([9, 20]), "give a trigger"), (triggers([-1, 9]), "give a trigger"),
+                (triggers([9, True]), "give a trigger"),
+                (triggers(None), "the triggers of H1"), (triggers([], "S1"), "the triggers of S1"),
+                (status, "status")):
+            with self.subTest(reason):
+                self.changed("unit_arms.jsonl", change, reason)
         # three arms of a unit that ask the same get one answer, and an arm has three rounds
         rows = [dict(asked(0, a, 10, reused=a != "H1"), unit=0, arm=a) for a in ("H1", "L", "H0")]
         self.requests(rows, None)
@@ -1205,7 +1631,8 @@ class TestRefusals(Case):
         late = dict(asked(0, "L", 20), unit=0, arm="L", request=rows[0]["request"],
                     answer=rows[0]["answer"])           # the first look at it is the one that asks
         self.requests([rows[0], dict(late, reused=True, attempts=0)], None)
-        self.requests([dict(rows[0], reused=True, attempts=0), late], "not one request")
+        # which look sent it is for the ledger to say, and not for the order of the looks
+        self.requests([dict(rows[0], reused=True, attempts=0), late], None)
         gone = dict(asked(0, "H1", 10, answered=False, attempts=I.CYCLE), unit=0, arm="H1")
         self.requests([gone], "given up after one", False)
         for n, refused in ((1, "1 attempts"), (2, "2 attempts"), (4, "4 attempts"),
@@ -1232,8 +1659,10 @@ class TestRefusals(Case):
         verifier = I.Verifier.__new__(I.Verifier)
         arms = list(dict.fromkeys(r["arm"] for r in rows))
         verifier.horizon = 40
-        verifier.rows = {(0, a): {"complete": complete, "faults": [], "looks": [
-            {"end": e} for e in (10, 20, 30, 40)]} for a in arms}
+        verifier.rows = {(0, a): {
+            "complete": complete, "faults": [], "unit": 0, "arm": a, "episodes": [[1, "", "", 40]],
+            "deviations": sorted({r["end"] - 1 for r in rows if r["arm"] == a}), "looks": [
+                {"end": e, "status": "consistent"} for e in (10, 20, 30, 40)]} for a in arms}
         verifier.requests = {(0, a): [r for r in rows if r["arm"] == a] for a in arms}
         if refused is None:
             verifier.check_requests()
@@ -1443,7 +1872,9 @@ class TestRefusals(Case):
     def test_the_source_of_a_change(self) -> None:
         """A change of a language model stands beside an answer of the look or of one before. A look
         that failed has a number too."""
-        for arm, source, answered, refused in (
+        for arm, source, answered, refused in (       # a negative end: an answer that is not whole
+                ("H1", "proposal", (-10,), "nobody proposed"),
+                ("L", "sweep", (-10,), "without an answer"),
                 ("S1", "sweep", (), ""), ("H1", "proposal", (10,), ""), ("H1", "sweep", (), ""),
                 ("H1", "proposal", (), "nobody proposed"),
                 ("H1", "proposal", (20,), "nobody proposed"),
@@ -1459,7 +1890,8 @@ class TestRefusals(Case):
             verifier.rows = {(0, arm): {"faults": [], "evidence": [], "looks": [
                 {"end": 5, "sequence": 1, "failed": "a solve"},
                 {"end": 10, "sequence": 2, "failed": None}]}}
-            verifier.requests = {(0, arm): [{"end": n, "answer": "a"} for n in answered]}
+            verifier.requests = {(0, arm): [{"end": abs(n), "answer": "a", "usable": n > 0}
+                                                 for n in answered]}
             verifier.chains = {(0, arm): []}
             status = [body(log(("true", "wrong"), True)[0][1], look=1)] if old else []
             for i, bodies in enumerate(([], [e, *status])):
@@ -2140,8 +2572,8 @@ class TestTheBenchmark(Case):
 
     def test_the_units_are_drawn_by_the_registered_generator_and_sampler(self) -> None:
         """`registered_unit` on development models: what the runner draws, by code of its own."""
-        self.assertIs(I.Verifier.__init__.__defaults__[-2], I.registered_unit)
-        self.assertIs(I.verify.__defaults__[-2], I.registered_unit)
+        self.assertIs(inspect.signature(I.Verifier.__init__).parameters["generator"].default, I.registered_unit)
+        self.assertIs(inspect.signature(I.verify).parameters["generator"].default, I.registered_unit)
         ends, digests = (1, 10, 40), set()
         for index, k in ((0, 0), (0, 1), (7, 9), (39, 3)):
             model = D.generated_model(index)

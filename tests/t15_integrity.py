@@ -5,7 +5,8 @@ reads the raw files of a run and says whether they hold together and whether the
 results beside them are what they give. It shares no code with the evaluator (`tests.t15_eval`), the
 statistics (`tests.t15_stats`), the structure view, the fitter or a learner, and reads no verdict of
 one: of the package it uses the loader, the grounding and the slow reference evaluator, which are
-the meaning of a document, and the application of a patch. What it computes, it computes another way where there is one:
+the meaning of a document, and the application of a patch. What it computes, it computes another way
+where there is one:
 
     returns       backwards, step by step, the idle steps included
     equivalence   the parameters of the deployed document are solved for from the true model's
@@ -19,6 +20,10 @@ the meaning of a document, and the application of a patch. What it computes, it 
     changes       the events an arm can make, and those a class-B fault closes; the answered
                   requests of an arm with a language model; the changes in effect in the log,
                   applied again to the start, give every deployed document
+    live pass     the committed ledger, event by event against 16.4 and the approved budget, and the
+                  stored answers; every request of the raw rows is in it, as it was made, and none
+                  that they do not name; and an arm asked at the looks that the triggers and the
+                  rounds give. Which episodes gave a trigger is raw data: it is not in the evidence
     open loop     every unit drawn again from the registered generator and sampler: which models
                   break a rule of the generator and which, the seed, the true values, the number
                   of episodes, and the digest of the evidence at every look; the head after every
@@ -30,10 +35,12 @@ the meaning of a document, and the application of a patch. What it computes, it 
 
 Two modes, and the caller chooses (ADR T15, decision 8 as amended on 2026-12-25). Production, the
 default, is for runs on validation and final data. It needs the benchmark, which has to be the one
-that the file `approved.json`, committed as it is, names for the set, and the policy files, which are opened and
-compared with what the run says of them; every policy is one of the pinned solver. The report on
-final-evaluation data gives the verdicts of the gate. Fixture mode is for runs on development and
-synthetic data. It admits the policies of the tests, and its report has no verdict. A run says
+that the file `approved.json`, committed as it is, names for the set, and the policy files, which are
+opened and compared with what the run says of them; every policy is one of the pinned solver. It
+reads the live pass in the one folder that the benchmark names. The report on final-evaluation data
+gives the verdicts of the gate. Fixture mode is for runs on development and
+synthetic data. It admits the policies of the tests, does not ask for a live pass, and its report has
+no verdict. A run says
 nothing of the mode; one that names another set than its own is refused in production, because no
 benchmark is approved for that set.
 
@@ -122,6 +129,10 @@ FORMS = {"T": {"add_parameter", "split_case", "narrow_case"},
 FORCED = ("F1", "F2")
 #: The informative trials that make a withdrawal permanent (7.6), and the most changes of a look.
 TRIALS, MOST_CHANGES = 59, 12
+#: What a look can say of its head.
+STATUSES = ("consistent", "refuted-unresolved")
+#: The fields of a logical request in the raw rows.
+ROW = {"unit", "arm", "end", "round", "kind", "request", "reused", "answer", "usable", "attempts"}
 #: The live protocol (decision 16.4).
 ROUNDS, CYCLE, SECOND_CYCLES = 3, 3, 3
 MOST_REQUESTS, MOST_ATTEMPTS = 5_376, 16_137
@@ -132,8 +143,8 @@ FIXTURES = ("development", "synthetic")
 #: benchmark the project owner has approved for each. It is committed with the approval; a run
 #: cannot bring another.
 REGISTERED = ("validation", "final")
-APPROVED = (Path(__file__).resolve().parent.parent / "docs" / "thesis" / "results" / "t15"
-            / "protocol" / "approved.json")
+ROOT = Path(__file__).resolve().parent.parent
+APPROVED = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol" / "approved.json"
 #: The format of the one manifest that a run is verified against. The first one, `benchmark.json`, had
 #: another and is refused (A.8).
 BENCHMARK_FORMAT = "maaos-t15-benchmark/2"
@@ -182,18 +193,53 @@ def committed(path: Path) -> None:
         require(done.returncode == 0, f"{path.name} is not committed as it is")
 
 
+#: What the approval of a live budget says (A.8, 14 and 15): its name, the protocol and the folder it
+#: is for, the ceilings, the limit in money and the prices behind it.
+BUDGET = {"approval": str, "protocol": str, "folder": str, "logical requests": int,
+          "provider attempts": int, "pauses": int, "US dollars at most": str,
+          "US dollars for a million prompt tokens": str,
+          "US dollars for a million completion tokens": str,
+          "prompt tokens of an attempt at most": int,
+          "completion tokens of an attempt at most": int}
+
+
+def budget_of(entry: Any) -> None:
+    """The approval of a live budget in its one form. The attempts follow from the requests, so that
+    no other number of them is approved by mistake."""
+    require(isinstance(entry, dict) and set(entry) == set(BUDGET)
+            and all(type(entry[k]) is kind for k, kind in BUDGET.items()),
+            "the approval of a live budget has other entries")
+    require(re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]{0,63}", entry["approval"]) is not None
+            and re.fullmatch("[0-9a-f]{64}", entry["protocol"]) is not None,
+            "the name or the protocol of a live budget")
+    require(all(re.fullmatch(r"[0-9]{1,6}(\.[0-9]{1,6})?", entry[k]) and Fraction(entry[k]) > 0
+                for k in BUDGET if k.startswith("US dollars")), "an amount of money that is none")
+    n = entry["logical requests"]
+    require(0 < n <= MOST_REQUESTS and entry["pauses"] == SECOND_CYCLES
+            and entry["provider attempts"] == CYCLE * (n + SECOND_CYCLES)
+            and all(entry[f"{k} tokens of an attempt at most"] > 0 for k in ("prompt",
+                                                                             "completion")),
+            "the ceilings of a live budget are not those of 16.4")
+
+
 def approval_of(path: Path) -> Json:
     """The approval file: one canonical JSON value and a line end, which refuses a key that is
-    written twice, with the digest of a manifest for each set it names, and nothing unknown."""
+    written twice, with the digest of a manifest for each set it names, the live budgets by set, and
+    nothing unknown."""
     require(path.is_file(), f"no benchmark was approved: {path.name} is not there")
     data = path.read_bytes()
     stated: Json = json.loads(data)
     require(isinstance(stated, dict) and canonical(stated) + b"\n" == data,
             f"{path.name} is not in canonical form")
-    require(stated.get("format") == APPROVED_FORMAT
-            and set(stated) <= {"format", "live requests", *REGISTERED}
+    require(stated.get("format") == APPROVED_FORMAT and set(stated) <= {"format", "live",
+                                                                        *REGISTERED}
             and all(isinstance(stated[s], str) and re.fullmatch("[0-9a-f]{64}", stated[s])
                     for s in REGISTERED if s in stated), f"{path.name}: not {APPROVED_FORMAT}")
+    live = stated.get("live", {})
+    require(isinstance(live, dict) and set(live) <= set(stated) & set(REGISTERED),
+            f"{path.name}: a live budget of a set without an approved manifest")
+    for entry in live.values():
+        budget_of(entry)
     return stated
 
 
@@ -205,6 +251,15 @@ def stored(folder: Path, name: str) -> Path:
 
 def manifest_name(kind: str) -> str:
     return f"manifest_{kind}.json"
+
+
+def lines_of(path: Path) -> List[Json]:
+    """The lines of a file that is only appended to, each whole and in canonical form."""
+    data = path.read_bytes()
+    rows = [json.loads(line) for line in data.splitlines()]
+    require(b"".join(canonical(r) + b"\n" for r in rows) == data, f"{path.name}: a line that is torn "
+                                                                  f"or not in canonical form")
+    return rows
 
 
 def _sealed(folder: Path, kind: str) -> bytes:
@@ -1047,6 +1102,107 @@ def expected(benchmark: Json, set_: str) -> Json:
         "sources": {name: b["final B"][name]["sha256"] for name in SOURCES}}
 
 
+# ── the live pass (16.4, 16.5; A.8, 13 to 15) ───────────────────────────────────────────────
+#: What a stored line holds, and the ends of a completion that is not whole.
+ANSWER = {"unit", "arm", "end", "round", "kind", "request", "sample", "model", "completion", "answer",
+          "attempts", "cycles", "tokens", "finish", "cut"}
+CUT = ("length", "content_filter")
+#: A logical request (its unit and digest), and one time that it was made: arm, look, round, kind.
+Asked = Tuple[int, str]
+Use = Tuple[str, int, int, str]
+
+
+@dataclasses.dataclass
+class Fate:
+    """What the ledger says of a logical request: its cycles, the times that it was made, the one
+    that was sent last, and whether a pause gave it a second cycle."""
+    cycles: List[Json] = dataclasses.field(default_factory=list)
+    uses: List[Use] = dataclasses.field(default_factory=list)
+    sent: Optional[Use] = None
+    again: bool = False
+
+    @property
+    def answered(self) -> bool:
+        return any(c["ok"] for c in self.cycles)
+
+    @property
+    def over(self) -> bool:
+        return len(self.cycles) == 2 or bool(self.cycles) and (self.answered or not self.again)
+
+
+def spending(lines: Sequence[Json], run: str, budget: Json) -> Tuple[Dict[Asked, Fate], Json, Json]:
+    """The ledger of a pass that ended, event by event against 16.4 and the approved budget: what
+    became of every logical request, the event of the end, and what was spent. The first event that
+    its past does not give is refused."""
+    each = [Fraction(budget[f"US dollars for a million {k} tokens"]) / 10 ** 6
+            for k in ("prompt", "completion")]
+    most = [budget[f"{k} tokens of an attempt at most"] for k in ("prompt", "completion")]
+    limit, largest = Fraction(budget["US dollars at most"]), sum(
+        (n * x for n, x in zip(most, each)), Fraction(0))
+    fates: Dict[Asked, Fate] = {}
+    flight: Optional[Asked] = None                        # sent, and its cycle not over
+    owed: Optional[Asked] = None                          # failed, and has to be given a pause
+    paused: Optional[Asked] = None
+    attempts, pauses, cost, large, ended = 0, 0, Fraction(0), False, None
+    for n, e in enumerate(lines):
+        what, key, where = e["event"], (e.get("unit", -1), e.get("request", "")), f"ledger, line {n}"
+        require(e["n"] == n and ended is None, f"{where}: a line is missing, or one after the end")
+        require(owed is None or what == "pause", f"{where}: a failed cycle without its pause")
+        fate = fates.get(key, Fate())
+        if what == "sent":
+            fates[key] = fate
+            left = {"rounds": ROUNDS - 1 - e["round"],
+                    "requests": budget["logical requests"] - len(fates),
+                    "attempts": budget["provider attempts"] - attempts - CYCLE,
+                    "US dollars": str(limit - cost - CYCLE * largest)}
+            require(flight is None and paused is None and not large and e["run"] == run
+                    and e["sample"] == e["unit"] and e["cycle"] == len(fate.cycles) + 1
+                    and (not fate.cycles or not fate.over), f"{where}: a request that 16.4 does "
+                                                            f"not give")
+            require(e["left"] == left and all(Fraction(x) >= 0 for x in left.values()),
+                    f"{where}: other budgets than {left}")
+            fate.sent, flight = (e["arm"], e["end"], e["round"], e["kind"]), key
+            fate.uses += [fate.sent] if fate.sent not in fate.uses else []
+        elif what == "cycle":
+            require(key == flight and e["cycle"] == len(fate.cycles) + 1
+                    and type(e["attempts"]) is int and 1 <= e["attempts"] <= CYCLE
+                    and len(e["tokens"]) == 2
+                    and e["attempts"] == (CYCLE if e["interrupted"] else len(e["log"])),
+                    f"{where}: the end of another cycle")
+            known = e["ok"] and not e["interrupted"] and None not in e["tokens"]
+            cost += (e["attempts"] - known) * largest + (
+                sum((t * x for t, x in zip(e["tokens"], each)), Fraction(0)) if known else 0)
+            large = large or any(t is not None and t > m for t, m in zip(e["tokens"], most))
+            attempts, flight = attempts + e["attempts"], None
+            fate.cycles.append(e)
+            if not e["ok"] and len(fate.cycles) == 1 and pauses < SECOND_CYCLES:
+                owed = key
+        elif what == "pause":
+            require(key == owed and e["pause"] == pauses + 1 and fate.sent is not None
+                    and e["arm"] == fate.sent[0], f"{where}: a pause that 16.4 does not give")
+            owed, paused, pauses, fate.again = None, key, pauses + 1, True
+        elif what == "resumed":
+            require(paused is not None, f"{where}: the end of no pause")
+            paused = None
+        elif what == "shared":
+            use = (e["arm"], e["end"], e["round"], e["kind"])
+            require(fate.over and key not in (flight, paused) and use not in fate.uses
+                    and fate.sent is not None and use[3] == fate.sent[3],
+                    f"{where}: a request that is not made again")
+            fate.uses.append(use)
+        elif what == "ended":
+            require(flight is None and paused is None and all(f.over for f in fates.values()),
+                    f"{where}: the end of a pass with a request that is not over")
+            ended = e
+        else:
+            require(what == "stopped" and e["reason"] == "ceiling", f"{where}: {what!r}, "
+                                                                    f"{e.get('reason')!r}")
+    require(ended is not None, "the live pass has not ended")
+    assert ended is not None
+    return fates, ended, {"logical requests": len(fates), "provider attempts": attempts,
+                          "pauses": pauses, "US dollars at most": round(float(cost), 6)}
+
+
 # ── the event log ───────────────────────────────────────────────────────────────────────────
 IN_EFFECT = ("provisional", "permanent")
 
@@ -1264,8 +1420,11 @@ class Verifier:
     def __init__(self, folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
                  benchmark: Optional[Path] = None, policies: Optional[Path] = None,
                  approved: Path = APPROVED, generator: Generator = registered_unit,
-                 committed: Callable[[Path], None] = committed) -> None:
+                 committed: Callable[[Path], None] = committed,
+                 live: Optional[Path] = None) -> None:
         self.folder, self.fixture, self.generator = folder, fixture, generator
+        self.committed, self.live = committed, live
+        self.budget: Optional[Json] = None                # the approved one, with its set
         check_files(folder)
         raw = {name: rows_of(folder, name) for name in RAW}
         self.protocol, = raw["protocol.json"]
@@ -1292,6 +1451,8 @@ class Verifier:
             self.benchmark = json.loads(data)
             require(self.benchmark["format"] == BENCHMARK_FORMAT,
                     f"the benchmark is not in the format {BENCHMARK_FORMAT}")
+            if name in allowed.get("live", {}):
+                self.budget = {**allowed["live"][name], "set": name, "benchmark": named}
         self.files, self.policies = policies, {r["policy"]: r for r in raw["policies.jsonl"]}
         self.requests: Dict[Tuple[int, str], List[Json]] = collections.defaultdict(list)
         for r in raw["requests.jsonl"]:
@@ -1425,6 +1586,9 @@ class Verifier:
                     f"{who}: complete is {row['complete']}")
             require(all(r["answer"] is not None for r in mine[:-1]),
                     f"{who}: a request after one without an answer")
+            require(all(set(r) == ROW and (r["usable"] is False or r["usable"] is True
+                                           and r["answer"] is not None) for r in mine),
+                    f"{who}: the form of a request")
             rounds = [list(g) for _, g in itertools.groupby(mine, key=lambda r: r["round"])]
             ends = [g[0]["end"] for g in rounds]
             require([g[0]["round"] for g in rounds] == list(range(len(rounds)))
@@ -1433,16 +1597,24 @@ class Verifier:
                     and all([r["kind"] for r in g] in (["request"], ["request", "revise"])
                             and len({r["end"] for r in g}) == 1 for g in rounds),
                     f"{who}: other rounds than registered")
+            require(all(len(g) == 2 for g in rounds if g[0]["answer"] is not None
+                        and not g[0]["usable"]), f"{who}: an answer without a valid content, and no "
+                                                 f"revision")
             require(arm != "H1" or all(e <= self.closed_at(row) for e in ends),
                     f"{who}: a proposal asked for after a fault")
+            due = self.due(arm, row)
+            require(ends == (due if row["complete"] else due[:len(ends)]),
+                    f"{who}: asks at the looks {ends}, and the triggers and rounds give {due}")
             for r in mine:
                 shared[unit, r["request"]].append(r)
         for (unit, request), same in shared.items():
             where, sent = f"unit {unit}, request {request[:8]}", [r for r in same
                                                                   if not r["reused"]]
-            require(len(sent) == 1 and len({r["answer"] for r in same}) == 1
-                    and all(r["attempts"] == 0 for r in same if r["reused"])
-                    and sent[0]["end"] == min(r["end"] for r in same),
+            # Which of them was sent is not to be read from the order of the arms or the looks:
+            # `check_live` compares it with the ledger.
+            require(len(sent) == 1 and len({(r["answer"], r["usable"], r["kind"])
+                                            for r in same}) == 1
+                    and all(r["attempts"] == 0 for r in same if r["reused"]),
                     f"{where}: not one request with one answer")
             n = sent[0]["attempts"]
             require(1 <= n <= 2 * CYCLE if sent[0]["answer"] is not None
@@ -1453,6 +1625,100 @@ class Verifier:
                 f"{logical} requests, {attempts} attempts and {second} second cycles")
         require(not short or second == SECOND_CYCLES, f"{short} requests were given up after one "
                                                       f"cycle with a pause left")
+
+    def due(self, arm: str, row: Json) -> List[int]:
+        """The looks at which an arm has to ask (16.4): an episode since the look before it gave the
+        trigger, and the arm has a round left. H1 also needs a head that no record contradicts and
+        no fault that closed its tests; L and H0 ask at every such look."""
+        given, episodes = row["deviations"], sum(n for *_, n in row["episodes"])
+        require((given is not None) == (arm in LIVE), f"the triggers of {arm}")
+        if given is None:
+            return []
+        require(given == sorted({d for d in given if type(d) is int and 0 <= d < episodes}),
+                f"unit {row['unit']}, {arm}: the episodes that give a trigger")
+        out: List[int] = []
+        since = 0
+        for k in row["looks"]:
+            if any(since <= d < k["end"] for d in given) and len(out) < ROUNDS and (
+                    arm != "H1" or k["status"] == "consistent" and k["end"] <= self.closed_at(row)):
+                out.append(k["end"])
+            since = k["end"]
+        return out
+
+    def check_live(self) -> Optional[Json]:
+        """The live pass of a registered set, from its own committed files (A.8, 13): the header is
+        of this protocol and of the approved budget; the ledger ended and is one that 16.4 gives;
+        the answers are those of its end; and every request that the raw rows name is in it, as it
+        was made, and none is in it that they do not name."""
+        if self.fixture or not any(arm in LIVE for _, arm in self.rows):
+            return None
+        assert self.benchmark is not None
+        registered, budget = self.benchmark["live"], self.budget
+        require(budget is not None and registered["set"] == self.protocol["set"],
+                f"no live budget is approved for {self.protocol['set']} data")
+        assert budget is not None
+        protocol = sha((self.folder / "protocol.json").read_bytes())
+        require(budget["protocol"] == protocol and budget["folder"] == registered["folder"]
+                and all(budget[k] <= registered[f"{k} at most"] for k in (
+                    "logical requests", "provider attempts", "pauses")),
+                "the live budget is approved for another protocol or folder, or for more than the "
+                "manifest allows")
+        folder = self.live or ROOT / registered["folder"]
+        require((folder / "header.json").is_file() and (folder / "ledger.jsonl").is_file(),
+                f"the live pass is not in {folder.name}")
+        for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+            self.committed(path)
+        data = (folder / "header.json").read_bytes()
+        header = json.loads(data)
+        require(canonical(header) == data and set(header) == {"protocol", "asked with", "ceilings",
+                                                              "authorization"}
+                and (header["protocol"], header["authorization"]) == (protocol, budget)
+                and header["ceilings"] == {k: budget[k] for k in (
+                    "logical requests", "provider attempts", "pauses")},
+                "the header of the live pass is of another run or budget")
+        fates, ended, spent = spending(lines_of(folder / "ledger.jsonl"), sha(data), budget)
+        found: Dict[Asked, Json] = {}
+        files = {f"unit_{unit}.jsonl" for unit, _ in fates}
+        require({p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} == {
+            "header.json", "ledger.jsonl", *(f"answers/{name}" for name in files)},
+            "other files than the answers of the ledger")
+        require(ended["answers"] == {name[5:-6]: sha((folder / "answers" / name).read_bytes())
+                                     for name in files}, "an answer is not what it was at the end "
+                                                         "of the live pass")
+        for name in files:
+            for line in lines_of(folder / "answers" / name):
+                key = (int(name[5:-6]), line["request"])
+                require(set(line) == ANSWER and line["unit"] == line["sample"] == key[0]
+                        and key not in found and line["model"] == header["asked with"]["model"],
+                        f"{name}: a line that is not of this unit and run, or is there twice")
+                found[key] = line
+        require(set(found) == set(fates), "the answers and the ledger are not of the same requests")
+        mine: Dict[Asked, Dict[Use, Json]] = collections.defaultdict(dict)
+        for (unit, arm), rows in self.requests.items():
+            for r in rows:
+                mine[unit, r["request"]][arm, r["end"], r["round"], r["kind"]] = r
+        for key in sorted(set(fates) | set(mine)):
+            where = f"unit {key[0]}, request {key[1][:8]}"
+            require(key in fates, f"{where}: the ledger does not have it")
+            fate, line = fates[key], found[key]
+            require(sorted(mine[key]) == sorted(fate.uses), f"{where}: made as {sorted(fate.uses)}, "
+                                                            f"and the rows have {sorted(mine[key])}")
+            last = fate.cycles[-1]
+            require((line["arm"], line["end"], line["round"], line["kind"]) == fate.sent
+                    and (line["answer"] is not None) == fate.answered == last["ok"]
+                    and line["cycles"] == len(fate.cycles) and line["tokens"] == last["tokens"]
+                    and line["attempts"] == [a for c in fate.cycles for a in c["log"]],
+                    f"{where}: the ledger and the answer differ")
+            text = line["answer"]
+            whole = text is not None and line["cut"] is False and line["finish"] not in CUT \
+                and bool(text.strip())
+            n = CYCLE * (len(fate.cycles) - 1) + (CYCLE if text is None else len(last["log"]))
+            for use, r in mine[key].items():
+                require((r["answer"], r["usable"], r["reused"], r["attempts"]) == (
+                    None if text is None else sha(text.encode("utf-8")), whole, use != fate.sent,
+                    n if use == fate.sent else 0), f"{where}, {use[0]} at {use[1]}: another "
+                                                   f"outcome than the ledger and the answer give")
+        return spent
 
     def check_policies(self) -> None:
         """What the solver wrote into every distinct policy is what the deployments of it say;
@@ -1485,7 +1751,7 @@ class Verifier:
         effect in the log give, applied again to the start of the unit."""
         for (unit, arm), row in self.rows.items():
             who, chain = f"unit {unit}, {arm}", self.chains.get((unit, arm), [])
-            answered = {r["end"] for r in self.requests.get((unit, arm), []) if r["answer"]}
+            answered = {r["end"] for r in self.requests.get((unit, arm), []) if r["usable"]}
             at = {k["sequence"]: (i, k["end"]) for i, k in enumerate(row["looks"])
                   if k["failed"] is None}
             fault = self.closed_at(row)
@@ -1609,7 +1875,10 @@ class Verifier:
                 sequence += k["failed"] is None
                 require(k["sequence"] == sequence, f"{who}: the look at {k['end']} names the "
                                                    f"deployment {k['sequence']}")
-                require(set(k) == {"end", "failed", "sequence", "undeployed"}
+                require(k["status"] in STATUSES if k["failed"] is not None else
+                        k["status"] == chain[k["sequence"] - 1]["record"]["status"],
+                        f"{who}: the status at the look at {k['end']}")
+                require(set(k) == {"end", "failed", "sequence", "undeployed", "status"}
                         and type(k["undeployed"]) is int
                         and 0 <= k["undeployed"] <= (0 if k["failed"] is None else math.inf),
                         f"{who}: the changes that the look at {k['end']} did not deploy")
@@ -2037,6 +2306,7 @@ class Verifier:
         self.check_coverage()
         self.check_deployments()
         self.check_requests()
+        live = self.check_live()
         self.check_policies()
         self.check_changes()
         self.check_open_loop()
@@ -2047,7 +2317,7 @@ class Verifier:
         self.check_results(mine, better)
         results, = rows_of(self.folder, "results.json")
         return {"set": self.protocol["set"], "mode": "fixture" if self.fixture else "production",
-                "benchmark": self.protocol["benchmark"],
+                "benchmark": self.protocol["benchmark"], "live": live,
                 "policies": len(self.policies),
                 "policy files read": 0 if self.files is None else len(self.policies),
                 "gate": None if self.fixture or self.protocol["set"] != JUDGED else {
@@ -2062,7 +2332,7 @@ class Verifier:
 def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
            benchmark: Optional[Path] = None, policies: Optional[Path] = None,
            approved: Path = APPROVED, generator: Generator = registered_unit,
-           committed: Callable[[Path], None] = committed) -> Json:
+           committed: Callable[[Path], None] = committed, live: Optional[Path] = None) -> Json:
     """Every check on a folder with raw files, metrics, results and their manifests. The first
     thing that does not agree is raised as an `IntegrityError`.
 
@@ -2070,13 +2340,14 @@ def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
     of 15.6 that `approved` names for it, `policies` is the directory with the policy files, each
     named by its sha256, and every policy is `julia-bound`. The caller says `fixture` for a run on
     development or synthetic data; it admits the policies of the tests and gives no verdict of the
-    gate. Nothing in the run chooses the mode: one that names another set is refused in both.
+    gate. Nothing in the run chooses the mode: one that names another set is refused in both. When an
+    arm asks a language model, the live pass is read from the one folder that the benchmark names.
 
-    `stream`, `approved`, `generator` and `committed` are for tests, which make up a run on final
-    data without a registered seed and without a commit. The command gives none of them."""
+    `stream`, `approved`, `generator`, `committed` and `live` are for tests, which make up a run on
+    final data without a registered seed and without a commit. The command gives none of them."""
     with well_formed():
         return Verifier(folder, stream, fixture, benchmark, policies, approved, generator,
-                        committed).verify()
+                        committed, live).verify()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:

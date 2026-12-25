@@ -613,11 +613,12 @@ class Session:
         """7.7: the look is over, and the unit is what it was with the durable state kept."""
         reason = error if isinstance(error, str) else f"{type(error).__name__}: {error}"
         record: Dict[str, Any] = {"kind": "failed", "look": None, "end": len(self.evidence),
-                                  "stage": stage, "reason": f"{stage}: {reason}", "changes": 0}
+                                  "stage": stage, "reason": f"{stage}: {reason}", "changes": 0,
+                                  "status": None}
         if t is not None:
             self.unit = H.abort(self.unit, t, record["reason"])
             last = self.unit.failures[-1]
-            record.update(look=last.look, changes=last.changes)
+            record.update(look=last.look, changes=last.changes, status=t.status)
         self._write(record)
         self._failures.append(record)
         self._pending = None

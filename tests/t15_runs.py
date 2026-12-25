@@ -5,8 +5,9 @@ subtask S8. The order of the file:
 
     ARMS                    15.4: how the arms differ, and nowhere else. The historical rules give a
                             transaction of `pomdp.changes`; the proposers ask the language model
-    Ledger, Answers, Sender 16.4: what was sent and what it cost, the stored answers, one file for
-                            a unit, and the one place that sends
+    Ledger, Account, Answers, Sender   16.4 and A.8: what was sent and what it can cost at most, the
+                            one account of an approved budget, the stored answers, one file for a
+                            unit, and the one place that sends
     Policies, solve_batch   decision 8: the wanted policies, from the cache or from one process
     Team, Hired, execute    the units: their sessions, their evaluation episodes, their workers
     open_loop               the generated models: the look transaction without a deployment
@@ -22,9 +23,13 @@ live pass and its replay are the same code with another `ask`.
 
 What is on the disk, and in which order:
 
-    a request    `sent` in the ledger, the call, the answer in the unit's file, `cycle` in the
-                 ledger. A `sent` without its `cycle` is an interrupted cycle: it is closed as
-                 failed with three attempts. When its answer is there, nothing is sent again
+    a request    `sent` in the ledger with the budgets that it reserves, the call, the answer in the
+                 unit's file, `cycle` in the ledger. A `sent` without its `cycle` is an interrupted
+                 cycle: it is closed as failed with three attempts, each at the most it can cost.
+                 When its answer is there, nothing is sent again
+    a reuse      `shared` in the ledger, by the arm, look and round that makes the request again
+    an event     of an approved budget is in the account before it is in the ledger. The account is
+                 outside of the live folder; the ledger is what it says, or one event behind
     a pause      `pause`, at least 30 minutes, `resumed`. An interrupted pause is waited again
     a unit       its part, whole or not at all. A unit without one starts from the beginning
 
@@ -36,6 +41,8 @@ has the closed form of `tests.t14_runs.error_said`.
 
 Readings, where the text leaves a choice.
 
+    16.4   an answer that is empty or cut is given to the proposer as an empty text, so the one
+           revision of its round follows, as after any answer without a valid content
     16.4   an interrupted cycle takes a pause like any failed one; a run that a defect of the
            binding stopped is not continued, since the request may have had an answer
     16.4   after a request without an answer its arm asks nothing more (`asks_on`): L and H0 then
@@ -63,6 +70,7 @@ import json
 import multiprocessing
 import os
 import platform
+import pwd
 import resource
 import shutil
 import subprocess
@@ -71,6 +79,7 @@ import threading
 import time
 import traceback
 from dataclasses import dataclass
+from fractions import Fraction
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
 from typing import (
@@ -251,6 +260,10 @@ def look_s0_10000(bench: H.Bench, unit: H.Unit, history: A.History, number: int,
     return _order(bench, unit, history, number, D.FACTORS["S0-10000"])
 
 
+#: The kind under which T14's reader refuses an alternative for the document that it gives.
+GRAMMAR = "grammar"
+
+
 def _searched(document: Json, evidence: Evidence, writer: Optional[RepairWriter], sample: int,
               arm: str, limit: int = R1.PATCHES, lineage: Optional[P.Lineage] = None
               ) -> R1.HybridRunR1:
@@ -259,10 +272,23 @@ def _searched(document: Json, evidence: Evidence, writer: Optional[RepairWriter]
     the operations then name."""
     rule, statistical = LLM_ARMS[arm]
     bench = R1.Bench(document, evidence)
-    bench.lineage = bench.lineage if lineage is None else lineage
-    return R1.search(bench, f"{len(evidence.episodes)} episodes", rule=rule,
-                     statistical=statistical, writer=writer, sample=sample, factor=FACTOR,
-                     limit=limit, rounds=1)
+    bench.lineage = began = bench.lineage if lineage is None else lineage
+    found = R1.search(bench, f"{len(evidence.episodes)} episodes", rule=rule,
+                      statistical=statistical, writer=writer, sample=sample, factor=FACTOR,
+                      limit=limit, rounds=1)
+    for reading in (reading for x in found.rounds for reading in x.readings):
+        for a in reading.alternatives:
+            if a.refusal is not None and a.refusal.kind == GRAMMAR:
+                confirmed(P.apply(began, a.operations).document())
+    return found
+
+
+def confirmed(document: Json) -> None:
+    """The reader of T14 takes every exception of the loader for a refusal of the model. Before an
+    alternative is lost by one, the document has to break a rule that `tests.t15_data.refusal`
+    finds; a failure of the software, one that is gone the second time included, stops the unit."""
+    if D.refusal(document) is None:
+        raise Refused("an alternative was refused as a model that breaks no rule")
 
 
 def first_valid(lineage: P.Lineage, evidence: Evidence, writer: RepairWriter, sample: int) -> Found:
@@ -370,6 +396,29 @@ def attempts_for(requests: int) -> int:
     return requests * CYCLE + PAUSES * CYCLE
 
 
+class Prices:
+    """The limit in money of an approval, and what an attempt can cost under its assumptions."""
+
+    def __init__(self, approval: Mapping[str, Any]) -> None:
+        self.limit = Fraction(approval["US dollars at most"])
+        self._each = [Fraction(approval[f"US dollars for a million {kind} tokens"]) / 10 ** 6
+                      for kind in ("prompt", "completion")]
+        self.most = [int(approval[f"{kind} tokens of an attempt at most"])
+                     for kind in ("prompt", "completion")]
+        self.largest = self.of(self.most)
+
+    def of(self, tokens: Sequence[int]) -> Fraction:
+        return sum((n * each for n, each in zip(tokens, self._each)), Fraction(0))
+
+    def cost(self, cycle: Json) -> Tuple[Fraction, Fraction]:
+        """What a cycle cost: what is known from the tokens of its answer, and what is set aside for
+        its other attempts. One without an answer, one that an interruption left open or one that
+        came without its tokens may have been billed, and counts as the largest."""
+        known = cycle["ok"] and not cycle["interrupted"] and None not in cycle["tokens"]
+        return (self.of(cycle["tokens"]) if known else Fraction(0),
+                (cycle["attempts"] - known) * self.largest)
+
+
 @dataclass(frozen=True)
 class Question:
     """A logical request of a unit and arm. Its sample number is the unit's."""
@@ -393,38 +442,59 @@ class Ledger:
     """The events of a live run, append-only and numbered, and what follows from them. An event is
     checked against the ones before it, when it is written and again when it is read.
 
-        sent      a cycle begins: the request, the cycle's number, the budgets left after it
-        cycle     it ended: the attempts, whether there is an answer, whether it is billed
+        sent      a cycle begins: the request, the cycle's number, the budgets left when all of its
+                  attempts are made and each costs the most. This is what reserves them
+        cycle     it ended: the attempts, whether there is an answer, whether it is billed, its
+                  tokens
         pause     after a failed first cycle, for the whole run: the unit and arm it hit
         resumed   the pause is over: that request has its second cycle
-        shared    another arm of the unit makes a request that had a failed cycle: it was hit too
+        shared    another arm or look of the unit makes a request that is over: it has the same
+                  outcome, an answer or none
         stopped   a ceiling, or a defect of the binding
         ended     every unit of the pass is finished: the sha256 of the answers of each
 
-    `run` is the sha256 of the header of the live run; every `sent` names it."""
+    `run` is the sha256 of the header of the live run; every `sent` names it. With an `account` an
+    event is written there first, and the file has to be what the account says: it is behind by the
+    event that a cut kept from it, or by nothing."""
 
-    def __init__(self, path: Path, requests: int = MOST_REQUESTS, run: str = "") -> None:
-        self._journal = S.Journal(path)
+    def __init__(self, path: Path, requests: int = MOST_REQUESTS, run: str = "",
+                 account: Optional["Spent"] = None) -> None:
+        self._journal, self._account = S.Journal(path), account
         self.most, self.run = requests, run
+        self.prices = None if account is None else Prices(account.authorization)
+        self.large: Optional[Key] = None                 # its answer has more tokens than assumed
         self.sent: Dict[Key, Json] = {}                  # the last `sent` of every request
         self.cycles: Dict[Key, List[Json]] = {}          # the cycles that ended
         self.open: Optional[Key] = None                  # sent, and not ended
         self.last: Optional[Key] = None                  # sent last
         self.paused: Optional[Key] = None                # the request of a pause not over
         self.resumed: Set[Key] = set()                   # may have its second cycle
-        self.arms: Dict[Key, List[str]] = {}             # that made the request
+        self.uses: Dict[Key, List[Tuple[str, int, int]]] = {}     # the arm, look and round of each
         self.pauses = 0
         self._pause: Dict[Key, int] = {}                 # the pause that a request brought
         self.defect: Optional[Json] = None
         self.ended: Optional[Json] = None
-        for n, event in enumerate(self._journal.read()):
+        lines = self._journal.read()
+        if account is not None:
+            kept = account.events()
+            require(kept[:len(lines)] == lines and len(kept) <= len(lines) + 1,
+                    f"the ledger has {len(lines)} events and is not what the account says, which "
+                    f"has {len(kept)}")
+            for line in kept[len(lines):]:
+                self._journal.append(line)
+            lines = kept
+        for n, event in enumerate(lines):
+            event = dict(event)
             require(event.pop("n", None) == n, f"line {n} of the ledger is missing")
             self._take(event)
 
     def write(self, event: str, **fields: Any) -> None:
         line = {"event": event, **fields}
         self._take(json.loads(canonical_key(line)))
-        self._journal.append({"n": len(self._journal), **line})
+        line = {"n": len(self._journal), **line}
+        if self._account is not None:
+            self._account.append(line)
+        self._journal.append(line)
 
     def answered(self, key: Key) -> bool:
         return any(c["ok"] for c in self.cycles.get(key, ()))
@@ -440,13 +510,32 @@ class Ledger:
         return sum(c["attempts"] for listed in self.cycles.values() for c in listed) + (
             CYCLE if self.open is not None else 0)
 
+    def cost(self) -> Tuple[Fraction, Fraction]:
+        """In US dollars, under the prices of the approval: what is known, and what is set aside for
+        the attempts whose billing is not known."""
+        if self.prices is None:
+            return Fraction(0), Fraction(0)
+        each = [self.prices.cost(c) for listed in self.cycles.values() for c in listed]
+        return (sum((known for known, _ in each), Fraction(0)),
+                sum((aside for _, aside in each), Fraction(0))
+                + (CYCLE * self.prices.largest if self.open is not None else 0))
+
     def counts(self) -> Json:
-        """The three counts of 16.4, apart, and the cycles whose end is not known. The provider may
-        have billed one more request for each of these."""
+        """The counts of 16.4, apart. The provider may have billed any attempt that has no answer
+        here: a failed one, and those that an interruption left open."""
         every = [c for listed in self.cycles.values() for c in listed]
-        return {"logical requests": len(self.sent), "provider attempts": self.attempts,
-                "billed requests": sum(c["billed"] for c in every), "pauses": self.pauses,
-                "interrupted cycles": sum(c["interrupted"] for c in every)}
+        billed = sum(c["billed"] for c in every)
+        out: Json = {
+            "logical requests": len(self.sent), "provider attempts": self.attempts,
+            "attempts known to be billed": billed,
+            "attempts whose billing is not known": self.attempts - billed,
+            "pauses": self.pauses, "interrupted cycles": sum(c["interrupted"] for c in every)}
+        if self.prices is not None:
+            known, aside = self.cost()
+            out["US dollars"] = {
+                "known": float(known), "set aside for attempts whose billing is not known":
+                float(aside), "left": float(self.prices.limit - known - aside)}
+        return out
 
     def failed(self, key: Key) -> bool:
         """The request had a cycle without an answer."""
@@ -455,15 +544,22 @@ class Ledger:
     def outages(self) -> List[Json]:
         """Every request with a failed cycle: the unit and the arms it hit, its pause, its cycles
         and whether it has an answer in the end."""
-        return [{"unit": key[0], "request": key[1], "arms": list(self.arms[key]),
+        return [{"unit": key[0], "request": key[1],
+                 "arms": list(dict.fromkeys(arm for arm, *_ in self.uses[key])),
                  "pause": self._pause.get(key), "cycles": len(self.cycles[key]),
                  "answered": self.answered(key)} for key in self.sent if self.failed(key)]
 
     def left(self, key: Key, round_: int) -> Json:
-        """The budgets left once a cycle of the request is sent."""
-        return {"rounds": A.ROUNDS - round_ - 1,
-                "requests": self.most - len(self.sent) - (key not in self.sent),
-                "attempts": attempts_for(self.most) - self.attempts - CYCLE}
+        """The budgets left once a cycle of the request is sent, every attempt of it at the most it
+        can cost."""
+        out: Json = {
+            "rounds": A.ROUNDS - round_ - 1,
+            "requests": self.most - len(self.sent) - (key not in self.sent),
+            "attempts": attempts_for(self.most) - self.attempts - CYCLE}
+        if self.prices is not None:
+            out["US dollars"] = str(self.prices.limit - sum(self.cost())
+                                    - CYCLE * self.prices.largest)
+        return out
 
     def _take(self, e: Json) -> None:
         key: Key = (e["unit"], e["request"]) if "request" in e else (-1, "")
@@ -478,15 +574,20 @@ class Ledger:
                     and (not done or len(done) == 1 and key in self.resumed),
                     f"unit {key[0]}: a cycle that 16.4 does not give")
             left = self.left(key, e["round"])
-            require(e["left"] == left and min(left.values()) >= 0, f"other budgets than {left}")
+            require(e["left"] == left and enough(left), f"other budgets than {left}")
+            require(self.large is None, "a request is sent after an answer that is larger than the "
+                                        "prices of the approval assume")
             self.sent[key], self.open, self.last = e, key, key
-            if e["arm"] not in self.arms.setdefault(key, []):
-                self.arms[key].append(e["arm"])
+            if (e["arm"], e["end"], e["round"]) not in self.uses.setdefault(key, []):
+                self.uses[key].append((e["arm"], e["end"], e["round"]))
         elif event == "cycle":
             require(key == self.open, "a cycle ends that was not sent")
             require(1 <= e["attempts"] <= CYCLE, f"{e['attempts']} attempts in a cycle")
             self.cycles.setdefault(key, []).append(e)
             self.open = None
+            if self.prices is not None and any(
+                    n is not None and n > most for n, most in zip(e["tokens"], self.prices.most)):
+                self.large = key
         elif event == "pause":
             require(key == self.last and self.open is None and self.paused is None
                     and len(done) == 1 and not self.answered(key) and key not in self.resumed
@@ -499,15 +600,61 @@ class Ledger:
             self.resumed.add(self.paused)
             self.paused = None
         elif event == "shared":
-            require(self.over(key) and self.failed(key) and e["arm"] not in self.arms[key],
-                    "an arm that the failed cycle of a request did not hit")
-            self.arms[key].append(e["arm"])
+            use = (e["arm"], e["end"], e["round"])
+            require(self.over(key) and use not in self.uses[key]
+                    and e["kind"] == self.sent[key]["kind"], "a request that is not made again")
+            self.uses[key].append(use)
         elif event == "ended":
             require(all(map(self.over, self.sent)), "a pass ends with a request that is not over")
             self.ended = e
         else:
             require(event == "stopped" and e["reason"] in (CEILING, DEFECT), f"an event {event!r}")
             self.defect = e if e["reason"] == DEFECT else None
+
+
+def enough(left: Json) -> bool:
+    return all(Fraction(x) >= 0 for x in left.values())
+
+
+#: Where the accounts of the live budgets are: outside of the repository and of every live folder,
+#: in the home directory that the system has for the user, whatever the environment says.
+ACCOUNTS = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "state" / "maaos-t15"
+
+
+class Spent(Protocol):
+    """What a ledger takes as its account."""
+    authorization: Json
+
+    def events(self) -> Tuple[Any, ...]: ...
+
+    def append(self, line: Json) -> None: ...
+
+
+class Account:
+    """What was spent under one authorization (A.8, 15): its identity, then every event of the
+    ledger, each before the ledger has it. It is the authority. There is one for a registered set;
+    a second approval, benchmark, protocol or folder finds the first one's and is refused.
+
+    It protects against accidents and against a second budget by a second folder, checkout or
+    process, a copied or an older ledger, and a deleted folder. It does not protect against somebody
+    who removes or sets back this file and the live folder together."""
+
+    def __init__(self, folder: Path, authorization: Json) -> None:
+        path = folder / "account.jsonl"
+        self._journal, self.authorization = S.Journal(path), authorization
+        head = {"authorization": authorization,
+                "identity": DP.sha256(DP.canonical(authorization))}
+        if not self._journal.lines():
+            write_durably(path, DP.canonical(head) + b"\n")
+            self._journal = S.Journal(path)
+        require(self._journal.read()[0] == head, "the budget of this set is that of another "
+                                                 "authorization")
+
+    def events(self) -> Tuple[Any, ...]:
+        return self._journal.read()[1:]
+
+    def append(self, line: Json) -> None:
+        self._journal.append(line)
 
 
 # ── 4. the stored answers (16.3) ────────────────────────────────────────────────────────────
@@ -591,7 +738,8 @@ def agree(ledger: Ledger, answers: Answers) -> None:
         require((line["answer"] is not None) == ledger.answered(key)
                 and line["cycles"] == len(cycles)
                 and all(line[k] == sent[k] for k in ("arm", "end", "round", "kind"))
-                and line["attempts"] == [a for c in cycles for a in c["log"]],
+                and line["attempts"] == [a for c in cycles for a in c["log"]]
+                and line["tokens"] == cycles[-1]["tokens"],
                 f"unit {key[0]}: the ledger and the answer differ")
     require(ledger.ended is None or ledger.ended["answers"] == answers.digests(),
             "an answer is not what it was at the end of the pass")
@@ -648,7 +796,8 @@ class Sender:
             log = [] if line is None else line["attempts"]
             known = sum(len(c["log"]) for c in x.cycles.get(x.open, []))
             self._ended(x.sent[x.open], log[known:], line is not None,
-                        line is not None and line["completion"] is not None, True)
+                        line is not None and line["completion"] is not None, interrupted=True,
+                        tokens=(None, None) if line is None else line["tokens"])
         if x.paused is not None:
             self._wait()
         elif x.last is not None and x.over(x.last):
@@ -662,9 +811,9 @@ class Sender:
         try:
             while (line := self.answers.find(question)) is None:
                 self._cycle(question)
-            key, x = (question.unit, question.sha256), self.ledger
-            if x.failed(key) and question.arm not in x.arms[key]:
-                x.write("shared", unit=question.unit, arm=question.arm, request=question.sha256)
+            x, row = self.ledger, question.row()
+            if (row["arm"], row["end"], row["round"]) not in x.uses[row["unit"], row["request"]]:
+                x.write("shared", **{k: v for k, v in row.items() if k != "sample"})
             return line
         finally:
             self._flight.release()
@@ -674,7 +823,7 @@ class Sender:
         x, row = self.ledger, question.row()
         key: Key = (question.unit, row["request"])
         left = x.left(key, question.round)
-        if left["requests"] < 0 or left["attempts"] < 0:
+        if not enough(left) or x.large is not None:
             x.write("stopped", reason=CEILING)
             raise CeilingReached(f"a ceiling of 16.4 is reached: {x.counts()}")
         x.write("sent", **row, run=x.run, cycle=len(x.cycles.get(key, [])) + 1, left=left)
@@ -700,7 +849,8 @@ class Sender:
             self._after(key)
         else:
             self._store(row, answer, record, log)
-            self._ended(x.sent[key], log, True, record.raw_completion is not None)
+            self._ended(x.sent[key], log, True, record.raw_completion is not None,
+                        tokens=(record.prompt_tokens, record.completion_tokens))
 
     def _last(self, before: int) -> Any:
         records = self._binding.records
@@ -713,11 +863,12 @@ class Sender:
         return [{"cycle": cycle, "attempt": i, "seconds": a["seconds"],
                  "error": error_said(a["error"])} for i, a in enumerate(record.attempts)]
 
-    def _ended(self, sent: Json, log: List[Json], ok: bool, billed: bool,
-               interrupted: bool = False) -> None:
+    def _ended(self, sent: Json, log: List[Json], ok: bool, billed: bool, *,
+               interrupted: bool = False,
+               tokens: Sequence[Optional[int]] = (None, None)) -> None:
         self.ledger.write("cycle", unit=sent["unit"], request=sent["request"], cycle=sent["cycle"],
                           attempts=CYCLE if interrupted else len(log), log=log, ok=ok,
-                          billed=billed, interrupted=interrupted)
+                          billed=billed, interrupted=interrupted, tokens=list(tokens))
 
     def _store(self, row: Json, answer: Optional[str], record: Any, log: List[Json]) -> None:
         key = (row["unit"], row["request"])
@@ -774,6 +925,18 @@ def asks_on(rows: Sequence[Json]) -> bool:
     return all(r["answer"] is not None for r in rows)
 
 
+def usable(line: Json) -> bool:
+    """Whether the text of a stored line is given to a proposer. A completion that is empty, that
+    was cut, or of which the binding does not say that it is whole is an answer without a valid
+    content (16.4): it is stored as it came, is not asked for again as a failure, and what it holds
+    is not read, also when it could be."""
+    return line["cut"] is False and line["finish"] not in CUT and bool(line["answer"].strip())
+
+
+#: The ends of a completion that the provider did not let end by itself.
+CUT = ("length", "content_filter")
+
+
 def no_answer(request: AnyRepairRequest, why: str) -> NoReturn:
     """Raise what T14's search takes for a request without an answer, by T14's own writer."""
     line = {"answer": None, "no answer": why}
@@ -783,7 +946,10 @@ def no_answer(request: AnyRepairRequest, why: str) -> NoReturn:
 
 class Asking:
     """The writer of one unit and arm, and its rows of `requests.jsonl`. When `asks_on` says no it
-    has no answer to give."""
+    has no answer to give. A row is of the occurrence that was sent when the stored line says so,
+    and else it reuses the line. An answer that is not `usable` is given as an empty text, live and
+    in a replay: the one revision of the round follows as after any answer without a valid
+    content."""
 
     def __init__(self, unit: int, arm: str, ask: Callable[[Question], Json]) -> None:
         self._unit, self._arm, self._ask = unit, arm, ask
@@ -797,25 +963,15 @@ class Asking:
         require(sample == self._unit, "the sample number of a request is its unit")
         row, line = question.row(), self._ask(question)
         answer: Optional[str] = line["answer"]
+        reused = any(line[k] != row[k] for k in ("arm", "end", "round"))
         self.rows.append({
-            **{k: row[k] for k in ("end", "round", "kind", "request")}, "reused": False,
+            **{k: row[k] for k in ("end", "round", "kind", "request")}, "reused": reused,
             "answer": None if answer is None else DP.sha256(answer.encode("utf-8")),
-            "attempts": spent(line)})
+            "usable": answer is not None and usable(line),
+            "attempts": 0 if reused else spent(line)})
         if answer is None:
             no_answer(request, "no answer after the cycles of 16.4")
-        return answer
-
-
-def shared(rows: Sequence[Json]) -> List[Json]:
-    """The rows of a unit, in the order of its arms: of the rows with one request the first is the
-    one that was sent, whatever arm sent it; the others reuse its answer."""
-    seen: Set[str] = set()
-    out = []
-    for row in rows:
-        again = row["request"] in seen
-        seen.add(row["request"])
-        out.append({**row, "reused": again, "attempts": 0 if again else row["attempts"]})
-    return out
+        return answer if usable(line) else ""
 
 
 # ── 6. policies (decision 8) ────────────────────────────────────────────────────────────────
@@ -998,6 +1154,7 @@ class Member:
         self.writer = Asking(unit.unit.unit, name, ask)
         self.ran: List[Tuple[int, str, str]] = []
         self.tally = L.Tally()
+        self.deviations: List[int] = []
         self.evaluations: List[Json] = []
         self.wants: Optional[str] = None                  # the tables whose policy it waits for
         self.over = False
@@ -1066,6 +1223,8 @@ class Member:
         self._replay.append(ran.replay())
         self.ran.append((ran.recorded.model, ran.tables_sha256, ran.policy_sha256))
         self.tally.add(ran)
+        if V.deviates(ran.recorded):
+            self.deviations.append(ran.recorded.position)
 
     def _evaluate(self, end: int) -> None:
         """The evaluation of a scheduled look, of the deployment in force after it."""
@@ -1080,7 +1239,7 @@ class Member:
         self.spent["evaluation"] += time.perf_counter() - began
         self.evaluated += self.unit.evaluated - before
 
-    def part(self, requests: Sequence[Json]) -> Json:
+    def part(self) -> Json:
         """The raw rows of the arm."""
         x = self.session
         learned = S.learning_episodes(x.evidence.view(), x.evidence.states())
@@ -1088,7 +1247,8 @@ class Member:
             self.unit.unit.unit, self.name, transactions=x.deployments.history(),
             failed=x.failures, episodes=self.ran, evaluations=self.evaluations,
             evidence=V.records_of(self.unit.job.true, learned), policies=x.deployments.blobs.get,
-            requests=requests, tally=self.tally.to_json())
+            requests=self.writer.rows, tally=self.tally.to_json(),
+            deviations=None if ARMS[self.name].asks is None else self.deviations)
 
     def times(self) -> Json:
         """Seconds and counts. A look that failed has no record of its trigger."""
@@ -1142,13 +1302,12 @@ class Working:
     def finish(self) -> Json:
         """What is kept of the unit. Its work directory goes."""
         job, u = self.job, self.unit
-        rows = shared([{**r, "arm": m.name} for m in self.members for r in m.writer.rows])
         out: Json = {
-            "unit": u.unit, "asked": sorted({r["request"] for r in rows}), "arms": None,
+            "unit": u.unit, "arms": None,
+            "asked": sorted({r["request"] for m in self.members for r in m.writer.rows}),
             "held_out": None, "times": {m.name: m.times() for m in self.members}}
         if job.evaluation is not None:
-            out["arms"] = [m.part([{k: v for k, v in r.items() if k != "arm"} for r in rows
-                                   if r["arm"] == m.name]) for m in self.members]
+            out["arms"] = [m.part() for m in self.members]
             if job.held_out and {"S1", "P"} <= set(u.arms):
                 found = D.explore(SETUPS[job.domain], job.true, [
                     D.held_out_seed(job.set, u.unit, i, job.allow) for i in range(job.held_out)])
@@ -1675,29 +1834,47 @@ def asked_with(versions: Mapping[str, str]) -> Json:
             "versions": dict(versions)}
 
 
+class Closed:
+    """In the place of the account when a pass that ended is read, where nothing is spent any more
+    and which another machine can do too: the committed ledger itself."""
+
+    def __init__(self, authorization: Json, ledger: Path) -> None:
+        self.authorization, self._ledger = authorization, S.Journal(ledger)
+
+    def events(self) -> Tuple[Any, ...]:
+        return self._ledger.read()
+
+    def append(self, line: Json) -> NoReturn:
+        raise Refused("a pass that ended has no further event")
+
+
 class Live:
     """The folder of a live run: `header.json`, `ledger.jsonl` and `answers/`, and nothing else."""
 
     def __init__(self, folder: Path) -> None:
         self.folder, self.header = folder, folder / "header.json"
 
-    def open(self, protocol: str, asked: Json, requests: int) -> Tuple[Ledger, Answers]:
-        """The files of a new run, or of this one. A run with another protocol, model, prompt or
-        ceiling is another run."""
+    def open(self, protocol: str, asked: Json, requests: int, account: Optional[Account] = None
+             ) -> Tuple[Ledger, Answers]:
+        """The files of a new run, or of this one. A run with another protocol, model, prompt,
+        ceiling or authorization is another run."""
         require(0 < requests <= MOST_REQUESTS, f"{requests} requests: at most {MOST_REQUESTS}")
-        data = DP.canonical({"protocol": protocol, "asked with": asked, "ceilings": {
-            "logical requests": requests, "provider attempts": attempts_for(requests)}})
+        data = DP.canonical({
+            "protocol": protocol, "asked with": asked,
+            "authorization": None if account is None else account.authorization, "ceilings": {
+                "logical requests": requests, "provider attempts": attempts_for(requests),
+                "pauses": PAUSES}})
         if not self.header.exists():
             require(not self.folder.is_dir() or not any(self.folder.iterdir()),
                     "a live run without its header")
             write_durably(self.header, data)
         require(self.header.read_bytes() == data, "the header is of another live run")
-        return self._files(requests)
+        return self._files(requests, account)
 
-    def _files(self, requests: int) -> Tuple[Ledger, Answers]:
+    def _files(self, requests: int, account: Optional[Spent]) -> Tuple[Ledger, Answers]:
         model = read_canonical(self.header)["asked with"]["model"]
         return (Ledger(self.folder / "ledger.jsonl", requests,
-                       DP.sha256(self.header.read_bytes())),
+                       DP.sha256(self.header.read_bytes()), account),
                 Answers(self.folder / "answers", model))
 
     def read(self, protocol: str, closed: bool) -> Tuple[Ledger, Answers]:
@@ -1709,7 +1886,9 @@ class Live:
             committed(p for p in sorted(self.folder.rglob("*")) if p.is_file())
         header = read_canonical(self.header)
         require(header["protocol"] == protocol, "the live run has another protocol")
-        ledger, answers = self._files(header["ceilings"]["logical requests"])
+        ledger, answers = self._files(
+            header["ceilings"]["logical requests"], None if header["authorization"] is None
+            else Closed(header["authorization"], self.folder / "ledger.jsonl"))
         require(ledger.ended is not None, "the live pass has not ended")
         agree(ledger, answers)
         return ledger, answers
@@ -1728,20 +1907,35 @@ def offline_work(run: Run) -> Meanwhile:
 
 
 def collect(run: Run, live: Live, binding: Binding, versions: Mapping[str, str], *,
-            requests: int = MOST_REQUESTS, meanwhile: Optional[Meanwhile] = None,
-            clock: Callable[[], float] = time.monotonic,
+            requests: int = MOST_REQUESTS, authorization: Optional[Json] = None,
+            meanwhile: Optional[Meanwhile] = None, clock: Callable[[], float] = time.monotonic,
             sleep: Callable[[float], None] = time.sleep, **how: Any) -> Json:
     """The live pass: the arms that ask, their learning episodes, no evaluation episode. It leaves
-    the answers and the ledger in `live`, and gives the counts and nothing of an answer."""
+    the answers and the ledger in `live`, and gives the counts and nothing of an answer. A
+    registered set needs its `authorization` (`permit_live`): it gives the ceilings, the one folder
+    and the one account."""
     require(run.live and any(set(u.arms) & set(LIVE) for u in run.units), "no arm of the run asks")
-    with alone(live.folder):
-        return _collect_alone(run, live, binding, versions, requests, meanwhile, clock, sleep, how)
+    name = run.protocol["set"]
+    if authorization is None:
+        require(name == D.DEVELOPMENT, f"a live pass on {name} data needs its authorization")
+        with alone(live.folder):
+            return _collect_alone(run, live, binding, versions, requests, None, meanwhile, clock,
+                                  sleep, how)
+    require((authorization["set"], authorization["protocol"]) == (name, run.sha256),
+            "the authorization is of another run")
+    require(live.folder.resolve() == (D.ROOT / authorization["folder"]).resolve(),
+            f"{live.folder.name} is not the live folder of the authorization")
+    place = ACCOUNTS / f"live-{name}"
+    with alone(place), alone(live.folder):
+        return _collect_alone(run, live, binding, versions, authorization["logical requests"],
+                              Account(place, authorization), meanwhile, clock, sleep, how)
 
 
 def _collect_alone(run: Run, live: Live, binding: Binding, versions: Mapping[str, str],
-                   requests: int, meanwhile: Optional[Meanwhile], clock: Callable[[], float],
-                   sleep: Callable[[float], None], how: Mapping[str, Any]) -> Json:
-    ledger, answers = live.open(run.sha256, asked_with(versions), requests)
+                   requests: int, account: Optional[Account], meanwhile: Optional[Meanwhile],
+                   clock: Callable[[], float], sleep: Callable[[float], None],
+                   how: Mapping[str, Any]) -> Json:
+    ledger, answers = live.open(run.sha256, asked_with(versions), requests, account)
     crews: List[Crew] = []
 
     def hold(held: bool) -> None:
@@ -2019,10 +2213,6 @@ def committed(paths: Iterable[Path]) -> None:
             require(done.returncode == 0, f"{path.name} is not committed as it is")
 
 
-#: The entry of the approval that has, for a set, the approved number of logical requests (16.4).
-LIVE_REQUESTS = "live requests"
-
-
 def check_approved(path: Path, name: str, benchmark: str) -> Json:
     """The committed approval, for this set, of the manifest with this sha256."""
     require(path.is_file(), f"no approval: {path.name} is not there")
@@ -2055,19 +2245,33 @@ def permit(name: str, given: Optional[str], benchmark: Optional[Path], solver: S
     return name, data
 
 
-def permit_live(ceiling: Optional[int], name: str, benchmark: str,
-                approved: Optional[Path] = None) -> int:
-    """The ceiling of logical requests: the number of the command and of the committed approval of
-    the live budget, which is one of its own (16.4). Without the opt-in no request."""
+def permit_live(given: Optional[str], name: str, data: bytes, protocol: str,
+                approved: Optional[Path] = None) -> Json:
+    """The authorization of a live pass (A.8, 14 and 15): the committed approval of the live budget
+    with this name, for this set, this manifest, this protocol and the one folder that the manifest
+    has for it. Without the opt-in no request."""
     require(os.environ.get(t9_live.LIVE_ENV) == "1", f"opt-in: set {t9_live.LIVE_ENV}=1")
-    if ceiling is None or not 0 < ceiling <= MOST_REQUESTS:
-        raise Refused(f"a live run needs --ceiling, the approved number of logical requests, at "
-                      f"most {MOST_REQUESTS}")
-    stated = check_approved(approved or APPROVED, name, benchmark).get(LIVE_REQUESTS)
-    require(isinstance(stated, dict) and set(stated) <= set(I.REGISTERED)
-            and type(stated.get(name)) is int and stated[name] == ceiling,
-            f"{ceiling} live requests are not approved for {name} data")
-    return ceiling
+    registered, benchmark = manifest_of(data)["live"], DP.sha256(data)
+    entry = check_approved(approved or APPROVED, name, benchmark).get("live", {}).get(name)
+    if entry is None or name != registered["set"]:
+        raise Refused(f"no live budget is approved for {name} data")
+    require(given == entry["approval"], f"the approved live budget is {entry['approval']!r}, and "
+                                        f"--approval says {given!r}")
+    require(entry["protocol"] == protocol, f"the live budget is approved for another protocol than "
+                                           f"{protocol}")
+    require(entry["folder"] == registered["folder"], "the live budget is approved for another "
+                                                     "folder than the manifest has")
+    require(all(entry[k] <= registered[f"{k} at most"] for k in (
+        "logical requests", "provider attempts", "pauses")), "more than the manifest allows")
+    require(entry["completion tokens of an attempt at most"] >= t9_live.MAX_TOKENS,
+            f"an answer can have {t9_live.MAX_TOKENS} tokens, and the prices assume fewer")
+    return {**entry, "set": name, "benchmark": benchmark}
+
+
+def live_of(run: Run, data: bytes) -> Optional[Live]:
+    """The one live folder of a registered set, or None when no arm of the run asks."""
+    asks = any(set(u.arms) & set(LIVE) for u in run.units)
+    return Live(D.ROOT / manifest_of(data)["live"]["folder"]) if asks else None
 
 
 # ── 15. the commands ────────────────────────────────────────────────────────────────────────
@@ -2093,23 +2297,26 @@ def _development(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
 
 def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     allow, data = _registered(given, solver)
-    ceiling = permit_live(given.ceiling, given.set, DP.sha256(data))
     protocol = protocol_of(data, given.set)
     run = Run(given.out, protocol, solver, allow=allow, live=True)
+    authorization = permit_live(given.approval, given.set, data, run.sha256)
+    live = live_of(run, data)
+    if live is None:
+        raise Refused(f"no arm of {given.set} data asks")
     offline = None if given.meanwhile is None else Run(given.meanwhile, protocol, solver,
                                                        allow=allow)
     if offline is not None:
         offline.begin()
-    return collect(run, Live(given.live), t9_live.build_repair_writer(MODEL), t9_live.versions(),
-                   requests=ceiling, meanwhile=None if offline is None else offline_work(offline),
+    return collect(run, live, t9_live.build_repair_writer(MODEL), t9_live.versions(),
+                   authorization=authorization,
+                   meanwhile=None if offline is None else offline_work(offline),
                    workers=given.workers, watch=watch.check)
 
 
 def _replay(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     allow, data = _registered(given, solver)
     run = Run(given.out, protocol_of(data, given.set), solver, allow=allow)
-    replay(run, None if given.live is None else Live(given.live), workers=given.workers,
-           watch=watch.check)
+    replay(run, live_of(run, data), workers=given.workers, watch=watch.check)
     return {"folder": str(run.raw), "units": len(run.units)}
 
 
@@ -2189,10 +2396,8 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             p.add_argument("--fixture", action="store_true", help="a development run: no verdict")
         else:
             p.add_argument("--set", choices=I.REGISTERED, required=True)
-        if name in ("collect", "replay"):
-            p.add_argument("--live", type=Path, required=name == "collect", metavar="DIR")
         if name == "collect":
-            p.add_argument("--ceiling", type=int, help="the approved number of logical requests")
+            p.add_argument("--approval", help="the name of the approved live budget")
             p.add_argument("--meanwhile", type=Path, metavar="DIR",
                            help="the folder of the replay, whose offline units run in a pause")
         if name == "screen":

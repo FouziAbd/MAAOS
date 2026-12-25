@@ -64,7 +64,8 @@ from pomdp.fit import Episode
 from pomdp.generation import accept, canonical_key
 from pomdp.ground import Grounding, State
 from pomdp.patch import LOAD_STAMP
-from pomdp.store import RecordedEpisode
+from pomdp.session import GOAL
+from pomdp.store import GREEDY, RecordedEpisode
 from pomdp.structure import EdgeSet, edge_set
 from tests import t13_eval as E
 from tests import t15_stats as T
@@ -414,25 +415,26 @@ def record_from_json(data: Sequence[Any]) -> E.Record:
 class RawRun:
     """The raw files, read.
 
-    protocol     {"format": RAW_FORMAT, "set", "benchmark": the sha256 of the manifest of 15.6 or null, "true":
-                 digest, "budget", "settings": the sha256 of the solver settings, "looks",
-                 "evaluation": {end: episodes},
-                 "held_out": episodes, "starts": {id: {"stratum", "gated", "relevant", "null",
-                 "document": digest}}, "units": [{"unit", "start", "stream", "arms"}],
-                 "selection": {"starts", "units", "confirmatory"}, "open_loop": the units of
-                 an arm of the open loop, "open_loop_arms": [arm, ...], "sources": the sha256 of
-                 the generator and of the sampler of the open loop}
+    protocol     {"format": RAW_FORMAT, "set", "benchmark": the sha256 of the manifest of 15.6 or
+                 null, "true": digest, "budget", "settings": the sha256 of the solver settings,
+                 "looks", "evaluation": {end: episodes}, "held_out": episodes, "starts": {id:
+                 {"stratum", "gated", "relevant", "null", "document": digest}}, "units": [{"unit",
+                 "start", "stream", "arms"}], "selection": {"starts", "units", "confirmatory"},
+                 "uncalibrated": {item: why its calibration does not carry it}, "open_loop": the
+                 units of an arm of the open loop, "open_loop_arms": [arm, ...], "sources": the
+                 sha256 of the generator and of the sampler of the open loop}
     texts        digest -> a document or a lineage, as JSON
     records      the distinct records, by number
     unit_arms    one row per unit and arm: "complete", which is false when a request of the arm
                  has no answer; "tally" (`tests.t15_loop.Tally`) of its learning episodes: how many,
                  the most primitive steps of one, and every one that met the backend's limit or
                  was ended by a fault; "faults" [[episode, class], ...] of it, and
-                 "fault_affected", whether one is of class B; "looks" [{"end", "sequence", "failed", "undeployed"}], the
-                 structural changes that a failed look decided and that were not deployed, the
-                 sequence being
-                 that of the deployment in force after the look; "episodes" [[sequence, tables,
-                 policy, count], ...] as the loop reported them,
+                 "fault_affected", whether one is of class B; "looks" [{"end", "sequence", "failed",
+                 "undeployed", "status"}], the sequence being that of the deployment in force after
+                 the look, `undeployed` the structural changes that a failed look decided and that
+                 were not deployed, and the status what the look says of its head; "deviations", for
+                 an arm that asks, the positions of the episodes that `deviates` says of, else null;
+                 "episodes" [[sequence, tables, policy, count], ...] as the loop reported them,
                  "evaluations" [{"end", "sequence", "tables", "policy", "first", "traces",
                  "tally"}],
                  "evidence" [[record, count], ...]
@@ -444,8 +446,9 @@ class RawRun:
                  block the solver wrote into it, null when there is none
     requests     one row per logical request of a unit and arm, in the order made: "unit",
                  "arm", "end" of its look, "round", "kind", "request" and "answer", the sha256 of
-                 each, the answer null when there is none; "reused", whether the answer is one
-                 that the unit already had; "attempts" at the provider
+                 each, the answer null when there is none; "usable", whether the answer is whole
+                 and not empty, so that a proposer read it; "reused", whether another arm or look
+                 sent the request; "attempts" at the provider, of the one that sent it
     held_out     one row per unit: "unit", "records" [[record, count], ...]; its "tally" is in
                  `held_tallies`
     open_loop    one row per unit and arm: "model", "stream", "arm", "refused", null or the rule
@@ -491,24 +494,34 @@ def bound_block(digest: str, kind: str, read: Callable[[str], bytes]) -> Json:
     return {"policy": digest, "kind": kind, "bound": json.loads(data).get("bound")}
 
 
+def deviates(e: RecordedEpisode) -> bool:
+    """Whether an episode gives a look its trigger (16.4): one with a discrepancy, or a greedy one
+    that ended without the goal."""
+    return e.kind == GREEDY and e.end != GOAL or any(s.discrepancies for s in e.steps)
+
+
 def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
               failed: Sequence[Mapping[str, Any]], episodes: Sequence[Tuple[int, str, str]],
               evaluations: Sequence[Json], evidence: Mapping[E.Record, int],
-              policies: Callable[[str], bytes], tally: Json, requests: Sequence[Json] = ()
-              ) -> Json:
+              policies: Callable[[str], bytes], tally: Json, requests: Sequence[Json] = (),
+              deviations: Optional[Sequence[int]] = None) -> Json:
     """The raw rows of one unit under one arm as JSON, with its texts and records written out, so
     that they can be stored alone: from its committed transactions, the failed looks of its journal,
     for every learning episode the deployment the loop reported, the tally of them, its evaluations,
-    its evidence and its requests. `policies` gives the bytes of a policy file by its sha256."""
+    its evidence and its requests. `deviations`: for an arm that asks, the positions of the episodes
+    that `deviates` says of; None for another one. `policies` gives the bytes of a policy file by
+    its sha256."""
     faults = [[s["episode"], s["class"]] for s in tally["stops"] if s["class"]]
-    looks = [{"end": f["end"], "failed": f["reason"], "undeployed": f["changes"]}
+    looks = [{"end": f["end"], "failed": f["reason"], "undeployed": f["changes"],
+              "status": f["status"]}
              for f in failed if f["look"] is not None]
     rows, solved = [], {}
     for t in transactions:
         bodies, policy = list(t.events()), t.deployment.policy_sha256
         if policy not in solved:
             solved[policy] = bound_block(policy, t.deployment.policy_kind, policies)
-        looks += [{"end": b["end"], "failed": None, "undeployed": 0}
+        looks += [{"end": b["end"], "failed": None, "undeployed": 0,
+                   "status": t.deployment.status}
                   for b in bodies if b["kind"] == LOOK]
         rows.append({"receipt": t.receipt.to_json(), "record": t.deployment.to_json(),
                      "bodies": [b if is_event(b) else sha256(canonical(b)) for b in bodies]})
@@ -524,6 +537,7 @@ def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
             "unit": unit, "arm": arm, "complete": all(r["answer"] for r in requests),
             "tally": tally, "faults": faults, "fault_affected": any(c == "B" for _, c in faults),
             "looks": looks, "evaluations": list(evaluations),
+            "deviations": None if deviations is None else list(deviations),
             "evidence": [[record_json(r), n] for r, n in sorted(
                 evidence.items(), key=lambda x: json.dumps(record_json(x[0])))],
             "episodes": [[*key, len(list(same))] for key, same in itertools.groupby(episodes)]}}
