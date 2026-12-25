@@ -1,0 +1,2140 @@
+"""Phase T15: the arms, the live protocol and the runner (not a test module).
+
+ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, decisions 8, 9, 15.3 to 15.6 and 16,
+subtask S8. The order of the file:
+
+    ARMS                    15.4: how the arms differ, and nowhere else. The historical rules give a
+                            transaction of `pomdp.changes`; the proposers ask the language model
+    Ledger, Answers, Sender 16.4: what was sent and what it cost, the stored answers, one file for
+                            a unit, and the one place that sends
+    Policies, solve_batch   decision 8: the wanted policies, from the cache or from one process
+    Team, Hired, execute    the units: their sessions, their evaluation episodes, their workers
+    open_loop               the generated models: the look transaction without a deployment
+    Run, Live               the folders of a run and of a live run, and what binds them
+    collect, replay         16.3, 16.5: the live pass, and the pass that computes from its answers
+    protocol_of, screened   15.6, 15.3: what a run says of itself; the manifest after the screen
+    reference               decision 8: the bound policy of the true model beside the frozen one
+    permit, main            what opens validation and final data; the commands
+
+One request at a time. A worker does not talk to the provider and does not read a stored answer: it
+asks the main process, which looks the answer up in the file of the unit or sends the request. A
+live pass and its replay are the same code with another `ask`.
+
+What is on the disk, and in which order:
+
+    a request    `sent` in the ledger, the call, the answer in the unit's file, `cycle` in the
+                 ledger. A `sent` without its `cycle` is an interrupted cycle: it is closed as
+                 failed with three attempts. When its answer is there, nothing is sent again
+    a pause      `pause`, at least 30 minutes, `resumed`. An interrupted pause is waited again
+    a unit       its part, whole or not at all. A unit without one starts from the beginning
+
+Every count of 16.4 is read from the ledger, which refuses an event that its own past does not
+allow. Files that do not agree are refused; none is corrected.
+
+Errors. The text of a provider's error can name the account and this repository is public, so a file
+has the closed form of `tests.t14_runs.error_said`.
+
+Readings, where the text leaves a choice.
+
+    16.4   an interrupted cycle takes a pause like any failed one; a run that a defect of the
+           binding stopped is not continued, since the request may have had an answer
+    16.4   after a request without an answer its arm asks nothing more (`asks_on`): L and H0 then
+           change nothing at a triggered look, and H1 has no alternative. The other arms of the
+           unit ask on: `complete` is said of a unit and arm, and a lost request of L leaves H1
+           complete unless H1 made the same request
+    16.4   L and H0 also ask after a class-B fault: decision 4 closes tests, and they have none
+    16.4   in a pause a worker of the live pass ends the episode it is in and begins no other
+    15.4   an L or H0 look without a round (no trigger, or three asked) makes the search that
+           needs none: none for L, the sweep alone for H0
+
+Privileged inputs. The arm T reads the committed true model, the held-out sets are collected under
+the gate of the true document, and the screen compares with it. No other arm is given any of it.
+
+    python -B -m tests.t15_runs development --domain jam --out DIR
+    python -B -m tests.t15_runs collect | replay | screen | open-loop | evaluate --help
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import dataclasses
+import fcntl
+import json
+import multiprocessing
+import os
+import platform
+import resource
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import traceback
+from dataclasses import dataclass
+from fractions import Fraction
+from multiprocessing.connection import Connection, wait
+from pathlib import Path
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Mapping,
+    NamedTuple,
+    NoReturn,
+    Optional,
+    Protocol,
+    Sequence,
+    Set,
+    Tuple,
+)
+
+from pomdp import anytime as A
+from pomdp import changes as H
+from pomdp import deployment as DP
+from pomdp import hybrid_r1 as R1
+from pomdp import learn as K
+from pomdp import order_c
+from pomdp import patch as P
+from pomdp import session as N
+from pomdp import store as S
+from pomdp.compile import Tables
+from pomdp.fit import Episode
+from pomdp.generation import canonical_key
+from pomdp.policy import AlphaVectorPolicy
+from pomdp.repair import AnyRepairRequest, RepairReviseRequest, RepairWriter, repair_prompt_hash
+from pomdp.score import Evidence
+from tests import t9_live
+from tests import t14_runs
+from tests import t15_data as D
+from tests import t15_eval as V
+from tests import t15_integrity as I
+from tests import t15_loop as L
+from tests import t15_stats as T
+from tests.t8_data import SETUPS
+from tests.t14_runs import LLM_ARMS, MODEL, error_said
+
+Json = Dict[str, Any]
+Operations = Tuple[P.Operation, ...]
+
+
+class Refused(RuntimeError):
+    """A step whose condition does not hold."""
+
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        raise Refused(message)
+
+
+def write_durably(path: Path, data: bytes) -> None:
+    """The whole file or nothing: a temporary name, fsync, rename, fsync of the directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".tmp-{path.name}")
+    with open(temporary, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(temporary, path)
+    directory = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def read_canonical(path: Path) -> Any:
+    """A file of one canonical JSON value."""
+    data = path.read_bytes()
+    try:
+        value = json.loads(data)
+    except ValueError as error:
+        raise Refused(f"{path.name} does not hold a JSON value") from error
+    require(DP.canonical(value) == data, f"{path.name} is not in canonical form")
+    return value
+
+
+# ── 1. the historical rules (15.4) ──────────────────────────────────────────────────────────
+HISTORICAL = "historical"
+FACTOR = 19
+STAMP = P.PatchStamp("0", "tests.t15_runs")
+#: The fields of an operation that name a case.
+CASES = ("case", "keep", "drop", "id", "before")
+
+
+class Found(Tuple[Operations, ...]):
+    """A finished search: the operations of its steps in order, how it ended, and the text of the
+    document it leads to."""
+    end: str
+    text: str
+
+    @staticmethod
+    def of(steps: Iterable[Sequence[P.Operation]], end: str, lineage: P.Lineage) -> "Found":
+        found = Found(tuple(step) for step in steps)
+        found.end, found.text = end, lineage.text
+        return found
+
+
+def carried(operations: Sequence[P.Operation], source: P.Lineage, target: P.Lineage) -> Operations:
+    """Operations stated on one lineage, for another one of the same document: a case is named by
+    its place in its node. A reference to a case of the patch itself (`new:0`) stays."""
+    require(source.text == target.text, "a step is carried to another document")
+    of = {case: target.ids(node)[i] for node in source.nodes()
+          for i, case in enumerate(source.ids(node))}
+
+    def moved(op: P.Operation) -> P.Operation:
+        there: Dict[str, Any] = {f: of[getattr(op, f)] for f in CASES
+                                 if getattr(op, f, None) in of}
+        return dataclasses.replace(op, **there)
+    return tuple(moved(op) for op in operations)
+
+
+def historical(bench: H.Bench, unit: H.Unit, history: A.History, number: int, found: Found,
+               ledgers: A.Ledgers, asked: bool) -> H.Transaction:
+    """The transaction of a historical rule: each step of the search is a change, permanent at
+    once. It moves no boundary, tests nothing and takes nothing back. The log has to give the
+    document the search found, byte for byte."""
+    end = history.end
+    events: List[H.Event] = []
+    head = bench.project(unit.log)
+    mine = P.open_lineage(head.document())
+    for step in found:
+        operations, n = carried(step, mine, head.lineage), len(unit.log) + len(events)
+        fields = H.stated(head, HISTORICAL, operations, P.apply(head.lineage, operations))
+        mine = P.commit(mine, P.apply(mine, step), STAMP)
+        events += [H.Event(n, H.CHANGE, number, end, **fields),
+                   H.Event(n + 1, H.STATUS, number, end, refers=n, status=H.PERMANENT)]
+        head = bench.project(unit.log + tuple(events))
+    require(head.text == found.text and not head.refused,
+            "the log does not give the document of the search")
+    wrong = bench.score(head.text, history.segment(0, end)).contradictions
+    return H.Transaction(
+        unit, number, end, tuple(events), unit.closures, ledgers, unit.registrations, head,
+        unit.boundary, False, H.UNRESOLVED if wrong else H.CONSISTENT, canonical_key({
+            "steps": [[P.operation_to_json(op) for op in step] for step in found],
+            "end": found.end, "asked": asked}))
+
+
+def _order(bench: H.Bench, unit: H.Unit, history: A.History, number: int, factor: int
+           ) -> H.Transaction:
+    """The historical order at a factor, from the document of the head on all the evidence. At 19
+    it is T13's learner itself."""
+    document, evidence = bench.project(unit.log).document(), history.segment(0, history.end)
+    name = f"{history.end} episodes"
+    if factor == FACTOR:
+        x = K.learn(document, evidence, name, factor=factor)
+        steps, lineage, left = [s.patch.operations for s in x.steps], x.lineage, x.better_left
+    else:
+        y = order_c.learn(document, evidence, name, factor=factor)
+        steps, lineage, left = [c.operations for c in y.patches], y.lineage, y.better_left
+    found = Found.of(steps, R1.PATCH_LIMIT if left else R1.NOTHING_BETTER, lineage)
+    return historical(bench, unit, history, number, found, unit.ledgers, False)
+
+
+def look_s0(bench: H.Bench, unit: H.Unit, history: A.History, number: int, **_: Any
+            ) -> H.Transaction:
+    return _order(bench, unit, history, number, FACTOR)
+
+
+def look_s0_100(bench: H.Bench, unit: H.Unit, history: A.History, number: int, **_: Any
+                ) -> H.Transaction:
+    return _order(bench, unit, history, number, D.FACTORS["S0-100"])
+
+
+def look_s0_1000(bench: H.Bench, unit: H.Unit, history: A.History, number: int, **_: Any
+                 ) -> H.Transaction:
+    return _order(bench, unit, history, number, D.FACTORS["S0-1000"])
+
+
+def look_s0_10000(bench: H.Bench, unit: H.Unit, history: A.History, number: int, **_: Any
+                  ) -> H.Transaction:
+    return _order(bench, unit, history, number, D.FACTORS["S0-10000"])
+
+
+def _searched(document: Json, evidence: Evidence, writer: Optional[RepairWriter], sample: int,
+              arm: str, limit: int = R1.PATCHES, lineage: Optional[P.Lineage] = None
+              ) -> R1.HybridRunR1:
+    """T14's search with one round, in revision 1, by the rule of an arm of T14 and with or without
+    the statistical candidates, as it says. `lineage`: another lineage of the document, whose cases
+    the operations then name."""
+    rule, statistical = LLM_ARMS[arm]
+    bench = R1.Bench(document, evidence)
+    bench.lineage = bench.lineage if lineage is None else lineage
+    return R1.search(bench, f"{len(evidence.episodes)} episodes", rule=rule,
+                     statistical=statistical, writer=writer, sample=sample, factor=FACTOR,
+                     limit=limit, rounds=1)
+
+
+def first_valid(lineage: P.Lineage, evidence: Evidence, writer: RepairWriter, sample: int) -> Found:
+    """T14's arm L: the first valid alternative, without statistics."""
+    x = _searched(lineage.document(), evidence, writer, sample, "L")
+    return Found.of([s.operations for s in x.steps], x.end, x.lineage)
+
+
+def hybrid(lineage: P.Lineage, evidence: Evidence, writer: Optional[RepairWriter], sample: int
+           ) -> Found:
+    """T14's hybrid: the alternatives and the statistical candidates in one pool. Without a writer
+    the statistical search."""
+    x = _searched(lineage.document(), evidence, writer, sample, "H")
+    return Found.of([s.operations for s in x.steps], x.end, x.lineage)
+
+
+def alternatives(lineage: P.Lineage, evidence: Evidence, writer: RepairWriter, sample: int
+                 ) -> List[Optional[Operations]]:
+    """The proposer of H1: the alternatives of one round in the order of the answer, stated on the
+    lineage given; None for one that its reading or its price refuses."""
+    x = _searched(lineage.document(), evidence, writer, sample, "LS", 1, lineage)
+    if x.incomplete is not None or not x.rounds:
+        return []
+    lost = {r.position for r in x.refused}
+    return [None if a.refusal is not None or a.position in lost else a.operations
+            for a in x.rounds[0].readings[-1].alternatives[:A.ALTERNATIVES]]
+
+
+def _asking(bench: H.Bench, unit: H.Unit, history: A.History, number: int,
+            propose: Optional[H.Proposer], otherwise: Callable[[P.Lineage, Evidence], Found]
+            ) -> H.Transaction:
+    """A look of L or H0. With a trigger, which is when a proposer is given, and a round left, the
+    proposer makes the search and the round is spent; else `otherwise` makes the one without."""
+    lineage, evidence = bench.project(unit.log).lineage, history.segment(0, history.end)
+    if propose is None or unit.ledgers.rounds == A.ROUNDS:
+        return historical(bench, unit, history, number, otherwise(lineage, evidence),
+                          unit.ledgers, False)
+    round_, ledgers = unit.ledgers.ask()
+    found = propose(lineage, evidence, round_)
+    assert isinstance(found, Found)
+    return historical(bench, unit, history, number, found, ledgers, True)
+
+
+def look_l(bench: H.Bench, unit: H.Unit, history: A.History, number: int, *,
+           propose: Optional[H.Proposer] = None, **_: Any) -> H.Transaction:
+    return _asking(bench, unit, history, number, propose,
+                   lambda lineage, evidence: Found.of((), R1.NOTHING_BETTER, lineage))
+
+
+def look_h0(bench: H.Bench, unit: H.Unit, history: A.History, number: int, *,
+            propose: Optional[H.Proposer] = None, **_: Any) -> H.Transaction:
+    return _asking(bench, unit, history, number, propose,
+                   lambda lineage, evidence: hybrid(lineage, evidence, None, 0))
+
+
+# ── 2. the arms (15.4) ──────────────────────────────────────────────────────────────────────
+#: (the head's lineage, all evidence, the writer, the sample number) -> what the rule is given.
+Asks = Callable[[P.Lineage, Evidence, RepairWriter, int], Sequence[Optional[Sequence[P.Operation]]]]
+
+
+@dataclass(frozen=True)
+class How:
+    """How an arm learns; what it does with a round, for an arm that asks; and whether it deploys
+    the true document at its true values."""
+    arm: N.Arm
+    asks: Optional[Asks] = None
+    true: bool = False
+
+
+def _how(name: str, rule: Optional[N.LookRule], shares: A.Shares = A.S1, event_looks: bool = True,
+         explore: bool = True, asks: Optional[Asks] = None, true: bool = False) -> How:
+    return How(N.Arm(name, shares, rule, event_looks, explore), asks, true)
+
+
+ARMS: Mapping[str, How] = {how.arm.name: how for how in (
+    _how("START", None, event_looks=False),
+    _how("P", N.refit_only, event_looks=False),
+    _how("S0", look_s0),
+    _how("S1", H.look),
+    _how("S1h", H.look, A.S1H),
+    _how("L", look_l, A.H1, asks=first_valid),
+    _how("H0", look_h0, A.H1, asks=hybrid),
+    _how("H1", H.look, A.H1, asks=alternatives),
+    _how("T", None, event_looks=False, true=True),
+    _how("P-nx", N.refit_only, event_looks=False, explore=False),
+    _how("S1-nx", H.look, explore=False),
+    _how("S0-100", look_s0_100),
+    _how("S0-1000", look_s0_1000),
+    _how("S0-10000", look_s0_10000))}
+LIVE = tuple(name for name, how in ARMS.items() if how.asks is not None)
+
+
+# ── 3. the ledger of a live run (16.4) ──────────────────────────────────────────────────────
+#: The binding makes at most this many attempts in a cycle.
+CYCLE = 1 + t9_live.TRANSPORT_RETRIES
+MOST_REQUESTS, PAUSES, PAUSE = 5_376, 3, 1_800.0
+CEILING, DEFECT = "ceiling", "defect"
+Key = Tuple[int, str]                                     # a logical request: unit, sha256
+
+
+def attempts_for(requests: int) -> int:
+    """The ceiling of the attempts: one cycle for each request, and a second one for each pause."""
+    return requests * CYCLE + PAUSES * CYCLE
+
+
+@dataclass(frozen=True)
+class Question:
+    """A logical request of a unit and arm. Its sample number is the unit's."""
+    unit: int
+    arm: str
+    end: int
+    round: int
+    request: AnyRepairRequest
+
+    @property
+    def sha256(self) -> str:
+        return repair_prompt_hash(self.request)
+
+    def row(self) -> Json:
+        return {"unit": self.unit, "arm": self.arm, "end": self.end, "round": self.round,
+                "kind": "revise" if isinstance(self.request, RepairReviseRequest) else "request",
+                "request": self.sha256, "sample": self.unit}
+
+
+class Ledger:
+    """The events of a live run, append-only and numbered, and what follows from them. An event is
+    checked against the ones before it, when it is written and again when it is read.
+
+        sent      a cycle begins: the request, the cycle's number, the budgets left after it
+        cycle     it ended: the attempts, whether there is an answer, whether it is billed
+        pause     after a failed first cycle, for the whole run: the unit and arm it hit
+        resumed   the pause is over: that request has its second cycle
+        shared    another arm of the unit makes a request that had a failed cycle: it was hit too
+        stopped   a ceiling, or a defect of the binding
+        ended     every unit of the pass is finished: the sha256 of the answers of each
+
+    `run` is the sha256 of the header of the live run; every `sent` names it."""
+
+    def __init__(self, path: Path, requests: int = MOST_REQUESTS, run: str = "") -> None:
+        self._journal = S.Journal(path)
+        self.most, self.run = requests, run
+        self.sent: Dict[Key, Json] = {}                  # the last `sent` of every request
+        self.cycles: Dict[Key, List[Json]] = {}          # the cycles that ended
+        self.open: Optional[Key] = None                  # sent, and not ended
+        self.last: Optional[Key] = None                  # sent last
+        self.paused: Optional[Key] = None                # the request of a pause not over
+        self.resumed: Set[Key] = set()                   # may have its second cycle
+        self.arms: Dict[Key, List[str]] = {}             # that made the request
+        self.pauses = 0
+        self._pause: Dict[Key, int] = {}                 # the pause that a request brought
+        self.defect: Optional[Json] = None
+        self.ended: Optional[Json] = None
+        for n, event in enumerate(self._journal.read()):
+            require(event.pop("n", None) == n, f"line {n} of the ledger is missing")
+            self._take(event)
+
+    def write(self, event: str, **fields: Any) -> None:
+        line = {"event": event, **fields}
+        self._take(json.loads(canonical_key(line)))
+        self._journal.append({"n": len(self._journal), **line})
+
+    def answered(self, key: Key) -> bool:
+        return any(c["ok"] for c in self.cycles.get(key, ()))
+
+    def over(self, key: Key) -> bool:
+        """The request has its answer, or it has none and gets no further cycle."""
+        return bool(self.cycles.get(key)) and self.open != key and self.paused != key and (
+            self.answered(key) or key not in self.resumed or len(self.cycles[key]) == 2)
+
+    @property
+    def attempts(self) -> int:
+        """At the provider; those of a cycle that is not over count in full."""
+        return sum(c["attempts"] for listed in self.cycles.values() for c in listed) + (
+            CYCLE if self.open is not None else 0)
+
+    def counts(self) -> Json:
+        """The three counts of 16.4, apart, and the cycles whose end is not known. The provider may
+        have billed one more request for each of these."""
+        every = [c for listed in self.cycles.values() for c in listed]
+        return {"logical requests": len(self.sent), "provider attempts": self.attempts,
+                "billed requests": sum(c["billed"] for c in every), "pauses": self.pauses,
+                "interrupted cycles": sum(c["interrupted"] for c in every)}
+
+    def failed(self, key: Key) -> bool:
+        """The request had a cycle without an answer."""
+        return any(not c["ok"] for c in self.cycles.get(key, ()))
+
+    def outages(self) -> List[Json]:
+        """Every request with a failed cycle: the unit and the arms it hit, its pause, its cycles
+        and whether it has an answer in the end."""
+        return [{"unit": key[0], "request": key[1], "arms": list(self.arms[key]),
+                 "pause": self._pause.get(key), "cycles": len(self.cycles[key]),
+                 "answered": self.answered(key)} for key in self.sent if self.failed(key)]
+
+    def left(self, key: Key, round_: int) -> Json:
+        """The budgets left once a cycle of the request is sent."""
+        return {"rounds": A.ROUNDS - round_ - 1,
+                "requests": self.most - len(self.sent) - (key not in self.sent),
+                "attempts": attempts_for(self.most) - self.attempts - CYCLE}
+
+    def _take(self, e: Json) -> None:
+        key: Key = (e["unit"], e["request"]) if "request" in e else (-1, "")
+        event, done = e["event"], self.cycles.get(key, [])
+        require(self.defect is None, "the ledger goes on after a defect stopped the run")
+        require(self.ended is None, "the ledger goes on after the end of the pass")
+        if event == "sent":
+            require(self.open is None, "a request is sent while another one is in flight")
+            require(self.paused is None, "a request is sent in a pause")
+            require(e["run"] == self.run, "a request of another live run")
+            require(e["cycle"] == len(done) + 1 and not self.answered(key)
+                    and (not done or len(done) == 1 and key in self.resumed),
+                    f"unit {key[0]}: a cycle that 16.4 does not give")
+            left = self.left(key, e["round"])
+            require(e["left"] == left and min(left.values()) >= 0, f"other budgets than {left}")
+            self.sent[key], self.open, self.last = e, key, key
+            if e["arm"] not in self.arms.setdefault(key, []):
+                self.arms[key].append(e["arm"])
+        elif event == "cycle":
+            require(key == self.open, "a cycle ends that was not sent")
+            require(1 <= e["attempts"] <= CYCLE, f"{e['attempts']} attempts in a cycle")
+            self.cycles.setdefault(key, []).append(e)
+            self.open = None
+        elif event == "pause":
+            require(key == self.last and self.open is None and self.paused is None
+                    and len(done) == 1 and not self.answered(key) and key not in self.resumed
+                    and e["pause"] == self.pauses + 1 <= PAUSES
+                    and e["arm"] == self.sent[key]["arm"], "a pause that 16.4 does not give")
+            self.pauses, self.paused, self._pause[key] = self.pauses + 1, key, e["pause"]
+        elif event == "resumed":
+            require(self.paused is not None, "the end of a pause that did not begin")
+            assert self.paused is not None
+            self.resumed.add(self.paused)
+            self.paused = None
+        elif event == "shared":
+            require(self.over(key) and self.failed(key) and e["arm"] not in self.arms[key],
+                    "an arm that the failed cycle of a request did not hit")
+            self.arms[key].append(e["arm"])
+        elif event == "ended":
+            require(all(map(self.over, self.sent)), "a pass ends with a request that is not over")
+            self.ended = e
+        else:
+            require(event == "stopped" and e["reason"] in (CEILING, DEFECT), f"an event {event!r}")
+            self.defect = e if e["reason"] == DEFECT else None
+
+
+# ── 4. the stored answers (16.3) ────────────────────────────────────────────────────────────
+ANSWER = frozenset(("unit", "arm", "end", "round", "kind", "request", "sample", "model",
+                    "completion", "answer", "attempts", "cycles", "tokens", "finish", "cut"))
+
+
+class NotStored(Refused):
+    """A replay asks for something that the live run did not store."""
+
+
+class Answers:
+    """The stored answers of a live run: a file for each unit, a line for each logical request. An
+    answer is looked up in the file of its unit and nowhere else, and a file with a line of another
+    unit is refused."""
+
+    def __init__(self, folder: Path, model: str = MODEL) -> None:
+        self.folder, self.model = folder, model
+        self._units: Dict[int, Dict[str, Json]] = {}
+
+    def path(self, unit: int) -> Path:
+        return self.folder / f"unit_{unit}.jsonl"
+
+    def of(self, unit: int) -> Dict[str, Json]:
+        """The lines of a unit by the sha256 of the request."""
+        if unit not in self._units:
+            found: Dict[str, Json] = {}
+            for line in S.Journal(self.path(unit)).read():
+                where = f"{self.path(unit).name}: "
+                require(set(line) == ANSWER, where + "a line with other fields")
+                require(line["unit"] == line["sample"] == unit, where + f"a line of unit "
+                                                                        f"{line['unit']}")
+                require(line["model"] == self.model, where + f"an answer of {line['model']}")
+                require(line["request"] not in found, where + "a request that is there twice")
+                found[line["request"]] = line
+            self._units[unit] = found
+        return self._units[unit]
+
+    def find(self, question: Question) -> Optional[Json]:
+        return self.of(question.unit).get(question.sha256)
+
+    def add(self, line: Json) -> None:
+        """Store a line before anything reads it."""
+        unit = line["unit"]
+        require(set(line) == ANSWER and line["model"] == self.model
+                and line["request"] not in self.of(unit), "an answer that is stored already")
+        S.Journal(self.path(unit)).append(line)
+        del self._units[unit]                             # read back from the file
+
+    def units(self) -> Tuple[int, ...]:
+        names = sorted(p.name for p in self.folder.iterdir()) if self.folder.is_dir() else []
+        found = [int(n[5:-6]) for n in names if n[5:-6].isdigit()]
+        require(sorted(self.path(u).name for u in found) == names, f"other files than answers in "
+                                                                   f"{self.folder.name}")
+        return tuple(sorted(found))
+
+    def digest(self, unit: int) -> Optional[str]:
+        """The sha256 of the unit's file, for the part that is computed from it."""
+        path = self.path(unit)
+        return DP.sha256(path.read_bytes()) if path.is_file() else None
+
+    def digests(self) -> Dict[str, Optional[str]]:
+        return {str(unit): self.digest(unit) for unit in self.units()}
+
+    def stored(self, question: Question) -> Json:
+        """The `ask` of a replay: it sends nothing."""
+        line = self.find(question)
+        if line is None:
+            raise NotStored(f"unit {question.unit}, {question.arm}, the look at {question.end}: no "
+                            f"stored answer to the request {question.sha256[:12]}")
+        return line
+
+
+def agree(ledger: Ledger, answers: Answers) -> None:
+    """The ledger and the answers of a run at rest are two records of one thing."""
+    lines = {(u, r): line for u in answers.units() for r, line in answers.of(u).items()}
+    require(set(lines) == {k for k in ledger.sent if ledger.over(k)},
+            "the ledger and the answers are not of the same requests")
+    for key, line in lines.items():
+        cycles, sent = ledger.cycles[key], ledger.sent[key]
+        require((line["answer"] is not None) == ledger.answered(key)
+                and line["cycles"] == len(cycles)
+                and all(line[k] == sent[k] for k in ("arm", "end", "round", "kind"))
+                and line["attempts"] == [a for c in cycles for a in c["log"]],
+                f"unit {key[0]}: the ledger and the answer differ")
+    require(ledger.ended is None or ledger.ended["answers"] == answers.digests(),
+            "an answer is not what it was at the end of the pass")
+
+
+# ── 5. sending (16.4) ───────────────────────────────────────────────────────────────────────
+class Binding(Protocol):
+    """`tests.t9_live.LiveRepairWriter`: `records[-1]` is the record of the last call."""
+    records: List[Any]
+
+    def complete(self, request: AnyRepairRequest, sample: int, /) -> str: ...
+
+
+class CeilingReached(Refused):
+    """Nothing more may be sent in this run."""
+
+
+class Defect(RuntimeError):
+    """The binding failed in another way than by transport. The run is over."""
+
+
+class Overlap(AssertionError):
+    """A request while another one is in flight."""
+
+
+#: Work for a pause. It is given the seconds left, as a function, and no live answer.
+Meanwhile = Callable[[Callable[[], float]], None]
+
+
+def encodable(text: Optional[str]) -> Optional[str]:
+    """A text a file can hold: a lone surrogate is written as its escape."""
+    return None if text is None else text.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+class Sender:
+    """The one place that sends. A request that has a stored line is not sent. Opened on the files
+    of an interrupted run it first ends what was under way: the open cycle, then its pause."""
+
+    def __init__(self, binding: Binding, ledger: Ledger, answers: Answers, *,
+                 meanwhile: Optional[Meanwhile] = None, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep,
+                 hold: Callable[[bool], None] = lambda held: None) -> None:
+        self._binding, self.ledger, self.answers = binding, ledger, answers
+        self._meanwhile, self._clock, self._sleep, self._hold = meanwhile, clock, sleep, hold
+        self._flight = threading.Lock()
+        self.waited = 0.0
+        self._recover()
+
+    def _recover(self) -> None:
+        x = self.ledger
+        require(x.defect is None, "a defect of the binding stopped this run: it is not continued")
+        if x.open is not None:
+            line = self.answers.of(x.open[0]).get(x.open[1])
+            log = [] if line is None else line["attempts"]
+            known = sum(len(c["log"]) for c in x.cycles.get(x.open, []))
+            self._ended(x.sent[x.open], log[known:], line is not None,
+                        line is not None and line["completion"] is not None, True)
+        if x.paused is not None:
+            self._wait()
+        elif x.last is not None and x.over(x.last):
+            self._after(x.last)
+        agree(x, self.answers)
+
+    def ask(self, question: Question) -> Json:
+        """The stored line of a request, which is sent when it has none."""
+        if not self._flight.acquire(blocking=False):
+            raise Overlap("a second request while one is in flight")
+        try:
+            while (line := self.answers.find(question)) is None:
+                self._cycle(question)
+            key, x = (question.unit, question.sha256), self.ledger
+            if x.failed(key) and question.arm not in x.arms[key]:
+                x.write("shared", unit=question.unit, arm=question.arm, request=question.sha256)
+            return line
+        finally:
+            self._flight.release()
+
+    def _cycle(self, question: Question) -> None:
+        """One cycle, and what 16.4 makes of its end."""
+        x, row = self.ledger, question.row()
+        key: Key = (question.unit, row["request"])
+        left = x.left(key, question.round)
+        if left["requests"] < 0 or left["attempts"] < 0:
+            x.write("stopped", reason=CEILING)
+            raise CeilingReached(f"a ceiling of 16.4 is reached: {x.counts()}")
+        x.write("sent", **row, run=x.run, cycle=len(x.cycles.get(key, [])) + 1, left=left)
+        before, answer = len(self._binding.records), None
+        try:
+            try:
+                answer = encodable(self._binding.complete(question.request, question.unit)) or ""
+            except t9_live.TransportError:
+                pass
+            record = self._last(before)
+        except Exception as error:
+            made = self._binding.records[before:]
+            x.write("stopped", reason=DEFECT, unit=question.unit, request=row["request"],
+                    error=error_said(f"{type(error).__name__}: {error}"),
+                    attempts=len(getattr(made[-1], "attempts", ())) if made else None,
+                    completion=encodable(getattr(made[-1], "raw_completion", None)) if made
+                    else None)
+            raise Defect(f"unit {question.unit}, {question.arm}: {type(error).__name__}: {error}"
+                         ) from error
+        log = self._log(record, key)
+        if answer is None:
+            self._ended(x.sent[key], log, False, False)
+            self._after(key)
+        else:
+            self._store(row, answer, record, log)
+            self._ended(x.sent[key], log, True, record.raw_completion is not None)
+
+    def _last(self, before: int) -> Any:
+        records = self._binding.records
+        if len(records) != before + 1 or not 1 <= len(records[-1].attempts) <= CYCLE:
+            raise Defect("the binding did not record its call as one cycle")
+        return records[-1]
+
+    def _log(self, record: Any, key: Key) -> List[Json]:
+        cycle = len(self.ledger.cycles.get(key, [])) + 1
+        return [{"cycle": cycle, "attempt": i, "seconds": a["seconds"],
+                 "error": error_said(a["error"])} for i, a in enumerate(record.attempts)]
+
+    def _ended(self, sent: Json, log: List[Json], ok: bool, billed: bool,
+               interrupted: bool = False) -> None:
+        self.ledger.write("cycle", unit=sent["unit"], request=sent["request"], cycle=sent["cycle"],
+                          attempts=CYCLE if interrupted else len(log), log=log, ok=ok,
+                          billed=billed, interrupted=interrupted)
+
+    def _store(self, row: Json, answer: Optional[str], record: Any, log: List[Json]) -> None:
+        key = (row["unit"], row["request"])
+        cycles = self.ledger.cycles.get(key, [])
+        said = {name: getattr(record, name, None) for name in (
+            "raw_completion", "prompt_tokens", "completion_tokens", "finish_reason", "cut")}
+        self.answers.add({
+            **{k: row[k] for k in ("unit", "arm", "end", "round", "kind", "request", "sample")},
+            "model": self.answers.model, "completion": encodable(said["raw_completion"]),
+            "answer": answer, "attempts": [a for c in cycles for a in c["log"]] + log,
+            "cycles": len(cycles) + (answer is not None),
+            "tokens": [said["prompt_tokens"], said["completion_tokens"]],
+            "finish": said["finish_reason"], "cut": said["cut"]})
+
+    def _after(self, key: Key) -> None:
+        """After a cycle that ended: nothing when the request has its line; a pause after a failed
+        first cycle, while there is one; else the request has no answer."""
+        x, row = self.ledger, self.ledger.sent[key]
+        if key[1] in self.answers.of(key[0]):
+            return
+        require(not x.answered(key), f"unit {key[0]}: an answer of the ledger is not stored")
+        if row["cycle"] == 1 and x.pauses < PAUSES:
+            x.write("pause", unit=key[0], arm=row["arm"], request=key[1], pause=x.pauses + 1)
+            self._wait()
+        else:
+            self._store(row, None, None, [])
+
+    def _wait(self) -> None:
+        """At least `PAUSE` seconds, and until the work of the pause is done."""
+        began = self._clock()
+
+        def left() -> float:
+            return PAUSE - (self._clock() - began)
+        self._hold(True)
+        if self._meanwhile is not None:
+            self._meanwhile(left)
+        while (seconds := left()) > 0:
+            self._sleep(seconds)
+        self.waited += self._clock() - began
+        self.ledger.write("resumed")
+        self._hold(False)
+
+
+def spent(line: Json) -> int:
+    """The attempts of a stored line: a cycle that failed or was interrupted counts in full."""
+    last = sum(a["cycle"] == line["cycles"] for a in line["attempts"])
+    return CYCLE * (line["cycles"] - 1) + (CYCLE if line["answer"] is None else last)
+
+
+def asks_on(rows: Sequence[Json]) -> bool:
+    """The stop rule of 16.4, from the rows of one unit and arm: it asks nothing more after a
+    request without an answer. The other arms of the unit go on; one that makes the same request
+    has the same stored line, so it stops there too."""
+    return all(r["answer"] is not None for r in rows)
+
+
+def no_answer(request: AnyRepairRequest, why: str) -> NoReturn:
+    """Raise what T14's search takes for a request without an answer, by T14's own writer."""
+    line = {"answer": None, "no answer": why}
+    t14_runs.Answers({}, lambda *_: line)(request, {"request_sha256": "", "sample": 0})
+    raise AssertionError("T14's writer gave an answer")
+
+
+class Asking:
+    """The writer of one unit and arm, and its rows of `requests.jsonl`. When `asks_on` says no it
+    has no answer to give."""
+
+    def __init__(self, unit: int, arm: str, ask: Callable[[Question], Json]) -> None:
+        self._unit, self._arm, self._ask = unit, arm, ask
+        self.at = (0, 0)                                  # the end of the look, and the round
+        self.rows: List[Json] = []
+
+    def complete(self, request: AnyRepairRequest, sample: int, /) -> str:
+        if not asks_on(self.rows):
+            no_answer(request, "an earlier request of the unit and arm has no answer")
+        question = Question(self._unit, self._arm, *self.at, request)
+        require(sample == self._unit, "the sample number of a request is its unit")
+        row, line = question.row(), self._ask(question)
+        answer: Optional[str] = line["answer"]
+        self.rows.append({
+            **{k: row[k] for k in ("end", "round", "kind", "request")}, "reused": False,
+            "answer": None if answer is None else DP.sha256(answer.encode("utf-8")),
+            "attempts": spent(line)})
+        if answer is None:
+            no_answer(request, "no answer after the cycles of 16.4")
+        return answer
+
+
+def shared(rows: Sequence[Json]) -> List[Json]:
+    """The rows of a unit, in the order of its arms: of the rows with one request the first is the
+    one that was sent, whatever arm sent it; the others reuse its answer."""
+    seen: Set[str] = set()
+    out = []
+    for row in rows:
+        again = row["request"] in seen
+        seen.add(row["request"])
+        out.append({**row, "reused": again, "attempts": 0 if again else row["attempts"]})
+    return out
+
+
+# ── 6. policies (decision 8) ────────────────────────────────────────────────────────────────
+JULIA = os.environ.get("MAAOS_JULIA_BIN",
+                       str(Path.home() / ".local/opt/julia-1.10.13/bin/julia"))
+JULIA_MEMORY = 4 * 1024 ** 3
+
+
+@dataclass(frozen=True)
+class Solver:
+    """What gives policies: their kind, the settings a session names, and the solve of a batch of
+    tables files, a policy file or None for each."""
+    kind: str
+    settings: DP.SolverSettings
+    batch: Callable[[Sequence[bytes], bytes], Sequence[Optional[bytes]]]
+
+
+def _resident(pid: int) -> int:
+    try:
+        lines = Path(f"/proc/{pid}/status").read_text().splitlines()
+    except OSError:
+        return 0
+    return sum(int(x.split()[1]) * 1024 for x in lines if x.startswith("VmRSS:"))
+
+
+def solve_batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
+    """Every tables file in one process of `julia/solve_bound.jl`, from the repository root. The
+    process is stopped above `JULIA_MEMORY`; what it had solved by then is kept."""
+    require(os.environ.get("MAAOS_JULIA") == "1", "opt-in: set MAAOS_JULIA=1")
+    with tempfile.TemporaryDirectory(prefix="t15-solve-") as folder:
+        place = Path(folder)
+        (place / "settings.json").write_bytes(settings)
+        for i, data in enumerate(tables):
+            (place / f"{i:05d}.tables.json").write_bytes(data)
+        process = subprocess.Popen(
+            [JULIA, "--project=julia", "julia/solve_bound.jl", str(place / "settings.json"),
+             folder],
+            cwd=D.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            while process.poll() is None and _resident(process.pid) <= JULIA_MEMORY:
+                time.sleep(0.2)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+        made = [place / f"{i:05d}.policy.json" for i in range(len(tables))]
+        return [p.read_bytes() if p.is_file() else None for p in made]
+
+
+def julia() -> Solver:
+    """The pinned solver."""
+    return Solver(DP.JULIA_BOUND, D.settings(), solve_batch)
+
+
+def _qmdp_batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
+    return [DP.qmdp_policy(Tables.from_json(json.loads(t))) for t in tables]
+
+
+def qmdp() -> Solver:
+    """The policies of the tests. A run on validation or final data refuses them."""
+    return Solver(DP.TEST_QMDP, DP.QMDP_SETTINGS, _qmdp_batch)
+
+
+class Solved(NamedTuple):
+    """A policy, or why there is none. The reason is a function of the tables file alone."""
+    policy: Optional[bytes]
+    reason: str = ""
+
+
+class Policies:
+    """The policies of a run by the sha256 of the tables file: from the cache, or all the missing
+    ones from one batch. A model without a policy, or with one that was solved from other files, is
+    solved once more alone; then it has none, and that is an outcome."""
+
+    def __init__(self, solver: Solver, folder: Path) -> None:
+        self.solver = solver
+        self.blobs = DP.BlobStore(folder / "blobs")
+        self._cache = DP.PolicyCache(folder / "cache", self.blobs)
+        self._settings = solver.settings.digest()
+        self.solves = self.batches = self.reused = 0
+        self.seconds = 0.0
+
+    def of(self, wants: Mapping[str, bytes]) -> Dict[str, Solved]:
+        out: Dict[str, Solved] = {}
+        for digest in sorted(wants):
+            found = self._cache.lookup(self._settings, digest)
+            if found is not None:
+                out[digest] = Solved(self.blobs.get(found.policy_sha256))
+                self.reused += 1
+        missing = [digest for digest in sorted(wants) if digest not in out]
+        out.update(self._solve(missing, wants) if missing else {})
+        for digest in [d for d in missing if out[d].policy is None]:
+            out.update(self._solve([digest], wants))
+        return out
+
+    def _solve(self, digests: Sequence[str], wants: Mapping[str, bytes]) -> Dict[str, Solved]:
+        began = time.perf_counter()
+        made = self.solver.batch([wants[d] for d in digests], self.solver.settings.dumps())
+        self.seconds += time.perf_counter() - began
+        self.solves, self.batches = self.solves + len(digests), self.batches + 1
+        require(len(made) == len(digests), f"{len(made)} policies for {len(digests)} models")
+        return {d: self._checked(d, policy) for d, policy in zip(digests, made)}
+
+    def _checked(self, digest: str, policy: Optional[bytes]) -> Solved:
+        if policy is None:
+            return Solved(None, "the solver gave no policy")
+        try:
+            self._cache.store(self._settings, digest, policy, self.solver.kind, "a solve")
+        except DP.DeploymentRefused as error:
+            return Solved(None, f"the policy was refused: {error.member}")
+        return Solved(policy)
+
+
+# ── 7. a unit (decisions 9 and 11) ──────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Job:
+    """What a worker is told of a run. `starts` are documents by id; `looks` the scheduled looks up
+    to the horizon; `evaluation` the indices of the evaluation episodes of each, None in the live
+    pass, which makes none; `allow` opens the set."""
+    set: str
+    allow: Optional[str]
+    domain: str
+    true: Json
+    starts: Mapping[str, Json]
+    looks: Tuple[int, ...]
+    budget: int
+    evaluation: Optional[Mapping[int, range]]
+    held_out: int
+    settings: DP.SolverSettings
+    final: bool
+    protocol: str
+    work: Path
+
+    def work_of(self, unit: int) -> Path:
+        return self.work / f"{self.set}-{unit}"
+
+    def stamp(self, unit: D.Unit) -> bytes:
+        return DP.canonical({"set": self.set, "protocol": self.protocol, **unit.to_json()})
+
+    def arms(self, unit: D.Unit) -> Tuple[str, ...]:
+        return unit.arms if self.evaluation is not None else tuple(
+            a for a in unit.arms if a in LIVE)
+
+
+Ask = Callable[[Question], Json]
+
+
+def _nobody(question: Question) -> Json:
+    raise NotStored(f"unit {question.unit}, {question.arm} asks in a run without a live pass")
+
+
+def take(folder: Path, stamp: bytes) -> None:
+    """Make a work directory empty and stamp it. One that is there is what an interrupted run of
+    the same unit left; one with another stamp, or with files and no stamp, is refused."""
+    path = folder / "unit.json"
+    if path.is_file():
+        require(path.read_bytes() == stamp, f"the work directory {folder.name} is of another unit")
+        discard(folder)
+    left = {p.name for p in folder.iterdir()} if folder.is_dir() else set()
+    require(left <= {".tmp-unit.json"}, f"the work directory {folder.name} is of no unit")
+    write_durably(path, stamp)
+
+
+def discard(folder: Path) -> None:
+    """Remove a work directory, its stamp last, so that what is left of it says whose it is."""
+    for path in folder.iterdir():
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.name != "unit.json":
+            path.unlink()
+    shutil.rmtree(folder)
+
+
+class Member:
+    """One arm of a unit: its session, and what the harness keeps beside it."""
+
+    def __init__(self, unit: "Working", name: str, ask: Ask, hold: Callable[[], None]) -> None:
+        job, how, root = unit.job, ARMS[name], unit.folder / name
+        self.unit, self.name, self._hold = unit, name, hold
+        self.writer = Asking(unit.unit.unit, name, ask)
+        self.ran: List[Tuple[int, str, str]] = []
+        self.faults: List[Tuple[int, str]] = []
+        self.evaluations: List[Json] = []
+        self.wants: Optional[str] = None                  # the tables whose policy it waits for
+        self.over = False
+        self.spent = {"learning": 0.0, "evaluation": 0.0, "looks": 0.0}
+        self.solves = self.evaluated = 0
+        self._replay = S.ReplayStore(root / "replay")
+        true = D.true_bytes(job.domain) if how.true else None
+        self.session = N.Session(
+            job.true if how.true else job.starts[unit.unit.start], how.arm,
+            S.EvidenceStore(root / "learner"),
+            DP.DeploymentStore(root / "deployments", unit.blobs), S.Journal(root / "unit.jsonl"),
+            job.settings, final=job.final, true_document=true,
+            first=None if true is None else DP.true_values(true),
+            propose=None if how.asks is None else self._propose,
+            horizon=0 if how.arm.rule is None else job.looks[-1])
+
+    def _propose(self, lineage: P.Lineage, evidence: Evidence, round_: int
+                 ) -> Sequence[Optional[Sequence[P.Operation]]]:
+        asks = ARMS[self.name].asks
+        assert asks is not None
+        self.writer.at = (len(self.session.evidence), round_)
+        return asks(lineage, evidence, self.writer, self.unit.unit.unit)
+
+    def advance(self) -> Optional[bytes]:
+        """The tables file of the next policy it needs, or None when it is over."""
+        if self.over:
+            return None
+        began, before = time.perf_counter(), sum(self.spent.values())
+        wanted = L.advance(self.session, self._run, self._keep)
+        if wanted is None:
+            require(not any(f["look"] is None for f in self.session.failures),
+                    f"unit {self.unit.unit.unit}, {self.name}: no first deployment")
+            for end in self.unit.job.looks if ARMS[self.name].arm.rule is None else (
+                    self.unit.job.looks[-1],):
+                self._evaluate(end)
+        self.spent["looks"] += (time.perf_counter() - began
+                                - (sum(self.spent.values()) - before))
+        if wanted is None:
+            self.wants, self.over = None, True
+            return None
+        require(wanted.settings == self.unit.job.settings.dumps(), "other settings than the run's")
+        self.wants, self.solves = DP.sha256(wanted.tables), self.solves + 1
+        return wanted.tables
+
+    def give(self, solved: Solved, kind: str) -> None:
+        if solved.policy is None:
+            self.session.failed(solved.reason)
+        else:
+            self.session.deploy(solved.policy, kind)
+
+    def _run(self, wanted: N.EpisodeWanted, here: N.InForce) -> L.Ran:
+        """A learning episode. When it is the first after a scheduled look, that look is over: the
+        deployment in force is evaluated before it."""
+        self._evaluate(wanted.position)
+        self._hold()
+        job, u = self.unit.job, self.unit.unit
+        began = time.perf_counter()
+        ran = L.run_episode(
+            SETUPS[job.domain], here, position=wanted.position, kind=wanted.kind,
+            seed=D.learning_seed(job.set, u.unit, wanted.position, job.allow),
+            unit=f"{job.set}-{u.unit}/{self.name}", stream=u.stream, start=u.start)
+        self.spent["learning"] += time.perf_counter() - began
+        return ran
+
+    def _keep(self, ran: L.Ran) -> None:
+        self._replay.append(ran.replay())
+        self.ran.append((ran.recorded.model, ran.tables_sha256, ran.policy_sha256))
+        if ran.fault is not None:
+            self.faults.append((ran.recorded.position, ran.fault))
+
+    def _evaluate(self, end: int) -> None:
+        """The evaluation of a scheduled look, of the deployment in force after it."""
+        indices = (self.unit.job.evaluation or {}).get(end)
+        if indices is None:
+            return
+        began, here, before = time.perf_counter(), self.session.in_force(), self.unit.evaluated
+        self.evaluations.append({
+            "end": end, "sequence": here.sequence, "tables": here.tables_sha256,
+            "policy": here.policy_sha256, "first": indices[0],
+            "traces": self.unit.traces(here, indices)})
+        self.spent["evaluation"] += time.perf_counter() - began
+        self.evaluated += self.unit.evaluated - before
+
+    def part(self, requests: Sequence[Json]) -> Json:
+        """The raw rows of the arm."""
+        x = self.session
+        learned = S.learning_episodes(x.evidence.view(), x.evidence.states())
+        return V.unit_part(
+            self.unit.unit.unit, self.name, transactions=x.deployments.history(),
+            failed=x.failures, episodes=self.ran, evaluations=self.evaluations,
+            evidence=V.records_of(self.unit.job.true, learned), policies=x.deployments.blobs.get,
+            requests=requests, faults=self.faults)
+
+    def times(self) -> Json:
+        """Seconds and counts. A look that failed has no record of its trigger."""
+        return {"seconds": self.spent, "episodes": len(self.ran), "solves wanted": self.solves,
+                "evaluated looks": len(self.evaluations), "evaluation episodes": self.evaluated,
+                "looks": len(self.session.looks),
+                "failed looks": len(self.session.failures),
+                "triggered looks": sum(b["triggered"] for b in self.session.looks),
+                "logical requests": len(self.writer.rows)}
+
+
+class Working:
+    """A unit under way: its arms side by side, in a work directory of its own."""
+
+    def __init__(self, job: Job, unit: D.Unit, ask: Ask, hold: Callable[[], None]) -> None:
+        self.job, self.unit, self.folder = job, unit, job.work_of(unit.unit)
+        take(self.folder, job.stamp(unit))
+        self.blobs = DP.BlobStore(self.folder / "blobs")
+        self.rules = V.Rules.of(job.true, job.budget)
+        self._traces: Dict[Tuple[str, str, Tuple[int, ...]], List[str]] = {}
+        self.evaluated = 0                                # evaluation episodes that were run
+        self.members = [Member(self, name, ask, hold) for name in job.arms(unit)]
+
+    def advance(self) -> Dict[str, bytes]:
+        """Every arm in turn, until it waits for a policy: the wanted tables files."""
+        found = [m.advance() for m in self.members]
+        return {DP.sha256(tables): tables for tables in found if tables is not None}
+
+    def traces(self, here: N.InForce, indices: range) -> List[str]:
+        """The letters of the greedy episodes of a deployment, cached under the key of decision 8:
+        the deployment's digest with the sha256 of its policy file, and the seeds. What was
+        attempted is read twice, from the record and from the typed results of the trace, and the
+        two have to agree."""
+        job, u = self.job, self.unit.unit
+        seeds = tuple(D.evaluation_seed(job.set, u, i, job.allow) for i in indices)
+        key = (here.digest, here.policy_sha256, seeds)
+        if key not in self._traces:
+            made = []
+            for i, seed in zip(indices, seeds):
+                ran = L.run_episode(SETUPS[job.domain], here, position=i, kind=S.GREEDY, seed=seed)
+                attempts = V.attempts_of(self.rules, ran.recorded)
+                if tuple((a.skill, a.refused, a.arrived) for a in attempts) != ran.witnessed:
+                    raise L.HarnessError(f"unit {u}, evaluation episode {i}: the record and the "
+                                         f"trace differ in what was attempted")
+                made.append(V.encode(self.rules, attempts))
+            self._traces[key], self.evaluated = made, self.evaluated + len(made)
+        return self._traces[key]
+
+    def finish(self) -> Json:
+        """What is kept of the unit. Its work directory goes."""
+        job, u = self.job, self.unit
+        rows = shared([{**r, "arm": m.name} for m in self.members for r in m.writer.rows])
+        out: Json = {
+            "unit": u.unit, "asked": sorted({r["request"] for r in rows}), "arms": None,
+            "held_out": None, "times": {m.name: m.times() for m in self.members}}
+        if job.evaluation is not None:
+            out["arms"] = [m.part([{k: v for k, v in r.items() if k != "arm"} for r in rows
+                                   if r["arm"] == m.name]) for m in self.members]
+            if job.held_out and {"S1", "P"} <= set(u.arms):
+                held = V.records_of(job.true, D.explore(SETUPS[job.domain], job.true, [
+                    D.held_out_seed(job.set, u.unit, i, job.allow) for i in range(job.held_out)]))
+                out["held_out"] = [[V.record_json(r), n] for r, n in sorted(
+                    held.items(), key=lambda x: json.dumps(V.record_json(x[0])))]
+        discard(self.folder)
+        return out
+
+
+# ── 8. teams and workers ────────────────────────────────────────────────────────────────────
+#: The units a worker holds at a time: their wanted policies are solved together.
+TEAM = 4
+WORKER_MEMORY = 4 * 1024 ** 3
+LOOK_ROUND = 5.0                                          # seconds between two looks at the machine
+
+
+class WorkerFailed(RuntimeError):
+    """A worker died, or raised."""
+
+
+class Team:
+    """Units that go on together, in this process. `at` is told the unit whose turn it is."""
+
+    def __init__(self, job: Job, units: Sequence[D.Unit], ask: Ask, *,
+                 at: Callable[[int], object] = lambda unit: None,
+                 hold: Callable[[], None] = lambda: None) -> None:
+        self._job, self._todo, self._ask, self._at, self._hold = job, list(units), ask, at, hold
+        self._units: List[Working] = []
+
+    def advance(self) -> Tuple[Dict[str, bytes], List[Json]]:
+        """The tables files whose policies the units wait for, and the units that are over."""
+        for unit in self._todo:
+            self._at(unit.unit)
+            self._units.append(Working(self._job, unit, self._ask, self._hold))
+        self._todo, wants, over = [], {}, []
+        for x in list(self._units):
+            self._at(x.unit.unit)
+            found = x.advance()
+            wants.update(found)
+            if not found:
+                over.append(x.finish())
+                self._units.remove(x)
+        return wants, over
+
+    def give(self, solved: Mapping[str, Solved], kind: str) -> None:
+        for x in self._units:
+            for m in x.members:
+                if m.wants is not None:
+                    m.give(solved[m.wants], kind)
+
+
+def _serve(pipe: Connection, running: Any, job: Job) -> None:
+    """A worker: teams, one after the other, until it is told to stop."""
+    most = resource.getrlimit(resource.RLIMIT_AS)[1]
+    limit = WORKER_MEMORY if most == resource.RLIM_INFINITY else min(WORKER_MEMORY, most)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+    def ask(question: Question) -> Json:
+        pipe.send(("ask", question))
+        line: Json = pipe.recv()
+        return line
+
+    def hold() -> None:
+        while not running.wait(LOOK_ROUND):               # a pause, or nobody is left to end it
+            main = multiprocessing.parent_process()
+            if main is None or not main.is_alive():
+                raise WorkerFailed("the main process ended in a pause")
+    try:
+        while (units := pipe.recv()) is not None:
+            team = Team(job, units, ask, at=lambda u: pipe.send(("at", u)), hold=hold)
+            while True:
+                wants, over = team.advance()
+                pipe.send(("advanced", (wants, over)))
+                if not wants:
+                    break
+                team.give(*pipe.recv())
+    except Exception:
+        pipe.send(("raised", traceback.format_exc()))
+
+
+class Hired:
+    """A worker process, its pipe and the unit it is at."""
+
+    def __init__(self, job: Job, running: Any) -> None:
+        # A new interpreter: nothing of the main process, its threads or its files, is inherited.
+        start = multiprocessing.get_context("spawn")
+        self.pipe, theirs = start.Pipe()
+        self.unit: Optional[int] = None
+        self.process = start.Process(target=_serve, args=(theirs, running, job), daemon=True)
+        self.process.start()
+        theirs.close()
+
+    def tell(self, said: Any) -> None:
+        try:
+            self.pipe.send(said)
+        except OSError as error:
+            raise self.died() from error
+
+    def hear(self) -> Tuple[str, Any]:
+        try:
+            kind, said = self.pipe.recv()
+        except (EOFError, OSError) as error:
+            raise self.died() from error
+        if kind == "raised":
+            raise WorkerFailed(f"unit {self.unit}: {said}")
+        return kind, said
+
+    def died(self) -> WorkerFailed:
+        self.process.join(5)
+        return WorkerFailed(f"unit {self.unit}: its worker died (exit code "
+                            f"{self.process.exitcode})")
+
+    def stop(self, at_once: bool) -> None:
+        if at_once:
+            self.process.terminate()
+        else:
+            self.tell(None)
+        self.process.join()
+        self.pipe.close()
+
+
+class Crew:
+    """The hands of a run: 1 to 3 workers, or this process when there are none."""
+
+    def __init__(self, job: Job, ask: Ask, workers: int, watch: Callable[[], object]) -> None:
+        require(0 <= workers <= L.WORKERS, f"{workers} workers: at most {L.WORKERS}")
+        self._job, self._ask, self._watch = job, ask, watch
+        self._running = multiprocessing.get_context("spawn").Event()
+        self._running.set()
+        self._teams: List[Optional[Team]] = [None] * max(workers, 1)
+        self.hired = [Hired(job, self._running) for _ in range(workers)]
+        self.busy: Set[int] = set()
+
+    def hold(self, held: bool) -> None:
+        """In a pause no worker begins an episode."""
+        (self._running.clear if held else self._running.set)()
+
+    def idle(self) -> List[int]:
+        return [i for i in range(len(self._teams)) if i not in self.busy]
+
+    def begin(self, hand: int, units: Sequence[D.Unit]) -> None:
+        self.busy.add(hand)
+        if self.hired:
+            self.hired[hand].unit = units[0].unit
+            self.hired[hand].tell(tuple(units))
+        else:
+            self._teams[hand] = Team(self._job, units, self._ask, at=lambda u: self._watch())
+
+    def advanced(self) -> Iterator[Tuple[int, Dict[str, bytes], List[Json]]]:
+        """What every busy hand wants and has finished. Requests are answered one at a time as
+        they come."""
+        if not self.hired:
+            for hand in sorted(self.busy):
+                team = self._teams[hand]
+                assert team is not None
+                yield (hand, *team.advance())
+            return
+        heard: Dict[int, Tuple[Dict[str, bytes], List[Json]]] = {}
+        while set(heard) != self.busy:
+            pipes = {self.hired[i].pipe: i for i in sorted(self.busy - set(heard))}
+            for pipe in wait(list(pipes), LOOK_ROUND):
+                worker = self.hired[pipes[pipe]]          # type: ignore[index]
+                kind, said = worker.hear()
+                if kind == "at":
+                    worker.unit = said
+                elif kind == "ask":
+                    worker.tell(self._ask(said))
+                else:
+                    heard[pipes[pipe]] = said             # type: ignore[index]
+            self._watch()
+        for hand in sorted(heard):
+            yield (hand, *heard[hand])
+
+    def give(self, hand: int, solved: Mapping[str, Solved], kind: str) -> None:
+        if self.hired:
+            self.hired[hand].tell((dict(solved), kind))
+        else:
+            team = self._teams[hand]
+            assert team is not None
+            team.give(solved, kind)
+
+    def close(self, at_once: bool) -> None:
+        for worker in self.hired:
+            worker.stop(at_once)
+
+
+def execute(crew: Crew, units: Sequence[D.Unit], policies: Policies, keep: Callable[[Json], None],
+            team: int = TEAM) -> None:
+    """Run units to their end. All hands go on until they wait; then every missing policy is solved
+    in one process. `keep` stores a finished unit."""
+    todo, done = [list(units[i:i + team]) for i in range(0, len(units), team)], False
+    try:
+        while todo or crew.busy:
+            for hand in crew.idle()[:len(todo)]:
+                crew.begin(hand, todo.pop(0))
+            told = list(crew.advanced())
+            for _, _, over in told:
+                for part in over:
+                    keep(part)
+            solved = policies.of({d: t for _, wants, _ in told for d, t in wants.items()})
+            for hand, wants, _ in told:
+                if wants:
+                    crew.give(hand, {d: solved[d] for d in wants}, policies.solver.kind)
+                else:
+                    crew.busy.remove(hand)
+        done = True
+    finally:
+        crew.close(not done)
+
+
+# ── 9. the open loop (15.4, 15.5) ───────────────────────────────────────────────────────────
+def open_loop(arm: N.Arm, document: Json, episodes: Sequence[Episode], looks: Sequence[int]
+              ) -> Json:
+    """The unit of a generated model under an arm: the rule of the arm on episodes nobody chose, at
+    the points where `pomdp.session` takes a look of that arm, each published and none deployed.
+    Equivalent hypotheses are recorded without the planning digest that a session adds."""
+    assert arm.rule is not None
+    bench = H.Bench(DP.written_form(document))
+    unit, heads, taken, rolled = H.Unit.opened(arm.shares), [], 0, False
+    for end in [n for n in N.GRID if n <= looks[-1]]:
+        history = A.History(bench.start, episodes[:end])
+        if end not in looks and not (arm.event_looks and (rolled or bench.score(
+                bench.project(unit.log).text, history.segment(0)).contradictions)):
+            continue
+        t = arm.rule(bench, unit, history, taken)
+        unit, taken = H.publish(bench, unit, t), taken + 1
+        rolled = any(e.status == H.ROLLED_BACK for e in t.events)
+        heads.append([end, DP.sha256(DP.canonical(t.projection.document()))])
+    return {"start": bench.origin.document(), "heads": heads,
+            "changes": [e.to_json() for e in unit.log]}
+
+
+def open_loop_units(protocol: Json) -> List[Tuple[int, int]]:
+    """The generated models and streams of a run: all of its set, in order; on development data
+    the first ones."""
+    name, count = protocol["set"], protocol["open_loop"]
+    every = [(i, k) for i in D.GENERATED[name].models for k in range(D.GENERATED[name].streams)]
+    require(count == len(every) or name == D.DEVELOPMENT and count < len(every),
+            f"{count} open-loop units, {len(every)} are registered")
+    return every[:count]
+
+
+def open_loop_arms(benchmark: Json, name: str) -> List[str]:
+    """The arms of the open loop on a set, as the manifest names them."""
+    block = benchmark["final B"] if name == D.FINAL else benchmark["final B"]["validation"]
+    arms = block.get("arms")
+    if not isinstance(arms, list) or not arms:
+        raise Refused(f"the manifest names no arm of the open loop on {name} data")
+    require(len(set(arms)) == len(arms) and all(
+        a in ARMS and ARMS[a].arm.rule is not None and ARMS[a].asks is None for a in arms),
+        f"the arms {arms}: an open loop has arms that learn and ask nothing")
+    return arms
+
+
+def open_loop_rows(index: int, k: int, arms: Sequence[str], looks: Sequence[int],
+                   allow: Optional[str]) -> Dict[str, Json]:
+    """The row of every arm on the same episodes of a generated model and stream; a model that the
+    generator's check refuses has none of the results and leaves the denominator (15.6)."""
+    try:
+        model = D.generated_model(index, allow)
+    except D.ModelRefused:
+        return {arm: {"start": None, "heads": [], "changes": []} for arm in arms}
+    episodes = D.generated_episodes(index, k, looks[-1], allow)
+    return {arm: open_loop(ARMS[arm].arm, model.document, episodes, looks) for arm in arms}
+
+
+# ── 10. the folder of a run ─────────────────────────────────────────────────────────────────
+def start_documents(protocol: Json) -> Tuple[str, Json, Dict[str, Json]]:
+    """The domain of a run, its true document and its starts, by the digests the protocol names."""
+    for domain in (D.WEDGE, D.JAM):
+        true = D.true_start(domain)
+        if true.sha256 == protocol["true"]:
+            known = {s.id: s for s in (D.jam_starts() if domain == D.JAM else D.starts())}
+            named = {name: known[name] for name in protocol["starts"] if name in known}
+            require(all(name in named and named[name].sha256 == x["document"]
+                        for name, x in protocol["starts"].items()),
+                    "a start of the protocol is not one of the benchmark")
+            return domain, true.document, {name: s.document for name, s in named.items()}
+    raise Refused("the true document of the protocol is of no domain")
+
+
+@contextlib.contextmanager
+def alone(folder: Path) -> Iterator[None]:
+    """One process at a time works in a folder. Two live passes would each count to the ceiling,
+    and two runs would each take the other's work for what an interrupted one left."""
+    folder.mkdir(parents=True, exist_ok=True)
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise Refused(f"another process works in {folder.name}") from error
+        yield
+    finally:
+        os.close(held)
+
+
+class Run:
+    """The folder of a run and what is finished in it.
+
+        raw/      what `tests.t15_integrity` checks: the protocol, sealed before the first episode,
+                  and at the end the raw files, the deployments and the times
+        parts/    a file for each finished unit; `open/` one for each open-loop unit
+        blobs/, cache/   the policies of the run; `work/` the units under way
+
+    A part says which protocol, settings and answers it was computed from; one of others is
+    refused. In the live pass (`live`) nothing is evaluated and a part says only that its unit is
+    over."""
+
+    def __init__(self, folder: Path, protocol: Json, solver: Solver, *,
+                 allow: Optional[str] = None, answers: Optional[Answers] = None,
+                 live: bool = False, approved: Optional[Path] = None) -> None:
+        self.folder, self.protocol, self.solver, self.live = folder, protocol, solver, live
+        self.answers, self.allow = answers, allow
+        self.sha256 = DP.sha256(DP.canonical(protocol) + b"\n")
+        self.raw, name = folder / "raw", protocol["set"]
+        D.check_open(name, allow)
+        require(name == D.DEVELOPMENT or solver.kind == DP.JULIA_BOUND,
+                f"a run on {name} data takes the policies of the pinned solver alone")
+        if name != D.DEVELOPMENT:
+            check_approved(approved or APPROVED, name, protocol["benchmark"])
+        require(protocol["settings"] == solver.settings.digest(),
+                "the protocol names other solver settings")
+        domain, true, starts = start_documents(protocol)
+        looks = tuple(protocol["looks"])
+        require(looks == tuple(n for n in N.SCHEDULED if n <= looks[-1]), f"the looks {looks}")
+        self.units = tuple(D.Unit(u["unit"], u["start"], u["stream"], tuple(u["arms"]))
+                           for u in protocol["units"])
+        self.job = Job(
+            name, allow, domain, true, starts, looks, protocol["budget"],
+            None if live else evaluated(looks, protocol["evaluation"]), protocol["held_out"],
+            solver.settings, name != D.DEVELOPMENT, self.sha256, folder / "work")
+        self.policies = Policies(solver, folder)
+        self.waited = 0.0
+
+    def begin(self) -> None:
+        """Write and seal the protocol, or find the same one."""
+        require(not self._sealed("deployments"), "the run is finished")
+        self.raw.mkdir(parents=True, exist_ok=True)
+        path = self.raw / "protocol.json"
+        data = DP.canonical(self.protocol) + b"\n"
+        if not path.exists():
+            write_durably(path, data)
+        require(path.read_bytes() == data, "the folder is of a run with another protocol")
+        if not self._sealed("protocol"):
+            I.seal(self.raw, "protocol")
+
+    def _sealed(self, kind: str) -> bool:
+        return (self.raw / I.manifest_name(kind)).exists()
+
+    # parts
+    def _bound(self, unit: D.Unit) -> Json:
+        asks = self.answers is not None and set(unit.arms) & set(LIVE)
+        return {"protocol": self.sha256, "settings": self.solver.settings.digest(),
+                "live": self.live,
+                "answers": self.answers.digest(unit.unit) if self.answers and asks else None}
+
+    def _stored(self, path: Path, bound: Json) -> Optional[Json]:
+        if not path.is_file():
+            return None
+        part: Json = read_canonical(path)
+        require(part.get("of") == bound, f"{path.name} was computed from other files")
+        return part
+
+    def part(self, unit: D.Unit) -> Optional[Json]:
+        """The part of a finished unit."""
+        found = self._stored(self.folder / "parts" / f"unit_{unit.unit}.json", self._bound(unit))
+        require(found is None or found["unit"] == unit.unit
+                and (self.live or [a["arm"] for a in found["arms"]] == list(unit.arms)),
+                f"the part of unit {unit.unit} is of another unit")
+        return found
+
+    def keep(self, part: Json) -> None:
+        """Store a finished unit. It has to have asked for every answer that is stored for it."""
+        unit = next(u for u in self.units if u.unit == part["unit"])
+        stored = set(self.answers.of(unit.unit)) if self.answers is not None else set()
+        require(stored == set(part["asked"]), f"unit {unit.unit} did not ask for what is stored "
+                                              f"for it")
+        write_durably(self.folder / "times" / f"unit_{unit.unit}.json",
+                      DP.canonical(part["times"]))
+        write_durably(self.folder / "parts" / f"unit_{unit.unit}.json", DP.canonical({
+            "of": self._bound(unit), "unit": unit.unit, "arms": part["arms"],
+            "held_out": part["held_out"]}))
+
+    def unfinished(self, units: Optional[Sequence[D.Unit]] = None) -> List[D.Unit]:
+        return [u for u in (self.units if units is None else units)
+                if self.job.arms(u) and self.part(u) is None]
+
+    def run(self, ask: Ask = _nobody, units: Optional[Sequence[D.Unit]] = None, *,
+            workers: int = 0, team: int = TEAM, watch: Callable[[], object] = lambda: None,
+            hired: Callable[[Crew], None] = lambda crew: None) -> None:
+        """Run the units that are not finished."""
+        with alone(self.folder):
+            self._run(ask, units, workers, team, watch, hired)
+
+    def _run(self, ask: Ask, units: Optional[Sequence[D.Unit]], workers: int, team: int,
+             watch: Callable[[], object], hired: Callable[[Crew], None]) -> None:
+        todo = self.unfinished(units)
+        self.preflight(todo)
+
+        def timed(question: Question) -> Json:
+            began = time.perf_counter()
+            try:
+                return ask(question)
+            finally:
+                self.waited += time.perf_counter() - began
+        crew = Crew(self.job, timed, workers if todo else 0, watch)
+        hired(crew)
+        share = -(-len(todo) // max(workers, 1))          # no hand is left without a team
+        execute(crew, todo, self.policies, self.keep, max(1, min(team, share)))
+
+    def preflight(self, units: Sequence[D.Unit]) -> None:
+        """Solve the first deployment of every arm before an episode is made or a request is sent.
+        A model without a policy stops a run here, where nothing is spent and nothing is known."""
+        wants: Dict[str, bytes] = {}
+        for start, true in sorted({(u.start, ARMS[a].true) for u in units
+                                   for a in self.job.arms(u)}):
+            document = self.job.true if true else self.job.starts[start]
+            values = DP.true_values(D.true_bytes(self.job.domain)) if true else (
+                DP.prior_values(document))
+            tables = DP.solver_input(DP.deployment_tables(document, values))
+            wants[DP.sha256(tables)] = tables
+        missing = sorted(d for d, x in self.policies.of(wants).items() if x.policy is None)
+        require(not missing, f"no first deployment: {len(missing)} models have no policy")
+
+    # the open loop
+    def _open_path(self, index: int, k: int) -> Path:
+        return self.folder / "open" / f"G{index}-{k}.json"
+
+    def run_open_loop(self, watch: Callable[[], object] = lambda: None
+                      ) -> List[Tuple[int, int, Dict[str, Json]]]:
+        """The rows of the open loop by arm, the missing ones computed and stored."""
+        out, bound = [], {"protocol": self.sha256}
+        for index, k in open_loop_units(self.protocol):
+            path = self._open_path(index, k)
+            found = self._stored(path, bound)
+            if found is None:
+                watch()
+                found = {"of": bound, "arms": open_loop_rows(
+                    index, k, self.protocol["open_loop_arms"], self.job.looks, self.allow)}
+                write_durably(path, DP.canonical(found))
+            out.append((index, k, found["arms"]))
+        return out
+
+    # the end
+    def assemble(self, rows: Sequence[Tuple[int, int, Dict[str, Json]]]) -> None:
+        """Write the raw files from the parts, in the order of the protocol, and seal them. The
+        policies stay in `blobs/`, each under its sha256."""
+        parts = [(u, self.part(u)) for u in self.units]
+        require(all(p is not None for _, p in parts), "a unit is not finished")
+        writer = V.RawWriter(self.protocol, [self.job.true, *self.job.starts.values()])
+        for u, part in parts:
+            assert part is not None
+            for arm in part["arms"]:
+                writer.add(arm)
+            if part["held_out"] is not None:
+                writer.held_out(u.unit, {V.record_from_json(r): n for r, n in part["held_out"]})
+        for index, k, found in rows:
+            for name in self.protocol["open_loop_arms"]:
+                row = found[name]
+                start = None if row["start"] is None else writer.text(row["start"])
+                writer.open_loop(f"G{index}", k, name, start, row["heads"], row["changes"])
+        with tempfile.TemporaryDirectory(dir=self.folder, prefix="raw-") as place:
+            writer.write(Path(place), packed=True)
+            for path in sorted(Path(place).iterdir()):
+                if path.name != "protocol.json":          # sealed before the first episode
+                    write_durably(self.raw / path.name, path.read_bytes())
+        write_durably(self.raw / "times_raw.json", DP.canonical(self.times()))
+        for kind in ("raw", "deployments"):
+            if not self._sealed(kind):
+                I.seal(self.raw, kind)
+
+    def times(self) -> Json:
+        """What depends on the machine: the seconds of every phase of work and their counts. Those
+        of the solver and of the waiting are of the process that ended the run. The file is
+        published, so it has neither the name of the machine nor a path outside of the repository,
+        which can name a person."""
+        found = self.folder / "times"
+        x = self.policies
+        inside = self.folder.resolve().is_relative_to(D.ROOT)
+        return {
+            "machine": platform.platform(), "processors": os.cpu_count(),
+            "folder": str(self.folder.resolve().relative_to(D.ROOT)) if inside
+            else self.folder.name,
+            "python": platform.python_version(), "ended": time.time(),
+            "solver": {"seconds": x.seconds, "solves": x.solves, "batches": x.batches,
+                       "reused": x.reused}, "waiting seconds": self.waited,
+            "units": {str(u.unit): read_canonical(found / f"unit_{u.unit}.json")
+                      for u in self.units if (found / f"unit_{u.unit}.json").is_file()}}
+
+
+def evaluated(looks: Sequence[int], sizes: Mapping[str, int]) -> Dict[int, range]:
+    """The indices of the evaluation episodes of a look: from 100 k at the k-th scheduled one, from
+    1,000 at the horizon."""
+    first = {end: D.EVALUATED[N.HORIZON][0] if end == looks[-1] else D.EVALUATED[end][0]
+             for end in looks}
+    require(sorted(map(int, sizes)) == sorted(looks), "the evaluated looks are the scheduled ones")
+    return {end: range(first[end], first[end] + sizes[str(end)]) for end in looks}
+
+
+# ── 11. the live pass and its replay (16.3 to 16.5) ─────────────────────────────────────────
+def asked_with(versions: Mapping[str, str]) -> Json:
+    """What every request of a live run has in common."""
+    of_t14 = t14_runs.asked_with()
+    return {**{k: of_t14[k] for k in ("model", "options", "prompt")},
+            "prompt_sha256": of_t14["prompt sha256"],
+            "attempts of a cycle": CYCLE, "pauses": PAUSES, "seconds of a pause": PAUSE,
+            "versions": dict(versions)}
+
+
+class Live:
+    """The folder of a live run: `header.json`, `ledger.jsonl` and `answers/`, and nothing else."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder, self.header = folder, folder / "header.json"
+
+    def open(self, protocol: str, asked: Json, requests: int) -> Tuple[Ledger, Answers]:
+        """The files of a new run, or of this one. A run with another protocol, model, prompt or
+        ceiling is another run."""
+        require(0 < requests <= MOST_REQUESTS, f"{requests} requests: at most {MOST_REQUESTS}")
+        data = DP.canonical({"protocol": protocol, "asked with": asked, "ceilings": {
+            "logical requests": requests, "provider attempts": attempts_for(requests)}})
+        if not self.header.exists():
+            require(not self.folder.is_dir() or not any(self.folder.iterdir()),
+                    "a live run without its header")
+            write_durably(self.header, data)
+        require(self.header.read_bytes() == data, "the header is of another live run")
+        return self._files(requests)
+
+    def _files(self, requests: int) -> Tuple[Ledger, Answers]:
+        model = read_canonical(self.header)["asked with"]["model"]
+        return (Ledger(self.folder / "ledger.jsonl", requests,
+                       DP.sha256(self.header.read_bytes())),
+                Answers(self.folder / "answers", model))
+
+    def read(self, protocol: str, closed: bool) -> Tuple[Ledger, Answers]:
+        """The files of a pass that ended, for its replay: an outcome of a live unit is not made
+        while a request can still be sent. `closed`: of a set that is not development data; its
+        files are committed before anything reads them (16.5)."""
+        require(self.header.is_file(), "no live run: the header is missing")
+        if closed:
+            committed(p for p in sorted(self.folder.rglob("*")) if p.is_file())
+        header = read_canonical(self.header)
+        require(header["protocol"] == protocol, "the live run has another protocol")
+        ledger, answers = self._files(header["ceilings"]["logical requests"])
+        require(ledger.ended is not None, "the live pass has not ended")
+        agree(ledger, answers)
+        return ledger, answers
+
+
+def offline_work(run: Run) -> Meanwhile:
+    """Work for a pause: the units of a run whose arms ask nothing, one after the other while there
+    is time. No live answer is given to it."""
+    def work(left: Callable[[], float]) -> None:
+        for unit in run.units:
+            if left() <= 0:
+                return
+            if not set(unit.arms) & set(LIVE):
+                run.run(units=[unit])
+    return work
+
+
+def collect(run: Run, live: Live, binding: Binding, versions: Mapping[str, str], *,
+            requests: int = MOST_REQUESTS, meanwhile: Optional[Meanwhile] = None,
+            clock: Callable[[], float] = time.monotonic,
+            sleep: Callable[[float], None] = time.sleep, **how: Any) -> Json:
+    """The live pass: the arms that ask, their learning episodes, no evaluation episode. It leaves
+    the answers and the ledger in `live`, and gives the counts and nothing of an answer."""
+    require(run.live and any(set(u.arms) & set(LIVE) for u in run.units), "no arm of the run asks")
+    with alone(live.folder):
+        return _collect_alone(run, live, binding, versions, requests, meanwhile, clock, sleep, how)
+
+
+def _collect_alone(run: Run, live: Live, binding: Binding, versions: Mapping[str, str],
+                   requests: int, meanwhile: Optional[Meanwhile], clock: Callable[[], float],
+                   sleep: Callable[[float], None], how: Mapping[str, Any]) -> Json:
+    ledger, answers = live.open(run.sha256, asked_with(versions), requests)
+    crews: List[Crew] = []
+
+    def hold(held: bool) -> None:
+        for crew in crews:
+            crew.hold(held)
+    sender = Sender(binding, ledger, answers, meanwhile=meanwhile, clock=clock, sleep=sleep,
+                    hold=hold)
+    run.answers = answers
+    run.run(sender.ask, hired=crews.append, **how)
+    agree(ledger, answers)
+    if ledger.ended is None:
+        require(not run.unfinished(), "a unit of the live pass is not finished")
+        ledger.write("ended", answers=answers.digests())
+    return {**ledger.counts(), "requests without an answer": sum(
+        a["answer"] is None for u in answers.units() for a in answers.of(u).values()),
+        "seconds paused": sender.waited, "outages": ledger.outages()}
+
+
+def replay(run: Run, live: Optional[Live] = None, **how: Any) -> None:
+    """Every arm of every unit from the stored answers, the open loop, and the raw files, sealed.
+    Nothing is sent."""
+    require(not run.live, "the live pass is not a replay")
+    if live is not None:
+        run.answers = live.read(run.sha256, run.protocol["set"] != D.DEVELOPMENT)[1]
+    require(run.answers is not None or not any(set(u.arms) & set(LIVE) for u in run.units),
+            "an arm of this run asks, and there is no live run")
+    run.begin()
+    run.run(_nobody if run.answers is None else run.answers.stored, **how)
+    run.assemble(run.run_open_loop(how.get("watch", lambda: None)))
+
+
+def evaluate(folder: Path) -> Json:
+    """The metrics of the sealed raw files, sealed."""
+    require((folder / I.manifest_name("deployments")).is_file()
+            and not (folder / I.manifest_name("metrics")).exists(),
+            "the raw files are not sealed, or the run is evaluated")
+    results = V.write_evaluation(folder)
+    I.seal(folder, "metrics")
+    return results
+
+
+# ── 12. protocols (15.6) ────────────────────────────────────────────────────────────────────
+def _start_rows(starts: Iterable[Tuple[str, str, str]], strata: Mapping[str, str],
+                relevant: Sequence[str]) -> Json:
+    return {name: {"stratum": strata[name], "gated": group in (D.SINGLE, D.DOUBLE),
+                   "relevant": name in relevant, "null": group == D.NULL, "document": digest}
+            for name, group, digest in starts}
+
+
+def protocol_of(data: bytes, name: str) -> Json:
+    """The protocol of a run on validation or final data, from the bytes of the manifest. All of the
+    manifest but the screen has to be what this code makes, and on final data the screen has to be
+    in it. The protocol has to be the one that the verifier will expect: a run that it would refuse
+    is not begun."""
+    b, made = json.loads(data), json.loads(D.manifest_bytes())
+    other = sorted(k for k in {*b, *made} - {"after the screen"} if b.get(k) != made.get(k))
+    require(not other, f"the manifest is not the one that this code makes: {', '.join(other)}")
+    strata, after = dict(b["strata before the screen"]), b["after the screen"]
+    relevant: List[str] = []
+    units, selection = D.validation_units(), {"starts": 0, "units": 0, "confirmatory": False}
+    if name == D.FINAL:
+        require(after["planning-relevant"] is not None, "the manifest is the one before the screen")
+        strata.update(after["strata"])
+        relevant, streams = after["planning-relevant"], after[STREAMS]
+        mine = [s.id for s in D.expressible() if s.id in relevant]
+        units = D.final_units(mine, streams)
+        selection = {"starts": len(mine), "units": streams,
+                     "confirmatory": streams in T.candidates(len(mine))}
+    generated = D.GENERATED[name]
+    protocol = {
+        "set": name, "benchmark": DP.sha256(data), "true": b["populations"]["true document"],
+        "budget": D.BUDGET, "settings": D.settings().digest(), "looks": list(N.SCHEDULED),
+        "evaluation": {str(end): len(D.EVALUATED[end]) for end in N.SCHEDULED},
+        "held_out": len(D.HELD_OUT) if name == D.FINAL else 0,
+        "starts": _start_rows(((s["id"], s["group"], s["document"])
+                               for s in b["populations"]["starts"]), strata, relevant),
+        "units": [u.to_json() for u in units], "selection": selection,
+        "open_loop": len(generated.models) * generated.streams,
+        "open_loop_arms": open_loop_arms(b, name)}
+    due = I.expected(b, name)
+    other = sorted(k for k in due if protocol[k] != due[k])
+    require(not other, f"the verifier expects another protocol: {', '.join(other)}")
+    return protocol
+
+
+#: The first unit of a development run: two domains share no seed.
+FIRST_UNIT = {D.JAM: 0, D.WEDGE: 250}
+
+
+def development(domain: str, starts: Sequence[str], arms: Sequence[str], *, horizon: int,
+                streams: int = 1, episodes: Tuple[int, int] = (20, 100), held_out: int = 0,
+                open_loop_units: int = 0, open_loop_arms: Sequence[str] = ("S1",),
+                settings: DP.SolverSettings = DP.QMDP_SETTINGS) -> Json:
+    """A protocol on development data: some starts of Jam, or regression rows of Wedge. `episodes`:
+    the evaluation episodes at a look before the horizon and at it. `settings`: of the solver; a
+    run refuses a protocol that names those of another one."""
+    known = {s.id: s for s in (D.jam_starts() if domain == D.JAM else D.regression())}
+    require(set(starts) <= set(known), "development data are Jam and the regression rows")
+    looks = [n for n in N.SCHEDULED if n <= horizon]
+    require(looks[-1:] == [horizon], f"{horizon} is not a scheduled look")
+    units = [D.Unit(FIRST_UNIT[domain] + u, name, k, tuple(arms)) for u, (name, k) in enumerate(
+        (name, k) for name in starts for k in range(streams))]
+    return {
+        "set": D.DEVELOPMENT, "benchmark": None, "true": D.true_start(domain).sha256,
+        "budget": D.BUDGET, "settings": settings.digest(), "looks": looks,
+        "evaluation": {str(n): episodes[n == horizon] for n in looks}, "held_out": held_out,
+        "starts": _start_rows(((s, known[s].group, known[s].sha256) for s in starts),
+                              {s: known[s].stratum for s in starts}, ()),
+        "units": [u.to_json() for u in units],
+        "selection": {"starts": 0, "units": 0, "confirmatory": False},
+        "open_loop": open_loop_units, "open_loop_arms": list(open_loop_arms)}
+
+
+# ── 13. the screen (15.3) ───────────────────────────────────────────────────────────────────
+STREAMS = "streams of a planning-relevant start"
+
+
+def screen_start(start: D.Start, place: int, policies: Policies, name: str,
+                 allow: Optional[str] = None, *, collected: Sequence[int] = D.COLLECTED,
+                 evaluated_on: Sequence[int] = D.SCREENED) -> D.Screened:
+    """The stratum and the five gaps of a start, by its place in the list. The ten models of its
+    streams are solved together. No learner is in it."""
+    setup, true = SETUPS[start.domain], D.true_start(start.domain).document
+
+    def seeds(k: int, indices: Sequence[int]) -> List[int]:
+        return [D.screen_seed(name, place, k, i, allow) for i in indices]
+    evidence = [D.collect_screen(setup, start, seeds(k, collected))
+                for k in range(D.VALIDATION_STREAMS)]
+    wants = [DP.solver_input(DP.deployment_tables(document, values)) for e in evidence
+             for document, values in D.screen_models(true, start.document, e)]
+    solved = policies.of({DP.sha256(t): t for t in wants})
+
+    def solve(tables: Tables) -> Tuple[bytes, str]:
+        policy = solved[DP.sha256(DP.solver_input(tables))].policy
+        if policy is None:
+            raise Refused(f"{start.id}: a model of the screen has no policy")
+        return policy, policies.solver.kind
+    gaps = tuple(D.planning_gap(true, start.document, e, D.evaluator(
+        setup, seeds(k, evaluated_on), solve)) for k, e in enumerate(evidence))
+    stratum = start.stratum if start.stratum != D.WITH_R2 else D.screen_class(
+        start.document, [x for e in evidence for x in e])
+    return D.Screened(start.id, stratum, gaps)
+
+
+def screened(data: bytes, rows: Sequence[D.Screened], streams: int) -> bytes:
+    """The bytes of the manifest with the result of the screen: the strata of the starts with an R2
+    component, the gaps of every start, the planning-relevant ones, and the number of their streams,
+    which the rule of 13.7 chose and the caller gives."""
+    b = json.loads(data)
+    strata, after = b["strata before the screen"], b["after the screen"]
+    require(after["planning-relevant"] is None, "the manifest has the result of a screen")
+    require([r.start for r in rows] == [s["id"] for s in b["populations"]["starts"]],
+            "the screen is not of the starts of the manifest")
+    require(streams in D.STREAM_OPTIONS, f"{streams} streams: the options are {D.STREAM_OPTIONS}")
+    require(all(r.stratum in (D.B, D.O) for r in rows if strata[r.start] == D.WITH_R2),
+            "a start with an R2 component has no stratum")
+    b["after the screen"] = {
+        "strata": {r.start: r.stratum for r in rows if strata[r.start] == D.WITH_R2},
+        "gaps": {r.start: [str(g) for g in r.gaps] for r in rows},
+        "planning-relevant": [r.start for r in rows if D.planning_relevant(r.gaps)],
+        STREAMS: streams}
+    return DP.canonical(b) + b"\n"
+
+
+def run_screen(folder: Path, policies: Policies, allow: Optional[str], benchmark: str,
+               watch: Callable[[], object] = lambda: None, approved: Optional[Path] = None
+               ) -> List[D.Screened]:
+    """The screen of every start on validation data, a file for each finished one. `benchmark` is
+    the sha256 of its manifest, which has to be approved."""
+    check_approved(approved or APPROVED, D.VALIDATION, benchmark)
+    out = []
+    for place, start in enumerate(D.starts()):
+        path = folder / "screen" / f"start_{place}.json"
+        if not path.is_file():
+            watch()
+            row = screen_start(start, place, policies, D.VALIDATION, allow)
+            write_durably(path, DP.canonical({"document": start.sha256, **row.to_json()}))
+        x = read_canonical(path)
+        require((x["start"], x["document"]) == (start.id, start.sha256),
+                f"{path.name} is of another start")
+        out.append(D.Screened(x["start"], x["stratum"], tuple(map(Fraction, x["gaps"]))))
+    return out
+
+
+# ── 13b. the reference policy of the arm T (decision 8) ─────────────────────────────────────
+def reference(solver: Solver, domain: str = D.WEDGE) -> Tuple[bytes, Json]:
+    """The policy of the true document at its true values with the binding that the solver writes,
+    and its comparison with the frozen one, which has no binding and stays as it is."""
+    package = Path(str(SETUPS[domain].package.__file__)).parent
+    frozen = (package / "artifacts" / "pomdp_policy.json").read_bytes()
+    data = D.true_bytes(domain)
+    tables = DP.deployment_tables(D.true_start(domain).document, DP.true_values(data))
+    with tempfile.TemporaryDirectory(prefix="t15-reference-") as folder:
+        found, = Policies(solver, Path(folder)).of(
+            {DP.sha256(DP.solver_input(tables)): DP.solver_input(tables)}).values()
+    if found.policy is None:
+        raise Refused(f"the true model has no policy: {found.reason}")
+    compared = DP.compare_policies(*(AlphaVectorPolicy.from_json(json.loads(p)) for p in (
+        frozen, found.policy)), tables, DP.registered_beliefs(tables))
+    return found.policy, {
+        "true document": DP.sha256(data), "tables": DP.sha256(DP.solver_input(tables)),
+        "settings": solver.settings.digest(), "frozen policy": DP.sha256(frozen),
+        "reference policy": DP.sha256(found.policy), "frozen, reference": compared.to_json()}
+
+
+# ── 14. what opens a set ────────────────────────────────────────────────────────────────────
+#: The variable that holds the name of the set a run may open.
+TOKEN = "MAAOS_T15_OPEN"
+#: The file that names, for each set, the sha256 of the manifest that is approved for it, and the
+#: approved live budget.
+APPROVED, APPROVED_FORMAT = I.APPROVED, I.APPROVED_FORMAT
+
+
+def committed(paths: Iterable[Path]) -> None:
+    """Refuse a file that git does not have, or has with another content."""
+    for path in paths:
+        for question in (["ls-files", "--error-unmatch"], ["diff", "--quiet", "HEAD"]):
+            done = subprocess.run(["git", "-C", str(path.parent), *question, "--", path.name],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            require(done.returncode == 0, f"{path.name} is not committed as it is")
+
+
+#: The entry of the approval that has, for a set, the approved number of logical requests (16.4).
+LIVE_REQUESTS = "live requests"
+
+
+def check_approved(path: Path, name: str, benchmark: str) -> Json:
+    """The committed approval, for this set, of the manifest with this sha256."""
+    require(path.is_file(), f"no approval: {path.name} is not there")
+    committed([path])
+    try:
+        stated = json.loads(path.read_bytes())
+    except ValueError as error:
+        raise Refused(f"{path.name} does not hold a JSON value") from error
+    require(isinstance(stated, dict) and stated.get("format") == APPROVED_FORMAT
+            and set(stated) <= {"format", LIVE_REQUESTS, *I.REGISTERED},
+            f"{path.name}: not {APPROVED_FORMAT}")
+    require(name in stated, f"no manifest is approved for {name} data")
+    require(stated[name] == benchmark, f"another manifest is approved for {name} data")
+    return stated
+
+
+def permit(name: str, given: Optional[str], benchmark: Optional[Path], solver: Solver,
+           approved: Optional[Path] = None) -> Tuple[str, bytes]:
+    """The `allow` of a run on validation or final data, and the bytes of its manifest. It needs all
+    of: the name of the set in the environment and in the flag of the command, the committed
+    manifest, its committed approval for the set, the pinned solver. Nothing of the set is made
+    before this returns."""
+    require(name in I.REGISTERED, f"{name} data have no manifest")
+    D.check_open(name, os.environ.get(TOKEN))
+    require(given == name, f"a run on {name} data needs --open {name}")
+    if benchmark is None:
+        raise Refused(f"a run on {name} data needs the committed manifest")
+    committed([benchmark])
+    data = benchmark.read_bytes()
+    check_approved(approved or APPROVED, name, DP.sha256(data))
+    require(solver.kind == DP.JULIA_BOUND, f"a run on {name} data needs the pinned solver")
+    return name, data
+
+
+def permit_live(ceiling: Optional[int], name: str, benchmark: str,
+                approved: Optional[Path] = None) -> int:
+    """The ceiling of logical requests: the number of the command and of the committed approval of
+    the live budget, which is one of its own (16.4). Without the opt-in no request."""
+    require(os.environ.get(t9_live.LIVE_ENV) == "1", f"opt-in: set {t9_live.LIVE_ENV}=1")
+    if ceiling is None or not 0 < ceiling <= MOST_REQUESTS:
+        raise Refused(f"a live run needs --ceiling, the approved number of logical requests, at "
+                      f"most {MOST_REQUESTS}")
+    stated = check_approved(approved or APPROVED, name, benchmark).get(LIVE_REQUESTS)
+    require(isinstance(stated, dict) and set(stated) <= set(I.REGISTERED)
+            and type(stated.get(name)) is int and stated[name] == ceiling,
+            f"{ceiling} live requests are not approved for {name} data")
+    return ceiling
+
+
+# ── 15. the commands ────────────────────────────────────────────────────────────────────────
+def _registered(given: argparse.Namespace, solver: Solver) -> Tuple[str, bytes]:
+    return permit(given.set, given.open, given.benchmark, solver)
+
+
+def _development(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    known = D.jam_starts() if given.domain == D.JAM else D.regression()
+    require(not given.open_loop or given.benchmark is not None,
+            "the arms of the open loop are those of --benchmark FILE")
+    protocol = development(
+        given.domain, [s.id for s in known[:given.starts]],
+        [a for a in ARMS if a not in LIVE], horizon=given.horizon, streams=given.streams,
+        episodes=(given.episodes, 5 * given.episodes), held_out=given.episodes,
+        open_loop_units=given.open_loop, open_loop_arms=() if not given.open_loop else
+        open_loop_arms(json.loads(given.benchmark.read_bytes()), D.VALIDATION),
+        settings=solver.settings)
+    run = Run(given.out, protocol, solver)
+    replay(run, workers=given.workers, watch=watch.check)
+    return {"folder": str(run.raw), "units": len(run.units)}
+
+
+def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    allow, data = _registered(given, solver)
+    ceiling = permit_live(given.ceiling, given.set, DP.sha256(data))
+    protocol = protocol_of(data, given.set)
+    run = Run(given.out, protocol, solver, allow=allow, live=True)
+    offline = None if given.meanwhile is None else Run(given.meanwhile, protocol, solver,
+                                                       allow=allow)
+    if offline is not None:
+        offline.begin()
+    return collect(run, Live(given.live), t9_live.build_repair_writer(MODEL), t9_live.versions(),
+                   requests=ceiling, meanwhile=None if offline is None else offline_work(offline),
+                   workers=given.workers, watch=watch.check)
+
+
+def _replay(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    allow, data = _registered(given, solver)
+    run = Run(given.out, protocol_of(data, given.set), solver, allow=allow)
+    replay(run, None if given.live is None else Live(given.live), workers=given.workers,
+           watch=watch.check)
+    return {"folder": str(run.raw), "units": len(run.units)}
+
+
+def _screen(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    require(given.set == D.VALIDATION, "the screen runs on validation data")
+    allow, data = _registered(given, solver)
+    rows = run_screen(given.out, Policies(solver, given.out), allow, DP.sha256(data), watch.check)
+    if given.streams is not None:
+        D.write_once(given.out / "benchmark_screened.json", screened(data, rows, given.streams))
+    return {"starts": len(rows), "planning-relevant": [
+        r.start for r in rows if D.planning_relevant(r.gaps)]}
+
+
+def _open_loop(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    allow, data = _registered(given, solver)
+    run = Run(given.out, protocol_of(data, given.set), solver, allow=allow)
+    run.begin()
+    return {"open-loop units": len(run.run_open_loop(watch.check))}
+
+
+def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    """The caller says which mode it is, `--fixture` or the set of `--open`; what the run says of
+    itself can only be refused."""
+    raw, fixture = given.out / "raw", given.fixture
+    require(fixture != (given.open is not None),
+            "an evaluation needs --open SET, or --fixture for a development run")
+    if not fixture:
+        permit(given.open, given.open, given.benchmark, solver)
+    name = json.loads((raw / "protocol.json").read_bytes())["set"]
+    require(name not in I.REGISTERED if fixture else name == given.open,
+            f"a run on {name} data is not evaluated like this")
+    evaluate(raw)
+    return I.verify(raw, fixture=fixture, benchmark=None if fixture else given.benchmark,
+                    policies=given.out / "blobs")
+
+
+def _reference(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    require(solver.kind == DP.JULIA_BOUND, "the reference policy is one of the pinned solver")
+    policy, compared = reference(solver)
+    D.write_once(given.out / "reference_policy.json", policy)
+    D.write_once(given.out / "reference_comparison.json", DP.canonical(compared) + b"\n")
+    return {k: compared[k] for k in ("reference policy", "frozen policy")}
+
+
+COMMANDS: Mapping[str, Tuple[Callable[[argparse.Namespace, Solver, L.Watchdog], Json], str]] = {
+    "development": (_development, "a small run on development data, offline arms"),
+    "reference": (_reference, "decision 8: the bound policy of the true model"),
+    "collect": (_collect, "the live pass of a registered set: answers and ledger"),
+    "replay": (_replay, "every arm of a registered set, from the stored answers: the raw files"),
+    "screen": (_screen, "15.3 on validation data; with --streams the manifest after it"),
+    "open-loop": (_open_loop, "the open-loop units of a registered set"),
+    "evaluate": (_evaluate, "the metrics of a finished run, and the verifier")}
+
+
+def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -B -m tests.t15_runs")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, (_, text) in COMMANDS.items():
+        p = commands.add_parser(name, help=text)
+        p.add_argument("--out", type=Path, required=True, metavar="DIR")
+        p.add_argument("--solver", choices=("julia", "qmdp"), default="julia")
+        p.add_argument("--workers", type=int, default=0)
+        if name == "development":
+            p.add_argument("--domain", choices=(D.JAM, D.WEDGE), default=D.JAM)
+            for flag, number in (("--starts", 3), ("--streams", 1), ("--horizon", 40),
+                                 ("--episodes", 20), ("--open-loop", 0)):
+                p.add_argument(flag, type=int, default=number)
+            p.add_argument("--benchmark", type=Path, metavar="FILE")
+            continue
+        if name == "reference":
+            continue
+        p.add_argument("--open", choices=I.REGISTERED, help="the set that is to be opened")
+        p.add_argument("--benchmark", type=Path, metavar="FILE")
+        if name == "evaluate":
+            p.add_argument("--fixture", action="store_true", help="a development run: no verdict")
+        else:
+            p.add_argument("--set", choices=I.REGISTERED, required=True)
+        if name in ("collect", "replay"):
+            p.add_argument("--live", type=Path, required=name == "collect", metavar="DIR")
+        if name == "collect":
+            p.add_argument("--ceiling", type=int, help="the approved number of logical requests")
+            p.add_argument("--meanwhile", type=Path, metavar="DIR",
+                           help="the folder of the replay, whose offline units run in a pause")
+        if name == "screen":
+            p.add_argument("--streams", type=int, help="the streams that 13.7 chose")
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    given = parsed(argv)
+    solver = julia() if given.solver == "julia" else qmdp()
+    said = COMMANDS[given.command][0](given, solver, L.Watchdog())
+    print(json.dumps(said, indent=1))
+
+
+if __name__ == "__main__":
+    from tests import t15_runs                            # one copy of the classes, as in a worker
+    t15_runs.main()

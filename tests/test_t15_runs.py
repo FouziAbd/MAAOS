@@ -1,0 +1,2604 @@
+"""T15 S8: `tests.t15_runs`, the arms, the live protocol and the runner (ADR T15, decisions 15.3 to
+15.6 and 16; subtask S8, criteria 4 to 8, 10 and 11).
+
+Development data, generated models of no registered set, a stub in the place of the provider and
+the policies of the tests. `setUpModule` puts a guard under the whole module: a seed or a model of a
+closed set, and a registered analysis stream, raise `Fired`. `MAAOS_T15_FULL=1` adds longer runs,
+`MAAOS_JULIA=1` the pinned solver.
+"""
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import functools
+import hashlib
+import io
+import json
+import multiprocessing
+import os
+import platform
+import random
+import resource
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from fractions import Fraction as F
+from pathlib import Path
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+from unittest import mock
+
+from pomdp import anytime as A
+from pomdp import changes as H
+from pomdp import deployment as DP
+from pomdp import hybrid_r1 as R1
+from pomdp import learn as K
+from pomdp import order_c
+from pomdp import patch as P
+from pomdp import session as N
+from pomdp import store as S
+from pomdp.candidates import candidates
+from pomdp.fit import fitted_domain
+from pomdp.generation import accept
+from pomdp.repair import RepairRequest, repair_prompt_hash
+from tests import t9_live
+from tests import t12_corpus as C
+from tests import t14_runs
+from tests import t15_data as D
+from tests import t15_eval as V
+from tests import t15_integrity as I
+from tests import t15_loop as L
+from tests import t15_runs as R
+from tests import t15_stats as T
+from tests.t13_data import GeneratedModel, SetClosed, _Sampler
+from tests.t13_injections import removals
+from tests.t8_data import SETUPS
+from tests.test_t14_hybrid_r1 import all_go_out, deletion, with_reset
+from tests.test_t14_proposals import as_written
+from tests.test_t15_loop import MonitorFails, PlannerFails
+from tests.test_t14_search import GARBAGE, as_text, document_of, written_back
+
+Json = Dict[str, Any]
+FULL = os.environ.get("MAAOS_T15_FULL") == "1"
+
+
+# ── the guard ───────────────────────────────────────────────────────────────────────────────
+class Fired(AssertionError):
+    """Something of a closed set was about to be used."""
+
+
+def closed_seed(seed: int) -> bool:
+    """In a block of validation or of Final A, the explorer's offset included."""
+    return seed < 200_000_000 and 30_000_000 <= seed % 100_000_000 < 80_000_000
+
+
+def guarded(function: Callable[..., Any], closed: Callable[..., bool]) -> Callable[..., Any]:
+    def call(*given: Any, **named: Any) -> Any:
+        if closed(*given, **named):
+            raise Fired(f"{getattr(function, '__name__', function)}{given}{named}")
+        return function(*given, **named)
+    return call
+
+
+def setUpModule() -> None:
+    seeds = D._seed
+
+    def of_closed_set(index: int, *_: Any, **__: Any) -> bool:
+        return 500 <= index < 540 or 600 <= index < 700
+
+    def put(target: Any, name: str, closed: Callable[..., bool]) -> None:
+        patched = mock.patch.object(target, name, guarded(getattr(target, name), closed))
+        patched.start()
+        unittest.addModuleCleanup(patched.stop)
+    put(D, "_seed", lambda *given: closed_seed(seeds(*given)))
+    put(D, "generated_seed", of_closed_set)
+    put(D, "generated_document", of_closed_set)
+    for module in (D, L):
+        put(module, "run_episode", lambda *_, **named: closed_seed(named["seed"]))
+    put(T, "analysis_stream", lambda *_: True)
+    # no test needs a disk that survives a power cut; the order of the writes is tested apart
+    quick = mock.patch("os.fsync", lambda _: None)
+    quick.start()
+    unittest.addModuleCleanup(quick.stop)
+    # one model is solved once in the module: the policy is a function of the tables
+    one = functools.lru_cache(maxsize=None)(lambda tables: solve([tables], b"")[0])
+    solve = R._qmdp_batch
+    known = mock.patch.object(R, "_qmdp_batch", lambda tables, _: [one(t) for t in tables])
+    known.start()
+    unittest.addModuleCleanup(known.stop)
+
+
+class Case(unittest.TestCase):
+
+    def setUp(self) -> None:
+        place = tempfile.TemporaryDirectory(prefix="t15-runs-")
+        self.addCleanup(place.cleanup)
+        self.root = Path(place.name)
+
+
+# ── starts, evidence and a provider ─────────────────────────────────────────────────────────
+JAM = {s.id: s for s in D.jam_starts()}
+WEDGE = {s.id: s for s in D.regression()}
+#: A start whose head a record contradicts from the first look on, until it is changed.
+WRONG = "R1:Goto/outcome:agent=A"
+#: One where the historical order takes steps at 10 and again at 30 explorer episodes, the later
+#: ones on a case that the first look made.
+TWICE = "R2:ClearJam:+:at(agent,place)"
+
+
+@functools.lru_cache(maxsize=None)
+def explored(name: str, n: int, place: int = 400) -> Tuple[Any, ...]:
+    """The first n explorer episodes of a development start."""
+    start = JAM.get(name) or WEDGE[name]
+    return D.explore(SETUPS[start.domain], start.document,
+                     [D.learning_seed(D.DEVELOPMENT, place, e) for e in range(n)])
+
+
+def attempt(record: Any, error: Optional[str] = None) -> None:
+    record.attempts.append({"attempt": len(record.attempts), "seconds": 1.5, "error": error})
+
+
+class Provider:
+    """A stand-in for `t9_live.LiveRepairWriter`. `say(request, n)` gives the text of its n-th
+    call; None fails every attempt of the cycle, and an exception is raised as it is. A call while
+    another one is in flight fails the test."""
+
+    def __init__(self, say: Callable[[Any, int], Any]) -> None:
+        self.say = say
+        self.records: List[Any] = []
+        self.samples: List[int] = []
+        self.attempts = 0
+        self._flight = False
+
+    def complete(self, request: Any, sample: int, /) -> str:
+        assert not self._flight, "two requests in flight"
+        self._flight = True
+        try:
+            return self._answer(request, sample)
+        finally:
+            self._flight = False
+
+    def _answer(self, request: Any, sample: int) -> str:
+        record = t9_live.CallRecord(repair_prompt_hash(request), "repair", sample, "stub", {})
+        self.records.append(record)
+        self.samples.append(sample)
+        said = self.say(request, len(self.records) - 1)
+        if said is None:
+            for _ in range(3):
+                self.attempts += 1
+                attempt(record, "ConnectionError: account someone@example.org")
+            raise t9_live.TransportError(record)
+        self.attempts += 1
+        attempt(record)
+        if isinstance(said, BaseException):
+            record.raw_completion = "a reply"
+            raise said
+        record.raw_completion = record.answer = said
+        record.prompt_tokens, record.completion_tokens = 7, len(said)
+        record.finish_reason, record.cut = "stop", False
+        return str(said)
+
+
+def repaired(request: Any, n: int = 0) -> str:
+    """A function of the request alone. On the document of a start: the answer that undoes its
+    removal. On another one: `drawn`."""
+    doc = document_of(request)
+    if any(doc == s.document for s in JAM.values()):
+        patch = written_back(D.true_start(D.JAM).document, doc)
+        return as_text([patch] if patch else [])
+    return drawn(request)
+
+
+def drawn(request: Any) -> str:
+    """An alternative that cannot be read, and two candidates drawn by the digest of the
+    request."""
+    lineage = P.open_lineage(document_of(request))
+    rng = random.Random(repair_prompt_hash(request))
+    return as_text([[{"op": "replace_skill"}], *(
+        as_written(c, lineage, rng) for c in rng.sample(list(candidates(lineage)), 2))])
+
+
+def nothing(request: Any, n: int = 0) -> str:
+    return as_text([])
+
+
+# ── 1. the arms ─────────────────────────────────────────────────────────────────────────────
+class TestArms(Case):
+
+    #: arm: (rule, shares of the sweep and of the proposals, event looks, explores, asks)
+    TABLE = {
+        "START": (None, (1, 0), False, True, False),
+        "P": ("refit_only", (1, 0), False, True, False),
+        "S0": ("look_s0", (1, 0), True, True, False),
+        "S1": ("look", (1, 0), True, True, False),
+        "S1h": ("look", (F(1, 2), 0), True, True, False),
+        "L": ("look_l", (F(1, 2), F(1, 2)), True, True, True),
+        "H0": ("look_h0", (F(1, 2), F(1, 2)), True, True, True),
+        "H1": ("look", (F(1, 2), F(1, 2)), True, True, True),
+        "T": (None, (1, 0), False, True, False),
+        "P-nx": ("refit_only", (1, 0), False, False, False),
+        "S1-nx": ("look", (1, 0), True, False, False),
+        "S0-100": ("look_s0_100", (1, 0), True, True, False),
+        "S0-1000": ("look_s0_1000", (1, 0), True, True, False),
+        "S0-10000": ("look_s0_10000", (1, 0), True, True, False)}
+
+    @staticmethod
+    def row(name: str) -> Tuple[Any, ...]:
+        how = R.ARMS[name]
+        a = how.arm
+        return (None if a.rule is None else getattr(a.rule, "__qualname__"),
+                (a.shares.sweep, a.shares.proposals), a.event_looks, a.explore,
+                how.asks is not None)
+
+    def test_the_table_of_15_4(self) -> None:
+        self.assertEqual({name: self.row(name) for name in R.ARMS}, self.TABLE)
+        self.assertEqual(set(R.ARMS), {*D.ARMS, *D.CONTRAST, *D.FACTORS})
+        self.assertEqual(set(R.LIVE), set(I.LIVE))
+        self.assertEqual({a for a, how in R.ARMS.items() if how.true}, {"T"})
+        self.assertTrue(all(name == how.arm.name for name, how in R.ARMS.items()))
+
+    def test_two_arms_differ_in_what_15_4_says(self) -> None:
+        """"What differs", as the fields of `TABLE` by position."""
+        rule, shares, events, explore, asks = range(5)
+        for x, y, what in (
+                ("S1", "P", {rule, events}), ("H1", "S1h", {shares, asks}), ("S1h", "S1", {shares}),
+                ("H1", "S1", {shares, asks}), ("P-nx", "P", {explore}), ("S1-nx", "S1", {explore}),
+                ("S0-100", "S0", {rule}), ("S0-1000", "S0", {rule}), ("S0-10000", "S0", {rule}),
+                ("H0", "L", {rule})):
+            with self.subTest(f"{x} against {y}"):
+                self.assertEqual({i for i, (a, b) in enumerate(zip(self.row(x), self.row(y)))
+                                  if a != b}, what)
+        self.assertEqual(R.ARMS["H1"].arm.shares.sweep, R.ARMS["S1h"].arm.shares.sweep)
+        self.assertEqual({R.ARMS[a].asks for a in R.LIVE},
+                         {R.first_valid, R.hybrid, R.alternatives})
+
+    def test_a_rule_has_a_name_of_its_own(self) -> None:
+        """The session stores the name of its rule, so a rule is no lambda and no closure."""
+        rules = {how.arm.rule for how in R.ARMS.values() if how.arm.rule is not None}
+        names = {getattr(r, "__qualname__") for r in rules}
+        self.assertEqual(len(names), len(rules))
+        self.assertTrue(all(name.isidentifier() for name in names))
+
+    def test_the_arm_t_deploys_the_committed_true_model(self) -> None:
+        for domain in (D.JAM, D.WEDGE):
+            data = D.true_bytes(domain)
+            stated = {p["name"]: F(p["value"]) for p in json.loads(data)["domain"]["parameters"]}
+            self.assertEqual(DP.true_values(data).by_name(), stated)
+
+
+# ── 2. the historical rules ─────────────────────────────────────────────────────────────────
+Rule = Callable[..., H.Transaction]
+
+
+class Searched(NamedTuple):
+    """A look of a historical rule, and the calls of a learner in it: its module, the document, the
+    evidence, the factor and what it found."""
+    bench: H.Bench
+    unit: H.Unit
+    history: A.History
+    made: H.Transaction
+    calls: List[Tuple[str, Json, Any, int, Any]]
+
+
+@functools.lru_cache(maxsize=None)
+def looks(name: str, rule: Rule, ends: Tuple[int, ...]) -> Tuple[Searched, ...]:
+    """The looks of a rule on one stream of explorer episodes, each published."""
+    episodes, out = explored(name, max(ends)), []
+    bench = H.Bench((JAM.get(name) or WEDGE[name]).document)
+    unit = H.Unit.opened(A.S1)
+    for number, end in enumerate(ends):
+        history = A.History(bench.start, episodes[:end])
+        calls: List[Any] = []
+
+        def noting(module: Any) -> Any:
+            real = module.learn
+
+            def learn(document: Json, evidence: Any, *given: Any, factor: int) -> Any:
+                found = real(document, evidence, *given, factor=factor)
+                calls.append((module.__name__, document, evidence, factor, found))
+                return found
+            return mock.patch.object(module, "learn", learn)
+        with noting(K), noting(order_c):
+            t = rule(bench, unit, history, number)
+        out.append(Searched(bench, unit, history, t, calls))
+        unit = H.publish(bench, unit, t)
+    return tuple(out)
+
+
+class TestHistoricalRules(Case):
+
+    def test_a_look_is_the_search_from_the_head(self) -> None:
+        """At every look the document is the one the learner gives from the head on all evidence,
+        byte for byte, at each of the four factors; at 19 the learner is that of T13."""
+        for rule, module, factor, ends in (
+                (R.look_s0, K, 19, (10, 30)), (R.look_s0_100, order_c, 100, (10,)),
+                (R.look_s0_1000, order_c, 1_000, (10,)), (R.look_s0_10000, order_c, 10_000, (10,))):
+            for x in looks(TWICE, rule, ends):
+                (name, document, evidence, stated, found), = x.calls
+                self.assertEqual((name, stated), (module.__name__, factor))
+                self.assertEqual(document, x.bench.project(x.unit.log).document())
+                self.assertEqual(evidence.episodes, x.history.segment(0).episodes)
+                self.assertEqual(x.made.projection.text, found.lineage.text)
+        steps = [sum(e.kind == H.CHANGE for e in x.made.events) for x in looks(
+            TWICE, R.look_s0, (10, 30))]
+        self.assertEqual(steps, [2, 2])                              # the second look goes on
+
+    def test_the_steps_are_carried_to_the_ids_of_the_head(self) -> None:
+        """The second look searches a fresh lineage of the head, whose cases have other names than
+        those of the log, and its steps name them."""
+        *_, (bench, unit, _, t, _) = looks(TWICE, R.look_s0, (10, 30))
+
+        def ids(lineage: P.Lineage) -> Set[str]:
+            return {case for node in lineage.nodes() for case in lineage.ids(node)}
+        head = bench.project(unit.log).lineage
+        fresh = P.open_lineage(head.document())
+        self.assertNotEqual(head.live, fresh.live)
+        named = {getattr(op, f, None) for e in t.events for op in e.operations for f in R.CASES}
+        self.assertTrue(named & (ids(head) - ids(fresh)))
+        self.assertFalse(named & (ids(fresh) - ids(head)))
+
+    def test_the_form_of_the_transaction(self) -> None:
+        for _, unit, history, t, _ in looks(TWICE, R.look_s0, (10, 30)):
+            changes, statuses = t.events[::2], t.events[1::2]
+            self.assertTrue(all((e.kind, e.category) == (H.CHANGE, "historical") for e in changes))
+            self.assertEqual([(e.kind, e.status, e.refers) for e in statuses],
+                             [(H.STATUS, H.PERMANENT, c.number) for c in changes])
+            self.assertEqual([e.number for e in t.log], list(range(len(t.log))))
+            self.assertEqual({e.boundary for e in t.events}, {history.end})
+            self.assertEqual((t.boundary, t.segment_closed, t.closures, t.ledgers),
+                             (0, False, (), unit.ledgers))
+            self.assertEqual(len(json.loads(t.audit)["steps"]), len(changes))
+
+    def test_a_document_that_no_step_explains_stays_unresolved(self) -> None:
+        last = looks("R3:Enter:arrived:-:at(agent,*)", R.look_s0, (10, 20))[-1]
+        self.assertEqual(last.made.status, H.UNRESOLVED)
+
+    def test_the_log_has_to_give_the_document_of_the_search(self) -> None:
+        bench = H.Bench(JAM[WRONG].document)
+        history = A.History(bench.start, explored(WRONG, 10))
+        lineage = P.open_lineage(JAM[WRONG].document)
+        step = K.learn(JAM[WRONG].document, history.segment(0), "x", factor=19).steps[0]
+        with self.assertRaisesRegex(R.Refused, "does not give the document"):
+            R.historical(bench, H.Unit.opened(A.S1), history, 0, R.Found.of(
+                [step.patch.operations], "x", lineage), H.Unit.opened(A.S1).ledgers, False)
+        with self.assertRaisesRegex(R.Refused, "another document"):
+            R.carried(step.patch.operations, lineage, P.open_lineage(JAM[TWICE].document))
+
+
+# ── 3. the ledger, the answers and the sender ───────────────────────────────────────────────
+def question(unit: int, n: int, arm: str = "H1", end: int = 10, round_: int = 0) -> R.Question:
+    """The n-th made-up request, which no episode is behind."""
+    return R.Question(unit, arm, end, round_, RepairRequest("i", "n", "m", "a", "e", "f", str(n)))
+
+
+class Clock:
+    """A clock that only sleeping moves."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: List[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+class Cut(BaseException):
+    """The process dies here."""
+
+
+class TestSending(Case):
+
+    def sender(self, provider: Provider, folder: str = "live", most: int = R.MOST_REQUESTS,
+               **given: Any) -> R.Sender:
+        """A sender on the files of a folder, as a new process opens them."""
+        self.clock = Clock()
+        return R.Sender(provider, R.Ledger(self.root / folder / "ledger.jsonl", most),
+                        R.Answers(self.root / folder / "answers"), clock=self.clock,
+                        sleep=self.clock.sleep, **given)
+
+    def events(self, folder: str = "live") -> List[Json]:
+        return list(S.Journal(self.root / folder / "ledger.jsonl").read())
+
+    def test_an_answer_is_stored_and_not_asked_again(self) -> None:
+        provider = Provider(nothing)
+        x = self.sender(provider)
+        line = x.ask(question(3, 0, end=20, round_=1))
+        self.assertEqual({k: line[k] for k in (
+            "unit", "arm", "end", "round", "kind", "sample", "answer", "completion", "cycles",
+            "tokens", "finish", "cut")}, {
+                "unit": 3, "arm": "H1", "end": 20, "round": 1, "kind": "request", "sample": 3,
+                "answer": as_text([]), "completion": as_text([]), "cycles": 1,
+                "tokens": [7, len(as_text([]))], "finish": "stop", "cut": False})
+        self.assertEqual(line["attempts"], [{"cycle": 1, "attempt": 0, "seconds": 1.5,
+                                             "error": None}])
+        self.assertEqual(x.ask(question(3, 0, arm="L")), line)      # another arm of the unit
+        again = self.sender(provider)
+        self.assertEqual(again.ask(question(3, 0)), line)
+        self.assertEqual((provider.samples, self.clock.slept), ([3], []))
+        self.assertEqual([e["event"] for e in self.events()], ["sent", "cycle"])
+
+    def test_the_budgets_left_are_logged_with_every_request(self) -> None:
+        x = self.sender(Provider(lambda request, n: None if n == 0 else GARBAGE), most=10)
+        x.ask(question(0, 0))
+        x.ask(question(0, 1, round_=2))
+        self.assertEqual([e["left"] for e in self.events() if e["event"] == "sent"], [
+            {"rounds": 2, "requests": 9, "attempts": 39 - 3},
+            {"rounds": 2, "requests": 9, "attempts": 39 - 6},
+            {"rounds": 0, "requests": 8, "attempts": 39 - 3 - 1 - 3}])
+
+    def test_an_empty_or_a_cut_text_is_an_answer(self) -> None:
+        for text in ("", '{"diagnosis": ["The mo', "lone \ud83d half"):
+            with self.subTest(text=text):
+                provider = Provider(lambda request, n: text)
+                x = self.sender(provider, f"live-{len(text)}")
+                line = x.ask(question(0, 0))
+                self.assertEqual(line["answer"].encode("utf-8"),
+                                 text.encode("utf-8", "backslashreplace"))
+                self.assertEqual((provider.attempts, x.ledger.pauses), (1, 0))
+                self.assertEqual(x.ledger.counts()["billed requests"], 1)
+
+    def test_a_failed_cycle_is_followed_by_a_pause_and_one_more(self) -> None:
+        provider = Provider(lambda request, n: None if n in (0, 2, 3) else GARBAGE)
+        x = self.sender(provider)
+        self.assertEqual(x.ask(question(0, 0))["answer"], GARBAGE)
+        self.assertEqual(sum(self.clock.slept), 1_800)
+        line = x.ask(question(0, 1))
+        self.assertEqual((line["answer"], line["completion"], line["cycles"]), (None, None, 2))
+        self.assertEqual([(a["cycle"], a["attempt"]) for a in line["attempts"]],
+                         [(c, i) for c in (1, 2) for i in range(3)])
+        self.assertEqual([e["event"] for e in self.events()], [
+            "sent", "cycle", "pause", "resumed", "sent", "cycle"] * 2)
+        self.assertEqual(x.ledger.counts(), {
+            "logical requests": 2, "provider attempts": 3 + 1 + 6, "billed requests": 1,
+            "pauses": 2, "interrupted cycles": 0})
+        self.assertEqual(x.ledger.attempts, provider.attempts)
+
+    def test_the_ledger_names_the_arms_that_an_outage_hit(self) -> None:
+        """Every pause and second cycle with its unit and arm, and every other arm of the unit that
+        makes the same request, also when the second cycle has the answer; once each, also after a
+        restart. A request that did not fail names nobody."""
+        provider = Provider(lambda request, n: None if n in (0, 2, 3) else GARBAGE)
+        x = self.sender(provider)
+        for n, arms in ((0, ("L", "H1", "L")), (1, ("H0", "L")), (2, ("L", "H1"))):
+            for arm in arms:
+                x.ask(question(0, n, arm))
+        x = self.sender(provider)
+        x.ask(question(0, 0, "H1"))
+        x.ask(question(0, 1, "H1"))
+        self.assertEqual([(e["event"], e["arm"]) for e in self.events() if "arm" in e], [
+            ("sent", "L"), ("pause", "L"), ("sent", "L"), ("shared", "H1"),
+            ("sent", "H0"), ("pause", "H0"), ("sent", "H0"), ("shared", "L"), ("sent", "L"),
+            ("shared", "H1")])
+        self.assertEqual(x.ledger.outages(), [
+            {"unit": 0, "request": question(0, n).sha256, "arms": arms, "pause": n + 1,
+             "cycles": 2, "answered": n == 0}
+            for n, arms in ((0, ["L", "H1"]), (1, ["H0", "L", "H1"]))])
+        self.assertEqual(provider.attempts, x.ledger.attempts)
+
+    def test_after_the_third_pause_a_failed_cycle_is_the_last(self) -> None:
+        provider = Provider(lambda request, n: None)
+        x = self.sender(provider)
+        for n in range(5):
+            self.assertIsNone(x.ask(question(n, n))["answer"])
+        self.assertEqual([R.spent(x.answers.find(question(n, n)) or {}) for n in range(5)],
+                         [6, 6, 6, 3, 3])
+        self.assertEqual((x.ledger.pauses, sum(self.clock.slept)), (3, 3 * 1_800))
+        self.assertEqual(provider.attempts, 6 * 3 + 3 * 2)
+
+    def test_a_provider_that_always_fails_stays_under_the_ceiling(self) -> None:
+        """Criterion 5: every logical request of the ceiling, no attempt beyond 16,137, and a
+        further request is not sent."""
+        provider = Provider(lambda request, n: None)
+        with mock.patch("pomdp.store.os.fsync", lambda _: None):
+            x = self.sender(provider)
+            for n in range(R.MOST_REQUESTS):
+                self.assertIsNone(x.ask(question(n % 700, n))["answer"])
+            self.assertEqual(provider.attempts, 16_137)
+            self.assertEqual(x.ledger.counts(), {
+                "logical requests": 5_376, "provider attempts": 16_137, "billed requests": 0,
+                "pauses": 3, "interrupted cycles": 0})
+            with self.assertRaises(R.CeilingReached):
+                x.ask(question(0, R.MOST_REQUESTS))
+        self.assertEqual(provider.attempts, 16_137)
+        self.assertEqual(self.events()[-1]["reason"], "ceiling")
+        self.assertEqual((I.MOST_REQUESTS, I.MOST_ATTEMPTS), (R.MOST_REQUESTS, R.attempts_for(
+            R.MOST_REQUESTS)))
+
+    def test_the_ceilings_stop_a_run_before_anything_is_sent(self) -> None:
+        provider = Provider(nothing)
+        x = self.sender(provider, most=2)
+        for n in range(2):
+            x.ask(question(0, n))
+        for _ in range(2):                                 # also in a new process
+            with self.assertRaises(R.CeilingReached):
+                x.ask(question(1, 7))
+            self.assertEqual(x.ask(question(0, 1))["answer"], nothing(None))
+            x = self.sender(provider, most=2)
+        self.assertEqual(len(provider.records), 2)
+        # the attempts alone: interrupted cycles count in full, and three are reserved
+        ledger = R.Ledger(self.root / "attempts.jsonl", 1)
+        with mock.patch.object(R, "attempts_for", lambda requests: 2):
+            y = R.Sender(provider, ledger, R.Answers(self.root / "none"))
+            with self.assertRaises(R.CeilingReached):
+                y.ask(question(0, 0))
+        self.assertEqual(len(provider.records), 2)
+
+    def test_a_defect_of_the_binding_ends_the_run(self) -> None:
+        """It is stored with what came back, and the run is not continued: the request may have
+        had an answer."""
+        provider = Provider(lambda request, n: t9_live.LayoutMismatch("2 LM calls: someone@x.org"))
+        with self.assertRaisesRegex(R.Defect, "unit 4, H1: LayoutMismatch"):
+            self.sender(provider).ask(question(4, 0))
+        last = self.events()[-1]
+        self.assertEqual((last["event"], last["reason"], last["unit"], last["completion"],
+                          last["attempts"]), ("stopped", "defect", 4, "a reply", 1))
+        self.assertEqual(last["error"], {"type": "LayoutMismatch", "kind": "layout",
+                                         "status": None})
+        with self.assertRaisesRegex(R.Refused, "not continued"):
+            self.sender(Provider(nothing))
+        self.assertFalse((self.root / "live" / "answers").exists())
+
+    def test_a_binding_that_does_not_record_its_call_is_a_defect(self) -> None:
+        class Silent(Provider):
+            def complete(self, request: Any, sample: int, /) -> str:
+                return GARBAGE
+        with self.assertRaisesRegex(R.Defect, "did not record"):
+            self.sender(Silent(nothing)).ask(question(0, 0))
+
+    def test_no_file_has_the_text_of_an_error(self) -> None:
+        x = self.sender(Provider(lambda request, n: None if n < 6 else RuntimeError("me@x.org")))
+        for n in range(3):
+            x.ask(question(0, n))
+        with self.assertRaises(R.Defect):
+            x.ask(question(0, 3))
+        for path in (self.root / "live").rglob("*.jsonl"):
+            self.assertNotIn(b"@", path.read_bytes())
+        self.assertIn(b"ConnectionError", (self.root / "live" / "ledger.jsonl").read_bytes())
+
+    def test_requests_are_serial(self) -> None:
+        """A second request while one is in flight is refused, also one from the work of a pause."""
+        x: Any = None
+
+        def say(request: Any, n: int) -> Any:
+            with self.assertRaises(R.Overlap):
+                x.ask(question(1, 1))
+            return None if n == 0 else GARBAGE
+
+        def meanwhile(left: Callable[[], float]) -> None:
+            with self.assertRaises(R.Overlap):
+                x.ask(question(1, 2))
+        x = self.sender(Provider(say), meanwhile=meanwhile)
+        self.assertEqual(x.ask(question(0, 0))["answer"], GARBAGE)
+        self.assertEqual(x.ledger.counts()["logical requests"], 1)
+
+    def test_a_pause_ends_when_its_work_is_done_and_the_time_is_over(self) -> None:
+        for work, slept in ((0, 1_800), (700, 1_100), (5_000, 0)):
+            left_: List[float] = []
+
+            def meanwhile(left: Callable[[], float]) -> None:
+                left_.append(left())
+                self.clock.now += work
+            held: List[bool] = []
+            x = self.sender(Provider(lambda request, n: None if n == 0 else ""), f"live-{work}",
+                            meanwhile=meanwhile, hold=held.append)
+            x.ask(question(0, 0))
+            self.assertEqual((left_, sum(self.clock.slept), held), ([1_800], slept, [True, False]))
+
+    # interruptions
+    def script(self, request: Any, n: int) -> Any:
+        """By the request, so that a second process sees the same provider: 0 answers, 1 needs a
+        second cycle, 2 never answers, 3 answers."""
+        which = request.history
+        first = self.seen.setdefault(which, 0) == 0
+        self.seen[which] += 1
+        return {"0": GARBAGE, "1": None if first else GARBAGE, "2": None, "3": ""}[which]
+
+    def test_an_interruption_at_every_write_and_a_restart(self) -> None:
+        """The process dies before, in the middle of or right after every line of the ledger and of
+        the answers. The next one asks for nothing that has an answer, counts the interrupted cycle
+        in full, and no count goes back."""
+        every = [question(n // 2, n) for n in range(4)]
+        real = S.Journal.append
+
+        def dying(at: int, when: str) -> Any:
+            count = iter(range(1_000))
+
+            def append(journal: S.Journal, record: Any) -> None:
+                if next(count) == at:
+                    whole = journal.path.stat().st_size if journal.path.is_file() else 0
+                    if when != "before":
+                        real(journal, record)
+                    if when == "torn":
+                        os.truncate(journal.path, (whole + journal.path.stat().st_size) // 2)
+                    raise Cut
+                real(journal, record)
+            return append
+        self.seen: Dict[str, int] = {}
+        whole = self.sender(Provider(self.script), "whole")
+        for q in every:
+            whole.ask(q)
+        writes = len(self.events("whole")) + 4
+        self.assertEqual(writes, 20)
+        for at in range(writes):
+            for when in ("before", "torn", "after"):
+                with self.subTest(at=at, when=when):
+                    name, self.seen = f"cut-{at}-{when}", {}
+                    provider = Provider(self.script)
+                    with mock.patch.object(S.Journal, "append", dying(at, when)), \
+                            self.assertRaises(Cut):
+                        x = self.sender(provider, name)
+                        for q in every:
+                            x.ask(q)
+                    before = R.Ledger(self.root / name / "ledger.jsonl")
+                    counted, lost = before.counts(), before.open is not None
+                    stored = R.Answers(self.root / name / "answers")
+                    had = {n for n, q in enumerate(every) if stored.find(q) is not None}
+                    calls = len(provider.records)
+                    x = self.sender(provider, name)
+                    now = x.ledger.counts()
+                    self.assertTrue(all(now[k] >= counted[k] for k in counted), (counted, now))
+                    self.assertEqual(now["interrupted cycles"], lost)
+                    lines = [x.ask(q) for q in every]
+                    asked = [r.request_sha256 for r in provider.records[calls:]]
+                    self.assertFalse({every[n].sha256 for n in had} & set(asked))
+                    self.assertGreaterEqual(x.ledger.attempts, provider.attempts)
+                    self.assertLessEqual(x.ledger.pauses, 3)
+                    self.assertTrue(all(len(c) <= 2 for c in x.ledger.cycles.values()))
+                    self.assertEqual([lines[n]["answer"] for n in (0, 3)], [GARBAGE, ""])
+                    self.assertIsNone(lines[2]["answer"])
+                    R.agree(x.ledger, x.answers)
+                    self.assertEqual(self.sender(provider, name).ledger.counts(),
+                                     x.ledger.counts())
+
+    def test_a_cycle_that_was_interrupted_after_its_answer_is_billed(self) -> None:
+        """A cut before the answer is stored loses what the provider may have billed: the count is
+        a lower bound, and the interrupted cycle says so."""
+        real = S.Journal.append
+        for place, due in (("ledger", 1), ("unit_0", 0)):
+            seen = [0]
+
+            def append(journal: S.Journal, record: Any, place: str = place,
+                       seen: List[int] = seen) -> None:
+                if journal.path.stem == place:
+                    seen[0] += 1
+                    if seen[0] == (2 if place == "ledger" else 1):
+                        raise Cut
+                real(journal, record)
+            provider = Provider(lambda request, n: GARBAGE)
+            with mock.patch.object(S.Journal, "append", append), self.assertRaises(Cut):
+                self.sender(provider, place).ask(question(0, 0))
+            counts = self.sender(provider, place).ledger.counts()
+            self.assertEqual((counts["billed requests"], counts["interrupted cycles"],
+                              len(provider.records)), (due, 1, 1))
+
+    def test_an_interrupted_pause_is_waited_again_and_counted_once(self) -> None:
+        def cut(left: Callable[[], float]) -> None:
+            raise Cut
+        provider = Provider(lambda request, n: None if n == 0 else GARBAGE)
+        with self.assertRaises(Cut):
+            self.sender(provider, meanwhile=cut).ask(question(0, 0))
+        x = self.sender(provider)
+        self.assertEqual((sum(self.clock.slept), x.ledger.pauses), (1_800, 1))
+        # a cut in the middle of the sleep: the time slept before it does not count
+        halfway = Provider(lambda request, n: None if n == 0 else GARBAGE)
+        x = self.sender(halfway, "sleep")
+        with mock.patch.object(x, "_sleep", side_effect=Cut), self.assertRaises(Cut):
+            x.ask(question(0, 0))
+        self.assertEqual([e["event"] for e in self.events("sleep")], ["sent", "cycle", "pause"])
+        self.sender(halfway, "sleep")
+        self.assertEqual((sum(self.clock.slept), len(halfway.records)), (1_800, 1))
+        x = self.sender(provider)
+        # another request may come first now; the one that failed still has its second cycle
+        x.ask(question(5, 5))
+        self.assertEqual(x.ask(question(0, 0))["cycles"], 2)
+
+    def test_the_ledger_refuses_what_its_past_does_not_allow(self) -> None:
+        key = question(0, 0)
+        sent = {"event": "sent", **key.row(), "run": "", "cycle": 1,
+                "left": {"rounds": 2, "requests": 5_375, "attempts": 16_134}}
+        end = {"event": "cycle", "unit": 0, "request": key.sha256, "cycle": 1, "attempts": 3,
+               "log": [], "ok": False, "billed": False, "interrupted": False}
+        pause = {"event": "pause", "unit": 0, "arm": "H1", "request": key.sha256, "pause": 1}
+        shared = {"event": "shared", "unit": 0, "arm": "L", "request": key.sha256}
+        resumed = {"event": "resumed"}
+        left = {"rounds": 2, "requests": 5_375, "attempts": 16_131}
+        second = {**sent, "cycle": 2, "left": left}
+        good = [sent, end, pause, resumed, second, {**end, "cycle": 2}]
+        over = {"event": "ended", "answers": {}}
+
+        def ledger(name: str, listed: Sequence[Json], numbers: Optional[Sequence[int]] = None
+                   ) -> R.Ledger:
+            path = self.root / f"{name}.jsonl"
+            path.write_bytes(b"")
+            for n, line in zip(numbers or range(len(listed)), listed):
+                S.Journal(path).append({"n": n, **line})
+            return R.Ledger(path)
+        self.assertEqual(ledger("good", good).attempts, 6)
+        self.assertEqual(ledger("open", [sent]).attempts, 3)
+        self.assertEqual(ledger("shared", [*good, shared]).arms, {(0, key.sha256): ["H1", "L"]})
+        self.assertEqual(ledger("over", [*good, over]).ended, over)
+        other = question(0, 1)
+        last = {**sent, **other.row(), "left": {"rounds": 2, "requests": 5_374,
+                                                "attempts": 16_128}}
+        self.assertEqual(ledger("another", [*good, last]).attempts, 9)
+        for name, listed in {
+                "two in flight": [sent, {**sent, **other.row()}],
+                "sent in a pause": [sent, end, pause, {**sent, **other.row()}],
+                "a second cycle without a pause": [sent, end, second],
+                "a third cycle": [*good, {**second, "cycle": 3}],
+                "a cycle after the answer": [sent, {**end, "ok": True}, second],
+                "an end without a beginning": [end],
+                "an end twice": [sent, end, end],
+                "four attempts": [sent, {**end, "attempts": 4}],
+                "no attempt": [sent, {**end, "attempts": 0}],
+                "a pause without a failure": [sent, {**end, "ok": True}, pause],
+                "a pause twice": [sent, end, pause, resumed, {**pause, "pause": 2}],
+                "a pause with another number": [sent, end, {**pause, "pause": 2}],
+                "a pause of another arm": [sent, end, {**pause, "arm": "L"}],
+                "shared twice": [*good, shared, shared],
+                "shared with the arm that sent it": [*good, {**shared, "arm": "H1"}],
+                "shared before its end": [sent, end, pause, shared],
+                "shared without a failure": [sent, {**end, "ok": True}, shared],
+                "resumed without a pause": [resumed],
+                "another budget": [{**sent, "left": left}],
+                "an unknown event": [{"event": "paid"}],
+                "a request of another run": [{**sent, "run": "x"}],
+                "the end of a pass with an open request": [sent, over],
+                "the end of a pass in a pause": [sent, end, pause, over],
+                "on after the end of the pass": [*good, over, last],
+                "on after a defect": [sent, {"event": "stopped", "reason": "defect"}, end]}.items():
+            with self.subTest(name), self.assertRaises(R.Refused):
+                ledger(name, listed)
+        with self.assertRaisesRegex(R.Refused, "missing"):
+            ledger("a line is missing", good, (0, 2, 3, 4, 5, 6))
+
+    def test_a_fourth_pause_is_refused_when_the_file_is_read(self) -> None:
+        """Four failed requests, each with the next budgets, and a pause after each."""
+        for n in (3, 4):
+            path, attempts = self.root / f"pauses_{n}.jsonl", 16_137
+            lines: List[Json] = []
+            for i in range(n):
+                q = question(0, i)
+                for cycle in (1, 2):
+                    attempts -= 3
+                    lines += [{"event": "sent", **q.row(), "run": "", "cycle": cycle, "left": {
+                        "rounds": 2, "requests": 5_375 - i, "attempts": attempts}},
+                        {"event": "cycle", "unit": 0, "request": q.sha256, "cycle": cycle,
+                         "attempts": 3, "log": [], "ok": False, "billed": False,
+                         "interrupted": False}]
+                    if cycle == 1:
+                        lines += [{"event": "pause", "unit": 0, "arm": "H1", "request": q.sha256,
+                                   "pause": i + 1}, {"event": "resumed"}]
+            for k, line in enumerate(lines):
+                S.Journal(path).append({"n": k, **line})
+            if n == 3:
+                self.assertEqual(R.Ledger(path).pauses, 3)
+            else:
+                with self.assertRaisesRegex(R.Refused, "a pause that 16.4 does not give"):
+                    R.Ledger(path)
+
+    def test_an_older_or_a_missing_file_is_refused(self) -> None:
+        """The answers and the ledger are of one time."""
+        provider = Provider(lambda request, n: GARBAGE)
+        x = self.sender(provider)
+        ledger, answers = self.root / "live/ledger.jsonl", self.root / "live/answers/unit_0.jsonl"
+        x.ask(question(0, 0))
+        old = ledger.read_bytes(), answers.read_bytes()
+        x.ask(question(0, 1))
+        new = ledger.read_bytes(), answers.read_bytes()
+        for name, (a, b) in {"older answers": (new[0], old[1]), "older ledger": (old[0], new[1]),
+                             "the last answer alone": (new[0], new[1][len(old[1]):]),
+                             "no answers": (new[0], b""), "no ledger": (b"", new[1])}.items():
+            with self.subTest(name):
+                ledger.write_bytes(a)
+                answers.write_bytes(b)
+                with self.assertRaises(R.Refused):
+                    self.sender(provider)
+        ledger.write_bytes(new[0])
+        line = {**json.loads(old[1]), "answer": "another", "end": 20}
+        answers.write_bytes(DP.canonical(line) + b"\n" + new[1][len(old[1]):])
+        with self.assertRaisesRegex(R.Refused, "differ"):
+            self.sender(provider)
+        self.assertEqual(len(provider.records), 2)
+
+
+class TestAnswers(Case):
+
+    def test_a_stored_answer_does_not_cross_units(self) -> None:
+        """Criterion 6: one text, two units, two requests; and a file with a line of another unit
+        is refused, whoever put it there."""
+        provider = Provider(lambda request, n: f"answer {n}")
+        ledger, folder = R.Ledger(self.root / "ledger.jsonl"), self.root / "answers"
+        x = R.Sender(provider, ledger, R.Answers(folder))
+        one, two = question(1, 0), question(2, 0)
+        self.assertEqual(one.sha256, two.sha256)
+        self.assertEqual([x.ask(q)["answer"] for q in (one, two)], ["answer 0", "answer 1"])
+        self.assertEqual(provider.samples, [1, 2])
+        with self.assertRaisesRegex(R.NotStored, "unit 3"):
+            R.Answers(folder).stored(question(3, 0))
+        (folder / "unit_3.jsonl").write_bytes((folder / "unit_1.jsonl").read_bytes())
+        with self.assertRaisesRegex(R.Refused, "a line of unit 1"):
+            R.Answers(folder).stored(question(3, 0))
+
+    def test_a_file_that_is_not_the_units_is_refused(self) -> None:
+        folder = self.root / "answers"
+        x = R.Sender(Provider(nothing), R.Ledger(self.root / "ledger.jsonl"), R.Answers(folder))
+        x.ask(question(1, 0))
+        path = folder / "unit_1.jsonl"
+        line = json.loads(path.read_bytes())
+        for name, lines in {
+                "twice": [line, line], "another sample": [{**line, "sample": 2}],
+                "another model": [{**line, "model": "other"}],
+                "another field": [{**line, "note": 1}],
+                "a missing field": [{k: v for k, v in line.items() if k != "tokens"}]}.items():
+            with self.subTest(name), self.assertRaises(R.Refused):
+                path.write_bytes(b"".join(DP.canonical(x) + b"\n" for x in lines))
+                R.Answers(folder).of(1)
+        with self.assertRaisesRegex(R.Refused, "other files"):
+            (folder / "unit_x.jsonl").write_bytes(b"")
+            R.Answers(folder).units()
+
+    def test_the_rows_of_a_unit_say_which_request_was_sent(self) -> None:
+        """`reused` follows from the order of the arms, and not from the order of the sending."""
+        def row(request: str, answer: Optional[str] = "a", attempts: int = 2) -> Json:
+            return {"request": request, "answer": answer, "attempts": attempts, "reused": False}
+        rows = R.shared([row("x"), row("y"), row("x"), row("z", None, 6), row("z", None, 6)])
+        self.assertEqual([(r["reused"], r["attempts"]) for r in rows],
+                         [(False, 2), (False, 2), (True, 0), (False, 6), (True, 0)])
+
+
+# ── 4. rounds, through the session ──────────────────────────────────────────────────────────
+def told(answer: Optional[str], cycles: int = 1) -> Json:
+    """The part of a stored line that a writer reads."""
+    return {"answer": answer, "cycles": cycles, "attempts": [{"cycle": cycles}]}
+
+
+class Asked:
+    """An `ask` that answers by `say(question, n)` and keeps the questions."""
+
+    def __init__(self, say: Callable[[Any, int], Optional[str]]) -> None:
+        self.say, self.questions = say, [][:0]
+
+    def __call__(self, question: R.Question) -> Json:
+        self.questions.append(question)
+        return told(self.say(question.request, len(self.questions) - 1))
+
+    def of(self, arm: str) -> List[Tuple[int, int, str]]:
+        return [(q.end, q.round, q.row()["kind"]) for q in self.questions if q.arm == arm]
+
+
+class TestRounds(Case):
+
+    def working(self, name: str, arms: Sequence[str], ask: R.Ask, horizon: int = 40) -> R.Working:
+        self.run_ = R.Run(self.root / "run", R.development(
+            D.JAM, [name], arms, horizon=horizon, episodes=(1, 2)), R.qmdp())
+        return R.Working(self.run_.job, self.run_.units[0], ask, lambda: None)
+
+    def go(self, x: R.Working, solved: Optional[Callable[[R.Member, R.Solved], R.Solved]] = None
+           ) -> None:
+        """Run a unit to its end; `solved` puts another policy in the place of a solved one."""
+        while wants := x.advance():
+            found = self.run_.policies.of(wants)
+            for m in x.members:
+                if m.wants is not None:
+                    policy = found[m.wants]
+                    m.give(policy if solved is None else solved(m, policy), DP.TEST_QMDP)
+
+    def test_one_round_for_a_triggered_look_and_three_in_a_unit(self) -> None:
+        """L and H1 on a start that the evidence contradicts and an LLM that sees nothing wrong.
+        L is triggered at each of its looks and asks at the first three; the head of H1 is
+        repaired, so it is triggered less often, by the same rule."""
+        ask = Asked(nothing)
+        x = self.working(TWICE, ("L", "H1"), ask)
+        self.go(x)
+        looks = {m.name: m.session.looks for m in x.members}
+        self.assertEqual([k["end"] for k in looks["L"]], [10, 20, 30, 40])
+        self.assertTrue(all(k["triggered"] for k in looks["L"]))
+        self.assertEqual(ask.of("L"), [(10, 0, "request"), (20, 1, "request"), (30, 2, "request")])
+        self.assertEqual([k["rounds_left"] for k in looks["L"]], [2, 1, 0, 0])
+        self.assertEqual({q.unit for q in ask.questions}, {0})
+        for name in looks:
+            asked = [k["end"] for k in looks[name] if k["asked"]]
+            self.assertTrue(set(asked) <= {k["end"] for k in looks[name] if k["triggered"]})
+            self.assertEqual([end for end, _, kind in ask.of(name) if kind == "request"], asked)
+        self.assertFalse(any(e.kind == H.CHANGE for e in x.members[0].session.unit.log))
+
+    def test_without_a_trigger_nothing_is_asked(self) -> None:
+        """On the true start no episode deviates. H0 is then the statistical search, L does
+        nothing."""
+        ask = Asked(repaired)
+        x = self.working(D.TRUE, ("L", "H0", "H1"), ask, 20)
+        self.go(x)
+        self.assertEqual(ask.questions, [])
+        self.assertTrue(all(len(m.session.looks) == 2 for m in x.members))
+
+    def test_a_look_without_a_round(self) -> None:
+        """Without a proposer, or with the three rounds asked: H0 takes the steps of S0 and L
+        none; the proposer is not called."""
+        def never(*_: Any) -> Any:
+            raise AssertionError("a fourth round")
+        history = A.History(H.Bench(JAM[TWICE].document).start, explored(TWICE, 10))
+        bench, unit = H.Bench(JAM[TWICE].document), H.Unit.opened(A.H1)
+        spent = dataclasses.replace(unit, ledgers=dataclasses.replace(unit.ledgers, rounds=3))
+        wanted = R.look_s0(bench, unit, history, 0).projection.text
+        for state, propose in ((unit, None), (spent, never)):
+            t = R.look_h0(bench, state, history, 0, propose=propose)
+            self.assertEqual((t.projection.text, t.ledgers), (wanted, state.ledgers))
+            t = R.look_l(bench, state, history, 0, propose=propose)
+            self.assertEqual((t.events, t.ledgers), ((), state.ledgers))
+
+    def test_l_and_h0_are_the_arms_of_t14(self) -> None:
+        """The document of a look is the one that T14's search gives with one round, L with the
+        first valid alternative whatever the evidence says of it."""
+        document, evidence = JAM[TWICE].document, explored(TWICE, 10)
+        start = H.Bench(document)
+        history = A.History(start.start, evidence)
+        lineage = P.open_lineage(document)
+        two = [as_written(c, lineage, random.Random(5)) for c in list(candidates(lineage))[3:5]]
+        text = as_text([[{"op": "replace_skill"}], *two])
+        for arm, rule, statistical in (("L", R1.FIRST_VALID, False), ("H0", "order", True)):
+            with self.subTest(arm):
+                provider = Provider(lambda request, n: text)
+                x = R1.search(R1.Bench(document, history.segment(0)), "x", rule=rule,
+                              statistical=statistical, writer=provider, sample=9, factor=19,
+                              rounds=1)
+                self.assertTrue(x.steps)
+                asks, asked = R.ARMS[arm].asks, Provider(lambda request, n: text)
+                assert asks is not None and R.ARMS[arm].arm.rule is not None
+                t = R.ARMS[arm].arm.rule(
+                    start, H.Unit.opened(A.H1), history, 0,
+                    propose=lambda head, seen, n: asks(head, seen, asked, 9))
+                self.assertEqual(t.projection.text, x.lineage.text)
+                self.assertEqual((asked.samples, t.ledgers.rounds), ([9], 1))
+                if arm == "L":
+                    first = x.rounds[0].readings[-1].valid[0]
+                    self.assertEqual(t.projection.text, first.document)
+
+    def test_the_proposer_of_h1(self) -> None:
+        """The alternatives in the order of the answer, None for a refused one, each stated on the
+        lineage that was given."""
+        evidence = H.Bench(JAM[TWICE].document)
+        history = A.History(evidence.start, explored(TWICE, 30))
+        t = R.look_s0(evidence, H.Unit.opened(A.S1), history, 0)
+        lineage = t.projection.lineage                    # its cases have names of the log
+        self.assertNotEqual(lineage.live, P.open_lineage(lineage.document()).live)
+        fresh = P.open_lineage(lineage.document())
+        mine = {c for n in lineage.nodes() for c in lineage.ids(n)} - {
+            c for n in fresh.nodes() for c in fresh.ids(n)}
+        chosen = [c for c in candidates(lineage) if any(getattr(op, "case", None) in mine
+                                                        for op in c.operations)][:2]
+        rng = random.Random(1)
+        patches = [as_written(chosen[0], lineage, rng), [{"op": "replace_skill"}],
+                   as_written(chosen[1], lineage, rng)]
+        provider = Provider(lambda request, n: as_text(patches))
+        got = R.alternatives(lineage, history.segment(0), provider, 4)
+        self.assertEqual([g is None for g in got], [False, True, False])
+        self.assertEqual(provider.samples, [4])
+        many = Provider(lambda request, n: as_text([*patches, patches[0]]))
+        self.assertEqual(R.alternatives(lineage, history.segment(0), many, 4), [])
+        self.assertEqual(len(many.records), 2)            # a fourth one is a whole answer refused
+        for operations, candidate in zip((got[0], got[2]), chosen):
+            assert operations is not None
+            self.assertEqual(P.apply(lineage, operations).text,
+                             P.apply(lineage, candidate.operations).text)
+
+    def test_the_proposer_of_h1_when_nothing_is_valid_or_there_is_no_answer(self) -> None:
+        document = JAM[TWICE].document
+        evidence = A.History(H.Bench(document).start, explored(TWICE, 10)).segment(0)
+        lineage = P.open_lineage(document)
+        for say, calls, given in ((nothing, 1, []), (lambda request, n: GARBAGE, 2, []),
+                                  (lambda request, n: "", 2, [])):
+            provider = Provider(say)
+            self.assertEqual(R.alternatives(lineage, evidence, provider, 0), given)
+            self.assertEqual(len(provider.records), calls)
+
+        class Without:
+            def complete(self, request: Any, sample: int, /) -> str:
+                R.no_answer(request, "x")
+        self.assertEqual(R.alternatives(lineage, evidence, Without(), 0), [])
+
+    def test_a_second_request_of_a_round_without_an_answer(self) -> None:
+        """The first answer of the round cannot be read and the second request has none: the round
+        has no alternative, and the writer sends nothing more."""
+        document = JAM[TWICE].document
+        evidence = A.History(H.Bench(document).start, explored(TWICE, 10)).segment(0)
+        ask = Asked(lambda request, n: None if n else GARBAGE)
+        writer, lineage = R.Asking(4, "H1", ask), P.open_lineage(document)
+        for _ in range(2):
+            self.assertEqual(R.alternatives(lineage, evidence, writer, 4), [])
+            self.assertEqual([(r["kind"], r["answer"] is None) for r in writer.rows],
+                             [("request", False), ("revise", True)])
+        self.assertEqual([q.unit for q in ask.questions], [4, 4])
+        self.assertEqual([R.asks_on(rows) for rows in ([], writer.rows[:1], writer.rows)],
+                         [True, True, False])
+        # H0: a round without its last answer is no look of the statistics alone
+        with_all = R.hybrid(lineage, evidence, None, 4)
+        cut = R.hybrid(lineage, evidence, R.Asking(4, "H0", Asked(
+            lambda request, n: None if n else GARBAGE)), 4)
+        self.assertEqual((len(with_all) > 0, len(cut)), (True, 0))
+
+    def test_an_alternative_without_a_price_is_none(self) -> None:
+        document = with_reset()
+        text = as_text([[deletion("Reset", "done")], [deletion("Press", "down")]])
+        got = R.alternatives(P.open_lineage(document), all_go_out(document),
+                             Provider(lambda request, n: text), 0)
+        self.assertEqual([g is None for g in got], [True, False])
+
+    def test_an_episode_begins_after_the_hold_and_a_sample_is_its_unit(self) -> None:
+        """A worker that is told to hold stands before each episode, and an arm cannot ask under
+        the number of another unit."""
+        order: List[str] = []
+        run = R.Run(self.root / "held", R.development(D.JAM, [WRONG], ("P",), horizon=10,
+                                                      episodes=(1, 2)), R.qmdp())
+        x, real = R.Working(run.job, run.units[0], R._nobody, lambda: order.append("hold")), \
+            L.run_episode
+        self.run_ = run
+
+        def noted(*given: Any, **named: Any) -> L.Ran:
+            if named.get("unit", "").endswith("/P"):
+                order.append("episode")
+            return real(*given, **named)
+        with mock.patch.object(L, "run_episode", noted):
+            self.go(x)
+        self.assertEqual(order, ["hold", "episode"] * 10)
+        with self.assertRaisesRegex(R.Refused, "sample number"):
+            R.Asking(0, "H1", Asked(nothing)).complete(question(0, 0).request, 1)
+
+    def test_a_round_is_spent_when_its_deployment_fails(self) -> None:
+        """The look at 10 of every arm asks and is aborted by its solve. No later look asks this
+        round again, and the unit still has three rounds and no more."""
+        ask = Asked(nothing)
+        x = self.working(WRONG, ("L", "H1"), ask)
+
+        def broken(m: R.Member, solved: R.Solved) -> R.Solved:
+            return R.Solved(None, "no") if len(m.session.evidence) == 10 else solved
+        self.go(x, broken)
+        for m in x.members:
+            self.assertEqual([(f["look"], f["end"]) for f in m.session.failures], [(0, 10)])
+            rounds = [r for _, r, kind in ask.of(m.name) if kind == "request"]
+            self.assertEqual(rounds, list(range(len(rounds))))
+            self.assertLessEqual(len(rounds), 3)
+        self.assertEqual([[e for e, _, _ in ask.of(a)] for a in ("L", "H1")],
+                         [[10, 20, 40], [10, 20]])
+
+    def test_a_round_is_not_asked_twice_after_a_restart(self) -> None:
+        """The process dies while the first request of L is in flight. A session opened again on
+        the same stores has spent that round: its look asks nothing, and two rounds are left."""
+        def dying(question: R.Question) -> Json:
+            raise Cut
+        x = self.working(TWICE, ("L",), dying)
+        x.members[0].give(self.run_.policies.of(x.advance()).popitem()[1], DP.TEST_QMDP)
+        with self.assertRaises(Cut):
+            x.advance()
+        ask = Asked(nothing)
+        x.members = [R.Member(x, "L", ask, lambda: None)]
+        self.go(x)
+        self.assertEqual([k["end"] for k in x.members[0].session.looks], [10, 20, 30, 40])
+        self.assertEqual(ask.of("L"), [(20, 1, "request"), (30, 2, "request")])
+
+    def test_faults(self) -> None:
+        """An episode of class A and one of class B: a unit reports each with its class. After the
+        one of class B nothing is tested, so H1 asks nothing; L has no test and asks on."""
+        real, faulty = L.run_episode, {2: PlannerFails, 6: MonitorFails}
+
+        def run(*given: Any, **named: Any) -> L.Ran:
+            if named["position"] not in faulty or "unit" not in named:      # not a learning one
+                return real(*given, **named)
+            return real(*given, **named, loop_class=faulty[named["position"]])
+        ask = Asked(nothing)
+        x = self.working(TWICE, ("P", "L", "H1"), ask, 20)
+        with mock.patch.object(L, "run_episode", run):
+            self.go(x)
+        self.assertEqual((ask.of("L"), ask.of("H1")),
+                         ([(10, 0, "request"), (20, 1, "request")], []))
+        for arm in x.finish()["arms"]:
+            self.assertEqual((arm["row"]["faults"], arm["row"]["fault_affected"]),
+                             ([[2, "A"], [6, "B"]], True))
+
+    def test_an_arm_without_an_answer_asks_nothing_more(self) -> None:
+        """16.4: the first request of L has no answer. The unit and arm goes on to the horizon and
+        asks nothing more, H0 with the same request is incomplete too, and P is complete."""
+        first: List[str] = []
+
+        def say(request: Any, n: int) -> Optional[str]:
+            first.append(repair_prompt_hash(request)) if not first else None
+            return None if repair_prompt_hash(request) == first[0] else nothing(request)
+        ask = Asked(say)
+        x = self.working(TWICE, ("P", "L", "H0"), ask, 20)
+        self.go(x)
+        self.assertEqual((ask.of("L"), ask.of("H0")), ([(10, 0, "request")],) * 2)
+        parts = {a["arm"]: a for a in x.finish()["arms"]}
+        self.assertEqual({a: p["row"]["complete"] for a, p in parts.items()},
+                         {"P": True, "L": False, "H0": False})
+        self.assertEqual({a: sum(n for *_, n in p["row"]["episodes"]) for a, p in parts.items()},
+                         {"P": 20, "L": 20, "H0": 20})
+        self.assertEqual([(r["reused"], r["attempts"], r["answer"]) for a in ("L", "H0")
+                          for r in parts[a]["requests"]], [(False, 3, None), (True, 0, None)])
+
+
+# ── 5. policies, units and workers ──────────────────────────────────────────────────────────
+def batches(real: R.Solver, change: Callable[[int, List[Optional[bytes]]], List[Optional[bytes]]]
+            ) -> Tuple[R.Solver, List[int]]:
+    """A solver whose n-th batch is changed, and the sizes of its batches."""
+    sizes: List[int] = []
+
+    def batch(tables: Sequence[bytes], settings: bytes) -> Sequence[Optional[bytes]]:
+        sizes.append(len(tables))
+        return change(len(sizes) - 1, list(real.batch(tables, settings)))
+    return dataclasses.replace(real, batch=batch), sizes
+
+
+class TestPolicies(Case):
+
+    def wants(self) -> Dict[str, bytes]:
+        found = [DP.solver_input(DP.deployment_tables(s.document, DP.prior_values(s.document)))
+                 for s in list(JAM.values())[:4]]
+        return {DP.sha256(t): t for t in found}
+
+    def test_the_missing_ones_are_solved_in_one_batch_and_kept(self) -> None:
+        solver, sizes = batches(R.qmdp(), lambda n, made: made)
+        wants = self.wants()
+        self.assertGreaterEqual(len(wants), 3)
+        x = R.Policies(solver, self.root)
+        first = dict(list(wants.items())[:1])
+        x.of(first)
+        found = x.of(wants)
+        self.assertEqual(sizes, [1, len(wants) - 1])
+        for digest, solved in found.items():
+            assert solved.policy is not None
+            self.assertEqual(DP.read_binding(solved.policy, DP.TEST_QMDP).tables_sha256, digest)
+        self.assertEqual(R.Policies(solver, self.root).of(wants), found)
+        self.assertEqual(len(sizes), 2)
+
+    def test_a_model_without_a_policy_is_solved_once_more_alone(self) -> None:
+        for bad, name in ((lambda made: [None, *made[1:]], "none"),
+                          (lambda made: [made[1], *made[1:]], "of another model"),
+                          (lambda made: [b"{", *made[1:]], "broken off")):
+            with self.subTest(name):
+                solver, sizes = batches(R.qmdp(), lambda n, made: bad(made) if n == 0 else made)
+                found = R.Policies(solver, self.root / name).of(self.wants())
+                self.assertEqual(sizes, [len(found), 1])
+                self.assertTrue(all(x.policy is not None for x in found.values()))
+                for digest, x in found.items():
+                    self.assertEqual(DP.read_binding(x.policy or b"", DP.TEST_QMDP).tables_sha256,
+                                     digest)
+
+    def test_a_second_failure_is_an_outcome_of_that_model_alone(self) -> None:
+        wants = self.wants()
+        lost = sorted(wants)[0]
+        other = DP.qmdp_policy(R.Tables.from_json(json.loads(wants[sorted(wants)[1]])))
+        for policy, reason in ((None, "no policy"), (other, "refused")):
+            def batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
+                return [policy if DP.sha256(t) == lost else p
+                        for t, p in zip(tables, R.qmdp().batch(tables, settings))]
+            x = R.Policies(dataclasses.replace(R.qmdp(), batch=batch), self.root / reason)
+            alone = R.Policies(x.solver, self.root / f"{reason}-1")
+            found = x.of(wants)
+            self.assertEqual({d for d, s in found.items() if s.policy is None}, {lost})
+            self.assertIn(reason, found[lost].reason)
+            self.assertEqual(alone.of({lost: wants[lost]})[lost], found[lost])
+
+
+    def test_the_process_is_opt_in(self) -> None:
+        with mock.patch.dict(os.environ, {"MAAOS_JULIA": "0"}), \
+                mock.patch.object(subprocess, "Popen", side_effect=Fired), \
+                self.assertRaisesRegex(R.Refused, "MAAOS_JULIA=1"):
+            R.solve_batch([b"{}"], b"{}")
+
+
+class TestUnits(Case):
+
+    def run_(self, folder: str, arms: Sequence[str] = ("P",), names: Sequence[str] = (WRONG,),
+             solver: Optional[R.Solver] = None, **given: Any) -> R.Run:
+        return R.Run(self.root / folder, R.development(
+            D.JAM, names, arms, **{"horizon": 10, "episodes": (1, 2), **given}),
+            solver or R.qmdp())
+
+    def test_a_failed_solve_is_an_outcome_of_its_look(self) -> None:
+        """The look at 10 has no policy: it is recorded with its reason, the deployment before it
+        stays in force and is the one that is evaluated."""
+        lost: Set[bytes] = set()
+
+        def batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
+            made = R.qmdp().batch(tables, settings)
+            lost.update(tables if started else ())
+            started.append(True)
+            return [None if t in lost else p for t, p in zip(tables, made)]
+        started: List[bool] = []
+        run = self.run_("a", solver=dataclasses.replace(R.qmdp(), batch=batch))
+        run.run()
+        part = run.part(run.units[0])
+        assert part is not None
+        row = part["arms"][0]["row"]
+        self.assertEqual(row["looks"], [{"end": 10, "sequence": 1,
+                                         "failed": "solve: the solver gave no policy"}])
+        self.assertEqual([e["sequence"] for e in row["evaluations"]], [1])
+
+    def test_without_a_first_deployment_the_run_stops(self) -> None:
+        solver = dataclasses.replace(R.qmdp(), batch=lambda tables, settings: [None] * len(tables))
+        run = self.run_("a", solver=solver)
+        with self.assertRaisesRegex(R.Refused, "no first deployment: 1 models"):
+            run.run()
+        self.assertIsNone(run.part(run.units[0]))
+        with mock.patch.object(R.Run, "preflight"), \
+                self.assertRaisesRegex(R.Refused, "unit 0, P: no first deployment"):
+            run.run()                                # a unit does not go on without it either
+
+    def test_every_first_deployment_is_solved_before_an_episode_or_a_request(self) -> None:
+        """Of three units the last one has a start that the solver cannot solve: nothing is asked
+        and no episode is made. The arm T counts too."""
+        good, bad = [s.id for s in D.jam_starts()[:2]]
+        for arms, name, true in ((("P", "H1"), bad, False), (("P", "T"), good, True)):
+            document = D.true_start(D.JAM).document if true else next(
+                s for s in D.jam_starts() if s.id == bad).document
+            refused = DP.solver_input(DP.deployment_tables(document, DP.true_values(
+                D.true_bytes(D.JAM)) if true else DP.prior_values(document)))
+
+            def batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
+                return [None if t == refused else p
+                        for t, p in zip(tables, R._qmdp_batch(tables, settings))]
+            for live in (False, True) if not true else (False,):
+                run = R.Run(self.root / f"{true}{live}", small(
+                    (("P",), ("P", "H1"), arms), (good, good, name)),
+                    dataclasses.replace(R.qmdp(), batch=batch), live=live)
+                with self.subTest(true=true, live=live), \
+                        mock.patch.object(L, "run_episode", side_effect=Fired), \
+                        self.assertRaisesRegex(R.Refused, "no first deployment: 1 models"):
+                    run.run(mock.Mock(side_effect=Fired))
+
+    def test_two_processes_in_one_folder(self) -> None:
+        with R.alone(self.root / "a"):
+            with self.assertRaisesRegex(R.Refused, "another process works in a"):
+                self.run_("a").run()
+            with R.alone(self.root / "b"):
+                pass
+            code = ("import sys; from pathlib import Path; from tests import t15_runs as R\n"
+                    "with R.alone(Path(sys.argv[1])): pass")
+            done = subprocess.run([sys.executable, "-B", "-c", code, str(self.root / "a")],
+                                  cwd=D.ROOT, capture_output=True, text=True)
+            self.assertIn("another process works in a", done.stderr)
+        self.run_("a").run()
+
+    def test_the_protocol_names_the_settings_of_the_solver(self) -> None:
+        protocol = small((("P",),))
+        with self.assertRaisesRegex(R.Refused, "other solver settings"):
+            R.Run(self.root, {**protocol, "settings": D.settings().digest()}, R.qmdp())
+        R.Run(self.root, protocol, R.qmdp())
+
+    def test_the_two_readings_of_an_evaluation_episode_are_compared(self) -> None:
+        """Every evaluation episode: break one reading of one of them, and the unit stops."""
+        real, count = L.run_episode, iter(range(100))
+
+        def other(*given: Any, **named: Any) -> L.Ran:
+            ran = real(*given, **named)
+            if named["seed"] >= D.evaluation_seed(D.DEVELOPMENT, 0, 0) and next(count) == at:
+                skill, refused, arrived = ran.witnessed[0]
+                ran = dataclasses.replace(ran, witnessed=((skill, refused, not arrived),
+                                                          *ran.witnessed[1:]))
+            return ran
+        for at in (0, 1):
+            count = iter(range(100))
+            with mock.patch.object(L, "run_episode", other), \
+                    self.assertRaisesRegex(L.HarnessError, f"evaluation episode {1_000 + at}"):
+                self.run_(f"a{at}").run()
+
+    def test_the_evaluation_is_of_the_registered_episodes(self) -> None:
+        """At every scheduled look after it is over, with the registered seeds, once for a
+        deployment and seed; START and T with their one deployment."""
+        self.assertEqual(R.evaluated(N.SCHEDULED, {str(e): len(r) for e, r in
+                                                   D.EVALUATED.items()}), dict(D.EVALUATED))
+        real, base = L.run_episode, D.evaluation_seed(D.DEVELOPMENT, 0, 0)
+        seeds: List[int] = []
+        greedy: List[Tuple[str, str, int]] = []
+
+        def noted(setup: Any, here: N.InForce, **named: Any) -> L.Ran:
+            if named["seed"] < base:
+                seeds.append(named["seed"])
+            else:
+                greedy.append((here.digest, here.policy_sha256, named["seed"] - base))
+            return real(setup, here, **named)
+        run = self.run_("a", ("START", "P", "S1", "T"), horizon=20, episodes=(2, 3))
+        with mock.patch.object(L, "run_episode", noted):
+            run.run()
+        part = run.part(run.units[0])
+        assert part is not None
+        rows = {a["arm"]: a["row"] for a in part["arms"]}
+        for arm, row in rows.items():
+            self.assertEqual([(e["end"], e["first"], len(e["traces"]))
+                              for e in row["evaluations"]], [(10, 0, 2), (20, 1_000, 3)])
+            sequences = [e["sequence"] for e in row["evaluations"]]
+            self.assertEqual(sequences, [1, 1] if arm in ("START", "T") else [2, 3])
+        due = {(d["receipt"]["deployment"], e["policy"], i) for a in part["arms"]
+               for d in a["deployments"] for e in a["row"]["evaluations"]
+               if e["sequence"] == d["receipt"]["sequence"]
+               for i in ((0, 1) if e["end"] == 10 else (1_000, 1_001, 1_002))}
+        self.assertEqual(sorted(greedy), sorted(due))
+        self.assertEqual(set(seeds), {D.learning_seed(D.DEVELOPMENT, 0, e) for e in range(20)})
+        times = R.read_canonical(self.root / "a" / "times" / "unit_0.json")
+        self.assertEqual(sum(x["evaluation episodes"] for x in times.values()), len(greedy))
+
+    def test_the_key_of_an_evaluation(self) -> None:
+        """Decision 8: the deployment's digest with the sha256 of its policy file, and the seeds.
+        Two deployments of one model with one policy are evaluated each by itself."""
+        run = self.run_("a")
+        x = R.Working(run.job, run.units[0], R._nobody, lambda: None)
+        x.members[0].give(*run.policies.of(x.advance()).values(), DP.TEST_QMDP)
+        here = x.members[0].session.in_force()
+        for changed, count in (
+                ({}, 2), ({}, 2), ({"digest": "0" * 64}, 4), ({"policy_sha256": "0" * 64}, 6)):
+            letters = x.traces(dataclasses.replace(here, **changed), range(2))
+            self.assertEqual((len(letters), x.evaluated), (2, count))
+        x.traces(here, range(1, 3))
+        self.assertEqual(x.evaluated, 8)
+
+    def test_a_unit_without_a_static_arm(self) -> None:
+        """The arms are those of the rows of the units. Units without START or T, and one with a
+        single arm, are run, stored, written, evaluated and verified."""
+        protocol = small((("P", "S1", "S1h"), ("S1h", "P"), ("S0-100",)), (WRONG,) * 3, held_out=2,
+                         open_loop_units=1)
+        run = R.Run(self.root / "a", protocol, R.qmdp())
+        R.replay(run)
+        self.assertEqual([[a["arm"] for a in (run.part(u) or {})["arms"]] for u in run.units],
+                         [["P", "S1", "S1h"], ["S1h", "P"], ["S0-100"]])
+        evaluated(run.raw)
+        said = I.verify(run.raw, stream, fixture=True, policies=run.folder / "blobs")
+        self.assertEqual(said["unit arms"], 6)
+
+    def test_a_work_directory_of_another_unit_is_refused(self) -> None:
+        run = self.run_("a", names=(WRONG, TWICE))
+        one, two = run.units
+        R.Working(run.job, one, R._nobody, lambda: None)
+        folder = run.job.work_of(one.unit)
+        self.assertEqual(folder.name, "development-0")
+        R.Working(run.job, one, R._nobody, lambda: None)            # its own: begun again
+        folder.rename(run.job.work_of(two.unit))
+        with self.assertRaisesRegex(R.Refused, "of another unit"):
+            R.Working(run.job, two, R._nobody, lambda: None)
+        with self.assertRaisesRegex(R.Refused, "of another unit"):
+            other = self.run_("a", names=(WRONG, TWICE), horizon=20)
+            run.job.work_of(two.unit).rename(folder)
+            R.Working(other.job, one, R._nobody, lambda: None)
+        (folder / "unit.json").unlink()
+        with self.assertRaisesRegex(R.Refused, "of no unit"):
+            R.Working(run.job, one, R._nobody, lambda: None)
+        self.assertTrue((folder / "P" / "unit.jsonl").is_file())
+
+    def test_a_worker_that_dies_stops_the_run_with_its_unit(self) -> None:
+        """Killed from outside between two pieces of work; and one whose memory runs out."""
+        run = self.run_("a", names=(WRONG, TWICE), horizon=40)
+        begun: List[R.Crew] = []
+
+        def kill() -> None:
+            victim = begun[0].hired[1]
+            if victim.unit is not None and victim.process.is_alive():
+                os.kill(victim.process.pid or 0, signal.SIGKILL)
+        with self.assertRaisesRegex(R.WorkerFailed, "unit 1: its worker died"):
+            run.run(workers=2, watch=kill, hired=begun.append)
+        self.assertFalse(any(w.process.is_alive() for w in begun[0].hired))
+        self.assertEqual(multiprocessing.active_children(), [])
+        with mock.patch.object(R, "WORKER_MEMORY", 1), \
+                self.assertRaisesRegex(R.Refused, "4 workers"):
+            run.run(workers=4)
+
+    def test_what_a_worker_raises_is_raised_with_its_unit(self) -> None:
+        run = self.run_("a", names=(WRONG,))
+        job = dataclasses.replace(run.job, starts={})
+        run.job = job
+        with mock.patch.object(R.Run, "preflight"), \
+                self.assertRaisesRegex(R.WorkerFailed, "(?s)unit 0: .*KeyError"):
+            run.run(workers=1)
+
+    def test_the_machine_is_watched_between_pieces_of_work(self) -> None:
+        def tired() -> None:
+            raise L.OutOfMemoryBudget("x")
+        for workers in (0, 1):
+            with self.assertRaises(L.OutOfMemoryBudget):
+                self.run_("a").run(workers=workers, watch=tired)
+        self.assertEqual(multiprocessing.active_children(), [])
+
+
+# ── 6. the live pass, the replay and the raw files ──────────────────────────────────────────
+#: The arms of the two units of the run below: every rule and every way to ask.
+MIXED = ("START", "P", "S1", "L", "H0", "T"), ("L", "H1")
+
+
+def small(arms: Sequence[Sequence[str]], names: Sequence[str] = (WRONG, WRONG), **given: Any
+          ) -> Json:
+    """A development protocol whose units have the arms given for each."""
+    plan = {"horizon": 10, "episodes": (1, 2), **given}
+    made = [R.development(D.JAM, [name], a, **plan) for name, a in zip(names, arms)]
+    units = [{**m["units"][0], "unit": u, "stream": u} for u, m in enumerate(made)]
+    return {**made[0], "starts": {k: v for m in made for k, v in m["starts"].items()},
+            "units": units}
+
+
+def stream(item: str) -> Tuple[Any, int]:
+    """A stream of the tests in the place of the registered one."""
+    return T.generator("test", "runs", item), 399
+
+
+def evaluated_by(evaluate: Callable[[Path], Json]) -> Callable[[Path], Json]:
+    def evaluated_(folder: Path) -> Json:
+        with mock.patch.object(T, "analysis_stream", lambda item, data: stream(item)[0]), \
+                mock.patch.object(T, "B_REGISTERED", 399):
+            return evaluate(folder)
+    return evaluated_
+
+
+def evaluated(folder: Path) -> Json:
+    return evaluated_by(R.evaluate)(folder)
+
+
+def files(folder: Path) -> Dict[str, bytes]:
+    """The files of a folder, without the times."""
+    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*"))
+            if p.is_file() and not p.name.startswith("times_")}
+
+
+def silent_once(unit: int) -> Provider:
+    """`repaired`, but the first request of a unit never has an answer."""
+    lost: List[str] = []
+
+    def say(request: Any, n: int) -> Any:
+        if provider.samples[-1] == unit and not lost:
+            lost.append(repair_prompt_hash(request))
+        return None if repair_prompt_hash(request) in lost else repaired(request)
+    provider = Provider(say)
+    return provider
+
+
+class TestAWholeRun(unittest.TestCase):
+    """A live pass on two units, then its replays."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        place = tempfile.TemporaryDirectory(prefix="t15-whole-")
+        cls.addClassCleanup(place.cleanup)
+        cls.root = Path(place.name)
+        cls.protocol = small(MIXED, horizon=20, episodes=(2, 3), held_out=4, open_loop_units=2)
+        cls.provider = silent_once(1)
+        clock = Clock()
+        # the live pass makes no evaluation episode and no held-out one
+        with mock.patch.object(D, "evaluation_seed", side_effect=Fired), \
+                mock.patch.object(D, "held_out_seed", side_effect=Fired):
+            cls.said = R.collect(cls.new("live-work", live=True), R.Live(cls.root / "live"),
+                                 cls.provider, {"dspy": "0"}, clock=clock, sleep=clock.sleep)
+        cls.sent = len(cls.provider.records)
+        cls.one = cls.replayed("one")
+
+    @classmethod
+    def new(cls, name: str, **given: Any) -> R.Run:
+        return R.Run(cls.root / name, cls.protocol, R.qmdp(), **given)
+
+    @classmethod
+    def replayed(cls, name: str, **given: Any) -> R.Run:
+        run = cls.new(name)
+        R.replay(run, R.Live(cls.root / "live"), **given)
+        return run
+
+    @classmethod
+    def one_raw(cls) -> V.RawRun:
+        return V.RawRun.load(cls.one.raw)
+
+    def test_the_live_pass_leaves_answers_and_a_ledger(self) -> None:
+        """And says counts, and nothing of an answer."""
+        self.assertEqual({n.split("/")[0] for n in files(self.root / "live")},
+                         {"header.json", "ledger.jsonl", "answers"})
+        self.assertFalse((self.root / "live-work" / "raw").exists())
+        self.assertEqual(set(self.said), {
+            "logical requests", "provider attempts", "billed requests", "pauses",
+            "interrupted cycles", "requests without an answer", "seconds paused", "outages"})
+        outages = self.said["outages"]
+        self.assertEqual([(o["unit"], o["cycles"], o["answered"]) for o in outages],
+                         [(1, 2, False)])
+        self.assertEqual(set(outages[0]["arms"]), {r["arm"] for r in self.one_raw().requests
+                                                   if r["request"] == outages[0]["request"]})
+        self.assertTrue(all(isinstance(x, (int, float)) for k, x in self.said.items()
+                            if k != "outages"))
+        self.assertEqual((self.said["pauses"], self.said["requests without an answer"]), (1, 1))
+        self.assertEqual(self.said["provider attempts"], self.provider.attempts)
+        self.assertEqual(self.said["billed requests"], self.said["logical requests"] - 1)
+        part = R.read_canonical(self.root / "live-work" / "parts" / "unit_0.json")
+        self.assertEqual((part["arms"], part["held_out"], part["of"]["live"]), (None, None, True))
+
+    def test_a_replay_sends_nothing_and_gives_the_same_files(self) -> None:
+        """With two workers, each unit alone and in the other order: byte for byte, manifests
+        included. No unit is computed again that is finished."""
+        other = self.new("two")
+        live = R.Live(self.root / "live")
+        other.answers = live.read(other.sha256, False)[1]
+        other.begin()
+        other.run(other.answers.stored, units=other.units[::-1], workers=2, team=1)
+        with mock.patch.object(R, "Hired", side_effect=Fired):
+            R.replay(self.new("two"), live, workers=2)
+        self.assertEqual(files(self.root / "two" / "raw"), files(self.one.raw))
+        self.assertEqual(files(self.root / "two" / "blobs"), files(self.root / "one" / "blobs"))
+        self.assertEqual(len(self.provider.records), self.sent)
+        self.assertEqual([p.name for p in (self.root / "two" / "work").iterdir()], [])
+        with self.assertRaisesRegex(R.Refused, "the run is finished"):
+            R.replay(self.new("two"), live)
+
+    def test_the_rows_say_what_16_4_says(self) -> None:
+        """The arm that asked for what has no answer is incomplete, and has all its episodes; the
+        first arm in the order carries the attempts of a request."""
+        run = V.RawRun.load(self.one.raw)
+        rows = {(r["unit"], r["arm"]): r for r in run.unit_arms}
+        lost = {(r["unit"], r["arm"]) for r in run.requests if r["answer"] is None}
+        self.assertEqual(lost, {(1, "L")})             # the other arm of the unit asked on
+        self.assertTrue([r for r in run.requests if (r["unit"], r["arm"]) == (1, "H1")])
+        for key, row in rows.items():
+            self.assertEqual(row["complete"], key not in lost)
+            self.assertEqual(sum(n for *_, n in row["episodes"]),
+                             0 if key[1] in ("START", "T") else 20)
+        sent = {(r["unit"], r["request"]): r for r in run.requests if not r["reused"]}
+        self.assertEqual(len(sent), self.said["logical requests"])
+        self.assertEqual(sum(r["attempts"] for r in run.requests), self.provider.attempts)
+
+    def test_the_verifier_takes_the_run_and_no_changed_number(self) -> None:
+        blobs = self.root / "one" / "blobs"
+        evaluated(self.one.raw)
+        said = I.verify(self.one.raw, stream, fixture=True, policies=blobs)
+        self.assertEqual((said["unit arms"], said["policy files read"]),
+                         (len(MIXED[0] + MIXED[1]), said["policies"]))
+
+        def values(part: Json) -> None:
+            part["arms"][2]["row"]["evidence"][0][1] += 1
+
+        def letters(part: Json) -> None:
+            part["arms"][2]["row"]["evaluations"][0]["traces"].pop()
+
+        def attempts(part: Json) -> None:
+            part["arms"][3]["requests"][0]["attempts"] = 0
+        for change in (values, letters, attempts):
+            with self.subTest(change.__name__):
+                folder = self.root / f"changed-{change.__name__}"
+                shutil.copytree(self.root / "one" / "parts", folder / "parts")
+                shutil.copytree(self.root / "one" / "times", folder / "times")
+                path = folder / "parts" / "unit_0.json"
+                part = R.read_canonical(path)
+                change(part)
+                path.write_bytes(DP.canonical(part))
+                run = self.new(folder.name)
+                run.answers = self.one.answers
+                run.begin()
+                run.assemble(run.run_open_loop())
+                with self.assertRaises((I.IntegrityError, ValueError, KeyError)):
+                    evaluated(run.raw)
+                    I.verify(run.raw, stream, fixture=True, policies=blobs)
+
+    def test_a_run_is_evaluated_once_and_after_its_seal(self) -> None:
+        run = self.new("unsealed")
+        run.begin()
+        with self.assertRaisesRegex(R.Refused, "not sealed"):
+            R.evaluate(run.raw)
+
+    def test_parts_of_other_files_are_refused(self) -> None:
+        """A part is of one protocol, one solver and one file of answers."""
+        answers = self.one.answers
+        assert answers is not None
+        unit = self.one.units[0]
+        self.assertIsNotNone(self.one.part(unit))
+        for name, change in {
+                "other answers": lambda x: setattr(x, "answers", None),
+                "other protocol": lambda x: setattr(x, "sha256", "0" * 64),
+                "other settings": lambda x: setattr(x, "solver", dataclasses.replace(
+                    x.solver, settings=R.julia().settings)),
+                "a live pass": lambda x: setattr(x, "live", True)}.items():
+            with self.subTest(name), self.assertRaisesRegex(R.Refused, "other files"):
+                run = self.new("one", answers=R.Answers(answers.folder))
+                change(run)
+                run.part(unit)
+        parts = self.root / "one" / "parts"
+        moved = self.new("moved", answers=answers)
+        (self.root / "moved" / "parts").mkdir(parents=True)
+        part = R.read_canonical(parts / "unit_1.json")
+        (self.root / "moved" / "parts" / "unit_0.json").write_bytes(DP.canonical(
+            {**part, "of": self.one._bound(unit)}))
+        with self.assertRaisesRegex(R.Refused, "of another unit"):
+            moved.part(unit)
+        own = R.read_canonical(parts / "unit_0.json")
+        (self.root / "moved" / "parts" / "unit_0.json").write_bytes(DP.canonical(
+            {**own, "unit": 1}))                          # its arms are those of unit 0
+        with self.assertRaisesRegex(R.Refused, "of another unit"):
+            moved.part(unit)
+        (self.root / "moved" / "parts" / "unit_0.json").write_bytes(json.dumps(own).encode())
+        with self.assertRaises(R.Refused):
+            moved.part(unit)
+
+    def test_a_replay_needs_the_end_of_the_pass_and_its_answers(self) -> None:
+        """A pass that stands between two requests has open units: nothing is computed from it. An
+        answer that changed after the end of the pass is refused."""
+        whole = list(S.Journal(self.root / "live" / "ledger.jsonl").read())
+        self.assertEqual([e["event"] for e in whole].index("ended"), len(whole) - 1)
+        self.assertEqual({e["run"] for e in whole if e["event"] == "sent"}, {DP.sha256(
+            (self.root / "live" / "header.json").read_bytes())})
+        for name, change, reason in (
+                ("not-ended", lambda place: (place / "ledger.jsonl").write_bytes(b"".join(
+                    DP.canonical(e) + b"\n" for e in whole[:-1])), "has not ended"),
+                ("edited", lambda place: self._edit(place / "answers" / "unit_0.jsonl"),
+                 "at the end of the pass"),
+                ("other-header", lambda place: (place / "header.json").write_bytes(DP.canonical({
+                    **R.read_canonical(place / "header.json"), "more": 1})), "another live run")):
+            with self.subTest(name):
+                place = self.root / name
+                shutil.copytree(self.root / "live", place)
+                change(place)
+                run = self.new(f"of-{name}")
+                with self.assertRaisesRegex(R.Refused, reason):
+                    R.replay(run, R.Live(place))
+                self.assertFalse((run.folder / "parts").exists())
+
+    @staticmethod
+    def _edit(path: Path) -> None:
+        lines = [json.loads(x) for x in path.read_bytes().splitlines()]
+        path.write_bytes(b"".join(DP.canonical({**x, "completion": f"{x['completion']} "}) + b"\n"
+                                  for x in lines))
+
+    def test_a_pass_that_ended_is_taken_again_and_sends_nothing(self) -> None:
+        place, clock, provider = self.root / "again", Clock(), Provider(Fired)
+        shutil.copytree(self.root / "live", place)
+        said = R.collect(self.new("again-work", live=True), R.Live(place), provider,
+                         {"dspy": "0"}, clock=clock, sleep=clock.sleep)
+        self.assertEqual((said["logical requests"], len(provider.records)),
+                         (self.said["logical requests"], 0))
+        self.assertEqual(files(place), files(self.root / "live"))
+        run = self.new("part-of-it", live=True)
+        with self.assertRaisesRegex(R.Refused, "is not finished"):
+            R.collect(run, R.Live(self.root / "part"), silent_once(1), {"dspy": "0"}, clock=clock,
+                      sleep=clock.sleep, units=run.units[:1])
+
+    def test_a_folder_is_of_one_protocol(self) -> None:
+        other = small(MIXED[:1], horizon=20, episodes=(2, 3))
+        self.new("bound").begin()
+        self.new("bound").begin()                                   # the same one again
+        with self.assertRaisesRegex(R.Refused, "another protocol"):
+            R.Run(self.root / "bound", other, R.qmdp()).begin()
+        with self.assertRaisesRegex(R.Refused, "another protocol"):
+            R.Live(self.root / "live").read(R.Run(self.root / "x", other, R.qmdp()).sha256, False)
+
+    def test_a_live_folder_is_of_one_run(self) -> None:
+        live, asked = R.Live(self.root / "live"), R.asked_with({"dspy": "0"})
+        live.open(self.one.sha256, asked, R.MOST_REQUESTS)
+        for given in ((("0" * 64), asked, R.MOST_REQUESTS), (self.one.sha256, asked, 100),
+                      (self.one.sha256, R.asked_with({"dspy": "1"}), R.MOST_REQUESTS)):
+            with self.assertRaisesRegex(R.Refused, "another live run"):
+                live.open(*given)
+        for ceiling in (0, R.MOST_REQUESTS + 1):
+            with self.assertRaisesRegex(R.Refused, "at most"):
+                R.Live(self.root / "new").open(self.one.sha256, asked, ceiling)
+        (self.root / "strange").mkdir()
+        (self.root / "strange" / "ledger.jsonl").write_bytes(b"")
+        with self.assertRaisesRegex(R.Refused, "without its header"):
+            R.Live(self.root / "strange").open(self.one.sha256, asked, 100)
+        # the prompt is the one of T14's protocol, unchanged
+        t14 = json.loads((D.ROOT / "docs/thesis/results/t14/protocol.json").read_bytes())
+        self.assertEqual((asked["prompt"], asked["prompt_sha256"]),
+                         (t14["prompt"], t14["prompt sha256"]))
+        self.assertEqual((asked["model"], asked["options"]),
+                         (t14_runs.MODEL, t9_live.repair_options()))
+
+    def test_a_replay_asks_for_what_is_stored_and_for_all_of_it(self) -> None:
+        for name, change, reason in (                              # on the unit with fewer arms
+                ("fewer", lambda lines: lines[1:], R.NotStored),
+                ("more", lambda lines: [*lines, {**lines[0], "request": "0" * 64}], R.Refused)):
+            with self.subTest(name):
+                folder = self.root / f"answers-{name}"
+                shutil.copytree(self.root / "live" / "answers", folder)
+                path = folder / "unit_1.jsonl"
+                lines = change([json.loads(x) for x in path.read_bytes().splitlines()])
+                path.write_bytes(b"".join(DP.canonical(x) + b"\n" for x in lines))
+                run = self.new(f"with-{name}", answers=R.Answers(folder))
+                with self.assertRaises(reason):
+                    run.run(R.Answers(folder).stored, units=run.units[1:])
+                self.assertFalse((run.folder / "parts" / "unit_1.json").exists())
+        with self.assertRaisesRegex(R.Refused, "there is no live run"):
+            R.replay(self.new("without"))
+        with self.assertRaisesRegex(R.Refused, "not a replay"):
+            R.replay(self.new("w", live=True), R.Live(self.root / "live"))
+
+    def test_the_answers_of_a_closed_set_are_committed_before_they_are_read(self) -> None:
+        live = R.Live(self.root / "live")
+        with mock.patch.object(R, "read_canonical", side_effect=Fired), \
+                self.assertRaisesRegex(R.Refused, "is not committed"):
+            live.read(self.one.sha256, True)
+        asked: List[str] = []
+        with mock.patch.object(R, "committed", lambda paths: asked.extend(p.name for p in paths)):
+            live.read(self.one.sha256, True)
+        self.assertEqual(sorted(asked), ["header.json", "ledger.jsonl", "unit_0.jsonl",
+                                         "unit_1.jsonl"])
+
+    def test_the_ceiling_stops_a_live_pass(self) -> None:
+        provider, protocol = Provider(repaired), small((("L", "H1"),))
+        for _ in range(2):
+            with self.assertRaises(R.CeilingReached):
+                R.collect(R.Run(self.root / "ceiling", protocol, R.qmdp(), live=True),
+                          R.Live(self.root / "few"), provider, {}, requests=1)
+        self.assertEqual(len(provider.records), 1)
+
+
+class TestInterruptions(Case):
+
+    def test_two_live_passes_in_one_folder(self) -> None:
+        """The second one sends nothing: each would count to the ceiling."""
+        run = R.Run(self.root / "work", small((("H1",),)), R.qmdp(), live=True)
+        with R.alone(self.root / "live"), self.assertRaisesRegex(
+                R.Refused, "another process works in live"):
+            R.collect(run, R.Live(self.root / "live"), mock.Mock(side_effect=Fired), {})
+        self.assertEqual(files(self.root / "live"), {})
+
+    def test_an_interrupted_replay_goes_on(self) -> None:
+        """It dies when the second unit is to be stored, and what that unit left in its work
+        directory stays. The next one keeps the first part, starts the second unit from its
+        beginning and gives the files of a run without the interruption."""
+        protocol = small((("P", "S1"), ("P",)))
+
+        def new(name: str) -> R.Run:
+            return R.Run(self.root / name, protocol, R.qmdp())
+        R.replay(new("whole"))
+        real, seeds = R.Run.keep, [0][:0]
+
+        def dying(run: R.Run, part: Json) -> None:
+            if part["unit"] == 1:
+                raise Cut
+            real(run, part)
+        with mock.patch.object(R.Run, "keep", dying), self.assertRaises(Cut):
+            R.replay(new("cut"))
+        work = new("cut").job
+        (work.work / "development-1" / "P" / "learner").mkdir(parents=True)
+        (work.work / "development-1" / "P" / "unit.jsonl").write_bytes(b"left")
+        (work.work / "development-1" / "unit.json").write_bytes(work.stamp(new("cut").units[1]))
+        episode = L.run_episode
+
+        def noted(*given: Any, **named: Any) -> L.Ran:
+            seeds.append(named["seed"])
+            return episode(*given, **named)
+        with mock.patch.object(L, "run_episode", noted):
+            R.replay(new("cut"))
+        first = D.learning_seed(D.DEVELOPMENT, 1, 0)
+        self.assertEqual(min(seeds), first)                          # nothing of unit 0
+        for place in ("raw", "parts", "blobs"):
+            self.assertEqual(files(self.root / "cut" / place), files(self.root / "whole" / place))
+
+    def test_an_interrupted_assembly_goes_on(self) -> None:
+        """At every file that the end of a run writes, the seals included."""
+        protocol = small((("P",),))
+
+        def new(name: str) -> R.Run:
+            return R.Run(self.root / name, protocol, R.qmdp())
+        R.replay(new("whole"))
+
+        def finished(name: str) -> R.Run:
+            """A run whose units are done and whose raw files are not written."""
+            for place in ("parts", "times", "blobs", "cache"):
+                if (self.root / "whole" / place).is_dir():
+                    shutil.copytree(self.root / "whole" / place, self.root / name / place)
+            return new(name)
+        real, count = os.replace, [0]
+
+        def dying(source: Any, target: Any) -> None:
+            if Path(target).parent.name == "raw":
+                count[0] += 1
+                if count[0] == at:
+                    raise Cut
+            real(source, target)
+        with mock.patch("os.replace", dying):
+            for at in range(1, 30):
+                name, count[0] = f"cut-{at}", 0
+                run = finished(name)
+                try:
+                    R.replay(run)
+                except Cut:
+                    count[0] = 30
+                    R.replay(new(name))
+                    self.assertEqual(files(self.root / name / "raw"),
+                                     files(self.root / "whole" / "raw"), at)
+                else:
+                    break
+        self.assertGreater(at, 8)
+        sealed = I.seal
+        for kind in ("protocol", "raw", "deployments"):
+            def cut(folder: Path, which: str) -> None:
+                if which == kind:
+                    raise Cut
+                sealed(folder, which)
+            with mock.patch.object(I, "seal", cut), self.assertRaises(Cut):
+                R.replay(finished(kind))
+            R.replay(new(kind))
+            self.assertEqual(files(self.root / kind / "raw"), files(self.root / "whole" / "raw"))
+
+    def test_an_interrupted_live_pass_asks_for_nothing_twice(self) -> None:
+        """The process dies at a call of the second unit, whose first unit is stored. The next one
+        uses the stored answers, and every answer is the same as without the interruption. A replay
+        in between is refused."""
+        protocol, clock = small((("L",), ("L", "H1"))), Clock()
+
+        def new(name: str, live: bool = False) -> R.Run:
+            return R.Run(self.root / name, protocol, R.qmdp(), live=live)
+        whole = Provider(repaired)
+        R.collect(new("whole", True), R.Live(self.root / "all"), whole, {})
+        every = R.Answers(self.root / "all" / "answers")
+        cut_at = len(every.of(0)) + 1
+
+        def dying(request: Any, n: int) -> Any:
+            if n == cut_at:
+                raise Cut
+            return repaired(request)
+        live, first, second = R.Live(self.root / "cut"), Provider(dying), Provider(repaired)
+        with self.assertRaises(Cut):
+            R.collect(new("work", True), live, first, {}, team=1)
+        with self.assertRaisesRegex(R.Refused, "has not ended"):
+            R.replay(new("replay"), live)
+        self.assertEqual(R.Answers(live.folder / "answers").units(), (0, 1))
+        said = R.collect(new("work", True), live, second, {}, clock=clock, sleep=clock.sleep)
+        self.assertEqual(len(first.records) - 1 + len(second.records), len(whole.records))
+        self.assertEqual((said["interrupted cycles"], said["pauses"]), (1, 1))
+        answers = R.Answers(live.folder / "answers")
+        for u in (0, 1):
+            self.assertEqual([(k, x["answer"]) for k, x in answers.of(u).items()],
+                             [(k, x["answer"]) for k, x in every.of(u).items()])
+
+
+class TestPauses(Case):
+
+    def test_a_pause_runs_offline_units_without_an_answer(self) -> None:
+        """While the work of a pause runs, every reader of an answer raises. The part that it made
+        is the one of a replay."""
+        protocol = small((("H1",), ("P",)))
+        offline = R.Run(self.root / "offline", protocol, R.qmdp())
+        offline.begin()
+        ran: List[float] = []
+
+        def work(left: Callable[[], float]) -> None:
+            ran.append(left())
+            with mock.patch.multiple(R.Answers, of=mock.DEFAULT, find=mock.DEFAULT,
+                                     stored=mock.DEFAULT) as readers:
+                for reader in readers.values():
+                    reader.side_effect = Fired("an answer is read in a pause")
+                R.offline_work(offline)(left)
+        provider, clock = Provider(lambda request, n: None if n == 0 else ""), Clock()
+        live = R.Live(self.root / "live")
+        R.collect(R.Run(self.root / "work", protocol, R.qmdp(), live=True), live, provider, {},
+                  meanwhile=work, clock=clock, sleep=clock.sleep)
+        self.assertEqual((ran, sum(clock.slept)), ([1_800], 1_800))
+        self.assertEqual([u.unit for u in offline.unfinished()], [0])
+        made = (offline.folder / "parts" / "unit_1.json").read_bytes()
+        plain = R.Run(self.root / "plain", protocol, R.qmdp())
+        for run in (offline, plain):
+            run = R.Run(run.folder, protocol, R.qmdp())
+            R.replay(run, live)
+        self.assertEqual(made, (plain.folder / "parts" / "unit_1.json").read_bytes())
+        self.assertEqual(files(offline.raw), files(plain.raw))
+
+    def test_without_time_no_unit_is_begun(self) -> None:
+        run = R.Run(self.root / "x", R.development(D.JAM, [WRONG], ("P",), horizon=10,
+                                                   episodes=(1, 2)), R.qmdp())
+        R.offline_work(run)(lambda: 0.0)
+        self.assertEqual(len(run.unfinished()), 1)
+
+    def test_workers_ask_one_at_a_time_and_hold_in_a_pause(self) -> None:
+        """Two workers, a provider that answers by the request alone: the answers are those of a
+        pass without workers. In the pause the workers are told to begin no episode."""
+        protocol = small((("L", "H1"), ("L", "H1")), (WRONG, TWICE))
+        held: List[bool] = []
+        real = R.Crew.hold
+
+        def hold(crew: R.Crew, on: bool) -> None:
+            real(crew, on)
+            held.append(crew._running.is_set())
+        for workers in (0, 2):
+            clock, failed = Clock(), [False]
+
+            def say(request: Any, n: int) -> Any:
+                if not failed[0]:
+                    failed[0] = True
+                    return None
+                return repaired(request)
+            with mock.patch.object(R.Crew, "hold", hold):
+                R.collect(R.Run(self.root / f"w{workers}", protocol, R.qmdp(), live=True),
+                          R.Live(self.root / f"l{workers}"), Provider(say), {}, workers=workers,
+                          clock=clock, sleep=clock.sleep)
+        self.assertEqual(held, [False, True] * 2)
+        one, two = (R.Answers(self.root / f"l{w}" / "answers") for w in (0, 2))
+        self.assertEqual(one.units(), two.units())
+        for u in one.units():
+            self.assertEqual([(k, x["answer"], x["arm"]) for k, x in one.of(u).items()],
+                             [(k, x["answer"], x["arm"]) for k, x in two.of(u).items()])
+
+
+# ── 7. the open loop ────────────────────────────────────────────────────────────────────────
+def made_up(index: int) -> GeneratedModel:
+    """A model of the corpus with an index of no registered set, with values of its own."""
+    assert index >= 700
+    document = C.generated_document(index, beyond=True)
+    domain, problem = accept(document, P.LOAD_STAMP)
+    rng = random.Random(index)
+    values = {p.name: F(rng.randint(2, 18), 20) for p in domain.parameters}
+    return GeneratedModel(index, document, fitted_domain(domain, values, D.VERSION), problem)
+
+
+def sampled(index: int, n: int) -> Tuple[Any, ...]:
+    sampler, rng = _Sampler(made_up(index)), random.Random(5)
+    return tuple(sampler.episode(rng) for _ in range(n))
+
+
+def digests(document: Any) -> str:
+    return DP.sha256(DP.canonical(document))
+
+
+#: The arms of the open loop on validation and development data, as the owner decided them.
+OPEN = ("S1", "S0", "S0-100", "S0-1000", "S0-10000")
+
+
+class TestOpenLoop(Case):
+
+    def test_the_looks_and_the_heads_are_those_of_a_session(self) -> None:
+        """S1 and a historical rule through the executive, on a start with a look between the
+        scheduled ones and on one whose head changes; then the open loop of the arm on the episodes
+        that it collected."""
+        between, changes = 0, 0
+        for u, (arm, name, looks) in enumerate((
+                ("S1", TWICE, (10, 20, 40)), ("S1", WRONG, (10, 20)), ("S0", WRONG, (10, 20)))):
+            run = R.Run(self.root / str(u), R.development(D.JAM, [name], (arm,), horizon=looks[-1],
+                                                          episodes=(1, 2)), R.qmdp())
+            x = R.Working(run.job, run.units[0], R._nobody, lambda: None)
+            while wants := x.advance():
+                x.members[0].give(*run.policies.of(wants).values(), DP.TEST_QMDP)
+            session = x.members[0].session
+            row = R.open_loop(R.ARMS[arm].arm, JAM[name].document, session._episodes, looks)
+            self.assertEqual([end for end, _ in row["heads"]], [k["end"] for k in session.looks])
+            self.assertEqual([head for _, head in row["heads"]],
+                             [digests(t.deployment.written())
+                              for t in session.deployments.history()[1:]])
+            self.assertEqual(row["changes"], [e.to_json() for e in session.unit.log])
+            self.assertEqual(digests(row["start"]), DP.sha256(DP.canonical(
+                DP.written_form(JAM[name].document))))
+            between += len(session.looks) - len(looks)
+            changes += len(row["changes"])
+        self.assertTrue(between and changes)
+
+    def test_a_planted_wrong_start(self) -> None:
+        """The records of a true model against the model without one of its atoms: events, another
+        head, and a look between the scheduled ones while a record contradicts the head. The true
+        model has no event."""
+        wrong = {r.id: r.document for r in removals(C.generated_document(715, beyond=True))[0]}
+        looks, episodes, s1 = (10, 20, 40, 80, 160), sampled(715, 160), R.ARMS["S1"].arm
+        row = R.open_loop(s1, wrong["R1:Nudge/outcome:w=mor2"], episodes, looks)
+        self.assertEqual([end for end, _ in row["heads"]], [10, 20, 30, 40, 80, 160])
+        self.assertIn(H.CHANGE, {e["kind"] for e in row["changes"]})
+        self.assertNotEqual(row["heads"][-1][1], digests(row["start"]))
+        right = R.open_loop(s1, made_up(715).document, episodes, looks)
+        self.assertEqual((right["changes"], {head for _, head in right["heads"]}),
+                         ([], {digests(right["start"])}))
+        self.assertEqual([end for end, _ in right["heads"]], list(looks))
+        quiet = R.open_loop(dataclasses.replace(s1, event_looks=False),
+                            wrong["R1:Nudge/outcome:w=mor2"], episodes, looks)
+        self.assertEqual([end for end, _ in quiet["heads"]], list(looks))
+
+    def test_a_look_after_a_rollback_is_taken_at_the_next_grid_point(self) -> None:
+        document, taken = made_up(715).document, [0][:0]
+        real = H.look
+
+        def look(bench: H.Bench, unit: H.Unit, history: A.History, number: int) -> Any:
+            taken.append((number, history.end))
+            self.assertEqual(unit.ledgers.shares, A.S1H)
+            t = real(bench, unit, history, number)
+            back = [type("Event", (), {"status": H.ROLLED_BACK})()] if history.end == 20 else []
+            return dataclasses.replace(t, events=(*t.events, *back))
+        with mock.patch.object(H, "publish", lambda bench, unit, t: unit):
+            R.open_loop(dataclasses.replace(R.ARMS["S1h"].arm, rule=look), document,
+                        sampled(715, 80), (10, 20, 40, 80))
+        self.assertEqual(taken, [(0, 10), (1, 20), (2, 30), (3, 40), (4, 80)])
+
+    def test_a_refused_model_has_a_row(self) -> None:
+        """One for every arm of the open loop; and the arms of a model have the same episodes, each
+        its own rule and its own test levels."""
+        with mock.patch.object(D, "generated_model", side_effect=D.ModelRefused("x")):
+            nothing_ = {"start": None, "heads": [], "changes": []}
+            self.assertEqual(R.open_loop_rows(0, 0, OPEN, (10,), None),
+                             {arm: nothing_ for arm in OPEN})
+        with mock.patch.object(D, "generated_episodes", wraps=D.generated_episodes) as drawn_:
+            rows = R.open_loop_rows(2, 0, OPEN, (10, 20, 40, 80), None)
+        self.assertEqual(drawn_.call_count, 1)
+        episodes = D.generated_episodes(2, 0, 80)
+        self.assertEqual(rows, {arm: R.open_loop(
+            R.ARMS[arm].arm, D.generated_model(2).document, episodes, (10, 20, 40, 80))
+            for arm in OPEN})
+        self.assertEqual([(len(rows[arm]["changes"]), len(rows[arm]["heads"])) for arm in OPEN],
+                         [(0, 4), (6, 5), (6, 5), (0, 4), (0, 4)])
+
+    def test_the_arms_of_the_open_loop_are_those_of_the_manifest(self) -> None:
+        b = json.loads(benchmark())
+        self.assertEqual([R.open_loop_arms(b, name) for name in (D.FINAL, D.VALIDATION)],
+                         [["S1"], list(OPEN)])
+        block = b["final B"]["validation"]
+        for bad in (None, [], "S1", ["S1", "S1"], ["S1", "S2"], ["S1", "L"], ["S1", "START"]):
+            block["arms"] = bad
+            with self.subTest(bad), self.assertRaises(R.Refused):
+                R.open_loop_arms(b, D.VALIDATION)
+        del block["arms"]
+        with self.assertRaisesRegex(R.Refused, "names no arm"):
+            R.open_loop_arms(b, D.VALIDATION)
+
+    def test_the_rows_of_the_arms_in_the_raw_files(self) -> None:
+        """Every arm of every generated unit gets its own row, and the verifier replays each."""
+        run = R.Run(self.root, small((("P",),), open_loop_units=1, open_loop_arms=OPEN), R.qmdp())
+        given: List[Tuple[Any, ...]] = []
+
+        class Writer(V.RawWriter):
+            def open_loop(self, model: str, stream: int, arm: str, start: Optional[str] = None,
+                          heads: Any = (), changes: Any = ()) -> None:
+                given.append((model, stream, arm, start, heads, changes))
+                super().open_loop(model, stream, arm, start, heads, changes)
+        rows = run.run_open_loop()
+        with mock.patch.object(V, "RawWriter", Writer):
+            run.begin()
+            run.run(R._nobody)
+            run.assemble(rows)
+        self.assertEqual([g[:3] for g in given], [("G0", 0, arm) for arm in OPEN])
+        self.assertEqual([(digests(rows[0][2][arm]["start"]), rows[0][2][arm]["heads"],
+                           rows[0][2][arm]["changes"]) for arm in OPEN], [g[3:] for g in given])
+        evaluated_by(R.evaluate)(run.raw)
+        self.assertEqual([(r["arm"], r["units"]) for r in json.loads(
+            (run.raw / "results.json").read_bytes())["open loop"]], [(arm, 1) for arm in OPEN])
+        I.verify(run.raw, stream, fixture=True, policies=self.root / "blobs")
+
+    def test_the_units_of_the_open_loop(self) -> None:
+        def protocol(name: str, count: int) -> Json:
+            return {"set": name, "open_loop": count}
+        self.assertEqual(R.open_loop_units(protocol(D.DEVELOPMENT, 12))[8:],
+                         [(0, 8), (0, 9), (1, 0), (1, 1)])
+        benchmark = json.loads((D.PROTOCOL / "benchmark.json").read_bytes())
+        for name in I.REGISTERED:
+            due, arms = I.open_loop_units(benchmark, name)
+            self.assertEqual(R.open_loop_arms(benchmark, name), arms)
+            self.assertEqual(R.open_loop_units(protocol(name, len(due))), due)
+            with self.assertRaises(R.Refused):
+                R.open_loop_units(protocol(name, len(due) - 1))
+
+    def test_a_finished_row_is_not_computed_again(self) -> None:
+        protocol = small((("P",),), open_loop_units=2)
+        first = R.Run(self.root, protocol, R.qmdp()).run_open_loop()
+        with mock.patch.object(R, "open_loop_rows", side_effect=Fired):
+            self.assertEqual(R.Run(self.root, protocol, R.qmdp()).run_open_loop(), first)
+            other = R.Run(self.root, small((("P",),), open_loop_units=3), R.qmdp())
+            with self.assertRaisesRegex(R.Refused, "other files"):
+                other.run_open_loop()
+            other = R.Run(self.root, small((("P",),), open_loop_units=2, open_loop_arms=("S0",)),
+                          R.qmdp())
+            with self.assertRaisesRegex(R.Refused, "other files"):
+                other.run_open_loop()
+
+
+# ── 8. protocols, the screen, guards and commands ───────────────────────────────────────────
+@functools.lru_cache(maxsize=None)
+def benchmark() -> bytes:
+    """The manifest before the screen. Reading it makes no data of any set."""
+    return (D.PROTOCOL / "benchmark.json").read_bytes()
+
+
+def screen_rows(relevant: int) -> List[D.Screened]:
+    """A made-up result: the first starts of E are planning-relevant, and one regression row."""
+    strata = json.loads(benchmark())["strata before the screen"]
+    e = [name for name, stratum in strata.items() if stratum == D.E]
+    chosen = {*e[:relevant], D.regression()[0].id}
+    return [D.Screened(s.id, "BO"[i % 2] if s.stratum == D.WITH_R2 else s.stratum, (
+        F(1, 20) if s.id in chosen else F(1, 21),) * 5) for i, s in enumerate(D.starts())]
+
+
+def approve(path: Path, **stated: Any) -> None:
+    """An approval of the tests, in a temporary folder."""
+    path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **stated}))
+
+
+class TestProtocols(Case):
+
+    def test_a_protocol_is_the_one_that_the_verifier_expects(self) -> None:
+        """Both sets, and on final data every option of the streams, with a confirmatory design
+        and without one. No data of a set is made."""
+        found = set()
+        cases = [(D.VALIDATION, benchmark())] + [
+            (D.FINAL, R.screened(benchmark(), screen_rows(relevant), streams))
+            for relevant in (0, 16, 21, 24, 30) for streams in D.STREAM_OPTIONS]
+        for name, data in cases:
+            protocol, due = R.protocol_of(data, name), I.expected(json.loads(data), name)
+            self.assertEqual(protocol, {
+                **due, "set": name, "benchmark": hashlib.sha256(data).hexdigest()})
+            self.assertEqual(set(protocol), I.STATED)
+            self.assertEqual(protocol["open_loop_arms"], ["S1"] if name == D.FINAL else list(OPEN))
+            found.add(protocol["selection"]["confirmatory"])
+        self.assertEqual(found, {False, True})
+
+    def test_a_run_on_final_data_needs_the_screen(self) -> None:
+        with self.assertRaisesRegex(R.Refused, "before the screen"):
+            R.protocol_of(benchmark(), D.FINAL)
+        other = json.loads(benchmark())
+        other["units"][D.VALIDATION]["rows"][3]["stream"] += 1
+        with self.assertRaisesRegex(R.Refused, "this code makes: units"):
+            R.protocol_of(DP.canonical(other), D.VALIDATION)
+
+    def test_a_manifest_that_asks_for_something_else(self) -> None:
+        """Every entry but the screen has to be what this code makes, for both sets; what the
+        screen filled in has to agree with itself."""
+        screened = R.screened(benchmark(), screen_rows(17), 40)
+        for path, value in ((("what a run is computed with", "budget"), 49),
+                            (("what a run is computed with", "settings sha256"), "0" * 64),
+                            (("what a run is computed with", "true values"), {"jam_prior": "1/2"}),
+                            (("what a run is computed with", "solver settings", "x"), 1),
+                            (("refitting", "scheduled looks"), [10, 640]),
+                            (("held-out", "episodes"), 499), (("held-out", "sets"), []),
+                            (("seeds", "evaluation indices by look", "640"), [1_001, 1_500]),
+                            (("units", D.VALIDATION, "rows"), []),
+                            (("units", D.FINAL, "arms of an added unit"), ["S1"]),
+                            (("final B", "arms"), ["S1", "S0"]), (("another entry",), 1)):
+            for name, data in ((D.VALIDATION, benchmark()), (D.FINAL, screened)):
+                other = json.loads(data)
+                at = other
+                for key in path[:-1]:
+                    at = at[key]
+                at[path[-1]] = value
+                with self.subTest(path=path, set=name), self.assertRaisesRegex(
+                        R.Refused, f"this code makes: {path[0]}"):
+                    R.protocol_of(DP.canonical(other), name)
+        due = I.expected
+        with mock.patch.object(I, "expected", lambda b, name: {**due(b, name), "budget": 49}), \
+                self.assertRaisesRegex(R.Refused, "expects another protocol: budget"):
+            R.protocol_of(benchmark(), D.VALIDATION)
+        after = json.loads(screened)
+        after["after the screen"]["planning-relevant"].pop()
+        with self.assertRaises((R.Refused, I.IntegrityError)):
+            R.protocol_of(DP.canonical(after), D.FINAL)
+
+    def test_the_manifest_after_the_screen(self) -> None:
+        rows = screen_rows(17)
+        data = R.screened(benchmark(), rows, 40)
+        before, after = json.loads(benchmark()), json.loads(data)
+        told = after.pop("after the screen")
+        empty = before.pop("after the screen")
+        self.assertEqual(after, before)
+        self.assertEqual(set(told), set(empty))
+        self.assertEqual(set(told["strata"]), set(empty["strata"]))
+        self.assertEqual((len(told["gaps"]), len(told["planning-relevant"]), told[R.STREAMS]),
+                         (len(rows), 18, 40))
+        no_class = [dataclasses.replace(r, stratum=D.WITH_R2) if r.start in told["strata"] else r
+                    for r in rows]
+        for given in ((data, rows, 40), (benchmark(), rows[1:], 40), (benchmark(), rows, 20),
+                      (benchmark(), rows[::-1], 40), (benchmark(), no_class, 40)):
+            with self.assertRaises(R.Refused):
+                R.screened(*given)
+
+    def test_the_screen_of_a_start(self) -> None:
+        """Development data, a short screen: the gaps are those of every stream by itself."""
+        solver, sizes = batches(R.qmdp(), lambda n, made: made)
+        start, setup, true = JAM[TWICE], SETUPS[D.JAM], D.true_start(D.JAM).document
+        with mock.patch.object(D, "screen_class", wraps=D.screen_class) as classed:
+            row = R.screen_start(start, 3, R.Policies(solver, self.root), D.DEVELOPMENT,
+                                 collected=range(6), evaluated_on=range(500, 503))
+        self.assertEqual(len(sizes), 1)
+
+        def alone(tables: Any) -> Tuple[bytes, str]:
+            return DP.qmdp_policy(tables), DP.TEST_QMDP
+        due = []
+        for k in range(5):
+            seeds = [[D.screen_seed(D.DEVELOPMENT, 3, k, i) for i in x]
+                     for x in (range(6), range(500, 503))]
+            due.append(D.planning_gap(true, start.document, D.collect_screen(
+                setup, start, seeds[0]), D.evaluator(setup, seeds[1], alone)))
+        self.assertEqual((start.stratum, row.gaps), (D.WITH_R2, tuple(due)))
+        pooled = [e for k in range(5) for e in D.collect_screen(setup, start, [
+            D.screen_seed(D.DEVELOPMENT, 3, k, i) for i in range(6)])]
+        self.assertEqual(row.stratum, D.screen_class(start.document, pooled))
+        classed.assert_called_once_with(start.document, pooled)      # of all five streams
+        single = R.screen_start(JAM[WRONG], 4, R.Policies(solver, self.root), D.DEVELOPMENT,
+                                collected=range(1), evaluated_on=range(500, 501))
+        self.assertEqual(single.stratum, JAM[WRONG].stratum)     # by the witnesses, not the screen
+        broken = dataclasses.replace(solver, batch=lambda tables, settings: [None] * len(tables))
+        with self.assertRaisesRegex(R.Refused, "no policy"):
+            R.screen_start(start, 3, R.Policies(broken, self.root / "b"), D.DEVELOPMENT,
+                           collected=range(1), evaluated_on=range(500, 501))
+
+    def test_the_screen_goes_on_where_it_stopped(self) -> None:
+        rows, asked = {r.start: r for r in screen_rows(2)}, [""][:0]
+
+        def one(start: D.Start, place: int, policies: Any, name: str, allow: Any) -> D.Screened:
+            self.assertEqual((D.starts()[place], name, allow), (start, D.VALIDATION, "x"))
+            asked.append(start.id)
+            if len(asked) == 5:
+                raise Cut
+            return rows[start.id]
+        policies, approved = R.Policies(R.qmdp(), self.root), self.root / "approved.json"
+        with mock.patch.object(R, "screen_start", one), \
+                mock.patch.object(R, "committed", lambda paths: None):
+            with self.assertRaisesRegex(R.Refused, "no approval"):
+                R.run_screen(self.root, policies, "x", "a", approved=approved)
+            approve(approved, validation="a")
+            run_ = functools.partial(R.run_screen, self.root, policies, "x", "a", approved=approved)
+            with self.assertRaises(Cut):
+                run_()
+            self.assertEqual(run_(), list(rows.values()))
+            self.assertEqual(len(asked), len(rows) + 1)
+            files_ = sorted((self.root / "screen").iterdir())
+            files_[1].write_bytes(files_[0].read_bytes())
+            with self.assertRaisesRegex(R.Refused, "another start"):
+                run_()
+
+
+class TestGuards(Case):
+    """Nothing of validation or final data is made, solved or sent without all that opens it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.manifest, self.approval = self.root / "benchmark.json", self.root / "approved.json"
+        there = mock.patch.object(R, "APPROVED", self.approval)
+        there.start()
+        self.addCleanup(there.stop)
+        for target, name in ((D, "_seed"), (D, "generated_seed"), (D, "generated_document"),
+                             (L, "run_episode"), (D, "run_episode"), (R, "solve_batch"),
+                             (t9_live, "build_repair_writer"), (t9_live, "versions")):
+            stopped = mock.patch.object(target, name, side_effect=Fired(name))
+            stopped.start()
+            self.addCleanup(stopped.stop)
+
+    def argv(self, command: str, name: str) -> List[str]:
+        out = self.root / "out"
+        given = [command, "--out", str(out), "--open", name, "--benchmark", str(self.manifest)]
+        if command == "evaluate":
+            R.write_durably(out / "raw" / "protocol.json", DP.canonical({
+                "set": name, "benchmark": "x"}))
+        else:
+            given += ["--set", name]
+        if command == "collect":
+            given += ["--live", str(self.root / "live"), "--ceiling", "100"]
+        return given
+
+    def refused(self, argv: Sequence[str], env: Dict[str, str], reason: str,
+                error: Any = R.Refused, committed: bool = True) -> None:
+        before = files(self.root)
+        with mock.patch.dict(os.environ, env), self.assertRaisesRegex(error, reason):
+            for name in {R.TOKEN, t9_live.LIVE_ENV} - set(env):
+                os.environ.pop(name, None)
+            if committed:
+                with mock.patch.object(R, "committed", lambda paths: None):
+                    R.main(argv)
+            else:
+                R.main(argv)
+        self.assertEqual(files(self.root), before)
+
+    def test_every_command_on_a_closed_set(self) -> None:
+        """Each of the conditions alone is missing, and each time the command stops before anything
+        is made; with all of them, the first thing it makes is the guard of this module."""
+        for name in I.REGISTERED:
+            self.manifest.write_bytes(benchmark() if name == D.VALIDATION else R.screened(
+                benchmark(), screen_rows(17), 40))
+            digest = DP.sha256(self.manifest.read_bytes())
+            live = {R.LIVE_REQUESTS: {name: 100}}
+            approve(self.approval, **{name: digest}, **live)
+            env = {R.TOKEN: name, t9_live.LIVE_ENV: "1"}
+            other = next(x for x in I.REGISTERED if x != name)
+            for command in ("collect", "replay", "screen", "open-loop", "evaluate"):
+                argv = self.argv(command, name)
+                with self.subTest(command=command, set=name):
+                    if command == "screen" and name == D.FINAL:
+                        self.refused(argv, env, "validation data")
+                        continue
+                    self.refused(argv, {**env, R.TOKEN: other}, name, SetClosed)
+                    self.refused(argv, {k: v for k, v in env.items() if k != R.TOKEN}, name,
+                                 SetClosed)
+                    at = argv.index("--open")
+                    self.refused(argv[:at] + argv[at + 2:], env, "needs --open")
+                    self.refused([*argv[:at + 1], other, *argv[at + 2:]], env,
+                                 *((name, SetClosed) if command == "evaluate" else
+                                   ("needs --open",)))
+                    at = argv.index("--benchmark")
+                    self.refused(argv[:at] + argv[at + 2:], env, "committed manifest")
+                    self.refused(argv, env, "benchmark.json is not committed", committed=False)
+                    self.approval.unlink()
+                    self.refused(argv, env, "no approval")
+                    for stated, reason in (({name: "0" * 64}, "another manifest"),
+                                           ({other: digest}, f"no manifest is approved for {name}"),
+                                           ({name: digest, "format": "x"}, "not maaos-t15-app"),
+                                           ({name: digest, "mode": "x"}, "not maaos-t15-app")):
+                        approve(self.approval, **stated)
+                        self.refused(argv, env, reason)
+                    self.approval.write_bytes(b"[")
+                    self.refused(argv, env, "does not hold a JSON value")
+                    approve(self.approval, **{name: digest}, **live)
+                    self.refused([*argv, "--solver", "qmdp"], env, "pinned solver")
+                    if command == "collect":
+                        self.refused(argv, {R.TOKEN: name}, "opt-in: set MAAOS_LIVE_LM=1")
+                        at = argv.index("--ceiling")
+                        self.refused(argv[:at] + argv[at + 2:], env, "--ceiling")
+                        for ceiling in ("0", "5377"):
+                            self.refused([*argv[:at + 1], ceiling], env, "--ceiling")
+                        self.refused([*argv[:at + 1], "99"], env, "99 live requests are not app")
+                        for budget in ({}, {R.LIVE_REQUESTS: {other: 100}}, {R.LIVE_REQUESTS: 100},
+                                       {R.LIVE_REQUESTS: {name: 101}},
+                                       {R.LIVE_REQUESTS: {name: "100"}},
+                                       {R.LIVE_REQUESTS: {name: 100.0}},
+                                       {R.LIVE_REQUESTS: {name: 100, "x": 1}}):
+                            approve(self.approval, **{name: digest}, **budget)
+                            self.refused(argv, env, "100 live requests are not approved")
+                        approve(self.approval, **{name: digest}, **live)
+                    with mock.patch.dict(os.environ, env), \
+                            mock.patch.object(R, "committed", lambda paths: None), \
+                            self.assertRaises(R.Refused if command in ("evaluate", "replay") and
+                                              name == D.FINAL or command == "evaluate" else Fired):
+                        R.main(argv)
+                    for left in ("out", "live"):
+                        shutil.rmtree(self.root / left, ignore_errors=True)
+
+    def test_a_run_on_a_closed_set_by_the_functions(self) -> None:
+        """The same without the commands: a run is not opened without its token, and takes the
+        pinned solver alone; the screened manifest is needed on final data."""
+        data = {D.VALIDATION: benchmark(), D.FINAL: R.screened(benchmark(), screen_rows(17), 40)}
+        there = mock.patch.object(R, "committed", lambda paths: None)
+        there.start()
+        self.addCleanup(there.stop)
+        with self.assertRaisesRegex(R.Refused, "no approval"):
+            R.Run(self.root / "x", R.protocol_of(benchmark(), D.VALIDATION), R.julia(),
+                  allow=D.VALIDATION)
+        approve(self.approval, **{name: DP.sha256(x) for name, x in data.items()})
+        for name in I.REGISTERED:
+            protocol = R.protocol_of(data[name], name)
+            for allow in (None, D.DEVELOPMENT, next(x for x in I.REGISTERED if x != name)):
+                with self.assertRaises(SetClosed):
+                    R.Run(self.root / "x", protocol, R.julia(), allow=allow)
+            with self.assertRaisesRegex(R.Refused, "pinned solver"):
+                R.Run(self.root / "x", protocol, R.qmdp(), allow=name)
+            run = R.Run(self.root / "x", protocol, R.julia(), allow=name)
+            self.assertEqual((run.job.final, run.job.held_out), (True, 500 * (name == D.FINAL)))
+            self.assertEqual({k: len(x) for k, x in (run.job.evaluation or {}).items()},
+                             {e: len(x) for e, x in D.EVALUATED.items()})
+            for bad in ({**protocol, "looks": [10, 40]}, {**protocol, "true": "0" * 64},
+                        {**protocol, "starts": {**protocol["starts"], D.TRUE: {
+                            **protocol["starts"][D.regression()[0].id]}}}):
+                with self.assertRaises(R.Refused):
+                    R.Run(self.root / "x", bad, R.julia(), allow=name)
+            with self.assertRaisesRegex(R.Refused, "the looks"):
+                R.Run(self.root / "x", {**protocol, "looks": [10, 40], "evaluation": {
+                    "10": 100, "40": 500}}, R.julia(), allow=name)
+        self.assertFalse((self.root / "x" / "raw").exists())
+
+    def test_the_approval_is_a_committed_file(self) -> None:
+        """One that git does not have does not count."""
+        approve(self.approval, validation="a")
+        with self.assertRaisesRegex(R.Refused, "approved.json is not committed"):
+            R.check_approved(self.approval, D.VALIDATION, "a")
+        with mock.patch.object(R, "committed", lambda paths: None):
+            R.check_approved(self.approval, D.VALIDATION, "a")
+
+    def test_the_mode_of_an_evaluation_is_the_callers(self) -> None:
+        """`--fixture` or the set of `--open`, one of them; what the run says of itself opens
+        nothing: a registered run is no fixture, and a development run is no registered one."""
+        self.manifest.write_bytes(benchmark())
+        approve(self.approval, validation=DP.sha256(benchmark()))
+        env, path = {R.TOKEN: D.VALIDATION}, self.root / "out" / "raw" / "protocol.json"
+        base = ["evaluate", "--out", str(self.root / "out"), "--benchmark", str(self.manifest)]
+        for said, flags in ((D.VALIDATION, ["--fixture"]), (D.FINAL, ["--fixture"]),
+                            (D.DEVELOPMENT, ["--open", D.VALIDATION]),
+                            (D.FINAL, ["--open", D.VALIDATION])):
+            R.write_durably(path, DP.canonical({"set": said, "benchmark": None, "fixture": True}))
+            self.refused([*base, *flags], env, f"a run on {said} data is not evaluated like this")
+        for flags in ([], ["--fixture", "--open", D.VALIDATION]):
+            self.refused([*base, *flags], env, "needs --open SET, or --fixture")
+
+    def test_what_is_committed(self) -> None:
+        """A frozen file of the repository; a file that git does not have; and a file that differs
+        from the one git has, by the second of the two questions."""
+        frozen = D.ROOT / "docs" / "decisions" / "P0_V1_DECISIONS.md"
+        R.committed([frozen])
+        self.manifest.write_bytes(b"x")
+        with self.assertRaisesRegex(R.Refused, "benchmark.json is not committed"):
+            R.committed([frozen, self.manifest])
+        for question in ("ls-files", "diff"):
+            def run(argv: Sequence[str], **_: Any) -> Any:
+                return subprocess.CompletedProcess(argv, int(question in argv))
+            with mock.patch.object(subprocess, "run", run), self.assertRaises(R.Refused):
+                R.committed([frozen])
+
+
+class TestCommands(Case):
+
+    def test_a_development_run_and_its_evaluation(self) -> None:
+        """The command makes the run, the evaluation gives it to the verifier as a fixture."""
+        out = self.root / "out"
+        argv = ["development", "--out", str(out), "--solver", "qmdp", "--starts", "1",
+                "--horizon", "10", "--episodes", "1"]
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            R.main(argv)
+        self.assertEqual(json.loads(said.getvalue()), {"folder": str(out / "raw"), "units": 1})
+        run = V.RawRun.load(out / "raw")
+        self.assertEqual([r["arm"] for r in run.unit_arms], [a for a in R.ARMS if a not in R.LIVE])
+        self.assertEqual((run.protocol["set"], run.protocol["benchmark"]), (D.DEVELOPMENT, None))
+        self.assertFalse({"mode", "fixture"} & set(run.protocol))
+        with self.assertRaisesRegex(R.Refused, "--benchmark FILE"):
+            R.main([*argv, "--open-loop", "1"])
+        times = json.loads((out / "raw" / "times_raw.json").read_bytes())
+        self.assertEqual(set(times["units"]["0"]["S1"]["seconds"]),
+                         {"learning", "evaluation", "looks"})
+        self.assertEqual((times["units"]["0"]["S1"]["episodes"], times["solver"]["solves"]),
+                         (10, len(run.policies)))
+        for private in (platform.node(), str(Path.home()), str(self.root)):
+            self.assertNotIn(private, json.dumps(times))
+        given: List[Any] = []
+        real = I.verify
+
+        def verify(folder: Path, **named: Any) -> Json:
+            given.append((folder, named))
+            return real(folder, stream, **named)
+        with mock.patch.object(R, "evaluate", evaluated_by(R.evaluate)), \
+                mock.patch.object(I, "verify", verify), contextlib.redirect_stdout(said):
+            R.main(["evaluate", "--out", str(out), "--fixture"])
+        self.assertEqual(given, [(out / "raw", {"fixture": True, "benchmark": None,
+                                                "policies": out / "blobs"})])
+
+    def test_the_protocol_of_the_command_names_its_solver(self) -> None:
+        for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):
+            with mock.patch.object(R, "replay") as replay, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                R.main(["development", "--out", str(self.root / name), "--solver", name])
+            self.assertEqual(replay.call_args.args[0].protocol["settings"], settings.digest())
+
+    def test_a_development_run_does_not_take_starts_of_the_benchmark(self) -> None:
+        single = D.singles()[0].id
+        with self.assertRaises(R.Refused):
+            R.development(D.WEDGE, [single], ("P",), horizon=10)
+        with self.assertRaises(R.Refused):
+            R.development(D.JAM, [WRONG], ("P",), horizon=30)
+        wedge = R.development(D.WEDGE, [D.regression()[0].id], ("P",), horizon=10)
+        self.assertEqual(wedge["units"][0]["unit"], 250)
+
+
+class TestReference(Case):
+
+    def test_the_committed_reference_policy(self) -> None:
+        """It is bound to the true model at its true values under the pinned settings, it is the
+        one that the arm T deploys, and the committed comparison with the frozen policy is that of
+        the two files. The frozen file has the bytes that ADR T7 pinned."""
+        policy, stated = ((D.PROTOCOL / name).read_bytes() for name in (
+            "reference_policy.json", "reference_comparison.json"))
+        solver = dataclasses.replace(R.julia(), batch=lambda tables, settings: [policy])
+        self.assertEqual(R.reference(solver), (policy, json.loads(stated)))
+        self.assertEqual(stated, DP.canonical(json.loads(stated)) + b"\n")
+        for changed in (policy.replace(b'"tables_sha256":"', b'"tables_sha256":"0', 1), policy[1:]):
+            other = dataclasses.replace(solver, batch=lambda tables, settings: [changed])
+            with self.assertRaisesRegex(R.Refused, "the true model has no policy"):
+                R.reference(other)
+        found = json.loads(stated)["frozen, reference"]
+        self.assertEqual((found["solver_differences"], found["action_differences"],
+                          found["alpha_vectors"], found["value_b0_difference"], found["beliefs"]),
+                         (["prunethresh"], [], [112, 112], 0.0, 58))
+
+    def test_the_command_takes_the_pinned_solver_alone(self) -> None:
+        with self.assertRaisesRegex(R.Refused, "the pinned solver"):
+            R.main(["reference", "--out", str(self.root), "--solver", "qmdp"])
+        self.assertEqual(files(self.root), {})
+
+
+class TestSmallThings(Case):
+
+    def test_a_file_is_whole_or_not_there(self) -> None:
+        """fsync of the content, then the name, then fsync of the directory."""
+        path, order = self.root / "a" / "x.json", [""][:0]
+        real = os.replace
+        with mock.patch("os.fsync", lambda _: order.append("fsync")), \
+                mock.patch("os.replace", lambda a, b: (order.append("name"), real(a, b))):
+            R.write_durably(path, b"1")
+        self.assertEqual(order, ["fsync", "name", "fsync"])
+        with mock.patch("os.replace", side_effect=Cut), self.assertRaises(Cut):
+            R.write_durably(path, b"2")
+        self.assertEqual(path.read_bytes(), b"1")
+        for data in (b"{", b'{"b": 1}'):
+            path.write_bytes(data)
+            with self.assertRaises(R.Refused):
+                R.read_canonical(path)
+
+    def test_a_held_worker_ends_with_the_main_process(self) -> None:
+        """In a pause a worker waits; when nobody is left to end the pause it does not stay."""
+        pipe, running, alive = mock.Mock(), mock.Mock(), [True, True, False]
+        pipe.recv.side_effect = [(1,), None]
+        running.wait.return_value = False
+        main = mock.Mock(is_alive=lambda: alive.pop(0))
+
+        def team(*_: Any, hold: Callable[[], None], **__: Any) -> Any:
+            return mock.Mock(advance=hold)
+        with mock.patch.object(R.resource, "setrlimit"), mock.patch.object(R, "Team", team), \
+                mock.patch.object(R.multiprocessing, "parent_process", lambda: main):
+            R._serve(pipe, running, mock.Mock())
+        (kind, text), = [x.args[0] for x in pipe.send.call_args_list]
+        self.assertEqual((kind, alive), ("raised", []))
+        self.assertIn("the main process ended", text)
+
+    def test_a_worker_has_a_limit_on_its_memory(self) -> None:
+        limits: List[Any] = []
+        pipe = mock.Mock()
+        pipe.recv.return_value = None
+        with mock.patch.object(R.resource, "setrlimit", lambda which, x: limits.append((which, x))):
+            for most, due in ((resource.RLIM_INFINITY, R.WORKER_MEMORY), (2 ** 30, 2 ** 30)):
+                with mock.patch.object(R.resource, "getrlimit", lambda _, most=most: (0, most)):
+                    R._serve(pipe, None, mock.Mock())
+                self.assertEqual(limits.pop(), (resource.RLIMIT_AS, (due, due)))
+
+
+@unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
+class TestLongerRuns(Case):
+    """Every arm of 15.4 on starts of both domains to 40 episodes, a provider that fails now and
+    then, and a ceiling that is reached with workers under way."""
+
+    def test_the_same_files_with_every_number_of_workers(self) -> None:
+        plans = {D.JAM: [WRONG, TWICE, "R3:Goto:arrived:-:at(agent,*)"],
+                 D.WEDGE: ["R1:Goto/observation/status:at(agent,place)",
+                           "R1:CooperateOpen/outcome:jammed(door)"]}
+        for domain, names in plans.items():
+            with self.subTest(domain):
+                root = self.root / domain
+                protocol = R.development(domain, names, tuple(R.ARMS), horizon=40, streams=1,
+                                         episodes=(3, 6), held_out=10, open_loop_units=12)
+                lost: Set[str] = set()
+
+                def say(request: Any, n: int) -> Any:
+                    digest = repair_prompt_hash(request)
+                    if n % 5 == 3 and len(lost) < 5:
+                        lost.add(digest)
+                    if digest in lost:
+                        return None
+                    return repaired(request) if domain == D.JAM else drawn(request)
+                live, clock, provider = R.Live(root / "live"), Clock(), Provider(say)
+                said = R.collect(R.Run(root / "work", protocol, R.qmdp(), live=True), live,
+                                 provider, {}, workers=2, clock=clock, sleep=clock.sleep)
+                self.assertEqual(said["provider attempts"], provider.attempts)
+                made = []
+                for workers, team in ((0, 4), (2, 1), (1, 2)):
+                    run = R.Run(root / f"replay-{workers}", protocol, R.qmdp())
+                    R.replay(run, live, workers=workers, team=team)
+                    made.append(files(run.raw))
+                self.assertEqual(made[1], made[0])
+                self.assertEqual(made[2], made[0])
+                evaluated(run.raw)
+                I.verify(run.raw, stream, fixture=True, policies=run.folder / "blobs")
+
+    def test_a_ceiling_is_reached_with_workers(self) -> None:
+        begun: List[R.Crew] = []
+        run = R.Run(self.root / "work", small((("L", "H1"), ("L", "H1"))), R.qmdp(), live=True)
+        with mock.patch.object(R.Crew, "close", autospec=True, side_effect=R.Crew.close) as close, \
+                self.assertRaises(R.CeilingReached):
+            R.collect(run, R.Live(self.root / "live"), Provider(repaired), {}, requests=1,
+                      workers=2)
+        begun.append(close.call_args.args[0])
+        self.assertFalse(any(w.process.is_alive() for w in begun[0].hired))
+
+
+@unittest.skipUnless(os.environ.get("MAAOS_JULIA") == "1", "opt-in: MAAOS_JULIA=1")
+class TestJulia(Case):
+
+    def test_the_reference_policy_regenerates(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            R.main(["reference", "--out", str(self.root)])
+        self.assertEqual(files(self.root), {name: (D.PROTOCOL / name).read_bytes() for name in (
+            "reference_policy.json", "reference_comparison.json")})
+
+    def test_two_models_in_one_process(self) -> None:
+        wants = {}
+        for name in (WRONG, TWICE):
+            document = JAM[name].document
+            tables = DP.solver_input(DP.deployment_tables(document, DP.prior_values(document)))
+            wants[DP.sha256(tables)] = tables
+        policies = R.Policies(R.julia(), self.root)
+        found = policies.of(wants)
+        self.assertEqual((policies.batches, policies.solves), (1, 2))
+        for digest, solved in found.items():
+            assert solved.policy is not None, solved.reason
+            self.assertEqual(DP.read_binding(solved.policy, DP.JULIA_BOUND).tables_sha256, digest)
+        with mock.patch.object(R, "JULIA_MEMORY", 1):
+            self.assertEqual(R.solve_batch(list(wants.values()), R.julia().settings.dumps()),
+                             [None, None])
+
+
+if __name__ == "__main__":
+    unittest.main()

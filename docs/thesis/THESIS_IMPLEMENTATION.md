@@ -7487,3 +7487,92 @@ command line does not. The figure of 4 doubles in A.7 comes from a probe and has
 source. A correct repair of one removal of a double can uncover an incorrect edge that the other
 removal had hidden: 2 of 60 cases of the drawn doubles, 11 of 306 of all pairs. Item 8 then counts
 it for every arm alike.
+
+### T15, subtask S8, part 2: the arms, the live protocol and the runner (2026-12-25)
+
+`tests/t15_runs.py` and its tests. No live request was sent and no validation or final-evaluation
+data was drawn.
+
+**The arms** are one table (15.4): the rule, the shares of the test levels, whether an event
+brings a look, whether the arm explores, and whether it asks. The historical arms give their
+search of T13 and T14 as a transaction of `pomdp.changes`; the rounds of L, H0 and H1 are counted
+for a unit and arm.
+
+**The live pass** (16.4). One request at a time. The ledger has `sent` before a call and `cycle`
+after the answer is stored; a restart finds an interrupted cycle, counts it as failed with three
+attempts, and sends nothing for which an answer is stored. The ceilings of logical requests and of
+attempts are in the header of the live run and are checked before a call. A pause holds the live
+arms; the offline units go on and are given no answer. The text of a provider's error is not
+stored: the repository is public.
+
+**A run** writes its protocol and seals it before the first episode. Every first deployment is
+solved before an episode is made or a request is sent, so that a model without a policy stops a
+run where nothing is spent. A finished unit is a file that names the protocol, the settings and
+the answers that it was computed from. A run folder and a live folder each take one process at a
+time. A replay sends nothing.
+
+**What opens validation and final data.** The name of the set in the environment and in the flag,
+the committed manifest, the committed file `approved.json` that names its sha256 for the set, and
+the pinned solver. The file does not exist. The checks are in the commands and again in the run
+itself.
+
+**Readings of the ADR.** After a request without an answer its arm asks nothing more: L and H0
+then change nothing at a triggered look, and H1 has no alternative; the other arms of the unit ask
+on. L and H0 also ask after a class-B fault, since decision 4 closes tests and they have none. An
+interrupted cycle takes a pause like any failed one. A run that a defect of the binding stopped is
+not continued, because the request may have had an answer. A triggered look of H1 on an unresolved
+head spends no round. The times file has no host name and no absolute path.
+
+**The review.** One closing read by `thesis-reviewer` (model Fable) with fourteen fixed questions:
+no blocking finding, 18 recorded. In 3,000 random histories of a live pass (failures and cuts at
+every write) no ceiling broke and nothing with a stored answer was sent again; a run cut at each
+of its 20 durable writes ended with the same bytes. Five findings touch what a live run can rest
+on and were closed at once, although none was blocking:
+
+- a replay could begin while the live pass still had requests to send. The ledger now ends with an event
+  that has the sha256 of every unit's answers; a replay needs it, and an answer changed after it is refused;
+- the ledger did not name its run. Every sent request now names the header of its live run;
+- a manifest that asks for something else than the code does was refused at the end, by the verifier.
+  It is now refused at the start: all of it except the screen has to be what the code makes;
+- the live budget had no file. `approved.json` may now state, for a set, the approved number of requests,
+  and the live pass needs that number (16.4: an approval of its own);
+- ten of the reviewer's 40 mutations were not noticed. Nine are now; the tenth changes nothing, because an
+  answer with a fourth alternative is refused as a whole.
+
+A targeted re-check of these corrections has no blocking finding. In 60 random histories of a
+whole live pass, with cuts at every kind of write and lost work folders, each pass ended and gave
+its replay, and each replay before the end was refused. 48 of 49 altered manifests are refused;
+the other one changes the result of the screen, which no code can know. The command sends nothing
+without the approved number.
+
+**Recorded and not changed.** (1) `billed requests` is a lower bound after an interruption, by at
+most one request for each interrupted cycle, and both numbers are reported. (2) A live run that a
+defect of the binding or its ceiling stopped can be neither continued nor evaluated by the runner:
+the ADR says that such a run stops and the project owner is asked, and a later approval of a
+higher number does not make its answers usable. (3) The approved number bounds one live folder: a
+second folder of the same set would get it again. The protocol has to name the folder. (4) A
+finished part and a row of the open loop are bound to what they were computed from and not to
+their content; between the computation and the seal nothing in the files shows a change, and the
+regeneration does. (5) An older copy of the ledger with equally old answers is taken; the commit
+of a live run is what excludes it. (6) The open loop does not record the planning digest of
+equivalent hypotheses. (7) A screen file is bound to its start and not to the manifest. (8) A
+worker can outlive a killed main process for a moment; it writes in its work directory alone. (9)
+The live pass leaves counts of looks and of triggered looks in its folder. (10) The manifest names
+the sha256 of the two generator modules, so a later change to one of them stops a regeneration on
+the new code.
+
+The focused gate found one more, which the review had not: the runner took names from
+`pomdp.hybrid`, which is frozen for the replay of T14, and a test of T14 lets only T14's own files
+do that. The runner now goes through `pomdp.hybrid_r1` and through T14's own runner, which has the
+rule of each arm, the prompt with its hash and the writer that says "no answer". The search was
+that of revision 1 before and after, and the test of T14 is unchanged.
+
+That arm T deploys the reference policy was open for the reviewer, who had no solver. The Wedge
+development run answers it: the policy of arm T has the sha256 of `reference_policy.json` in its
+units.
+
+**Mutations.** 143 of the runner by the main session, 33 of them for the corrections, for the
+change to revision 1 and for the reviewer's ten. On the final code 133 are killed. Two change
+nothing: a fourth alternative, as above, and statistical candidates beside the alternatives of H1,
+whose list does not depend on them. Eight no longer apply, because the code that they changed was
+replaced; the code in its place has mutations of its own.
