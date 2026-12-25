@@ -18,6 +18,7 @@ import multiprocessing
 import os
 import pathlib
 import pwd
+import re
 import signal
 import subprocess
 import sys
@@ -1310,6 +1311,153 @@ class Constructions(unittest.TestCase):
         self.assertEqual(self.zeros(found), [[2], [0, 1, 2, 3, 4], [1], [3]])
 
 
+TINY = F(1, 10 ** 9)                                  # what a difference is rounded to
+
+
+class Boundaries(unittest.TestCase):
+    """The accepted readings of 13.7 (A.11), at their edges. The runner's code (`tests.t15_stats`)
+    and the verifier's (`tests.t15_integrity`) are each compared with numbers worked out by hand,
+    and not with each other. The verifier gives the kind of a mixture alone, so its losses are cases
+    in which the other reading gives another kind: the range is the largest value of the mixture,
+    exactly."""
+    LEAST = {"a*": F(1, 200), "sparse": F(0), "null check": None}
+
+    def both(self, name: str, rows: Any, kind: str, values: Any = None, limit: Any = 2,
+             floors: Any = None) -> T.Population:
+        """The kind under both codes and, of a scale or a shift, all values under both."""
+        starts = tuple(tuple(map(F, d)) for d in rows)
+        sizes, limit = tuple(map(F, floors or [1] * len(rows))), F(limit)
+        found = T.population(name, starts, T.Validation(starts, sizes, limit))
+        with self.subTest(name, rows=rows, limit=limit, floors=sizes):
+            self.assertEqual((found.kind, I.kind_of(name, starts, sizes, limit)), (kind, kind))
+            if values is not None:
+                due = tuple(tuple(map(F, d)) for d in values)
+                self.assertEqual(found.values, due)
+                kept = starts if name != "sparse" else tuple(
+                    d if any(e) else (F(0),) * 5 for d, e in zip(starts, due))
+                self.assertEqual(I.adjusted(kept, F(0) if name == "null check" else F(1, 20), limit,
+                                            self.LEAST[name]), (kind, due))
+        return found
+
+    def mixture(self, q: str, size: str, rows: Any, laws: Any, limit: Any, floors: Any = None
+                ) -> None:
+        """Both codes give a mixture at this range, and the runner's these probabilities."""
+        found = self.both(f"rare loss q={q} L={size}", rows, "mixture", None, limit, floors)
+        got: List[Dict[Fraction, Fraction]] = []
+        for law in found.laws or ():
+            got.append({})
+            for v, w in law.atoms:
+                got[-1][v] = got[-1].get(v, F(0)) + F(w, law.total)
+        self.assertEqual(got, [{F(v): F(w) for v, w in law.items()} for law in laws])
+
+    def test_the_limit_of_0_005_is_of_the_rule_alone(self) -> None:
+        """The estimate 10^-9 / 5 above 0.005, at it and below it. (a*) is scaled down to 0.005 and
+        shifted below; (c) is scaled in all three. By hand: the five values have to sum to 1/4."""
+        above, at, below = ([[F(3, 100) + e, "-1/200", 0, 0, 0]] for e in (TINY, F(0), -TINY))
+        for name in ("a*", "sparse"):
+            self.both(name, above, "scale", [["30000001/100000004", "-1250000/25000001", 0, 0, 0]])
+            self.both(name, at, "scale", [["3/10", "-1/20", 0, 0, 0]])
+        self.both("a*", below, "shift", [["0.1424999995", "0.1075000005", 0, 0, 0]])
+        self.both("sparse", below, "scale", [["29999999/99999996", "-1250000/24999999", 0, 0, 0]])
+
+    def test_a_mean_of_exactly_0(self) -> None:
+        """No factor brings it to the target: (a*) and (c) are both shifted. The null check is at
+        its target already, and moves nothing."""
+        zero = [["1/10", "-1/10", 0, 0, 0]]
+        for name in ("a*", "sparse"):
+            self.both(name, zero, "shift", [["9/40", "1/40", 0, 0, 0]])
+        self.both("null check", zero, "shift", zero)
+
+    def test_a_very_small_positive_retained_mean(self) -> None:
+        """The two values sum to 10^-9. (c) is scaled by 25 * 10^7, whatever the start that is not
+        kept says; (a*) is shifted. When a scaled value of (c) leaves the range it is shifted too,
+        and when that leaves the range as well the draw is infeasible."""
+        small, moved = [2 * TINY, -TINY, 0, 0, 0], ["0.1250000015", "0.1249999985", 0, 0, 0]
+        self.both("a*", [small], "shift", [moved])
+        self.both("sparse", [small], "scale", [["1/2", "-1/4", 0, 0, 0]])
+        # the quarter of two starts is one; the mean of what is kept is over both
+        self.both("sparse", [["-1/2"] * 5, small], "scale", [[0] * 5, [1, "-1/2", 0, 0, 0]])
+        self.both("sparse", [[TINY, 0, 0, 0, 0]], "scale", [["1/4", 0, 0, 0, 0]])
+        self.both("sparse", [small], "scale", [["1/2", "-1/4", 0, 0, 0]], limit="1/2")
+        self.both("sparse", [small], "shift", [moved], limit=F(1, 2) - TINY)
+        self.both("sparse", [small], "shift", [moved], limit="0.1250000015")
+        self.both("sparse", [small], "infeasible", limit=F("0.1250000015") - TINY)
+
+    def test_the_range(self) -> None:
+        """An estimate of 0.01, scaled by 5 or shifted by 1/5, and the same for every construction:
+        in the range, out of it for the scale alone, and for both."""
+        rows = [[1, "-9/10", 0, 0, 0], [0] * 5]
+        scaled, shifted = [[5, "-9/2", 0, 0, 0], [0] * 5], [["6/5", "-7/10", 0, 0, 0], [0] * 5]
+        for name in ("a*", "sparse"):
+            self.both(name, rows, "scale", scaled, limit=5)
+            self.both(name, rows, "shift", shifted, limit=5 - TINY)
+            self.both(name, rows, "shift", shifted, limit="6/5")
+            self.both(name, rows, "infeasible", limit=F(6, 5) - TINY)
+        for q in ("0.005", "0.01", "0.02"):                  # nothing takes the place of the rule
+            for size in ("L_floor", "L_max"):
+                self.both(f"rare loss q={q} L={size}", rows, "infeasible", limit=F(6, 5) - TINY)
+        self.both("null check", rows, "shift", [["19/20", "-19/20", 0, 0, 0], [0] * 5],
+                  limit="19/20")
+        self.both("null check", rows, "infeasible", limit=F(19, 20) - TINY)
+
+    def test_a_value_that_the_shift_moves_to_0(self) -> None:
+        """The estimate is 0 and the shift 1/16, so two of four nonzero values become 0. In (d) the
+        mass at zero is then 3/5 and not 1/5, and what is left of 2/5 falls on 1/8 alone: with a
+        loss of 1/10 the value v has (2/5 - q) v = 1/20 + q/10. With the mass at 1/5 it would be
+        smaller, and in the range where v is not."""
+        rows = [["-1/16", "1/16", "-1/16", "1/16", 0]]
+        self.both("a*", rows, "shift", [[0, "1/8", 0, "1/8", 0]])
+        for q, v, at_a_fifth in (("0.005", F(101, 790), F(101, 795)),
+                                 ("0.01", F(17, 130), F(51, 395)), ("0.02", F(13, 95), F(2, 15))):
+            self.mixture(q, "L_floor", rows, [{0: "3/5", "-1/10": q, v: F(2, 5) - F(q)}], v,
+                         ["1/10"])
+            self.assertLess(at_a_fifth, v - TINY)
+            self.both(f"rare loss q={q} L=L_floor", rows, "infeasible", None, v - TINY, ["1/10"])
+
+    def test_a_start_whose_values_the_shift_moves_to_0(self) -> None:
+        """The shift is 9/100, and the first start has nothing but zeros after it: it takes no loss.
+        The second one has 1/10 five times. With the loss at the range, 5/48, its value is 5/48 as
+        well; if the first start took the loss too, it would be more."""
+        rows = [["-9/100", 0, 0, 0, 0], ["1/100"] * 5]
+        self.both("a*", rows, "shift", [[0] * 5, ["1/10"] * 5])
+        self.mixture("0.02", "L_max", rows, [{0: 1}, {"-5/48": "1/50", "5/48": "49/50"}], "5/48")
+        self.both("rare loss q=0.02 L=L_max", rows, "infeasible", None, F(5, 48) - TINY)
+
+    def test_the_size_of_a_loss(self) -> None:
+        """A start of 1/20 five times, scaled by 1. A positive size is a loss, however small; with a
+        size of 0 or below it the start keeps all of its mass; a loss beyond the range is no
+        population."""
+        rows, name = [["1/20"] * 5], "rare loss q=0.02 L=L_floor"
+        self.both("a*", rows, "scale", rows)
+        self.mixture("0.02", "L_floor", rows, [{"-1/50": "1/50", "9/175": "49/50"}], "9/175",
+                     ["1/50"])
+        self.both(name, rows, "infeasible", None, F(9, 175) - TINY, ["1/50"])
+        for size in (F(0), -TINY, F(-5)):
+            self.mixture("0.02", "L_floor", rows, [{"1/20": 1}], "1/20", [size])
+        self.both(name, rows, "infeasible", None, "1/20", [TINY])
+        self.mixture("0.02", "L_floor", rows, [{-TINY: "1/50", F(2_500_000_001, 49_000_000_000):
+                                                "49/50"}], 1, [TINY])
+        self.mixture("0.02", "L_floor", rows, [{"-1/10": "1/50", "13/245": "49/50"}], "1/10",
+                     ["1/10"])
+        self.both(name, rows, "infeasible", None, "1/10", [F(1, 10) + TINY])
+        # a start without a nonzero value takes none, whatever its size
+        self.mixture("0.02", "L_floor", [["1/20"] * 5, [0] * 5], [{"1/10": 1}, {0: 1}], "1/10",
+                     [0, "1/10"])
+
+    def test_a_mixture_without_a_positive_factor(self) -> None:
+        """The first start has one nonzero value, 5, and takes a loss of 1; the second has -9/10
+        five times and takes none. What the losses leave has the sum (1/5 - q) 5 - 9/10 over the
+        means of the two starts: 0 at q = 1/50, and then no factor gives the target."""
+        rows, floors = [[5, 0, 0, 0, 0], ["-9/10"] * 5], [1, 0]
+        self.both("a*", rows, "scale", rows, 11, floors)
+        self.both("rare loss q=0.02 L=L_floor", rows, "infeasible", None, 1_000, floors)
+        self.mixture("0.01", "L_floor", rows, [{0: "4/5", -1: "1/100", 11: "19/100"},
+                                               {"-99/50": 1}], 11, floors)
+        self.both("rare loss q=0.01 L=L_floor", rows, "infeasible", None, 11 - TINY, floors)
+        self.mixture("0.005", "L_floor", rows, [{0: "4/5", -1: "1/200", 7: "39/200"},
+                                                {"-63/50": 1}], 7, floors)
+
+
 class Power(unittest.TestCase):
     """Criterion 8: the machinery on synthetic input, and the rule."""
     PLAN = T.Plan("test", 10, 8, 4, 30, 199)
@@ -1448,8 +1596,9 @@ def evidence_with(starts: int, tried: Any, designs: T.Designs, over: Any = (), *
     that fail. `input`: the validation input, else the made-up one."""
     given = T.input_of(fields["input"]) if "input" in fields else validation(starts)
     chosen = next((units for units, failed, power in tried if not failed and power >= 320), 10)
-    return {"format": T.EVIDENCE, "source": T.source(), "input": T.input_json(validation(starts)),
-            "prepared": "1" * 64, "processor-hours": 7.64, "candidates": [{
+    return {"format": T.EVIDENCE, "source": T.source(), "environment": T.environment(),
+            "input": T.input_json(validation(starts)), "prepared": "1" * 64,
+            "processor-hours": 7.64, "candidates": [{
                 "units": units, "cells": stage_two(T.standard_cells(starts, units), [
                     ("4", null, T.UPPER) for null in failed]),
                 "power": None if failed else study_of(starts, units, power, given=given)}
@@ -1495,8 +1644,8 @@ class Evidence(unittest.TestCase):
         self.refused(self.evidence(()), "no evidence for the candidate of 30")
         # membership in the table of candidates selects nothing: no evidence, no design
         self.assertIn(30, T.candidates(25))
-        self.refused({}, "not maaos-t15-calibration/2")
-        self.refused(None, "not maaos-t15-calibration/2")
+        self.refused({}, "not maaos-t15-calibration/3")
+        self.refused(None, "not maaos-t15-calibration/3")
         # starts for which the table has no candidate: the fallback, and nothing may have been tried
         none = {**self.evidence(()), "input": T.input_json(validation(16))}
         got = T.judged(none, 16, self.designs).selection
@@ -1667,6 +1816,145 @@ class Evidence(unittest.TestCase):
         self.assertEqual(len(every), 7)
 
 
+class Comparison(unittest.TestCase):
+    """Two passes of the study (A.11, 10): the runner's comparison and the verifier's, each by its
+    own code, on made-up evidence of two candidates."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.first = json.loads(I.canonical(Evidence().evidence(((30, (), 319), (40, (), 400)))))
+        cls.again = {**cls.first, "processor-hours": 8.5}
+
+    def verified(self, again: Any, original: Any = None) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [pathlib.Path(folder) / f"{name}.json" for name in ("original", "again")]
+            for path, stated in zip(paths, (self.first if original is None else original, again)):
+                path.write_bytes(stated if isinstance(stated, bytes) else
+                                 I.canonical(stated) + b"\n")
+            I.check_regeneration(*paths)
+
+    def test_what_agrees(self) -> None:
+        """All of it but the hours, which are left out and nothing else."""
+        self.assertEqual(T.LEFT_OUT, ("processor-hours",))
+        found = T.compared(self.first, self.again)
+        self.assertTrue(all(found.values()))
+        self.assertEqual(list(found), [
+            "the cells of stage 2", "the kinds of the outer draws", "the simulated rejections",
+            "the agreement with 9,999 resamples", "the selection of the design",
+            "the designs of the secondary endpoints", "the cells of the secondary endpoints",
+            "input", "prepared", "source", "environment", "format", "all but what is left out"])
+        self.verified(self.again)
+
+    def test_a_difference_in_any_part(self) -> None:
+        """One value changed at a time: the parts that are named, and the place that the verifier
+        names."""
+        cells, kinds, rejections, agreement, selection, designs, secondary, *_ = T.parts_of(
+            self.first)
+        first, second = ("candidates", 0), ("candidates", 1, "power")
+        rule, sparse = (*second, "constructions", T.RULE), (*second, "constructions", T.SPARSE)
+        for path, value, parts in (
+                ((*first, "cells", 0, "rejections", "upper"), MOST - 1, [cells]),
+                ((*first, "cells", 8, "rate", "upper"), 0.5, [cells]),
+                ((*sparse, "draws"), {"scale": 199, "shift": 1}, [kinds]),
+                ((*rule, "rejections", 199), 399, [rejections]),
+                ((*first, "power", "constructions", T.NULL_CHECK, "rejections", 0), 99,
+                 [rejections]),
+                ((*sparse, "not evaluable samples"), 1, [rejections]),
+                ((*sparse, "samples of a draw"), 400, [rejections]),
+                ((*second, "agreement", "differ"), 1, [agreement]),
+                ((*first, "power", "agreement", "compared"), 1_999, [agreement]),
+                ((*second, "meets the power rule"), False, [selection]),
+                ((*first, "units"), 31, [cells, kinds, rejections, agreement, selection]),
+                ((*first, "power"), None, [kinds, rejections, agreement, selection]),
+                (("designs", "5", 0), 39, [designs]),
+                (("secondary", 3, "rejections", "upper"), 0, [secondary]),
+                (("input", "floors", 0), "0", ["input"]), (("prepared",), "2" * 64, ["prepared"]),
+                (("source",), "0" * 64, ["source"]),
+                (("environment", "python"), "3.12.0", ["environment"]),
+                (("environment", "numpy"), "2.4.1", ["environment"]),
+                (("format",), "maaos-t15-calibration/2", ["format"]),
+                # what no other part has
+                ((*rule, "median"), "399/400", []), ((*first, "power", "plan"), "another", []),
+                (("another field",), 1, []),
+                # the same number in another type
+                ((*sparse, "not evaluable samples"), 0.0, [rejections]),
+                ((*sparse, "not evaluable samples"), False, [rejections])):
+            wrong = json.loads(json.dumps(self.again))
+            at = wrong
+            for key in path[:-1]:
+                at = at[key]
+            at[path[-1]] = value
+            with self.subTest(path=path, value=str(value)[:20]):
+                self.assertEqual([part for part, same in T.compared(self.first, wrong).items()
+                                  if not same], [*parts, "all but what is left out"])
+                place = re.escape("/".join(map(str, path)))
+                with self.assertRaisesRegex(I.IntegrityError, f"differ at .* places.*'{place}"):
+                    self.verified(wrong)
+        for name in set(self.first) - {"candidates", "designs", "secondary", "processor-hours"}:
+            wrong = {k: v for k, v in self.again.items() if k != name}
+            with self.subTest(missing=name), self.assertRaisesRegex(
+                    I.IntegrityError, f"differ at 1 places.*'{name}'"):
+                self.verified(wrong)
+        fewer = {**self.again, "candidates": self.again["candidates"][:1]}
+        with self.assertRaisesRegex(I.IntegrityError, "differ at 1 places.*'candidates'"):
+            self.verified(fewer)
+
+    def test_the_hours_of_a_regeneration(self) -> None:
+        """They are of the one account, so they are more than those of the original pass, and within
+        the ceiling. The original evidence under another name is no regeneration."""
+        for hours, what in ((7.64, "no later pass"), (7.6, "no later pass"),
+                            (10.1, "the study used 10.1"), (None, "the study used None"),
+                            (True, "the study used True")):
+            with self.subTest(hours=hours), self.assertRaisesRegex(I.IntegrityError, what):
+                self.verified({**self.again, "processor-hours": hours})
+        for one in (0, 1):
+            pair = [self.again, self.first]
+            pair[one] = {k: v for k, v in pair[one].items() if k != "processor-hours"}
+            with self.assertRaisesRegex(I.IntegrityError, "does not have its form"):
+                self.verified(*pair)
+
+    def test_a_file_that_is_not_in_its_form(self) -> None:
+        good = I.canonical(self.again) + b"\n"
+        self.verified(good)
+        for wrong in (good[:-1], json.dumps(self.again, indent=1).encode(),
+                      good.replace(b'"format"', b'"format":"x","format"', 1), good + b"\n"):
+            with self.assertRaisesRegex(I.IntegrityError, "again.json is not in its form"):
+                self.verified(wrong)
+            with self.assertRaisesRegex(I.IntegrityError, "original.json is not in its form"):
+                self.verified(good, wrong)
+        for wrong in (b"", b"[]\n", good[:99]):
+            with self.assertRaises(I.IntegrityError):
+                self.verified(wrong)
+
+    def test_the_versions_that_the_evidence_says(self) -> None:
+        """Both readers take the versions of Python and of numpy and nothing else, and ask nothing
+        of them but the form: the evidence is also read after an update."""
+        good = Evidence().evidence()
+        now = T.environment()
+        self.assertEqual(now, {"python": ".".join(map(str, sys.version_info[:3])),
+                               "numpy": np.__version__})
+        for stated in (now, {"python": "3.13.0rc1", "numpy": "2.5.0.dev0+git20260101.abcdef"}):
+            evidence = {**good, "environment": stated}
+            self.assertEqual(Evidence().judged(evidence).selection.units, 30)
+            self.assertEqual(I.selected(evidence, 25), (30, True))
+        for stated in (None, {}, [], "3.12.3", {"python": now["python"]}, {**now, "more": "1.0"},
+                       {**now, "numpy": None}, {**now, "numpy": 2.4}, {**now, "numpy": ""},
+                       {**now, "python": "3"}, {**now, "python": "3.12.3 "},
+                       {**now, "python": "3.12.3\n"}, {**now, "python": "3..1"},
+                       {**now, "python": "x.1"}):
+            evidence = {**good, "environment": stated}
+            with self.subTest(stated):
+                with self.assertRaisesRegex(T.Malformed, "the versions of Python and numpy"):
+                    Evidence().judged(evidence)
+                with self.assertRaisesRegex(I.IntegrityError, "names no version of Python and of"):
+                    I.selected(evidence, 25)
+        evidence = {k: v for k, v in good.items() if k != "environment"}
+        with self.assertRaisesRegex(T.Malformed, "not maaos-t15-calibration/3"):
+            Evidence().judged(evidence)
+        with self.assertRaisesRegex(I.IntegrityError, "other fields"):
+            I.selected(evidence, 25)
+
+
 class Budget(unittest.TestCase):
     """The ceiling of 10 processor-hours (A.8, 4)."""
 
@@ -1697,6 +1985,48 @@ class Budget(unittest.TestCase):
                  + sum(sum(T.hours_of_power(rate, d)) for d in pair))
         self.assertEqual([round(x, 2) for x in (used, later, used + later, used + later * T.EXCESS)],
                          [1.81, 5.84, 7.64, 8.50])
+
+    def test_what_one_pass_and_three_cost(self) -> None:
+        """At 30 planning-relevant starts the forecast above, for one pass and for three. The
+        figures that were quoted before are sums of the forecasts rounded to hundredths, 5.84 and
+        6.70."""
+        rate = T.rate_of(stored("benchmark.json")["rows"])
+        got = T.prices(rate, 30, lambda units: T.FORECAST_DESIGNS, self.account.used())
+        self.assertEqual(got, {
+            "planning-relevant starts": 30, "candidates": [30, 40], "used": 1.807, "ceiling": 10,
+            "one pass": {"forecast": 5.837, "with the excess": 6.695, "cumulative": 7.644,
+                         "cumulative with the excess": 8.502, "fits": True},
+            "three passes": {"forecast": 17.511, "with the excess": 20.085, "cumulative": 19.318,
+                             "cumulative with the excess": 21.892, "fits": False}})
+        one, more = (round(got["one pass"][name], 2) for name in ("forecast", "with the excess"))
+        self.assertEqual((one, more), (5.84, 6.7))
+        self.assertEqual([round(1.807 + n * x, 3) for n in (1, 3) for x in (one, more)],
+                         [7.647, 8.507, 19.327, 21.907])
+        self.assertEqual(self.account.lines(), [])                # it is read, and that is all
+
+    def test_the_price_of_a_smaller_study(self) -> None:
+        """One candidate at 17 to 21 starts, none at 16; the secondary endpoints at the units that
+        make them largest; and three passes fit up to the ceiling exactly."""
+        rate = T.rate_of(stored("benchmark.json")["rows"])
+
+        def designs(units: int) -> Dict[str, T.Design]:
+            return {**{item: () for item in T.SECONDARY_NULLS}, "5": (units,) * 12}
+        for starts, pair, largest in ((16, (), 10), (17, (40,), 40), (22, (30, 40), 40)):
+            due = 2 * T.hours_of(rate, (largest,) * 12, 10_000, B)
+            for n in pair:
+                design = (n,) * starts
+                due += (9 * T.hours_of(rate, design, 10_000, B)
+                        + T.hours_of(rate, design, 200 * (400 + 8 * 200), 999)
+                        + T.hours_of(rate, design, 2_000, B) + T.hours_of(rate, design, 80_000, B))
+            got = T.prices(rate, starts, designs, 2.0)
+            with self.subTest(starts):
+                self.assertEqual((got["candidates"], got["one pass"]["forecast"],
+                                  got["three passes"]["cumulative with the excess"]),
+                                 (list(pair), round(due, 3), round(2 + 3 * due * 1.147, 3)))
+                most = 10 - 3 * due * 1.147
+                for used, fits in ((most - 1e-9, True), (most + 1e-9, False)):
+                    self.assertIs(T.prices(rate, starts, designs, used)["three passes"]["fits"],
+                                  fits)
 
     def test_work_that_does_not_fit_is_not_begun(self) -> None:
         begun: List[int] = []
@@ -1757,6 +2087,8 @@ class Budget(unittest.TestCase):
             self.assertEqual((said.selection.units, said.uncalibrated), (40, {}))
             self.assertEqual((got["prepared"], got["processor-hours"]),
                              ("2" * 64, self.account.used()))
+            self.assertEqual(got["environment"], {
+                "python": ".".join(map(str, sys.version_info[:3])), "numpy": np.__version__})
             # the pieces have no batch here; what is left is the time of the study itself
             self.assertEqual([line["kind"] for line in self.account.lines()], ["reserved", "used"])
             tight = T.Account(self.account.path.with_name("tight.jsonl"))
@@ -1828,9 +2160,9 @@ class Accounting(unittest.TestCase):
     def clock(self, read: Callable[[], float]) -> None:
         self.patched(T, "consumed", read)
 
-    def account(self) -> T.Account:
+    def account(self, which: str = T.PASSES[0]) -> T.Account:
         """As another process opens it."""
-        return T.Account(self.path)
+        return T.Account(self.path, which=which)
 
     def works(self, hours: float, gives: Any = "ok") -> Callable[[], Any]:
         def work() -> Any:
@@ -1842,17 +2174,19 @@ class Accounting(unittest.TestCase):
         return [line["kind"] for line in self.account().lines()]
 
     def over(self) -> None:
-        """The account is over, once and for every launch, and nothing more is done."""
+        """The account is over, once and for every launch of every pass; nothing more is done."""
         before = self.path.read_bytes()
         self.assertEqual(self.kinds().count("overrun"), 1)
         rate = T.rate_of(stored("benchmark.json")["rows"])
-        for launch in (
-                lambda: self.account().run("nothing", 0.0, self.fail),
-                lambda: self.account().total(),
-                lambda: self.account().batches("nothing", lambda job: 0.0, 1)(nap, [0.0]),
-                lambda: T.study(validation(), Evidence().designs, self.account(), rate, "2" * 64)):
-            with self.assertRaisesRegex(T.OverBudget, "the study is over"):
-                launch()
+        for which in T.PASSES:
+            for launch in (
+                    lambda: self.account(which).run("nothing", 0.0, self.fail),
+                    lambda: self.account(which).total(),
+                    lambda: self.account(which).batches("nothing", lambda job: 0.0, 1)(nap, [0.0]),
+                    lambda: T.study(validation(), Evidence().designs, self.account(which), rate,
+                                    "2" * 64)):
+                with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+                    launch()
         self.assertEqual(self.path.read_bytes(), before)
 
     def test_there_is_one_account(self) -> None:
@@ -1877,11 +2211,11 @@ class Accounting(unittest.TestCase):
             return "ok"
         self.assertEqual(account.run("a", 0.1, work, workers=3), "ok")
         margin = 4 * (0.02 + 0.4) / 3600
-        reserved = {"kind": "reserved", "what": "a", "processor-hours": 0.1 * 1.147,
-                    "margin": margin}
+        reserved = {"kind": "reserved", "pass": "original", "what": "a",
+                    "processor-hours": 0.1 * 1.147, "margin": margin}
         self.assertEqual(seen, [[reserved]])
-        self.assertEqual(account.lines(), [reserved, {"kind": "used", "what": "a",
-                                                      "processor-hours": 0.2}])
+        self.assertEqual(account.lines(), [reserved, {
+            "kind": "used", "pass": "original", "what": "a", "processor-hours": 0.2}])
         self.assertAlmostEqual(account.used(), self.START + 0.2)
         # what this process does between two batches is of the next one, and of the total at the end
         with account.alone():
@@ -2087,13 +2421,14 @@ class Accounting(unittest.TestCase):
         self.over()
 
     def test_a_second_launch_is_refused(self) -> None:
-        """While one has the account, also between two of its batches; it does not wait, and writes
-        nothing."""
+        """While one has the account, also between two of its batches, and also a launch of another
+        pass; it does not wait, and writes nothing."""
         first = self.account()
         with first.alone():
             for _ in range(2):
                 before = self.path.read_bytes() if self.path.exists() else b""
                 for launch in (lambda: self.account().run("b", 0.1, self.fail),
+                               lambda: self.account(T.PASSES[1]).run("b", 0.1, self.fail),
                                lambda: T.study(validation(), Evidence().designs, self.account(),
                                                lambda *_: 1.0, "2" * 64)):
                     with self.assertRaises(T.AnotherLaunch):
@@ -2107,19 +2442,28 @@ class Accounting(unittest.TestCase):
     def test_what_a_file_of_the_account_can_say(self) -> None:
         """A line that its past does not give is refused, and so is every launch on such a file."""
         def line(kind: str, what: str, hours: Any, **more: Any) -> Dict[str, Any]:
-            return {"kind": kind, "what": what, "processor-hours": hours, **(
+            return {"kind": kind, "pass": "original", "what": what, "processor-hours": hours, **(
                 {"margin": 0.1} if kind == "reserved" else {}), **more}
         reserved, seen, used = (line(k, "a", 0.5) for k in ("reserved", "seen", "used"))
         over = line("overrun", "the study", 9.0)
         self.path.parent.mkdir()
         for listed in ([reserved, seen, seen, used, over], [reserved, over], [reserved, seen, over],
-                       [reserved, seen, reserved, used], [over]):
+                       [reserved, seen, reserved, used], [over],
+                       [reserved, line("reserved", "a", 0.5, **{"pass": "regeneration 2"}),
+                        line("used", "a", 0.5, **{"pass": "regeneration 2"})]):
             self.path.write_text("".join(json.dumps(x) + "\n" for x in listed))
             self.assertEqual(self.account().lines(), listed)
         for name, bad in {
                 "a reading of nothing": [seen], "used after used": [reserved, used, used],
                 "a reading after its end": [reserved, used, seen],
                 "a reading of another batch": [reserved, line("seen", "b", 0.5)],
+                "a reading of another pass": [reserved, line("seen", "a", 0.5, **{
+                    "pass": "regeneration 1"})],
+                "the end of a batch of another pass": [reserved, line("used", "a", 0.5, **{
+                    "pass": "regeneration 1"})],
+                "a pass that there is not": [line("reserved", "a", 0.5, **{
+                    "pass": "regeneration 3"})],
+                "no pass": [{k: v for k, v in reserved.items() if k != "pass"}],
                 "a reading that goes back": [reserved, seen, line("seen", "a", 0.4)],
                 "less than was read": [reserved, seen, line("used", "a", 0.4)],
                 "work after the end": [reserved, used, over, reserved],
@@ -2176,7 +2520,8 @@ class Accounting(unittest.TestCase):
                 threads, [0, 1]), [Counter({"1": 1})] * 2)
 
     def whole_study(self, after: Callable[[Any], None] = lambda job: None, workers: int = 3,
-                    drawn: Callable[[Any], None] = lambda job: None) -> Any:
+                    drawn: Callable[[Any], None] = lambda job: None, which: str = T.PASSES[0]
+                    ) -> Any:
         """A study at its registered sizes whose jobs do nothing: each gives made-up counts here, in
         the place of a worker. The candidate of 30 units fails under C5, and that of 40 passes."""
         given_, self.done = validation(), []
@@ -2196,7 +2541,7 @@ class Accounting(unittest.TestCase):
         with mock.patch.object(T, "run_block", block), mock.patch.object(T, "power_draw", draw), \
                 mock.patch.object(T.Account, "_watched", lambda account, what, work, jobs, count: [
                     work(job) for job in jobs]):
-            return T.as_stored(T.study(given_, Evidence().designs, self.account(), self.rate(),
+            return T.as_stored(T.study(given_, Evidence().designs, self.account(which), self.rate(),
                                        "2" * 64, workers))
 
     @staticmethod
@@ -2299,6 +2644,115 @@ class Accounting(unittest.TestCase):
         last = sum(T.hours_of_cells(rate, [cell]) for cell in T.secondary_cells(
             Evidence().designs(40))) * T.EXCESS
         self.assertGreater(hours + last - 0.2, T.CEILING_HOURS)      # it would not be begun again
+
+    def test_there_are_three_passes(self) -> None:
+        """An account of any other one is refused, and nothing is read or written for it."""
+        self.assertEqual(T.PASSES, ("original", "regeneration 1", "regeneration 2"))
+        self.assertEqual(I.REGENERATIONS, T.PASSES[1:])
+        self.assertEqual(self.account().which, "original")
+        wrong: Tuple[Any, ...] = (
+            "regeneration 3", "regeneration", "", "Original", "regeneration 1 ",
+            "../regeneration 1", "original|", None, 1, ("original",))
+        for which in wrong:
+            with self.subTest(which), self.assertRaisesRegex(T.Malformed, "no pass of the study"), \
+                    mock.patch.object(pathlib.Path, "exists", side_effect=AssertionError):
+                T.Account(self.path, which=which)
+        self.assertFalse(self.path.parent.exists())
+
+    def test_a_batch_in_two_passes(self) -> None:
+        """The example of the review: the same batch twice in every pass. It is computed the first
+        time in each pass, and taken from what is kept the second time."""
+        calls = []
+        for which in T.PASSES:
+            for _ in range(2):
+                with mock.patch.object(T.Account, "_watched", return_value=[Counter(example=1)]
+                                       ) as called:
+                    self.assertEqual(self.account(which)._once(
+                        "probe", "label", 0.01, nap, [-1], 1), [Counter(example=1)])
+                calls.append(called.call_count)
+        self.assertEqual(calls, [1, 0] * 3)
+        folders = {path.parent for path in self.kept()}
+        self.assertEqual((len(self.kept()), len(folders)), (3, 3))
+        self.assertEqual([line["pass"] for line in self.account().lines()
+                          if line["kind"] == "used"], list(T.PASSES))
+        self.assertEqual({p.name for p in self.path.parent.iterdir()}, {self.path.name, "batches"})
+
+    def test_three_passes_of_a_study(self) -> None:
+        """Every pass computes every job of the study again, finds nothing of another one, and gives
+        its evidence but for the hours, which are those of all passes until then. A second launch of
+        a finished pass computes nothing."""
+        def second(job: Any) -> None:
+            self.now += 1
+        every: List[Any] = []
+        evidence: List[Any] = []
+        for k, which in enumerate(T.PASSES, 1):
+            evidence.append(self.whole_study(second, drawn=second, which=which))
+            every = every or self.done
+            self.assertEqual(self.done, every, which)
+            self.assertAlmostEqual(evidence[-1]["processor-hours"],
+                                   self.START + k * len(every) / 3600)
+            before = self.path.read_bytes()
+            again = self.whole_study(second, drawn=second, which=which)
+            self.assertEqual({**again, "processor-hours": evidence[-1]["processor-hours"]},
+                             evidence[-1])
+            self.assertEqual(self.done, [])
+            self.assertEqual({json.loads(line)["what"] for line in self.path.read_bytes()[
+                len(before):].splitlines()}, {"between the batches"})
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [pathlib.Path(folder) / f"{k}.json" for k in range(3)]
+            for path, stated in zip(paths, evidence):
+                path.write_bytes(I.canonical(stated) + b"\n")
+            for path, stated in zip(paths[1:], evidence[1:]):
+                self.assertTrue(all(T.compared(evidence[0], stated).values()))
+                I.check_regeneration(paths[0], path)
+        self.assertEqual(len({path.parent for path in self.kept()}), 3)
+
+    def test_a_regeneration_that_was_cut(self) -> None:
+        """The original pass is whole and the second regeneration has a part when the first one is
+        cut: it goes on from its own batches, and from none of the others."""
+        whole_ = self.whole_study()
+        every, cuts = list(self.done), [0]
+
+        def cut(job: Any) -> None:
+            if len(self.done) == cuts[0]:
+                raise KeyboardInterrupt
+        done: Dict[str, List[Any]] = {}
+        for which, at in (("regeneration 2", 900), ("regeneration 1", 2_500)):
+            cuts[0] = at
+            with self.assertRaises(KeyboardInterrupt):
+                self.whole_study(cut, drawn=cut, which=which)
+            done[which] = self.done
+            self.assertEqual(done[which], every[:at])
+        most = max(len(json.loads(p.read_bytes())["gave"]) for p in self.kept())
+        for which in ("regeneration 1", "regeneration 2"):
+            got = self.whole_study(which=which)
+            again = len(done[which]) + len(self.done) - len(every)     # the batch that was cut
+            self.assertTrue(0 < again <= most, again)
+            self.assertEqual(self.done, every[len(every) - len(self.done):])
+            self.assertTrue(all(T.compared(whole_, got).values()))
+
+    def test_one_ceiling_for_all_passes(self) -> None:
+        """What one pass used is missing in the next, and an overrun in any pass ends all three."""
+        for which in T.PASSES:
+            self.account(which).run("a", 1.0, self.works(2.0))
+        self.assertAlmostEqual(self.account().used(), self.START + 6.0)
+        for which in T.PASSES:
+            with self.assertRaisesRegex(T.OverBudget, "7.81 of 10 used"):
+                self.account(which).run("b", 2.0, self.fail)
+        self.assertEqual(self.kinds(), ["reserved", "used"] * 3)
+        # a study of which the first piece fits and the second does not: with an account of its own
+        # the pass would have five hours more
+        due = T.hours_of_cells(self.rate(), T.standard_cells(25, 30)) * T.EXCESS
+        self.account("original").run("more", 0.0, self.works(4 - self.START - due - 0.05))
+        with self.assertRaisesRegex(T.OverBudget, "^stage 2, item 4, 25x40: .* reserved"):
+            self.whole_study(which="regeneration 2")
+        for which in T.PASSES:
+            self.path, self.now = self.path.parents[1] / which / "a.jsonl", 0.0
+            self.account(T.PASSES[0]).run("a", 1.0, self.works(1.0))
+            with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+                self.account(which).run("b", 1.0, self.works(8.0))
+            self.assertEqual(self.account().lines()[-1]["pass"], which)
+            self.over()
 
     def test_what_is_kept_of_a_batch(self) -> None:
         """It is of these jobs, of this work, of this procedure and of this input; it is whole; and a

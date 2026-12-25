@@ -3782,12 +3782,12 @@ class TestProtocols(Case):
         idle = T.as_stored(T.cell_row(T.STANDARD, T.standard_cells(24, 30)[0], collections.Counter({
             "replications": 10_000, T.NO_VARIANCE: 10_000})))       # nothing was evaluable
         for value, path, mine, theirs in (
-                ("maaos-t15-calibration/1", ("format",), "calibration/2", "another procedure"),
+                ("maaos-t15-calibration/2", ("format",), "calibration/3", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
                 (10.5, ("processor-hours",), "the ceiling is 10", "10.5 processor-hours"),
-                (None, ("processor-hours",), "calibration/2", "has other fields"),
+                (None, ("processor-hours",), "calibration/3", "has other fields"),
                 ("0" * 63, ("prepared",), "no sha256", "does not name the file of its input"),
-                (None, ("prepared",), "calibration/2", "has other fields"),
+                (None, ("prepared",), "calibration/3", "has other fields"),
                 (evidence["input"]["floors"][1:], ("input", "floors"), "form|floor", "of 24 starts"),
                 (evidence["candidates"][1:], ("candidates",), "candidate", "candidate of 30"),
                 (evidence["candidates"][:1], ("candidates",), "candidate", "candidate of 40"),
@@ -3835,7 +3835,7 @@ class TestProtocols(Case):
                 (2_001, (*power, "agreement", "differ"), "9,999", "no count"),
                 ([0.5] * 24, ("input", "floors"), "form", "not in its form"),
                 ("2/2", ("input", "largest"), "form", "not in its form"),
-                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/2",
+                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/3",
                  "does not have its form|not in its form"),
                 (evidence["input"]["differences"][1:] + [["1/3", "0", "0", "0", "0"]],
                  ("input", "differences"), "10|multiple|form|round", "not in its form"),

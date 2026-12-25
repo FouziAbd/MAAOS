@@ -2929,52 +2929,133 @@ def _handed(given: argparse.Namespace) -> bytes:
     return data
 
 
+#: The rates of stage 0, from which the study is forecast.
+TIMING = T.RESULTS / "benchmark.json"
+
+
+def _rate() -> T.Rate:
+    return T.rate_of(json.loads(TIMING.read_bytes())["rows"])
+
+
 def _study_input(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
-    """The verified validation run and the screen, both committed, to the input of the study."""
+    """The verified validation run and the screen, both committed, to the input of the study. What
+    one pass of the study and three cost for it is told and is not in the file (A.11, 10)."""
     data = _handed(given)
-    committed(raw_files(given.run))
+    committed([TIMING, *raw_files(given.run)])
     I.verify(given.run, benchmark=given.benchmark, policies=given.policies)
     made = study_input(data, given.run, given.design)
     I.check_study_input(json.loads(made), json.loads(data), given.run, given.design)
+    stated, b = json.loads(made), manifest_of(data)
+    prices = T.prices(_rate(), len(stated["starts"]), designs_at(b, found_by_screen(
+        b, read_screen(given.design, data))), T.Account().used())
     D.write_once(given.out / D.STUDY_INPUT, made)
-    stated = json.loads(made)
     return {"study input": DP.sha256(made), "starts": [s["start"] for s in stated["starts"]],
-            "input": stated["input"]}
+            "input": stated["input"], "processor-hours of the study": prices}
 
 
-def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
-    """Stage 2 and the power study on the approved input, and their evidence for the owner's review
-    (A.10, 13). The input is made again from the committed files before any of the ceiling is used."""
+COMPARISON_FORMAT = "maaos-t15-study-comparison/1"
+
+
+def of_pass(what: str, which: str) -> str:
+    """The name of a file of a regeneration of the study."""
+    return f"study_{what}_{which.replace(' ', '_')}.json"
+
+
+class Ready(NamedTuple):
+    """What a pass of the study begins with: the manifest, what its screen gave, the bytes of the
+    study input, and the approvals."""
+    manifest: Json
+    after: Json
+    prepared: bytes
+    approved: Json
+
+
+def _ready(given: argparse.Namespace, made: Sequence[str], *more: Path) -> Ready:
+    """What holds before a pass of the study uses any of the ceiling (A.10, 13): the study input is
+    approved and is made again from the committed files, the code is the committed one, and no file
+    that the pass writes, by the names `made`, is there. `more` has to be committed too."""
     data, path = _handed(given), given.design / D.STUDY_INPUT
-    timing, out = T.RESULTS / "benchmark.json", given.out / D.STUDY_EVIDENCE
-    committed([path, timing, *raw_files(given.run), Path(str(T.__file__)), Path(str(I.__file__))])
+    committed([path, TIMING, *more, *raw_files(given.run), Path(str(T.__file__)),
+               Path(str(I.__file__))])
     source_of(D.RUN_CODE)                                 # and every file that reads the input
     prepared = path.read_bytes()
-    check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(prepared))
-    require(not out.exists() and not (given.design / D.STUDY_EVIDENCE).exists(),
-            f"{out.name} is there: the study is over")
+    approved = check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(prepared))
+    for name in made:
+        require(not (given.out / name).exists() and not (given.design / name).exists(),
+                f"{name} is there: this pass of the study is over")
     require(study_input(data, given.run, given.design) == prepared,
             "the study input is not what the committed run and screen give")
     I.check_study_input(json.loads(prepared), json.loads(data), given.run, given.design)
     b = manifest_of(data)
-    after = found_by_screen(b, read_screen(given.design, data))
-    evidence = T.study(T.input_of(json.loads(prepared)["input"]), designs_at(b, after), T.Account(),
-                       T.rate_of(json.loads(timing.read_bytes())["rows"]), DP.sha256(prepared),
-                       max(1, given.workers))
-    said = judged(evidence, b, after)
+    return Ready(b, found_by_screen(b, read_screen(given.design, data)), prepared, approved)
+
+
+def _passed(given: argparse.Namespace, ready: Ready, which: str) -> Json:
+    """The evidence of a pass of the study, charged to the one account."""
+    return T.study(T.input_of(json.loads(ready.prepared)["input"]),
+                   designs_at(ready.manifest, ready.after), T.Account(which=which), _rate(),
+                   DP.sha256(ready.prepared), max(1, given.workers))
+
+
+def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    """Stage 2 and the power study on the approved input, and their evidence for the owner's review
+    (A.10, 13): the original pass."""
+    ready, out = _ready(given, [D.STUDY_EVIDENCE]), given.out / D.STUDY_EVIDENCE
+    evidence = _passed(given, ready, T.PASSES[0])
+    said = judged(evidence, ready.manifest, ready.after)
     D.write_once(out, DP.canonical(evidence) + b"\n")
     return {"evidence": DP.sha256(out.read_bytes()), "processor-hours": evidence["processor-hours"],
             "units of a start": said.selection.units, "confirmatory": said.selection.confirmatory,
             "endpoints that did not calibrate": sorted(said.uncalibrated)}
 
 
+def _study_regeneration(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    """The study computed again by a pass that has its own approval, and its evidence beside the
+    committed one of the original pass (A.11, 10). What is refused before the pass is refused before
+    any of the ceiling is used. Both files are written also when the two passes differ, and that is
+    no success."""
+    which, original = T.PASSES[given.which], given.design / D.STUDY_EVIDENCE
+    names = [of_pass(what, which) for what in ("evidence", "comparison")]
+    ready = _ready(given, names, original)
+    found, entry = original.read_bytes(), ready.approved.get(I.REGENERATIONS_APPROVED)
+    if entry is None:
+        raise Refused("no regeneration of the study is approved")
+    require(entry["evidence"] == DP.sha256(found),
+            "the regenerations are approved for other evidence of the original pass")
+    require(which in entry["passes"], f"{which} of the study is not approved")
+    first = json.loads(found)
+    judged(first, ready.manifest, ready.after)            # whole, and of the procedure that runs
+    require((first["input"], first["prepared"]) == (
+        json.loads(ready.prepared)["input"], DP.sha256(ready.prepared)),
+        "the evidence of the original pass is of another input")
+    require(first["environment"] == T.environment(), f"the original pass was made with "
+            f"{first['environment']}, and this is {T.environment()}")
+    made = DP.canonical(_passed(given, ready, which)) + b"\n"
+    D.write_once(given.out / names[0], made)
+    equal = T.compared(first, json.loads(made))
+    told = DP.canonical({
+        "format": COMPARISON_FORMAT, "pass": which, "original": DP.sha256(found),
+        "regeneration": DP.sha256(made), "equal": equal, "left out": list(T.LEFT_OUT)}) + b"\n"
+    D.write_once(given.out / names[1], told)
+    differ = [part for part, same in equal.items() if not same]
+    require(not differ, f"{which} differs from the original pass in {'; '.join(differ)}")
+    return {"evidence": DP.sha256(made), "comparison": DP.sha256(told),
+            "processor-hours": json.loads(made)["processor-hours"], "equal": sorted(equal)}
+
+
 def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """The committed run, screen, study input and evidence of stage 2 to the manifest of the final
-    run, which is not approved by this. It needs the approval of this study input, as the study."""
+    run, which is not approved by this. It needs the approval of this study input, as the study, and
+    both regenerations of the evidence, committed, by the verifier equal to it (A.11, 10)."""
     data = _handed(given)
     paths = [given.design / name for name in (D.STUDY_INPUT, D.STUDY_EVIDENCE)]
-    committed([*paths, *raw_files(given.run)])
+    again = [given.design / of_pass("evidence", which) for which in T.PASSES[1:]]
+    committed([*paths, *again, *raw_files(given.run)])
     check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(paths[0].read_bytes()))
+    for path in again:
+        I.check_regeneration(paths[1], path)
+    require(len({path.read_bytes() for path in again}) == len(again),
+            "the evidence of one regeneration is there under two names")
     made = designed(data, given.design, *(path.read_bytes() for path in paths))
     I.check_handoff(json.loads(made), given.design, given.run)
     D.write_once(given.out / "benchmark_screened.json", made)
@@ -3047,6 +3128,8 @@ COMMANDS: Mapping[str, Tuple[Callable[[argparse.Namespace, Solver, L.Watchdog], 
     "study-input": (_study_input, "13.7: the input of the study, from the committed validation run "
                                   "and screen; it runs nothing"),
     "study": (_study, "13.5 to 13.7: stage 2 and the power study on their approved input"),
+    "study-regeneration": (_study_regeneration, "A.11, 10: the study computed again, and compared "
+                                                "with the committed evidence"),
     "design": (_design, "15.6: the manifest after the screen, from committed files; it runs nothing"),
     "open-loop": (_open_loop, "the open-loop units of a registered set"),
     "open-loop-control": (_control, "A.10, 15: the open loop with known errors, on development "
@@ -3071,7 +3154,7 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             continue
         if name in ("reference", "open-loop-control"):
             continue
-        if name in ("study-input", "study", "design"):
+        if name in ("study-input", "study", "study-regeneration", "design"):
             p.add_argument("--benchmark", type=Path, metavar="FILE", default=D.MANIFEST)
             p.add_argument("--design", type=Path, metavar="DIR", default=D.DESIGN,
                            help="the committed files of the screen, and then of the study")
@@ -3080,6 +3163,9 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             if name == "study-input":
                 p.add_argument("--policies", type=Path, metavar="DIR", required=True,
                                help="the policy files of the validation run")
+            if name == "study-regeneration":
+                p.add_argument("--pass", dest="which", type=int, choices=(1, 2), required=True,
+                               help="which of the two regenerations; each has its approval")
             continue
         p.add_argument("--open", choices=I.REGISTERED, help="the set that is to be opened")
         p.add_argument("--benchmark", type=Path, metavar="FILE")

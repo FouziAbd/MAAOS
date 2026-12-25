@@ -173,6 +173,10 @@ REGISTERED = ("validation", "final")
 #: The entry of the approval file for stage 2 and the power study: the sha256 of their committed input
 #: (A.10, 13). It is none of the sets, and a set or a live budget does not imply it.
 STUDY_APPROVED = "study"
+#: The entry for the passes that make the study again, and their names (A.11, 10). The entry of the
+#: study allows the original pass alone.
+REGENERATIONS_APPROVED = "study regenerations"
+REGENERATIONS = ("regeneration 1", "regeneration 2")
 ROOT = Path(__file__).resolve().parent.parent
 APPROVED = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol" / "approved.json"
 #: The format of the one manifest that a run is verified against. The first one, `benchmark.json`, had
@@ -259,18 +263,33 @@ def budget_of(entry: Any) -> None:
 def approval_of(path: Path) -> Json:
     """The approval file: one canonical JSON value and a line end, which refuses a key that is
     written twice, with the digest of a manifest for each set it names, the digest of the input of the
-    study, the live budgets by set, and nothing unknown."""
+    study, the regenerations of that study with the digest of its original evidence, the live
+    budgets by set, and nothing unknown."""
     require(path.is_file(), f"no benchmark was approved: {path.name} is not there")
     data = path.read_bytes()
     stated: Json = json.loads(data)
     require(isinstance(stated, dict) and canonical(stated) + b"\n" == data,
             f"{path.name} is not in canonical form")
     named = (*REGISTERED, STUDY_APPROVED)
-    require(stated.get("format") == APPROVED_FORMAT and set(stated) <= {"format", "live", *named}
+    require(stated.get("format") == APPROVED_FORMAT and set(stated) <= {
+        "format", "live", REGENERATIONS_APPROVED, *named}
             and all(isinstance(stated[s], str) and re.fullmatch("[0-9a-f]{64}", stated[s])
                     for s in named if s in stated), f"{path.name}: not {APPROVED_FORMAT}")
     require(STUDY_APPROVED not in stated or "validation" in stated,
             f"{path.name}: a study without an approved manifest for validation")
+    if REGENERATIONS_APPROVED in stated:
+        again = stated[REGENERATIONS_APPROVED]
+        require(isinstance(again, dict) and set(again) == {"input", "evidence", "passes"}
+                and type(again["evidence"]) is str
+                and re.fullmatch("[0-9a-f]{64}", again["evidence"]) is not None,
+                f"{path.name}: the regenerations of the study are not in their form")
+        passes = again["passes"]
+        require(type(passes) is list and bool(passes)
+                and passes == [name for name in REGENERATIONS if name in passes],
+                f"{path.name}: the passes of the regenerations are not some of "
+                f"{', '.join(REGENERATIONS)}, each once and in this order")
+        require(STUDY_APPROVED in stated and again["input"] == stated[STUDY_APPROVED],
+                f"{path.name}: regenerations of a study whose input is not the approved one")
     live = stated.get("live", {})
     require(isinstance(live, dict) and set(live) <= set(stated) & set(REGISTERED),
             f"{path.name}: a live budget of a set without an approved manifest")
@@ -1100,7 +1119,8 @@ def adjusted(drawn: Fives, target: Fraction, limit: Fraction, least: Optional[Fr
              ) -> Tuple[str, Fives]:
     """A draw whose nonzero values are brought to an equal-weight mean of `target` (13.7): scaled when
     its own mean is positive and at least `least` and none leaves the range, else shifted; without a
-    `least` always shifted. The kind, and the values if there are any."""
+    `least` always shifted. The kind, and the values if there are any. A shift can move a value to
+    exactly 0."""
     count = sum(map(len, drawn))
     total, nonzero = sum(map(sum, drawn), Fraction(0)), sum(x != 0 for d in drawn for x in d)
     if not nonzero:
@@ -1114,7 +1134,10 @@ def adjusted(drawn: Fives, target: Fraction, limit: Fraction, least: Optional[Fr
 
 
 def kind_of(name: str, drawn: Fives, floors: Sequence[Fraction], limit: Fraction) -> str:
-    """What an outer draw is under a construction of 13.7."""
+    """What an outer draw is under a construction of 13.7. The `least` of 0.005 is that of the rule
+    alone: the sparse one is scaled from every positive mean. Under rare losses the values are those
+    of the rule, so one that it moved to 0 is a zero, and a start takes a loss when it has a nonzero
+    value left and the size of its loss is positive (A.11)."""
     target = Fraction(1, 20)
     if name == "null check":                     # a mean of 0 is reached by a shift alone
         return adjusted(drawn, Fraction(0), limit, None)[0]
@@ -1205,20 +1228,32 @@ def powered(row: Json, starts: int, units: int, given: Json) -> bool:
     return meets
 
 
+def hours_of(evidence: Json) -> float:
+    """What the account of the study said at the end of a pass."""
+    hours = evidence["processor-hours"]
+    require(type(hours) in (int, float) and STUDY_USED <= hours <= STUDY_CEILING,
+            f"the study used {hours!r} processor-hours, of {STUDY_USED} to {STUDY_CEILING}")
+    return float(hours)
+
+
 def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     """The first candidate, in ascending units, whose nine cells meet the standard and whose power
     study meets its rule, from the evidence of every candidate tried and of no other; 0 units and
     False when none does."""
-    require(set(evidence) == {"format", "source", "input", "prepared", "candidates", "designs",
-                              "secondary", "processor-hours"} and all(
+    require(set(evidence) == {"format", "source", "environment", "input", "prepared", "candidates",
+                              "designs", "secondary", "processor-hours"} and all(
         set(c) == {"units", "cells", "power"} for c in evidence["candidates"]),
         "the evidence of the design has other fields")
-    require(evidence["format"] == "maaos-t15-calibration/2" and evidence["source"] == sha(
+    require(evidence["format"] == "maaos-t15-calibration/3" and evidence["source"] == sha(
         (Path(__file__).resolve().parent / "t15_stats.py").read_bytes()),
         "the evidence of the design is of another procedure")
-    hours, prepared = evidence["processor-hours"], evidence["prepared"]
-    require(type(hours) in (int, float) and STUDY_USED <= hours <= STUDY_CEILING,
-            f"the study used {hours!r} processor-hours, of {STUDY_USED} to {STUDY_CEILING}")
+    made_with = evidence["environment"]
+    require(type(made_with) is dict and sorted(made_with) == ["numpy", "python"] and all(
+        type(x) is str and re.fullmatch(r"[0-9]+([.][0-9a-zA-Z+]+)+", x)
+        for x in made_with.values()),
+        f"the evidence was made with {made_with!r}, which names no version of Python and of numpy")
+    hours_of(evidence)
+    prepared = evidence["prepared"]
     require(type(prepared) is str and re.fullmatch("[0-9a-f]{64}", prepared) is not None,
             "the evidence does not name the file of its input")
     given = evidence["input"]
@@ -1261,6 +1296,42 @@ def exploratory(evidence: Json, units: Sequence[Json], starts: Mapping[str, Json
     return {**{item: "no start is in its population" for item, d in designs.items() if not d},
             **failures(evidence["secondary"], [
                 (item, null, d) for item, d in designs.items() if d for null in NULLS[item]])}
+
+
+def differences(a: Any, b: Any, at: Tuple[Union[str, int], ...] = ()
+                ) -> Iterator[Tuple[Union[str, int], ...]]:
+    """The places at which two JSON values differ, each by the keys that lead to it."""
+    if type(a) is type(b) is dict:
+        for key in sorted({*a, *b}):
+            if key in a and key in b:
+                yield from differences(a[key], b[key], (*at, key))
+            else:
+                yield *at, key
+    elif type(a) is type(b) is list and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            yield from differences(x, y, (*at, i))
+    elif canonical(a) != canonical(b):
+        yield at
+
+
+def check_regeneration(original: Path, again: Path) -> None:
+    """The evidence of a regeneration of the study agrees with that of the original pass (A.11, 10):
+    every value of the one is at its place in the other, but for the processor-hours. Those are what
+    the one account said, so that the later pass has more of them, which a copy of the original has
+    not. Whether the original is whole, `selected` says."""
+    with well_formed():
+        stated = []
+        for path in (original, again):
+            data = path.read_bytes()
+            stated.append(json.loads(data))
+            require(canonical(stated[-1]) + b"\n" == data, f"{path.name} is not in its form")
+        differ = ["/".join(map(str, at)) for at in differences(*stated)
+                  if at != ("processor-hours",)]
+        require(not differ, f"{again.name} and {original.name} differ at {len(differ)} places, "
+                            f"the first of them {''.join(differ[:1])!r}")
+        first, second = map(hours_of, stated)
+        require(first < second, f"{again.name} states {second} processor-hours and {original.name} "
+                                f"{first}: it is no later pass of the same account")
 
 
 def expected(benchmark: Json, set_: str) -> Json:

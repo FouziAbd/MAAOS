@@ -1266,7 +1266,7 @@ def by_shift(starts: Sequence[Start], target: Fraction, largest: Fraction) -> Po
 
 def rule_population(starts: Sequence[Start], target: Fraction, largest: Fraction) -> Population:
     """(a*): (a) when the draw's estimate is at least 0.005 and no scaled value leaves the range,
-    otherwise (b)."""
+    otherwise (b). The limit of 0.005 is of this construction alone (A.11)."""
     if not any(v for d in starts for v in d):
         return Population(ALL_ZERO)
     if mean_of(starts) >= SCALE_FROM:
@@ -1278,8 +1278,9 @@ def rule_population(starts: Sequence[Start], target: Fraction, largest: Fraction
 
 def sparse_population(starts: Sequence[Start], target: Fraction, largest: Fraction) -> Population:
     """(c): of the starts with a nonzero value the quarter with the largest means (rounded up, equal
-    means in the order of the starts) keep their values, scaled to the target, or moved to it by (b)
-    where scaling has no positive mean or leaves the range; the other starts are zero."""
+    means in the order of the starts) keep their values, scaled to the target from any positive
+    mean, however small (A.11), or moved to it by (b) where the mean is not positive or a scaled
+    value leaves the range; the other starts are zero."""
     effective = [s for s, d in enumerate(starts) if any(d)]
     if not effective:
         return Population(ALL_ZERO)
@@ -1295,7 +1296,9 @@ def rare_loss_population(rule: Population, q: Fraction, losses: Sequence[Fractio
     positive loss size L a unit is -L with probability q, zero with the start's share z of zeros and
     otherwise one of its nonzero values, equally likely, with 1 - z - q together. All nonzero values
     are scaled by one positive factor that brings the mean to the target; when there is none the
-    draw is infeasible. A start with no nonzero value, or with L <= 0, takes no loss."""
+    draw is infeasible. A start with no nonzero value, or with L <= 0, takes no loss. The values are
+    those of (a*): one that its shift moved to exactly 0 is a zero here, in z and for the loss
+    (A.11)."""
     if rule.laws is None:
         return Population(rule.kind)
     parts = []                                        # nonzero values, share of zeros, loss rate
@@ -1539,12 +1542,22 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
 
 
 # ── the evidence of a protocol (13.6; A.8, 5 and 6) ─────────────────────────────────────────
-EVIDENCE = "maaos-t15-calibration/2"
+EVIDENCE = "maaos-t15-calibration/3"
 
 
 def source() -> str:
     """The procedure that made the evidence: the sha256 of this file."""
     return hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
+
+
+def environment() -> Json:
+    """The versions that made the evidence. A study is made again with the same (A.11, 10)."""
+    return {"python": platform.python_version(), "numpy": np.__version__}
+
+
+def is_environment(stated: Any) -> bool:
+    return isinstance(stated, dict) and set(stated) == {"python", "numpy"} and all(
+        type(x) is str and re.fullmatch(r"[0-9]+(\.[0-9A-Za-z+]+)+", x) for x in stated.values())
 
 
 def is_digest(stated: Any) -> bool:
@@ -1580,13 +1593,15 @@ def judged(evidence: Any, starts: int, designs: Designs) -> Judged:
     """The order of 13.6 applied again to the stored evidence. `starts` is S_rel of the screen and
     `designs` what the units give; neither is taken from the evidence. It holds the candidates that
     were tried, in ascending order: the nine cells of each, the power study of each that met the
-    standard, and none after the one that is selected. It names the file of its input, and says what
-    the whole study used, which is not above the ceiling."""
+    standard, and none after the one that is selected. It names the file of its input and the
+    versions it was made with, and says what the whole study used, which is not above the ceiling.
+    """
     try:
-        whole(set(evidence) == {"format", "source", "input", "prepared", "candidates", "designs",
-                                "secondary", "processor-hours"}
+        whole(set(evidence) == {"format", "source", "environment", "input", "prepared",
+                                "candidates", "designs", "secondary", "processor-hours"}
               and evidence["format"] == EVIDENCE, f"not {EVIDENCE}")
         whole(evidence["source"] == source(), "evidence of another procedure than this one")
+        whole(is_environment(evidence["environment"]), "the versions of Python and numpy")
         whole(is_digest(evidence["prepared"]), "the file of the input has no sha256")
         hours = evidence["processor-hours"]
         whole(type(hours) in (int, float) and before_the_account() <= hours <= CEILING_HOURS,
@@ -1618,6 +1633,43 @@ def judged(evidence: Any, starts: int, designs: Designs) -> Judged:
     whole(same(evidence["designs"], {item: list(d) for item, d in due.items()}),
           "the secondary endpoints at other designs than their units give")
     return Judged(chosen, uncalibrated(evidence["secondary"], due))
+
+
+#: The passes of the study (A.11, 10). There is no other one.
+PASSES = ("original", "regeneration 1", "regeneration 2")
+#: What two passes can differ in: the total of the one account, which only grows.
+LEFT_OUT = ("processor-hours",)
+
+
+def parts_of(evidence: Json) -> Json:
+    """The evidence of a pass by the parts that are compared. The last one is all of it but what
+    `LEFT_OUT` names, so that a difference in no other part is found too."""
+    tried = evidence["candidates"]
+    studies = [(c["units"], c["power"]) for c in tried if c["power"] is not None]
+
+    def drawn(*fields: str) -> Json:
+        """These fields of every construction of every power study."""
+        return {f"{units} units, {name}": [x[field] for field in fields] for units, power in studies
+                for name, x in power["constructions"].items()}
+    return {
+        "the cells of stage 2": [[c["units"], c["cells"]] for c in tried],
+        "the kinds of the outer draws": drawn("draws"),
+        "the simulated rejections": drawn("samples of a draw", "rejections",
+                                          "not evaluable samples"),
+        "the agreement with 9,999 resamples": [[n, power["agreement"]] for n, power in studies],
+        "the selection of the design": [                  # no power study where the standard failed
+            [c["units"], c["power"] and c["power"]["meets the power rule"]] for c in tried],
+        "the designs of the secondary endpoints": evidence["designs"],
+        "the cells of the secondary endpoints": evidence["secondary"],
+        **{name: evidence[name] for name in (
+            "input", "prepared", "source", "environment", "format")},
+        "all but what is left out": {k: v for k, v in evidence.items() if k not in LEFT_OUT}}
+
+
+def compared(first: Json, second: Json) -> Dict[str, bool]:
+    """Of every part whether two passes of the study have the same, as JSON."""
+    mine, other = parts_of(first), parts_of(second)
+    return {name: same(mine[name], other[name]) for name in mine}
 
 
 # ── the commands of S7a ─────────────────────────────────────────────────────────────────────
@@ -1730,6 +1782,9 @@ class Account:
         used      the batch is over, or it failed: what it used
         overrun   the study is over: its total. No launch does anything after it
 
+    An account works for one of the `PASSES`, and every line says which. The file, its total, its
+    lock and the ceiling are those of all passes, and an overrun ends them all (A.11, 10).
+
     A batch without its `used` was interrupted. It is charged the larger of its reservation and its
     last reading with the margin.
 
@@ -1740,16 +1795,20 @@ class Account:
     process is held up for longer than that, the total can pass the ceiling before it is read. It is
     then written down and the study is over all the same; it is found late, and not prevented.
 
-    What a finished batch gave is kept in a file beside the account, in a folder of its procedure, its
-    versions and its input, under the digest of its jobs. A launch after a cut takes it from there and
-    spends nothing on it (A.10, 14).
+    What a finished batch gave is kept in a file beside the account, in a folder of its pass, its
+    procedure, its versions and its input, under the digest of its jobs. A launch after a cut takes
+    it from there and spends nothing on it (A.10, 14). Another pass has another folder: it finds
+    nothing there and computes everything again.
 
     A process holds the account alone. The files protect against accidents, and not against somebody
     who removes them, sets them back or writes one."""
 
-    def __init__(self, path: Optional[pathlib.Path] = None, prepared: str = "") -> None:
+    def __init__(self, path: Optional[pathlib.Path] = None, prepared: str = "",
+                 which: str = PASSES[0]) -> None:
+        whole(which in PASSES, f"{which!r} is no pass of the study")
         self.path = ACCOUNT if path is None else path
         self.prepared = prepared                          # the input that the batches are of
+        self.which = which                                # the pass that they are of
         self._since: Optional[float] = None               # of a launch: charged up to here
         self._before = self._seen = 0.0                   # of a batch: the total, its last reading
 
@@ -1767,9 +1826,11 @@ class Account:
         last: Json = {"kind": "used", "what": None}
         for i, line in enumerate(out):
             kind, hours = line.get("kind"), line.get("processor-hours")
-            running = last["kind"] in ("reserved", "seen") and last["what"] == line.get("what")
-            whole(set(line) == {"kind", "what", "processor-hours", *(
-                ("margin",) if kind == "reserved" else ())} and type(hours) is float and hours >= 0
+            running = last["kind"] in ("reserved", "seen") and (last["pass"], last["what"]) == (
+                line.get("pass"), line.get("what"))
+            whole(set(line) == {"kind", "pass", "what", "processor-hours", *(
+                ("margin",) if kind == "reserved" else ())} and line["pass"] in PASSES
+                and type(hours) is float and hours >= 0
                 and last["kind"] != "overrun" and (
                     kind == "reserved" and type(line["margin"]) is float and line["margin"] >= 0
                     or kind in ("seen", "used") and running and (
@@ -1795,7 +1856,8 @@ class Account:
         new = not self.path.exists()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.path, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"kind": kind, "what": what, "processor-hours": float(hours), **(
+            f.write(json.dumps({"kind": kind, "pass": self.which, "what": what,
+                                "processor-hours": float(hours), **(
                 {"margin": float(margin)} if kind == "reserved" else {})}) + "\n")
             f.flush()
             os.fsync(f.fileno())
@@ -1878,8 +1940,8 @@ class Account:
         return self.used()
 
     def _kept(self) -> pathlib.Path:
-        """The folder of the finished batches of this procedure on this input."""
-        name = "|".join((source(), platform.python_version(), np.__version__, self.prepared))
+        """The folder of the finished batches of this pass, by this procedure on this input."""
+        name = "|".join((self.which, source(), *environment().values(), self.prepared))
         return self.path.with_name("batches") / hashlib.sha256(name.encode()).hexdigest()
 
     def left(self, what: str, hours: float, perhaps: float = 0.0) -> float:
@@ -2064,10 +2126,11 @@ def study(given: Validation, designs: Designs, account: Account, rate: Rate, pre
     the secondary endpoints, at the units that the selected design gives them. `prepared` is the
     sha256 of the committed file that `given` was read from. A piece whose forecast does not
     fit in what is left of the ceiling is not begun; one that is begun is done in batches of the
-    account, each admitted by itself, and a batch that an earlier launch finished is not done again. When the
-    total is above the ceiling there is no result, also when nothing is left to do. It is run after
-    the owner's approval of this input and before the protocol freeze, whose manifest holds its
-    result (A.10, 8), and never on data that is not the registered validation run."""
+    account, each admitted by itself, and a batch that an earlier launch of this pass finished is
+    not done again. When the total is above the ceiling there is no result, also when nothing is
+    left to do. It is run after the owner's approval of this input and before the protocol freeze,
+    whose manifest holds its result (A.10, 8), and never on data that is not the registered
+    validation run."""
     whole(is_digest(prepared), "the file of the input has no sha256")
     account.prepared = prepared
 
@@ -2092,8 +2155,8 @@ def study(given: Validation, designs: Designs, account: Account, rate: Rate, pre
                 break
         others = designs(chosen)
         evidence = {
-            "format": EVIDENCE, "source": source(), "input": input_json(given),
-            "prepared": prepared, "candidates": tried,
+            "format": EVIDENCE, "source": source(), "environment": environment(),
+            "input": input_json(given), "prepared": prepared, "candidates": tried,
             "designs": {item: list(d) for item, d in others.items()},
             "secondary": cells_of("stage 2, the secondary endpoints", secondary_cells(others))}
         return {**evidence, "processor-hours": account.total()}
@@ -2118,6 +2181,28 @@ def forecast(rate: Rate) -> Json:
     return {"parts": {name: round(value, 2) for name, value in parts.items()},
             "total": round(sum(parts.values()), 2), "ceiling": CEILING_HOURS,
             "within the ceiling": sum(parts.values()) <= CEILING_HOURS}
+
+
+def prices(rate: Rate, starts: int, designs: Designs, used: float) -> Json:
+    """Processor-hours of one pass of the study and of the three (A.11, 10) for this number of
+    planning-relevant starts, at worst: both candidates of 13.6 where there are two, the rule
+    computed again at 9,999, and the secondary endpoints at the largest designs that the units can
+    give. Every pass costs all of it, since none takes anything from another. `used` is what the
+    account says; a pass fits by the forecast with the measured excess."""
+    pair = candidates(starts)
+    one = max(hours_of_cells(rate, secondary_cells(designs(n))) for n in (*pair, FALLBACK_UNITS))
+    for n in pair:
+        one += hours_of_cells(rate, standard_cells(starts, n)) + sum(
+            hours_of_power(rate, (n,) * starts))
+
+    def cost(passes: int) -> Json:
+        plain, more = passes * one, passes * one * EXCESS
+        return {"forecast": round(plain, 3), "with the excess": round(more, 3),
+                "cumulative": round(used + plain, 3),
+                "cumulative with the excess": round(used + more, 3),
+                "fits": used + more <= CEILING_HOURS}
+    return {"planning-relevant starts": starts, "candidates": list(pair), "used": round(used, 3),
+            "ceiling": CEILING_HOURS, "one pass": cost(1), "three passes": cost(len(PASSES))}
 
 
 def benchmark(seconds: float = 1.0) -> Json:

@@ -25,7 +25,7 @@ import unittest
 from fractions import Fraction as F
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 from unittest import mock
 
 from pomdp import deployment as DP
@@ -1162,7 +1162,8 @@ def write_run(folder: Path, benchmark: Json, digest: str, change: Callable[[Json
 
 class TestHandoff(unittest.TestCase):
     """From the validation run and the screen to the input of the study and to the manifest of the
-    final run. Nothing of it runs a study, and no file of a run exists: all of it is made up."""
+    final run. No job of a study is computed, and no file of a run exists: all of it is made up. The
+    account of the study is in a temporary folder."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1198,11 +1199,25 @@ class TestHandoff(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.here = Path(holder.name)
+        self.account = self.here / "state" / "account.jsonl"          # never the one of the user
+        there = mock.patch.object(T, "ACCOUNT", self.account)
+        there.start()
+        self.addCleanup(there.stop)
 
     def screen(self, rows: Optional[Sequence[Json]] = None, name: str = "design") -> Path:
         folder = put(self.here / name, self.rows if rows is None else rows)
         (folder / D.STUDY_INPUT).write_bytes(self.input)
         return folder
+
+    def regenerated(self, folder: Path) -> List[Path]:
+        """The evidence of both regenerations in a folder: the original, with what the account says
+        at the end of each."""
+        out = []
+        for k in (1, 2):
+            out.append(folder / f"study_evidence_regeneration_{k}.json")
+            out[-1].write_bytes(DP.canonical({
+                **self.evidence, "processor-hours": self.evidence["processor-hours"] + k}) + b"\n")
+        return out
 
     def test_the_input_by_hand(self) -> None:
         """The differences and the floors again from the pairs, in floats and in fractions."""
@@ -1651,6 +1666,25 @@ class TestHandoff(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, D.STUDY_EVIDENCE):
                 R.main(second)
             (design / D.STUDY_EVIDENCE).write_bytes(evidence)
+            first_again, second_again = self.regenerated(design)
+            whole = first_again.read_bytes(), second_again.read_bytes()
+            for path in (first_again, second_again):            # both have to be there and to agree
+                path.unlink()
+                with self.assertRaisesRegex(FileNotFoundError, path.name):
+                    R.main(second)
+                for wrong, what in (
+                        ({**self.evidence, "processor-hours": 9.9, "secondary": []},
+                         "differ at 1 places, the first of them 'secondary'"),
+                        (self.evidence, "no later pass of the same account")):
+                    path.write_bytes(DP.canonical(wrong) + b"\n")
+                    with self.assertRaisesRegex(I.IntegrityError, f"{path.name} .*{what}"):
+                        R.main(second)
+                first_again.write_bytes(whole[0])
+                second_again.write_bytes(whole[1])
+            second_again.write_bytes(whole[0])
+            with self.assertRaisesRegex(R.Refused, "one regeneration is there under two names"):
+                R.main(second)
+            second_again.write_bytes(whole[1])
             with mock.patch.object(I, "check_handoff", side_effect=I.IntegrityError("no")), \
                     self.assertRaises(I.IntegrityError):
                 R.main(second)
@@ -1670,6 +1704,12 @@ class TestHandoff(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in out.iterdir()),
                              ["benchmark_screened.json", D.STUDY_INPUT])
         self.assertEqual(said[0]["study input"], DP.sha256(self.input))
+        # the price of the study is told, from an account that nobody opened, and is in no file
+        rate = T.rate_of(json.loads((T.RESULTS / "benchmark.json").read_bytes())["rows"])
+        largest = {item: tuple(d) for item, d in self.evidence["designs"].items()}    # at 40 units
+        self.assertEqual(said[0]["processor-hours of the study"], T.prices(
+            rate, RELEVANT, lambda units: largest, 1.807))
+        self.assertFalse(self.account.parent.exists())
         self.assertEqual(said[1]["manifest"], DP.sha256(self.final))
         for argv in (first, second):
             for more in (["--open", "validation"], ["--set", "validation"]):
@@ -1681,23 +1721,34 @@ class TestHandoff(unittest.TestCase):
         design, approval = self.screen(), self.here / "approved.json"
         evidence = DP.canonical(self.evidence) + b"\n"
         (design / D.STUDY_EVIDENCE).write_bytes(evidence)
+        again = self.regenerated(design)
         approval.write_bytes(DP.canonical({
             "format": R.APPROVED_FORMAT, D.VALIDATION: self.digest,
-            "study": DP.sha256(self.input)}) + b"\n")
+            "study": DP.sha256(self.input), "study regenerations": {
+                "input": DP.sha256(self.input), "evidence": DP.sha256(evidence),
+                "passes": ["regeneration 2"]}}) + b"\n")
         asked: List[Path] = []
         rows, run = {design / name for name in D.SCREEN_FILES}, set(R.raw_files(self.run_))
         self.assertEqual({p.name.replace(".gz", "") for p in run}, {
             n for kind, files in I.MANIFESTS.items() for n in (*files, I.manifest_name(kind))})
         given, found = design / D.STUDY_INPUT, design / D.STUDY_EVIDENCE
+        timing, code_ = T.RESULTS / "benchmark.json", {Path(str(m.__file__)) for m in (T, I)}
         argv = ["--design", str(design), "--run", str(self.run_), "--out", str(self.here / "out")]
         with mock.patch.object(R, "committed", asked.extend), mock.patch.object(I, "verify"), \
-                mock.patch.object(R, "APPROVED", approval), mock.patch("builtins.print"):
+                mock.patch.object(R, "APPROVED", approval), mock.patch("builtins.print"), \
+                mock.patch.object(R, "source_of", lambda _: asked.append(Path("the code"))), \
+                mock.patch.object(T, "study", lambda *_: self.evidence):
             for step, due in (
                     (lambda: R.handed_over(self.final, design, self.run_),
                      {*rows, given, found, *run}),
                     (lambda: R.main(["study-input", *argv, "--policies", str(self.here)]),
-                     {D.MANIFEST, approval, *rows, *run}),
-                    (lambda: R.main(["design", *argv]), {D.MANIFEST, approval, *rows, given, found, *run})):
+                     {D.MANIFEST, approval, *rows, timing, *run}),
+                    (lambda: R.main(["design", *argv]),
+                     {D.MANIFEST, approval, *rows, given, found, *again, *run}),
+                    (lambda: (again[1].unlink(), R.main([
+                        "study-regeneration", "--pass", "2", *argv])),
+                     {D.MANIFEST, approval, *rows, given, found, timing, *code_, Path("the code"),
+                      *run})):
                 asked.clear()
                 step()
                 self.assertEqual(set(asked), due)
@@ -1786,6 +1837,349 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual((said[0]["units of a start"], said[0]["confirmatory"],
                           said[0]["processor-hours"]), (40, True, self.evidence["processor-hours"]))
         self.assertFalse(D.PROTOCOL.joinpath("approved.json").exists())
+
+    def test_the_approval_of_a_regeneration(self) -> None:
+        """An entry beside that of the study: its input, the digest of the original evidence and
+        some of the two passes, in their order. The entry of the study keeps its form and gives
+        none."""
+        path, one, two = self.here / "approved.json", "a" * 64, "b" * 64
+        entry = {"input": one, "evidence": two, "passes": ["regeneration 1", "regeneration 2"]}
+        both = {D.VALIDATION: two, "study": one}
+
+        def approval(**entries: Any) -> Json:
+            path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **entries}) + b"\n")
+            return R.check_approved(path, "study", one)
+        self.assertEqual(I.REGENERATIONS_APPROVED, "study regenerations")
+        self.assertNotIn("study regenerations", approval(**both))
+        for passes in (["regeneration 1"], ["regeneration 2"], entry["passes"]):
+            good = {"study regenerations": {**entry, "passes": passes}}
+            stated = approval(**both, **good)
+            self.assertEqual({k: stated[k] for k in good}, good)
+        form, order = "are not in their form", "each once and in this order"
+        for wrong, what in (
+                (None, form), ([], form), (one, form), ({}, form), ({**entry, "note": "x"}, form),
+                ({k: v for k, v in entry.items() if k != "input"}, form),
+                ({k: v for k, v in entry.items() if k != "evidence"}, form),
+                ({k: v for k, v in entry.items() if k != "passes"}, form),
+                ({**entry, "evidence": two[1:]}, form), ({**entry, "evidence": None}, form),
+                ({**entry, "evidence": two.upper()}, form),
+                ({**entry, "passes": []}, order),
+                ({**entry, "passes": entry["passes"][::-1]}, order),
+                ({**entry, "passes": ["regeneration 1"] * 2}, order),
+                ({**entry, "passes": ["original"]}, order),
+                ({**entry, "passes": ["original", "regeneration 1"]}, order),
+                ({**entry, "passes": ["regeneration 3"]}, order),
+                ({**entry, "passes": "regeneration 1"}, order), ({**entry, "passes": [1]}, order),
+                ({**entry, "passes": {"regeneration 1": 1}}, order),
+                ({**entry, "input": two}, "whose input is not the approved one"),
+                ({**entry, "input": None}, "whose input is not the approved one")):
+            with self.subTest(str(wrong)[:90]), self.assertRaisesRegex(R.Refused, what):
+                approval(**both, **{"study regenerations": wrong})
+        with self.assertRaisesRegex(R.Refused, "whose input is not the approved one"):
+            approval(**{D.VALIDATION: two, "study regenerations": entry})
+        for name in ("study regeneration", "regeneration 1"):
+            with self.assertRaisesRegex(R.Refused, f"not {R.APPROVED_FORMAT}"):
+                approval(**both, **{name: entry})
+
+    @contextlib.contextmanager
+    def commands(self, study: Optional[Callable[..., Json]], said: List[Json]) -> Iterator[None]:
+        """The commands on made-up files, with this function in the place of the study."""
+        with contextlib.ExitStack() as stack:
+            for target, name, value in (
+                    (R, "APPROVED", self.here / "approved.json"),
+                    (R, "source_of", lambda patterns: source_now(patterns)),
+                    *(((T, "study", study),) if study else ())):
+                stack.enter_context(mock.patch.object(target, name, value))
+            stack.enter_context(mock.patch("builtins.print", lambda text: said.append(
+                json.loads(text))))
+            yield
+
+    def approve(self, evidence: Optional[bytes], passes: Sequence[int] = (1, 2), **more: Any
+                ) -> None:
+        """Validation, the study input, and these regenerations of this evidence."""
+        entry = {} if evidence is None else {"study regenerations": {
+            "input": DP.sha256(self.input), "evidence": DP.sha256(evidence),
+            "passes": [f"regeneration {k}" for k in passes]}}
+        (self.here / "approved.json").write_bytes(DP.canonical({
+            "format": R.APPROVED_FORMAT, D.VALIDATION: self.digest, "study": DP.sha256(self.input),
+            **entry, **more}) + b"\n")
+
+    def test_the_command_of_a_regeneration(self) -> None:
+        """`study-regeneration` on made-up files, with a study that does nothing in the place of the
+        real one. What is missing or changed is refused before the study is called, and the account
+        is not touched. Then each pass runs once, for itself, and writes two files of its own."""
+        design, out = self.screen(), self.here / "out"
+        evidence = DP.canonical(self.evidence) + b"\n"
+        original = design / D.STUDY_EVIDENCE
+        original.write_bytes(evidence)
+        asked: List[Any] = []
+        said: List[Json] = []
+
+        def study(given: T.Validation, designs: T.Designs, account: T.Account, rate: T.Rate,
+                  prepared: str, workers: int) -> Json:
+            asked.append((T.input_json(given), account.which, account.path, prepared, workers))
+            return {**self.evidence, "processor-hours": 7.64 + len(asked)}
+
+        def argv(which: int, out: Path = out) -> List[str]:
+            return ["study-regeneration", "--pass", str(which), "--design", str(design), "--run",
+                    str(self.run_), "--out", str(out), "--workers", "2"]
+
+        def refused(what: str, which: int = 1, error: Any = R.Refused) -> None:
+            with self.subTest(what), self.assertRaisesRegex(error, what):
+                R.main(argv(which))
+            self.assertEqual((asked, self.account.parent.exists(), out.exists()),
+                             ([], False, False))
+
+        def not_there(name: str) -> Callable[[Iterable[Path]], None]:
+            def committed(paths: Iterable[Path]) -> None:
+                R.require(name not in [p.name for p in paths], f"{name} is not committed")
+            return committed
+        with self.commands(study, said):
+            # the approval: none, none of a regeneration, of the other pass, of other evidence
+            refused("no approval")
+            self.approve(None)
+            refused("no regeneration of the study is approved")
+            self.approve(evidence, [2])
+            refused("regeneration 1 of the study is not approved")
+            self.approve(evidence, [1])
+            refused("regeneration 2 of the study is not approved", 2)
+            self.approve(evidence + b" ")
+            refused("approved for other evidence of the original pass")
+            self.approve(evidence, study="0" * 64)
+            refused("whose input is not the approved one")
+            # files and code that are not committed
+            self.approve(evidence)
+            for name in (D.STUDY_EVIDENCE, D.STUDY_INPUT, "t15_stats.py"):
+                with mock.patch.object(R, "committed", not_there(name)):
+                    refused(f"{name} is not committed")
+            with mock.patch.object(R, "source_of", side_effect=R.Refused("other code")):
+                refused("other code")
+            # another procedure and other versions than those of the original pass
+            with mock.patch.object(T, "source", lambda: "0" * 64):
+                refused("evidence of another procedure than this one")
+            for name in ("python", "numpy"):
+                with mock.patch.object(T, "environment", lambda: {
+                        **self.evidence["environment"], name: "9.9.9"}):
+                    refused("the original pass was made with .*, and this is .*9.9.9")
+            # an input that was changed by hand, under an approval of its own
+            wrong = json.loads(self.input)
+            wrong["input"]["differences"][0][0] = "1/2"
+            (design / D.STUDY_INPUT).write_bytes(DP.canonical(wrong) + b"\n")
+            refused("another study input is approved")
+            digest = DP.sha256((design / D.STUDY_INPUT).read_bytes())
+            self.approve(None, study=digest, **{"study regenerations": {
+                "input": digest, "evidence": DP.sha256(evidence), "passes": ["regeneration 1"]}})
+            refused("not what the committed run and screen give")
+            (design / D.STUDY_INPUT).write_bytes(self.input)
+            # original evidence that is approved and is not whole, or of another input
+            for found, what in (
+                    ({**self.evidence, "prepared": "0" * 64},
+                     "of the original pass is of another input"),
+                    ({**self.evidence, "processor-hours": 10.5}, "and the ceiling is 10"),
+                    ({**self.evidence, "secondary": self.evidence["secondary"][1:]}, "rows for")):
+                original.write_bytes(DP.canonical(found) + b"\n")
+                self.approve(original.read_bytes())
+                refused(what)
+            original.write_bytes(evidence)
+            self.approve(evidence)
+            # a file of this pass that is there, in the folder of the committed files
+            for name in ("study_evidence_regeneration_1.json",
+                         "study_comparison_regeneration_1.json"):
+                (design / name).write_bytes(b"{}")
+                refused(f"{name} is there: this pass of the study is over")
+                (design / name).unlink()
+
+            R.main(argv(1))
+            self.assertEqual(asked, [(json.loads(self.input)["input"], "regeneration 1",
+                                      self.account, DP.sha256(self.input), 2)])
+            first = {p.name: p.read_bytes() for p in out.iterdir()}
+            made = DP.canonical({**self.evidence, "processor-hours": 8.64}) + b"\n"
+            self.assertEqual(set(first), {"study_evidence_regeneration_1.json",
+                                          "study_comparison_regeneration_1.json"})
+            self.assertEqual(first["study_evidence_regeneration_1.json"], made)
+            told = json.loads(first["study_comparison_regeneration_1.json"])
+            self.assertEqual(told, {
+                "format": "maaos-t15-study-comparison/1", "pass": "regeneration 1",
+                "original": DP.sha256(evidence), "regeneration": DP.sha256(made),
+                "equal": dict.fromkeys(T.parts_of(self.evidence), True),
+                "left out": ["processor-hours"]})
+            for folder in (out, design):                 # it is over, also once it is committed
+                if folder == design:
+                    os.replace(out / "study_evidence_regeneration_1.json",
+                               design / "study_evidence_regeneration_1.json")
+                with self.assertRaisesRegex(R.Refused, "this pass of the study is over"):
+                    R.main(argv(1, out if folder == out else self.here / "another"))
+            self.assertEqual((len(asked), (self.here / "another").exists()), (1, False))
+            R.main(argv(2))
+            self.assertEqual([x[1] for x in asked], ["regeneration 1", "regeneration 2"])
+            self.assertEqual((design / "study_evidence_regeneration_1.json").read_bytes(), made)
+            self.assertEqual((out / "study_comparison_regeneration_1.json").read_bytes(),
+                             first["study_comparison_regeneration_1.json"])
+            self.assertEqual(original.read_bytes(), evidence)
+        self.assertEqual([x["processor-hours"] for x in said], [8.64, 9.64])
+        self.assertEqual(said[0]["evidence"], DP.sha256(made))
+        for wrong_ in (["--pass", "3"], ["--pass", "0"], ["--pass", "original"], ["--pass"], []):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                R.parsed(["study-regeneration", "--out", "x", *wrong_])
+        for more in (["--open", "validation"], ["--set", "validation"]):          # it opens no set
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                R.parsed(["study-regeneration", "--out", "x", "--pass", "1", *more])
+        self.assertFalse(D.PROTOCOL.joinpath("approved.json").exists())
+
+    def test_a_regeneration_that_differs(self) -> None:
+        """One value of every part that is compared: both files are written and say it, the command
+        fails, the manifest of the final run is not made from it, and it is not done again."""
+        design = self.screen()
+        evidence = DP.canonical(self.evidence) + b"\n"
+        (design / D.STUDY_EVIDENCE).write_bytes(evidence)
+        self.regenerated(design)[0].unlink()
+        self.approve(evidence)
+        again: Json = {}
+        first, power = ("candidates", 0), ("candidates", 0, "power")
+        parts = list(T.parts_of(self.evidence))
+        cases: Sequence[Tuple[str, Tuple[Any, ...], Any]] = (
+            ("the cells of stage 2", (*first, "cells", 4, "rejections", "upper"), 0),
+            ("the kinds of the outer draws", (*power, "constructions", T.RULE, "draws"),
+             {"x": 200}),
+            ("the simulated rejections", (*power, "constructions", T.RULE, "rejections", 7), 399),
+            ("the agreement with 9,999 resamples", (*power, "agreement", "differ"), 3),
+            ("the selection of the design", (*power, "meets the power rule"), False),
+            ("the designs of the secondary endpoints", ("designs", "5", 0), 10),
+            ("the cells of the secondary endpoints", ("secondary", 0, "rejections"), {}),
+            ("input", ("input", "largest"), "1"), ("prepared", ("prepared",), "0" * 64),
+            ("source", ("source",), "0" * 64), ("environment", ("environment", "numpy"), "9.9"),
+            ("format", ("format",), "maaos-t15-calibration/2"),
+            ("all but what is left out", (*power, "constructions", T.RULE, "median"), "0"))
+        self.assertEqual([part for part, *_ in cases], parts)
+        with self.commands(lambda *_: again, []), mock.patch.object(          # read in other tests
+                R, "study_input", lambda *_: self.input), mock.patch.object(I, "check_study_input"):
+            for k, (part, path, value) in enumerate(cases):
+                again = json.loads(DP.canonical({**self.evidence, "processor-hours": 9.0}))
+                at = again
+                for key in path[:-1]:
+                    at = at[key]
+                at[path[-1]] = value
+                out = self.here / f"out {k}"
+                argv = ["study-regeneration", "--pass", "1", "--design", str(design), "--run",
+                        str(self.run_), "--out", str(out)]
+                named = [p for p in parts if p in (part, parts[-1])]
+                with self.subTest(part):
+                    with self.assertRaisesRegex(
+                            R.Refused, f"^regeneration 1 differs from the original pass in "
+                                       f"{'; '.join(named)}$"):
+                        R.main(argv)
+                    written = out / "study_evidence_regeneration_1.json"
+                    told = json.loads((out / "study_comparison_regeneration_1.json").read_bytes())
+                    self.assertEqual(written.read_bytes(), DP.canonical(again) + b"\n")
+                    self.assertEqual(told["equal"], {p: p not in named for p in parts})
+                    self.assertEqual(told["regeneration"], DP.sha256(written.read_bytes()))
+                    with self.assertRaisesRegex(R.Refused, "this pass of the study is over"):
+                        R.main(argv)
+                    os.replace(written, design / written.name)
+                    with self.assertRaisesRegex(I.IntegrityError,
+                                                f"{written.name} and .* differ at"):
+                        R.main(["design", "--design", str(design), "--run", str(self.run_), "--out",
+                                str(out)])
+                    self.assertFalse((out / "benchmark_screened.json").exists())
+                    (design / written.name).unlink()
+        self.assertEqual((design / D.STUDY_EVIDENCE).read_bytes(), evidence)
+
+    def test_the_three_passes_by_their_commands(self) -> None:
+        """From the approved input to the manifest of the final run by the commands, with the study
+        itself and one account; only the jobs are made up, here in the place of a worker. A
+        regeneration that is cut goes on from its own work, in another folder of output too, and a
+        breach in the second one ends the study."""
+        design, out, clock = self.screen(), self.here / "out", [0.0]
+        done: List[Any] = []
+        cut: List[int] = []
+
+        def job_is_done(job: Any, seconds: float = 1.0) -> None:
+            if cut and len(done) == cut[0]:
+                cut.pop()
+                raise KeyboardInterrupt
+            done.append(job)
+            clock[0] += seconds
+
+        def block(job: T.Job) -> "collections.Counter[str]":
+            job_is_done(job)
+            return collections.Counter({"replications": T.BLOCK})
+
+        def draw(job: T.PowerJob) -> "collections.Counter[str]":
+            job_is_done((job.name, job.draw))
+            kind = T.kinds_of(job.given, job.plan, job.name)[job.draw]
+            return collections.Counter({
+                f"kind {kind}": 1, "checked": job.checked,
+                "rejections": 0 if kind in (T.ALL_ZERO, T.INFEASIBLE) else job.samples})
+
+        def command(name: str, *more: str, out: Path = out) -> None:
+            R.main([name, "--design", str(design), "--run", str(self.run_), "--out", str(out),
+                    *more])
+
+        def hand_in(name: str) -> bytes:
+            os.replace(out / name, design / name)
+            return (design / name).read_bytes()
+        said: List[Json] = []
+        with self.commands(None, said), contextlib.ExitStack() as stack:
+            for target, name, value in (
+                    (T, "run_block", block), (T, "power_draw", draw),
+                    (T, "consumed", lambda: clock[0]), (T.os, "fsync", lambda place: None),
+                    (T.Account, "_watched", lambda account, what, work, jobs, count: [
+                        work(job) for job in jobs])):
+                stack.enter_context(mock.patch.object(target, name, value))
+            self.approve(None)
+            command("study")
+            every, evidence = list(done), hand_in(D.STUDY_EVIDENCE)
+            self.approve(evidence, [1])
+            done.clear()
+            cut.append(1_450)                               # in the middle of a batch
+            with self.assertRaises(KeyboardInterrupt):
+                command("study-regeneration", "--pass", "1")
+            self.assertEqual(done, every[:1_450])
+            again = list(done)
+            with self.assertRaisesRegex(R.Refused, "regeneration 2 of the study is not approved"):
+                command("study-regeneration", "--pass", "2")
+            done.clear()
+            command("study-regeneration", "--pass", "1", out=self.here / "another")
+            batch = max(len(json.loads(p.read_bytes())["gave"]) for p in self.account.parent.rglob(
+                "batches/*/*.json"))
+            self.assertTrue(0 < len(again) + len(done) - len(every) <= batch)     # that was cut
+            self.assertEqual(done, every[len(every) - len(done):])
+            os.replace(self.here / "another" / "study_evidence_regeneration_1.json",
+                       out / "study_evidence_regeneration_1.json")
+            hand_in("study_evidence_regeneration_1.json")
+            self.approve(evidence)
+            done.clear()
+            kept = {p: p.read_bytes() for p in self.account.parent.rglob("*")
+                    if p.is_file() and p != self.account}
+            ledger = self.account.read_bytes()
+            command("study-regeneration", "--pass", "2")
+            self.assertEqual(done, every)
+            hand_in("study_evidence_regeneration_2.json")
+            hours = [json.loads((design / name).read_bytes())["processor-hours"] for name in (
+                D.STUDY_EVIDENCE, *(f"study_evidence_regeneration_{k}.json" for k in (1, 2)))]
+            self.assertEqual(hours, sorted(set(hours)))
+            self.assertAlmostEqual(hours[0], 1.807 + len(every) / 3600)
+            self.assertAlmostEqual(hours[2] - hours[1], len(every) / 3600)
+            self.assertEqual(T.Account().used(), hours[2])
+            self.assertTrue(self.account.read_bytes().startswith(ledger))          # only added to
+            self.assertEqual({p: p.read_bytes() for p in kept}, kept)
+            self.assertEqual((design / D.STUDY_EVIDENCE).read_bytes(), evidence)
+            command("design")
+            final = json.loads((out / "benchmark_screened.json").read_bytes())
+            self.assertEqual(final[R.HANDED_OVER]["study evidence"], DP.sha256(evidence))
+            # the same three passes with a breach in the first regeneration
+            (design / "study_evidence_regeneration_1.json").unlink()
+            (design / "study_evidence_regeneration_2.json").unlink()
+            with mock.patch.object(T, "ACCOUNT", self.here / "elsewhere" / "account.jsonl"):
+                with mock.patch.object(T, "run_block", lambda job: (job_is_done(
+                        job, 9 * 3600), collections.Counter({"replications": 100}))[1]), \
+                        self.assertRaisesRegex(T.OverBudget, "the study is over"):
+                    command("study-regeneration", "--pass", "1", out=self.here / "third")
+                done.clear()
+                for which in ("2", "1"):
+                    with self.assertRaisesRegex(T.OverBudget, "the study is over"):
+                        command("study-regeneration", "--pass", which, out=self.here / "third")
+            self.assertEqual((done, (self.here / "third").exists()), ([], False))
 
 
 class TestTheSource(unittest.TestCase):
