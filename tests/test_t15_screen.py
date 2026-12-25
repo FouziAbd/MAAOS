@@ -2343,7 +2343,7 @@ class TestTheSource(unittest.TestCase):
                 "one tree of no commit": {"trees": {"docs": docs}}}.items():
             with self.subTest(loose=name):
                 self.refused({**loose, **fields}, patterns)
-        for path in ("pomdp", "shared", "tests", ""):          # the name of a folder is no file
+        for path in ("pomdp", "shared", "tests", "", "pomdp/store.py/x"):     # no file of the code
             self.assertFalse(D.in_code(path, patterns), path)
         # a commit that has a file which its snapshot leaves out, with trees that are right
         for path in ("pomdp/more.py", "shared/deep/er/x.py", "domains/cooperative_grid_new_po/x.py",

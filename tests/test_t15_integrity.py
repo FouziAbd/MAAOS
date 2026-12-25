@@ -3062,6 +3062,42 @@ class TestRefusals(Case):
                     with self.assertRaisesRegex(ValueError, mine):
                         checks.run(run)
 
+    def test_a_reset_in_the_second_look(self) -> None:
+        """A.11, 1 to 3: an episode of the second look that has no initial state. The first look has
+        all of its records and the second one those of nine episodes. Both readers take the row, and
+        neither takes it when the reset is said to be of the first look."""
+        run = V.RawRun.load(self.whole)
+        checks = V.Checks(run.texts[run.protocol["true"]], run.protocol["budget"])
+        verifier = I.Verifier(self.copy("reset"), stream, True, generator=generator)
+        whole, gone = verifier.rows[7, "H1"], 12
+        lost = collections.Counter(whole["sequences"][gone])
+        total = (int(whole["sums"][1], 16) - sum(
+            V.record_number(run.records[i]) * n for i, n in lost.items())) % L.MODULUS
+        for at in (gone, 2):
+            words = whole["tally"]["lines"].split(" ")
+            words[at] = "f0.0.0"
+            row = {**whole, "faults": [[at, "B"]], "fault_affected": True, "tally": lined(words, {
+                "episode": at, "end": "faulted", "reason": "reset", "primitive": 0, "limit": False,
+                "hidden": True, "began": False, "class": "B"}),
+                "sequences": [[] if i == gone else e for i, e in enumerate(whole["sequences"])],
+                "sums": [whole["sums"][0], f"{total:064x}"],
+                "evidence": [whole["evidence"][0], [
+                    [i, n - lost[i]] for i, n in whole["evidence"][1] if n > lost[i]]]}
+            verifier.rows[7, "H1"] = row
+
+            def mine(row: Json = row) -> None:
+                checks._row(row, [run.counts(x) for x in row["evidence"]],
+                            [[run.records[i] for i in e] for e in row["sequences"]])
+            with self.subTest(at):
+                if at == gone:
+                    mine()
+                    verifier.check_coverage()
+                else:
+                    with self.assertRaisesRegex(ValueError, "the look at 10: the records of other"):
+                        mine()
+                    with self.assertRaisesRegex(I.IntegrityError, "the look at 10"):
+                        verifier.check_coverage()
+
     def test_changed_records_of_the_episodes(self) -> None:
         """A.10, 3: the records of every episode of an arm that asks are in the order in which they
         came, are the evidence of the looks, and give the triggers."""
@@ -4056,7 +4092,8 @@ class TestAgreement(unittest.TestCase):
                 ("f1.1.0", [after], f"{walk}*", False), ("f1.1.1", [after], f"{walk}*", True),
                 ("f1.1.0", [after], walk, True), ("f1.1.1", [{**after, "class": "A"}], f"{walk}*",
                                                   False),
-                ("n1.1.0", [], short.upper(), True), ("n1.1.1", [], short.upper(), False)):
+                ("n1.1.0", [], short.upper(), True), ("n1.1.1", [], short.upper(), False),
+                ("f1.0.0", [after], short.upper(), True), ("f1.0.1", [after], short.upper(), False)):
             said = {"episodes": 1, "lines": told, "stops": stops}
             with self.subTest(line=told, text=text):
                 self.assertEqual(checks.attempts([text], said) is None, fine)
@@ -4125,6 +4162,13 @@ class TestAgreement(unittest.TestCase):
         for bad in ([[("initial", start), step], []], [[("initial", start)], [step]]):
             self.assertIn("another episode than its line", checks.sequences(bad, said) or "")
         self.assertIn("other episodes", checks.sequences([[("initial", start)]], said) or "")
+        # the two episodes in looks of their own: the reset is of the second one alone
+        begun = {("initial", start): 1}
+        one, none = f"{V.record_number(('initial', start)):064x}", "0" * 64
+        self.assertIsNone(checks.evidence(begun, said, one, 0, 1))
+        self.assertIsNone(checks.evidence({}, said, none, 1, 2))
+        for records, total, at in (({}, none, 0), (begun, one, 1)):
+            self.assertIn("other episodes", checks.evidence(records, said, total, at, at + 1) or "")
 
     @staticmethod
     def shown(target: str) -> str:

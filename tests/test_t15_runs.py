@@ -2971,6 +2971,8 @@ class TestPublication(Case):
             real(a, b)
         other = self.raw.parent / f"evaluation-{self.raw.name}-2-abcdefgh"        # of another run
         other.mkdir()
+        foreign = other.with_name("x" * len(f"evaluation-{self.raw.name}-abcdefgh"))       # as long
+        foreign.mkdir()
         with mock.patch.object(os, "replace", replace), mock.patch.object(R, "set_aside") as aside:
             for at[0] in range(len(self.after) - len(self.before)):
                 renamed[0] = 0
@@ -2989,6 +2991,7 @@ class TestPublication(Case):
                         evaluated(self.raw)               # what is left is put away before anything else
                 self.assertEqual((files(self.raw), len(self.failed()) - kept), (self.before, 3))
         other.rmdir()
+        foreign.rmdir()
         self.published()
         self.assertEqual({(p / "reason.txt").read_text().split(":")[0] for p in self.failed()}, {
             "the evaluation was cut off\n", "results without their manifest", "ValueError"})
@@ -3265,7 +3268,7 @@ class TestTheCode(unittest.TestCase):
         for name, x in zip(self.CHANGES, told):
             with self.subTest(name):
                 self.assertRegex(x["said"] or "", "made by other code, in ")
-                self.assertIn(self.PATTERN[name], x["said"])
+                self.assertIn(f"in {self.PATTERN[name]}: go on", x["said"])         # and no other
                 self.assertIn(in_git(self.root / "same", "rev-parse", "HEAD").strip(), x["said"])
         self.assertEqual(files(self.root / "runs" / "resumed"), before)
         self.like("cut", "restarted")
