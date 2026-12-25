@@ -1627,7 +1627,13 @@ def execute(crew: Crew, units: Sequence[D.Unit], policies: Policies, keep: Calla
 # ── 9. the open loop (15.4, 15.5) ───────────────────────────────────────────────────────────
 def open_loop(arm: N.Arm, document: Json, episodes: Sequence[AttemptEpisode], looks: Sequence[int]
               ) -> Json:
-    """The unit of a generated model under an arm: the rule of the arm on episodes nobody chose, at
+    """The unit of a generated model under an arm, as its row has it."""
+    return _open_loop_of(arm, document, episodes, looks)[0]
+
+
+def _open_loop_of(arm: N.Arm, document: Json, episodes: Sequence[AttemptEpisode],
+                  looks: Sequence[int]) -> Tuple[Json, Json, str]:
+    """The row, and of the last look the document and the status: the rule of the arm on episodes nobody chose, at
     the points where `pomdp.session` takes a look of that arm, each published and none deployed.
     Equivalent hypotheses are recorded without the planning digest that a session adds. The
     evidence has to be whole: every episode up to the last look, each with its initial state. Beside
@@ -1640,6 +1646,7 @@ def open_loop(arm: N.Arm, document: Json, episodes: Sequence[AttemptEpisode], lo
             "an episode of the open loop without its initial state")
     bench = H.Bench(DP.written_form(document))
     unit, heads, taken, rolled = H.Unit.opened(arm.shares), [], 0, False
+    last, status = bench.origin.document(), ""
     for end in [n for n in N.GRID if n <= looks[-1]]:
         given = episodes[:end]
         history = A.History(bench.start, given)
@@ -1650,10 +1657,10 @@ def open_loop(arm: N.Arm, document: Json, episodes: Sequence[AttemptEpisode], lo
         t = arm.rule(bench, unit, history, taken)
         unit, taken = H.publish(bench, unit, t), taken + 1
         rolled = any(e.status == H.ROLLED_BACK for e in t.events)
-        heads.append([end, DP.sha256(DP.canonical(t.projection.document())),
-                      D.evidence_digest(given)])
+        last, status = t.projection.document(), t.status
+        heads.append([end, DP.sha256(DP.canonical(last)), D.evidence_digest(given)])
     return {"start": bench.origin.document(), "episodes": len(episodes), "heads": heads,
-            "changes": [e.to_json() for e in unit.log]}
+            "changes": [e.to_json() for e in unit.log]}, last, status
 
 
 def open_loop_units(protocol: Json) -> List[Tuple[int, int]]:
@@ -1693,6 +1700,72 @@ def open_loop_rows(index: int, k: int, arms: Sequence[str], looks: Sequence[int]
           "values": DP.sha256(DP.canonical(D.model_values(model)))}
     return {arm: {**of, **open_loop(ARMS[arm].arm, model.document, episodes, looks)}
             for arm in arms}
+
+
+def open_loop_again(run: V.RawRun, allow: Optional[str], watch: Callable[[], object]) -> int:
+    """Every row of the open loop made again by the code of the run, which refuses a difference
+    (A.10, 15): an event that is missing from a file, under heads that hide it, is found here and not
+    by the verifier. It is the same code run twice, and no second implementation of the rule."""
+    p = run.protocol
+    stored = {(r["model"], r["stream"], r["arm"]): r for r in run.open_loop}
+    count = len(run.open_loop)
+    for index, k in open_loop_units(p):
+        watch()
+        for arm, row in open_loop_rows(index, k, p["open_loop_arms"], p["looks"], allow).items():
+            due = {**row, "model": f"G{index}", "stream": k, "arm": arm, "start": None if row[
+                "start"] is None else DP.sha256(DP.canonical(row["start"]))}
+            found = stored.pop((f"G{index}", k, arm), None)
+            require(found is not None and DP.canonical(found) == DP.canonical(due),
+                    f"G{index}, stream {k}, {arm}: made again, this unit of the open loop is another")
+    require(not stored and count == p["open_loop"] * len(p["open_loop_arms"]),
+            "units of the open loop that are not registered")
+    return count
+
+
+def open_loop_control(index: int) -> List[Json]:
+    """The open loop of S1 with known errors (A.10, 15): the episodes of a development model, stream
+    0, and as the start the model itself, then the model without each of its removable elements. For
+    each start the records that contradict it, the changes that were adopted with the look of the
+    first, the status of the last look, and whether the model after it has the meaning of the true
+    one. A model that the generator refuses has no case."""
+    try:
+        model = D.generated_model(index)
+    except D.ModelRefused:
+        return []
+    episodes, truth, out = D.generated_episodes(index, 0), V.Truth(model.document), []
+    cases = [("none", "none", model.document),
+             *((r.id, r.rule, r.document) for r in D.removals(model.document)[0])]
+    for removed, rule, document in cases:
+        row, last, status = _open_loop_of(ARMS["S1"].arm, document, episodes, N.SCHEDULED)
+        bench = H.Bench(DP.written_form(document))
+        against = bench.score(bench.origin.text, A.History(bench.start, episodes).segment(0))
+        adopted = [e["look"] for e in row["changes"] if e["kind"] == H.CHANGE]
+        out.append({"model": f"G{index}", "removed": removed, "rule": rule,
+                    "contradictions of the start": against.contradictions,
+                    "changes adopted": len(adopted),
+                    "first change at": row["heads"][adopted[0]][0] if adopted else None,
+                    "status of the last look": status,
+                    "has the meaning of the model at the end": truth.family(last).family})
+    return out
+
+
+def control_table(cases: Sequence[Json]) -> Json:
+    """By the rule of the removal: the cases, those that the evidence contradicts, those with a
+    change, those that the rule reports as refuted without a repair and leaves as they are, and those
+    that end with the meaning of the model."""
+    out: Json = {}
+    for c in cases:
+        x = out.setdefault(c["rule"], {"cases": 0, "contradicted by the evidence": 0,
+                                       "with a change": 0, "refuted, no change": 0,
+                                       "with the meaning of the model": 0})
+        for key, add in (("cases", True), (
+                "contradicted by the evidence", c["contradictions of the start"] > 0), (
+                "with a change", c["changes adopted"] > 0), (
+                "refuted, no change", not c["changes adopted"]
+                and c["status of the last look"] == H.UNRESOLVED), (
+                "with the meaning of the model", c["has the meaning of the model at the end"])):
+            x[key] += add
+    return out
 
 
 # ── 10. the folder of a run ─────────────────────────────────────────────────────────────────
@@ -2076,11 +2149,15 @@ def replay(run: Run, live: Optional[Live] = None, **how: Any) -> None:
     run.assemble(run.run_open_loop(how.get("watch", lambda: None)))
 
 
-def evaluate(folder: Path) -> Json:
-    """The metrics of the sealed raw files, sealed."""
+def to_evaluate(folder: Path) -> None:
     require((folder / I.manifest_name("deployments")).is_file()
             and not (folder / I.manifest_name("metrics")).exists(),
             "the raw files are not sealed, or the run is evaluated")
+
+
+def evaluate(folder: Path) -> Json:
+    """The metrics of the sealed raw files, sealed."""
+    to_evaluate(folder)
     results = V.write_evaluation(folder)
     I.seal(folder, "metrics")
     return results
@@ -2238,6 +2315,7 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
 
 HANDED_OVER = "handed over"
 STUDY_EVIDENCE = "study_evidence.json"
+CONTROL, CONTROL_FILE = D.PROTOCOL.parent / "control", "open_loop_control.json"
 
 
 def found_by_screen(b: Json, rows: Sequence[D.Screened]) -> Json:
@@ -2699,6 +2777,19 @@ def _open_loop(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> 
     return {"open-loop units": len(run.run_open_loop(watch.check))}
 
 
+def _control(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    cases = []
+    for index in D.GENERATED[D.DEVELOPMENT].models:
+        watch.check()
+        cases += open_loop_control(index)
+    table = control_table(cases)
+    D.write_once(given.out / CONTROL_FILE, DP.canonical({
+        "what": "ADR T15, A.10, row 15: the open loop of S1 on the episodes of every development "
+                "model, stream 0, from the model and from it without each removable element",
+        "looks": list(N.SCHEDULED), "table": table, "cases": cases}) + b"\n")
+    return table
+
+
 def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """The caller says which mode it is, `--fixture` or the set of `--open`; what the run says of
     itself can only be refused."""
@@ -2710,6 +2801,8 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
     name = json.loads((raw / "protocol.json").read_bytes())["set"]
     require(name not in I.REGISTERED if fixture else name == given.open,
             f"a run on {name} data is not evaluated like this")
+    to_evaluate(raw)
+    open_loop_again(V.RawRun.load(raw), given.open, watch.check)
     evaluate(raw)
     return I.verify(raw, fixture=fixture, benchmark=None if fixture else given.benchmark,
                     policies=given.out / "blobs")
@@ -2734,6 +2827,8 @@ COMMANDS: Mapping[str, Tuple[Callable[[argparse.Namespace, Solver, L.Watchdog], 
     "study": (_study, "13.5 to 13.7: stage 2 and the power study on their approved input"),
     "design": (_design, "15.6: the manifest after the screen, from committed files; it runs nothing"),
     "open-loop": (_open_loop, "the open-loop units of a registered set"),
+    "open-loop-control": (_control, "A.10, 15: the open loop with known errors, on development "
+                                    "models"),
     "evaluate": (_evaluate, "the metrics of a finished run, and the verifier")}
 
 
@@ -2752,7 +2847,7 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
                 p.add_argument(flag, type=int, default=number)
             p.add_argument("--benchmark", type=Path, metavar="FILE")
             continue
-        if name == "reference":
+        if name in ("reference", "open-loop-control"):
             continue
         if name in ("study-input", "study", "design"):
             p.add_argument("--benchmark", type=Path, metavar="FILE", default=D.MANIFEST)

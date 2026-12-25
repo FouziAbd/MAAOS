@@ -35,7 +35,9 @@ where there is one:
     open loop     every unit drawn again from the registered generator and sampler: which models
                   break a rule of the generator and which, the seed, the true values, the number
                   of episodes, and the digest of the evidence at every look; the head after every
-                  look beside the log
+                  look beside the log. That the rule of the arm was applied at every look is not
+                  established here: `tests.t15_runs evaluate` makes every row again by the code of
+                  the run, and the control with known errors shows what the rule finds (A.10, 15)
     episodes      the ones that met the backend's limit or were ended by a fault, by phase and arm
     screen        every start with the values, the tables, the returns, the gaps and the stratum that
                   its stored evidence gives; whether the attempts of an episode are what the backend

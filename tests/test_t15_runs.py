@@ -2899,6 +2899,83 @@ class TestOpenLoop(Case):
                             wrong["R1:Nudge/outcome:w=mor2"], episodes, looks)
         self.assertEqual([end for end, *_ in quiet["heads"]], list(looks))
 
+    def test_the_control_with_known_errors(self) -> None:
+        """A.10, 15. The committed file: no correct model has a change; every model without an atom
+        of an effect has one; so has every one without a dependency of a probability that its
+        evidence contradicts, but two that the rule leaves and reports as refuted; and none without
+        a precondition, which the evidence cannot show. The first models are made again."""
+        stated = json.loads((R.CONTROL / R.CONTROL_FILE).read_bytes())
+        cases = stated["cases"]
+        self.assertEqual(stated["table"], R.control_table(cases))
+        self.assertEqual({rule: [x[k] for k in (
+            "cases", "contradicted by the evidence", "with a change", "refuted, no change",
+            "with the meaning of the model")] for rule, x in stated["table"].items()}, {
+                "none": [40, 0, 0, 0, 40], "R1": [125, 69, 125, 0, 65],
+                "R2": [77, 0, 0, 0, 18], "R3": [148, 142, 140, 2, 142]})
+        self.assertEqual(dict.fromkeys(c["model"] for c in cases),
+                         dict.fromkeys(f"G{i}" for i in D.GENERATED[D.DEVELOPMENT].models))
+        for c in cases:
+            with self.subTest(c):
+                self.assertEqual(c["first change at"] is None, c["changes adopted"] == 0)
+                self.assertTrue(c["changes adopted"] or c["contradictions of the start"] == 0
+                                or c["status of the last look"] == H.UNRESOLVED)
+        for index in (0, 12):                     # G12 has one of the two that are left
+            self.assertEqual(R.open_loop_control(index),
+                             [c for c in cases if c["model"] == f"G{index}"])
+        with mock.patch.object(D, "refusal", return_value="a rule"):
+            self.assertEqual(R.open_loop_control(0), [])
+
+    def test_a_rule_that_does_nothing_is_seen_by_the_control(self) -> None:
+        """It meets item 3, whose models are correct, and finds none of the known errors."""
+        def nothing(bench: H.Bench, unit: H.Unit, history: A.History, number: int) -> Any:
+            return H.look(bench, unit, A.History(bench.start, ()), number)      # it sees no episode
+        idle = dataclasses.replace(R.ARMS["S1"], arm=dataclasses.replace(R.ARMS["S1"].arm,
+                                                                         rule=nothing))
+        with mock.patch.dict(R.ARMS, {"S1": idle}):
+            table = R.control_table(R.open_loop_control(0))
+        self.assertEqual({rule: x["with a change"] for rule, x in table.items()},
+                         dict.fromkeys(table, 0))
+        self.assertGreater(table["R1"]["cases"], 0)
+
+    def test_the_open_loop_is_made_again(self) -> None:
+        """An event that is missing from a file, with heads that hide it: the verifier takes the row,
+        since its events and heads agree, and the repetition by the run's own code refuses it. S0 has
+        an event on G6, stream 1. The other faults are of a row, of its number and of its name."""
+        looks, arms = [10, 20, 40], ["S1", "S0"]
+        protocol = {"set": D.DEVELOPMENT, "open_loop": 62, "open_loop_arms": arms, "looks": looks}
+        made = R.open_loop_rows(6, 1, arms, looks, None)
+        rows = [{**x, "model": "G6", "stream": 1, "arm": arm, "start": digests(x["start"])}
+                for arm, x in made.items()]
+        self.assertTrue(rows[1]["changes"])
+        first = rows[1]["heads"][0][1]
+        hidden = {**rows[1], "changes": [], "heads": [[e, first, d] for e, _, d in rows[1]["heads"]]}
+
+        def again(listed: Sequence[Json], **more: Any) -> int:
+            with mock.patch.object(R, "open_loop_units", return_value=[(6, 1)]):
+                return R.open_loop_again(mock.Mock(protocol={**protocol, "open_loop": 1, **more},
+                                                   open_loop=list(listed)), None, lambda: None)
+        self.assertEqual(again(rows), 2)
+        verifier = mock.Mock(spec=I.Verifier, open_loop=[rows[0], hidden], horizon=40,
+                             protocol={**protocol, "sources": I.sources()},
+                             generator=I.registered_unit, possible=lambda *_: True)
+        document = made["S0"]["start"]
+        verifier.head_of = lambda digest: lambda log: (digest, document)
+        with mock.patch.object(I, "Events") as events:        # the head of a log without events
+            events.return_value.now.return_value = (first, document)
+            I.Verifier.check_open_loop(verifier)
+        for name, listed, what in (
+                ("a hidden event", [rows[0], hidden], "G6, stream 1, S0: made again"),
+                ("a head", [{**rows[0], "heads": [*rows[0]["heads"][:2], [40, "0" * 64, rows[0][
+                    "heads"][2][2]]]}, rows[1]], "G6, stream 1, S1: made again"),
+                ("a unit less", rows[:1], "S0: made again"),
+                ("a unit twice", [*rows, rows[0]], "not registered"),
+                ("a unit more", [*rows, {**rows[0], "stream": 2}], "not registered")):
+            with self.subTest(name), self.assertRaisesRegex(R.Refused, what):
+                again(listed)
+        with self.assertRaises(MemoryError), mock.patch.object(
+                D, "generated_episodes", side_effect=MemoryError):
+            again(rows)
+
     def test_a_unit_needs_its_whole_evidence(self) -> None:
         """A.8, 8. The rule is not asked on a history that is short, too long or without its initial
         records: on an empty one it finds no event, which item 3 would count as a success."""
