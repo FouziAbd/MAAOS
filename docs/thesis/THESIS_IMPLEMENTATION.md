@@ -7357,3 +7357,133 @@ branch of `unions` for a group that applies only beside another one.
 The script of the independent review, on the corrected tree, is refused at R2 and R3, gives class B
 at R1, leaves the effect out at R5 and agrees with the evaluator at R7.
 
+### T15, subtask S8, part 1: the benchmark, the raw format and the verifier of a run (2026-12-25)
+
+S8 is committed in two parts. This one holds what a run is made of and checked against; the runner
+(`tests/t15_runs.py`) is the second. No validation or final-evaluation data was drawn, and no live
+request was sent. The registered seeds of those sets were computed as numbers only, for their
+layout.
+
+**The benchmark** (`tests/t15_data.py`; `docs/thesis/results/t15/protocol/benchmark.json`, written
+by `python -B -m tests.t15_data --protocol`, sha256
+`c51d74f4c9cfc66ddd93bdc8959c9e8efe08bb006aebc3fd6e02c7e226fd8b86`). The counts of the ADR come
+out of the rules and were not set:
+
+| What | Count |
+|---|---|
+| removals; pairs; pairs of the 18 singles | 33; 406; 153 = 45 + 108 |
+| doubles drawn | 20 of stratum E, 10 mixed |
+| direct witnesses that pass the validator and the table | 55 of 55; the search was not needed |
+| units and scheduled solves of the final set, 10 streams | 663 and 26,581 |
+| live unit-arms (H1, L, H0); units of the contrast without exploration | 896 (392, 252, 252); 120 |
+| units of the validation set; its open-loop units by arm | 320; 200 for each of five arms |
+
+The places for the strata of the starts with an R2 component, the gaps and the planning-relevant
+starts are empty until the screen has run on validation data.
+
+**The raw format** (`tests/t15_eval.py`). A run also keeps every request with its answer, what the
+solver wrote into every policy file, the faults with their class, and the heads and changes of the
+open loop by arm. A unit under one arm is a part that can be stored alone. Items 1, 2 and the
+paired comparisons are marked for review when more than 1 % of their units had a class-B fault.
+
+**The verifier** (`tests/t15_integrity.py`). The four manifests (protocol, raw, deployments,
+metrics) are sealed in this order and each names those before it. A run on validation or final
+data is compared with the benchmark: its units, arms, strata, selection, looks, seeds, step
+budget, solver settings and open-loop units are derived again. Every event of a log is judged
+after the events before it, by its reason and not by the name it gives: a forced repair needs a
+record of the unit that the document before it makes impossible; a rollback by R1 needs one that
+is impossible with the change and possible without it; a change can be withdrawn with another only
+when it does not apply without it; a withdrawal becomes permanent on its counted trials. The
+changes in effect are applied again to the start by code of the verifier: every deployed document
+and every head of the open loop has to come out. Requests, policies and the changes of each arm
+are checked by the rules of the ADR.
+
+**Two readings of one attempt** (`pomdp/store.py`, `tests/t15_loop.py`). A censored attempt keeps
+whether the backend refused it, and the loop reads every attempt a second time from the typed
+results of the trace. The runner compares the two for every evaluation episode.
+
+**Six decisions of the project owner (2026-12-25)**, before any validation data, each with its
+reason and its consequence in ADR T15, Part A, A.7: the screen searches all admissible stage-F
+repairs up to depth two; item 8 counts the incorrect edges that a learner introduced, E(M) \ (E(T)
+∪ E(S)), and the first definition is reported beside it; `incomplete` is said of a unit and arm;
+the verifier has a production mode and a fixture mode; the open loop of validation holds S1 and
+the four historical factors, as a diagnostic from which nothing is chosen; START is no arm of
+validation. The reason for the change of item 8 is static: 28 of the 48 gated injected starts hold
+an incorrect edge of their own.
+
+**Readings of the ADR.** Class 1: the code or the manifest is right or wrong by it. Class 2: it
+can change what is drawn or what a number means. Class 3: the text forces it, or no number depends
+on it.
+
+| # | Point | Class | Reading taken | What it can change |
+|---|---|---|---|---|
+| 1 | the search of the screen | 2 | exhaustive, depth two (owner, A.7) | strata B and O, so items 5 and 12; on Jam, 4 of 171 starts differ from the learner's own order |
+| 2 | who is classed B or O | 3 | the 18 gated starts with an R2 component | no gated number |
+| 3 | the values of the screen's explorer | 3 | prior means | nothing: the explorer asks no policy |
+| 4 | a direct witness | 3 | the exact document and an equal family | nothing: 55 of 55 pass both |
+| 5 | the operations of the witness search | 3 | the candidates of T13 that the table admits | nothing: the search was not needed |
+| 6 | the labels in the text of the draw | 2 | `E` and `mixed` | which 10 of the 108 mixed doubles are used |
+| 7 | the byte order of a seed | 2 | big-endian, as in T13 and T14 | which doubles and generated models are drawn |
+| 8 | the values of a generated model | 2 | one draw for a model, as in T13 | item 3: a model is the cluster |
+| 9 | the open loop of validation | 2 | five arms (owner, A.7) | no gate |
+| 10 | START on validation | 1 | not run (owner, A.7) | no gate |
+| 11 | development blocks for held-out sets and the screen | 3 | blocks of their own above unit 499 | development data only |
+| 12 | the order of the units | 2 | the order of 15.5, added streams last | which seeds a unit has |
+| 13 | the first look | 3 | k = 0 | other seeds of the same distribution |
+| 14 | the streams of L and H0 on null starts | 3 | streams 0 to 11 | no gated item |
+| 15 | the offset of the screen's explorer | 3 | + 100,000,000 | nothing: no overlap |
+| 16 | the contrast without exploration | 3 | two extra arms of a unit | nothing: the registered counts come out only so |
+| 17 | the generator's own validity check | 2 | `pomdp.score.start_model` | the denominator of item 3; 0 of 40 development models are refused |
+| 18 | the list of operating characteristics | 2 | the measures of 14.1 by arm and stratum | reported numbers only |
+
+Readings 6, 7, 8 and 17 are put to the owner before the protocol freeze: they decide what is drawn
+and the denominator of item 3, and no data was seen under any of them. Item 9 has no value on
+validation data, for which no held-out set is registered.
+
+**The review** (one closing read, then a targeted re-read). The first read found three blocking
+defects, each with a forged run that passed: the step budget was compared with nothing, the flag
+`refused` of an open-loop unit was taken as written, and a status event was checked for nothing.
+All three are corrected as described above, with a test for each forgery. The second read
+confirmed the first two corrections and found that the third was not complete: after a class-B
+fault, which closes the tests of a unit, a log could still confirm or withdraw a tested change
+under the label of the rule R1, which goes on. Judging the reason of every event, as described
+above, is the correction. The 17 forged logs of that read are refused and its two controls
+accepted, and no event is refused of the six development runs of S9a or of the looks of
+`tests/test_t15_changes.py`, which hold every kind of event.
+
+A targeted re-read of this correction has no blocking finding. It made 25 kinds of forged events
+from 95 real looks; what was accepted is in the limits below. It ran 541 real transactions of
+`pomdp.changes.look` through the new rules without a refusal and with the head of the projection
+each time, and compared 515 random logs without a difference. One of its twelve mutations is not
+noticed: the cause of a `withdrawn with another` named wrongly between two rollbacks of one look,
+which moves no document.
+
+**Mutations.** The reviewer ran 58 of 71 planned ones: 50 were killed and 8 survived. After the
+corrections, 78 mutations of the new code: 68 were killed, and the tests were extended until the
+other ten were too. Then those that the reviewer had not run, with five more (18 in all): 13 were
+killed, four survived and are killed by added tests, and one changes nothing (an attempt that
+begins at the goal does not occur, because the episode has ended). For the reasons of the events,
+47 mutations: 38 were killed, two showed code that was not needed, and seven asked for cases that
+were missing. With six more, all 53 are killed. Of 109 mutations of the second read, 93 were
+killed and two change nothing; tests were added for the other 14, and for the checks added after
+that read, and kill them.
+
+**Recorded and not changed.** Two reasons of an event are read and not computed again: a ratio of
+likelihoods (adoption, forward confirmation, the reverse test) and the counts of a withdrawal's
+trials. The files hold the counts of the records and not their order, so the segment of a test
+cannot be made from them. For the same reason a record that speaks against a change, or asks for a
+repair, can be any record of the unit, of any time; that the repair explains it is not checked.
+The order of the steps inside a look is not checked either, nor that a confirmation waits for what
+it rests on. The regeneration covers these. The four manifests show agreement and not the order in
+which they were written; the commits show the order. The raw files hold no seed: a run is tied to
+its seeds by the runner and by the regeneration. If every look of a unit failed, items 1 to 3
+count no event for it; the number of such units is printed beside each verdict. The interim values
+of a head (between looks) are compared at run time only. The witness search cannot end on the real
+pool within its limits (18,208 candidates at the first step); it was not needed. A policy
+directory without a file that a run names ends in an error of the file system and not of the
+verifier; no verdict comes out. A key written twice in the approval file counts as its last value.
+The functions of the verifier take the path of the approval from the caller, for the tests; the
+command line does not. The figure of 4 doubles in A.7 comes from a probe and has no committed
+source. A correct repair of one removal of a double can uncover an incorrect edge that the other
+removal had hidden: 2 of 60 cases of the drawn doubles, 11 of 306 of all pairs. Item 8 then counts
+it for every arm alike.

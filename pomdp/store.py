@@ -233,13 +233,15 @@ class PrivilegedEpisode:
 # ── 3. what neither reads ───────────────────────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Censored:
-    """An attempt whose outcome may be hidden, with what could be read of it and the fault."""
+    """An attempt whose outcome may be hidden, with what could be read of it and the fault.
+    `refused`: whether the backend refused it before any transition; None when no result came."""
     call: str
     pre: State
     post: Optional[State]
     fault: str
     stage: str
     message: str
+    refused: Optional[bool] = None
 
     def __post_init__(self) -> None:
         _require(self.fault in FAULTS, f"not a fault: {self.fault!r}")
@@ -247,15 +249,17 @@ class Censored:
     def to_json(self) -> Dict[str, Any]:
         return {"call": self.call, "pre": _literals(self.pre),
                 "post": None if self.post is None else _literals(self.post),
-                "fault": self.fault, "stage": self.stage, "message": self.message}
+                "fault": self.fault, "stage": self.stage, "message": self.message,
+                "refused": self.refused}
 
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> "Censored":
-        _keys(data, ("call", "pre", "post", "fault", "stage", "message"), "a censored record")
+        _keys(data, ("call", "pre", "post", "fault", "stage", "message", "refused"),
+              "a censored record")
         post = data["post"]
         return cls(data["call"], _read_literals(data["pre"]),
                    None if post is None else _read_literals(post), data["fault"], data["stage"],
-                   data["message"])
+                   data["message"], data["refused"])
 
 
 @dataclass(frozen=True)

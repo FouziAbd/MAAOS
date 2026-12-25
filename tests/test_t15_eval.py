@@ -10,7 +10,7 @@ import unittest
 from fractions import Fraction as F
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from pomdp import deployment as DP
 from pomdp import patch as P
@@ -129,6 +129,12 @@ class TestReturn(unittest.TestCase):
         self.assertEqual(self.value(shake, end=S.FAULTED, censored=arrived),
                          STEP + SHAKE + D * (STEP + GOAL))
         self.assertEqual(self.value(end=S.FAULTED), -(1 - D ** 50))
+        # a fault after a refusal that was read: the attempt costs the step and no more
+        for refused, cost in ((True, F(0)), (False, SHAKE), (None, SHAKE)):
+            censored = dataclasses.replace(hidden(shake.call, CLOSED, CLOSED), refused=refused)
+            self.assertEqual(S.Censored.from_json(censored.to_json()), censored)
+            self.assertEqual(self.value(shake, end=S.FAULTED, censored=censored),
+                             -(1 - D ** 50) + SHAKE + D * cost)
 
     def test_a_call_the_true_model_does_not_have(self) -> None:
         """`Goto(A,goal)` in no table of the true model: refused it costs the step, walked it is
@@ -262,15 +268,52 @@ class TestMeasures(unittest.TestCase):
 
     def test_a_start_can_have_an_incorrect_edge_of_its_own(self) -> None:
         """The view reads the meaning: this removal gives the start an edge the true document does
-        not have. It counts as 14.1 says, and not as one a learner introduced."""
+        not have. It is inherited, and not one that a learner introduced (item 8 as amended on
+        2026-12-25)."""
         document = start("R1:Goto/outcome:agent=A")
         x = truth().look(document, document)
-        self.assertEqual((x.incorrect, x.introduced), (1, 0))
+        self.assertEqual((x.incorrect, x.introduced, x.inherited), (1, 0, 1))
         counts = {r.id: truth().look(r.document, r.document) for r in
                   removals(C.base_document("wedge"))[0]}
         self.assertEqual(sum(x.incorrect > 0 for x in counts.values()), 9)
         self.assertEqual({x.introduced for x in counts.values()}, {0})
+        self.assertTrue(all(x.inherited == x.incorrect for x in counts.values()))
         self.assertEqual({x.progress for x in counts.values()}, {False})
+
+    def test_inherited_and_introduced_edges_over_the_looks(self) -> None:
+        """A start with an incorrect edge of its own. Kept to the end it is inherited, and no event
+        of item 8; repaired, the look says when; with a wrong rule at one look and not after it,
+        the unit is an event."""
+        name = "R1:Goto/outcome:agent=A"
+        mine, true = start(name), C.base_document("wedge")
+        case = P.open_lineage(mine).ids("Goto/outcome")[-1]
+        wrong = patched(mine, P.AddParameter("learned_1", FRESH), P.SplitCase(
+            "Goto/outcome", case, literal("jammed(door)"),
+            Bernoulli("learned_1", "arrived", "refused")))
+
+        def course(*documents: Json) -> V.Course:
+            return V.Course((10, 20, 40)[:len(documents)], tuple(
+                truth().look(mine, d) for d in documents))
+        kept, repaired, back = (course(mine, mine, mine), course(mine, true, true),
+                                course(mine, wrong, mine))
+        for x, expected in ((kept, (True, False, None)), (repaired, (True, False, 20)),
+                            (back, (True, True, None))):
+            self.assertEqual((x.ever_incorrect, x.ever_introduced, x.cleared), expected)
+        again = course(true, mine, true)                # an edge of the start that comes back
+        self.assertEqual((again.ever_introduced, again.cleared), (False, 10))
+        x = back.looks[1]
+        self.assertEqual((x.introduced > 0, x.inherited, x.incorrect),
+                         (True, 1, x.introduced + 1))
+
+    def test_a_correct_partial_repair_can_uncover_an_incorrect_edge(self) -> None:
+        """The stated limit of item 8: in this double the edge that the first removal gives is not
+        seen while the second removal hides it. Undoing the second alone is a correct repair, and
+        the edge then counts as introduced, for every arm alike."""
+        first, second = "R1:Goto/outcome:at(A,handle_right)", "R3:Goto:arrived:+:at(agent,place)"
+        one = next(r for r in removals(C.base_document("wedge"))[0] if r.id == first).document
+        both = next(r for r in removals(one)[0] if r.id == second).document
+        self.assertEqual(truth().look(both, both).inherited, 0)
+        self.assertGreater(truth().look(both, one).introduced, 0)
 
     def test_partial_progress(self) -> None:
         """Two removals, one of them restored."""
@@ -378,7 +421,8 @@ def protocol(**more: Any) -> Json:
 
 def row(unit: int, arm: str, value: Any = 0, complete: bool = True, **more: Any) -> Json:
     return {"unit": unit, "arm": arm, "complete": complete, "horizon_return": str(value),
-            "recovered": False, "ever_incorrect": False, "restricted_time": 640, "changed": False,
+            "recovered": False, "ever_incorrect": False, "ever_introduced": False,
+            "restricted_time": 640, "changed": False, "fault_affected": False, "failed_looks": 0,
             **more}
 
 
@@ -396,18 +440,35 @@ class TestItems(unittest.TestCase):
         for item, expected in (("4", ["e1"]), ("5", ["b1", "e1", "e2"]), ("6", everything),
                                ("7", ["e1", "e2"]), ("8", everything), ("9", everything),
                                ("11a", everything), ("11b", ["e1", "e2"]), ("12", ["b1"])):
-            found, values, incomplete = V.differences(p, rows, held, item)
-            self.assertEqual((found, [len(v) for v in values], incomplete),
-                             (expected, [2] * len(expected), 0), item)
+            found, values, incomplete, affected, count = V.differences(p, rows, held, item)
+            self.assertEqual((found, [len(v) for v in values], incomplete, affected, count),
+                             (expected, [2] * len(expected), 0, 0, 2 * len(expected)), item)
+        found, values, *counts = V.differences(p, rows, [], "9")       # a set without held-out data
+        self.assertEqual((found, values, counts), (everything, [[]] * 4, [0, 0, 8]))
+
+    def test_the_fault_affected_units_of_an_item(self) -> None:
+        """A unit counts once when either arm of the item was affected, also when it is
+        incomplete, and not for an arm the item does not read."""
+        p = protocol(units=[{"unit": u, "start": "e1", "stream": u, "arms": ["H1", "S1h", "S1"]}
+                            for u in range(5)])
+        hit = {(0, "H1"), (0, "S1h"), (1, "S1h"), (2, "S1"), (3, "H1")}
+        rows = [row(u, arm, fault_affected=(u, arm) in hit, complete=(u, arm) != (3, "H1"))
+                for u in range(5) for arm in ("H1", "S1h", "S1")]
+        self.assertEqual(V.differences(p, rows, [], "11a")[2:], (1, 3, 5))
+        self.assertEqual(V.null_item(protocol(units=[
+            {"unit": u, "start": "n1", "stream": u, "arms": ["S1"]} for u in range(5)]),
+            rows, "1")["fault_affected"], 1)
 
     def test_the_direction_and_the_order_of_a_difference(self) -> None:
         p = protocol(units=[{"unit": u, "start": s, "stream": 0, "arms": ["S1", "S0", "P"]}
                             for u, s in ((3, "e1"), (1, "e2"), (2, "e1"))])
         rows = [row(3, "S1", F(1, 2), recovered=True), row(3, "S0", F(1, 3)), row(1, "S1", 4),
-                row(1, "S0", 1), row(2, "S1", 0, ever_incorrect=True), row(2, "S0", 5)]
+                row(1, "S0", 1), row(2, "S1", 0, ever_introduced=True, ever_incorrect=True),
+                row(2, "S0", 5, ever_incorrect=True)]
         self.assertEqual(V.differences(p, rows, [], "5")[:2], (
             ["e1", "e2"], [[F(-5), F(1, 6)], [F(3)]]))
         self.assertEqual(V.differences(p, rows, [], "7")[1], [[F(0), F(1)], [F(0)]])
+        # item 8 reads the introduced edges: the S0 of unit 2 has only one of its start
         self.assertEqual(V.differences(p, rows, [], "8")[1], [[F(1), F(0)], [F(0)]])
 
     def test_an_incomplete_unit_leaves_both_arms(self) -> None:
@@ -417,7 +478,7 @@ class TestItems(unittest.TestCase):
                             for u, s in ((0, "e1"), (1, "e1"), (2, "e2"), (3, "e2"))])
         rows = [row(u, arm, u, complete=(u, arm) != (3, "H1")) for u in range(4)
                 for arm in ("H1", "S1h")]
-        starts, values, incomplete = V.differences(p, rows, [], "11a")
+        starts, values, incomplete, _, _ = V.differences(p, rows, [], "11a")
         self.assertEqual((starts, [len(v) for v in values], incomplete), (["e1", "e2"], [2, 1], 1))
         outcome = T.analyse(T.sample_of(values), T.ENDPOINTS["11a"], T.generator("test"), 99)
         self.assertEqual(outcome.not_evaluable, T.TOO_FEW_PAIRS)
@@ -445,13 +506,60 @@ class TestItems(unittest.TestCase):
     def test_the_open_loop_item(self) -> None:
         def item(events: int, refused: int = 0, units: int = 1_000) -> Json:
             return V.open_loop_item({"open_loop": 1_000}, [
-                {"refused": u < refused, "changes": ["F1"] if units - u <= events else []}
-                for u in range(units)])
+                {"refused": u < refused, "arm": arm,
+                 "changes": ["F1"] if units - u <= events or arm != "S1" else []}
+                for u in range(units) for arm in ("S1", "S0")])         # S0 is not read
         self.assertEqual([item(k)["verdict"] for k in (38, 39)], [V.MET, V.MISSED])
         x = item(37, refused=20)
         self.assertEqual((x["units"], x["refused"], x["limit"]), (980, 20, 37))
         self.assertEqual(x["verdict"], V.MET)
         self.assertEqual(item(0, units=999)["verdict"], V.NOT_EVALUABLE)
+
+
+    def test_the_open_loop_table(self) -> None:
+        """Per arm the units, the refused ones, the events, and an interval that resamples the
+        models: when all events are one model's it is much wider than one over units."""
+        def rows(arm: str, events: Any, refused: int = 0) -> List[Json]:
+            return [{"arm": arm, "model": f"G{m}", "refused": m < refused,
+                     "changes": ["F1"] if events(m, k) else []}
+                    for m in range(20) for k in range(10)]
+        p = protocol(open_loop=200, open_loop_arms=["S1", "S0", "S0-100"])
+        table = {r["arm"]: r for r in V.open_loop_table(p, [
+            *rows("S1", lambda m, k: m == 7), *rows("S0", lambda m, k: k == 0),
+            *rows("S0-100", lambda m, k: False, refused=20)])}
+        one, spread, none = table["S1"], table["S0"], table["S0-100"]
+        self.assertEqual((one["units"], one["events"], one["events by model"]),
+                         (200, 10, {"G7": 10}))
+        self.assertEqual((spread["events"], len(spread["events by model"])), (20, 20))
+        self.assertEqual((none["units"], none["refused"], none["interval over models"]),
+                         (0, 200, None))
+        low, high = map(F, one["interval over models"])
+        self.assertEqual((low, high >= F(3, 20)), (0, True))         # 0 to 3 or 4 draws of G7
+        self.assertEqual(spread["interval over models"], ["1/10", "1/10"])   # every model the same
+        partly = V.open_loop_table({**p, "open_loop_arms": ["S1"]},
+                                   rows("S1", lambda m, k: m < 5 and k == 1, refused=4))[0]
+        self.assertEqual((partly["units"], partly["refused"], partly["events"]), (160, 40, 1))
+
+    def test_the_incomplete_units_and_what_they_share(self) -> None:
+        """Incomplete is a word on a unit and an arm. One outage can hit several arms of a unit,
+        and those units are listed; the unit of an arm that has its answers stays complete, and
+        item 2 counts H1 alone."""
+        p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": ["H1", "L", "H0"]}
+                            for u in range(5)])
+        lost = {(1, "L"), (1, "H0"), (2, "H1"), (2, "L"), (4, "L")}
+        rows = [row(u, a, complete=(u, a) not in lost) for u in range(5) for a in ("H1", "L", "H0")]
+        self.assertEqual(V.outages(p, rows), {
+            "by arm": {"H0": 1, "H1": 1, "L": 3}, "units with more than one": [1, 2]})
+        x = V.null_item(p, rows, "2")
+        self.assertEqual((x["incomplete"], x["events"], x["events by start"]), (1, 1, {"n1": 1}))
+
+    def test_failed_looks_are_counted_beside_the_verdict(self) -> None:
+        """A unit whose looks all failed has no departure: item 1 is met, and the count of such
+        units stands beside it."""
+        p = protocol(units=[{"unit": u, "start": "n1", "stream": u, "arms": ["S1"]}
+                            for u in range(200)])
+        x = V.null_item(p, [row(u, "S1", failed_looks=7) for u in range(200)], "1")
+        self.assertEqual((x["verdict"], x["units with a failed look"]), (V.MET, 200))
 
 
 class TestRawFiles(unittest.TestCase):
@@ -464,12 +572,47 @@ class TestRawFiles(unittest.TestCase):
             for packed in (False, True):
                 writer = V.RawWriter({"set": "x"}, [C.base_document("wedge")])
                 writer.held_out(3, {pressed(True): 2, pressed(False): 1})
-                writer.open_loop("G1", 0, False, ["F1"])
+                writer.open_loop("G1", 0, "S1", "a", [(10, "a"), (20, "b")], [{"look": 1}])
+                writer.open_loop("G2", 0, "S0")
                 writer.write(Path(folder), packed)
                 run = V.RawRun.load(Path(folder))
                 self.assertEqual(run.counts(run.held_out[3]), {pressed(True): 2, pressed(False): 1})
                 self.assertEqual(list(run.texts.values()), [C.base_document("wedge")])
-            self.assertEqual(len(list(Path(folder).iterdir())), 13)
+                self.assertEqual([(r["model"], r["arm"], r["refused"], r["start"], r["heads"],
+                                   r["changes"]) for r in run.open_loop],
+                                 [("G1", "S1", False, "a", [[10, "a"], [20, "b"]], [{"look": 1}]),
+                                  ("G2", "S0", True, None, [], [])])
+            self.assertEqual(len(list(Path(folder).iterdir())), 17)
+
+    def test_the_fault_flag_is_for_class_b(self) -> None:
+        for faults, flag in (((), False), (((3, "A"),), False), (((3, "B"),), True),
+                             (((3, "A"), (5, "B")), True)):
+            row_ = V.unit_part(0, "S1", transactions=(), failed=(), episodes=(), evaluations=(),
+                               evidence={}, policies=lambda _: b"", faults=faults)["row"]
+            self.assertEqual((row_["fault_affected"], row_["faults"]),
+                             (flag, [list(f) for f in faults]))
+
+    def test_a_policy_is_read_from_its_file(self) -> None:
+        """What the solver wrote is taken from the file; other bytes are refused, and so is a
+        policy that two units tell in two ways."""
+        data = b'{"bound":{"x":1},"q":[]}'
+        row = V.bound_block(DP.sha256(data), "julia-bound", lambda _: data)
+        self.assertEqual(row, {"policy": DP.sha256(data), "kind": "julia-bound", "bound": {"x": 1}})
+        with self.assertRaises(ValueError):
+            V.bound_block("0" * 64, "julia-bound", lambda _: data)
+        part = {"unit": 0, "arm": "P", "deployments": [], "policies": [row], "requests": [],
+                "row": {"unit": 0, "arm": "P", "evidence": [[V.record_json(pressed(True)), 2]]}}
+        writer = V.RawWriter({"set": "x"})
+        writer.add(part)
+        writer.add(json.loads(json.dumps(part)))
+        with self.assertRaises(ValueError):
+            writer.add({**part, "policies": [{**row, "bound": None}]})
+        with tempfile.TemporaryDirectory() as folder:
+            writer.write(Path(folder))
+            run = V.RawRun.load(Path(folder))
+            self.assertEqual(run.policies, [row])
+            self.assertEqual([run.counts(r["evidence"]) for r in run.unit_arms[:2]],
+                             [{pressed(True): 2}] * 2)
 
 
 if __name__ == "__main__":

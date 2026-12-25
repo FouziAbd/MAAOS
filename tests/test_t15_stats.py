@@ -620,17 +620,27 @@ class Evaluability(unittest.TestCase):
                 got = T.analyse(sample, T.ENDPOINTS[item], rng("live"), 999, incomplete=incomplete)
                 self.assertEqual(got.not_evaluable, reason)
 
+    def test_other_data_has_another_stream(self) -> None:
+        """An evaluation of validation or development data draws nothing from the registered stream
+        of the final analysis. The states are compared and nothing is drawn."""
+        states = [str(T.analysis_stream("4", data).bit_generator.state)
+                  for data in ("final", "validation", "development", "synthetic")]
+        self.assertEqual(len(set(states)), 4)
+        self.assertEqual(states[0], str(T.analysis_stream("4").bit_generator.state))
+        self.assertEqual(states[0], str(T.generator(
+            "analysis", "item=4", "use=resample-9999").bit_generator.state))
+
     def test_item_4_needs_a_selected_design(self) -> None:
         """The registered stream of the final analysis is not drawn from: a test stream stands in
         for it."""
         sample = T.sample_of(rng("item 4").normal(0.5, 0.3, (17, 40)).tolist())
         chosen = T.select_design(17, lambda n: True, lambda n: True)
-        with mock.patch.object(T, "analysis_stream", lambda item: rng("final", item)):
+        with mock.patch.object(T, "analysis_stream", lambda item, data: rng("final", item)):
             got = T.analyse_item("4", sample, chosen)
             self.assertEqual((got.rejects, len(got.reference.ordered)), (True, B))
             self.assertTrue(T.analyse_item("12", sample, chosen).rejects)
         self.assertEqual(set(inspect.signature(T.analyse_item).parameters),
-                         {"item", "sample", "selection", "incomplete"})
+                         {"item", "sample", "selection", "incomplete", "data"})
         none = T.select_design(17, lambda n: False, lambda n: True)
         other = T.select_design(18, lambda n: True, lambda n: True)
         forged = T.Selection(17, 30, True, (), "")     # an excluded design declared selected

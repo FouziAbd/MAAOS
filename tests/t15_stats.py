@@ -731,14 +731,15 @@ def select_design(starts: int, calibrated: Callable[[int], bool],
     return Selection(starts, 10, False, tuple(tried), FALLBACK)
 
 
-def analysis_stream(item: str) -> np.random.Generator:
+def analysis_stream(item: str, data: str = "final") -> np.random.Generator:
     """The registered stream of the final analysis of an item. Not to be drawn from before the
-    calibration has passed (13.6)."""
-    return generator("analysis", f"item={item}", f"use=resample-{B_REGISTERED}")
+    calibration has passed (13.6): an analysis of other data has a stream of that data's name."""
+    of = () if data == "final" else (f"data={data}",)
+    return generator("analysis", f"item={item}", *of, f"use=resample-{B_REGISTERED}")
 
 
 def analyse_item(item: str, sample: Sample, selection: Selection, *,
-                 incomplete: int = 0) -> Outcome:
+                 incomplete: int = 0, data: str = "final") -> Outcome:
     """The final analysis of one item, at 9,999 resamples from its registered stream. The minimum
     of item 4 is the design selected under 13.6."""
     endpoint = ENDPOINTS[item]
@@ -746,7 +747,8 @@ def analyse_item(item: str, sample: Sample, selection: Selection, *,
                         or selection.units not in candidates(selection.starts)
                         or sample.units != (selection.units,) * selection.starts):
         return Outcome(endpoint, shortfall(endpoint, sample) or NO_DESIGN)
-    return analyse(sample, endpoint, analysis_stream(item), B_REGISTERED, incomplete=incomplete)
+    return analyse(sample, endpoint, analysis_stream(item, data), B_REGISTERED,
+                   incomplete=incomplete)
 
 
 def _binomial(n: int, p: float) -> np.ndarray:

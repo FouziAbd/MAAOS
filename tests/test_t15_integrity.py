@@ -25,10 +25,12 @@ from pomdp import deployment as DP
 from pomdp import patch as P
 from pomdp import session as N
 from pomdp import store as S
+from pomdp.admissible import record_text
 from pomdp.fit import Episode, Transition
 from pomdp.compile import observation_text
 from tests import t12_corpus as C
 from tests import t13_eval as E
+from tests import t15_data as D
 from tests import t15_eval as V
 from tests import t15_integrity as I
 from tests import t15_loop as L
@@ -36,11 +38,13 @@ from tests import t15_stats as T
 from tests.t13_injections import removals
 from tests.t8_data import SETUPS
 from tests.test_t15_changes import FRESH
+from tests.test_t15_eval import literal
 from shared.skill_ir import Bernoulli
 
 Json = Dict[str, Any]
 RESAMPLES = 399                      # the least at which the Bonferroni ranks exist is 279
 ENDS = (10, 20)
+SETTINGS = D.settings().digest()
 
 
 def stream(item: str) -> Tuple[np.random.Generator, int]:
@@ -49,37 +53,115 @@ def stream(item: str) -> Tuple[np.random.Generator, int]:
 
 def evaluated(folder: Path) -> Json:
     """The evaluator with a stream of the tests in the place of the registered one."""
-    with mock.patch.object(T, "analysis_stream", lambda item: stream(item)[0]), \
+    with mock.patch.object(T, "analysis_stream", lambda item, data: stream(item)[0]), \
             mock.patch.object(T, "B_REGISTERED", RESAMPLES):
         return V.write_evaluation(folder)
 
 
 def sealed(folder: Path) -> Path:
-    (folder / I.MANIFEST).unlink(missing_ok=True)
-    I.seal(folder, I.RAW + I.EVALUATED)
+    for kind in I.MANIFESTS:
+        (folder / I.manifest_name(kind)).unlink(missing_ok=True)
+    for kind in I.MANIFESTS:
+        I.seal(folder, kind)
     return folder
 
 
+def policy_file(name: str, i: int, seed: int, kind: str = DP.JULIA_BOUND) -> bytes:
+    """A stand-in for a policy: what the solver would write into it."""
+    return DP.canonical({"of": f"p{name}/{i}/{seed}/{kind}", **({} if kind != DP.JULIA_BOUND else {
+        "bound": {"tables_sha256": DP.sha256(f"{name}/{i}/{seed}".encode()),
+                  "planning_digest": "3" * 64, "settings_sha256": SETTINGS}})})
+
+
+POLICIES: Dict[str, bytes] = {}
+
+
+def policy(name: str, i: int, seed: int, kind: str) -> str:
+    data = policy_file(name, i, seed, kind)
+    return POLICIES.setdefault(DP.sha256(data), data) and DP.sha256(data)
+
+
 # ── the synthetic run ───────────────────────────────────────────────────────────────────────
-REMOVALS = ("R1:Goto/outcome:at(B,handle_left)", "R1:ClearJam/outcome:wedged(door)",
-            "R1:Inspect/observation/indicator:jammed(door)")
+#: The first and the third start with an incorrect edge of their own; the second is repaired by an
+#: effect, the others by a narrower case.
+REMOVALS = ("R1:Goto/outcome:at(B,handle_left)", "R3:ClearJam:freed:-:wedged(door)",
+            "R1:Goto/outcome:agent=A")
+
+
+#: The evidence of a unit is one of three lots of episodes. In the first ten of each a record asks
+#: for the effect that the second start does not have.
+LOTS = (4, 6, 8)
+
+
+#: What a unit can hold at a look: its start; the start with its one repair ("true"); that with a
+#: rule the world does not have ("wrong"). On the true model there is nothing to repair.
+@lru_cache(maxsize=None)
+def bench(start: str) -> H.Bench:
+    true = DP.written_form(C.base_document("wedge"))
+    return H.Bench(true if start == "true" else DP.written_form(
+        next(r for r in removals(true)[0] if r.id == start).document))
 
 
 @lru_cache(maxsize=None)
+def repair(start: str) -> Tuple[P.Operation, ...]:
+    """The one operation that undoes a removal; none on the true model."""
+    if start == "true":
+        return ()
+    (step,), reason = D.direct_witness(next(x for x in D.singles() if x.id == start))
+    assert not reason
+    return step
+
+
+def wrong(lineage: P.Lineage) -> Tuple[P.Operation, ...]:
+    return (P.AddParameter("learned_1", FRESH), P.SplitCase(
+        "Goto/outcome", lineage.ids("Goto/outcome")[-1], literal("jammed(door)"),
+        Bernoulli("learned_1", "arrived", "refused")))
+
+
+@lru_cache(maxsize=None)
+def log(names: Tuple[str, ...], historical: bool = False) -> Tuple[Tuple[H.Event, ...], ...]:
+    """The events of every look of a unit that held these at its start and after each look: a step
+    forward is a change, a step back rolls the last change back."""
+    base, out = bench(names[0]), []
+    events: Tuple[H.Event, ...] = ()
+
+    def level(name: str) -> int:
+        return 2 if name == "wrong" else int(name == "true" != names[0])
+    for look, (was, now) in enumerate(zip(names, names[1:])):
+        mine: List[H.Event] = []
+        n, head = len(events), base.project(events)
+        if level(now) > level(was):
+            step = repair(names[0]) if level(was) == 0 else ()
+            if level(now) == 2:
+                step = (*step, *wrong(head.lineage))
+            category = ("historical" if historical else
+                        "F2" if any(isinstance(op, P.AddEffect) for op in step) else "T")
+            mine.append(H.Event(n, H.CHANGE, look, ENDS[look], **H.stated(
+                head, category, step, P.apply(head.lineage, step)),
+                details='{"entries":[{"source":"sweep"}]}'))
+            if historical:
+                mine.append(H.Event(n + 1, H.STATUS, look, ENDS[look], refers=n,
+                                    status=H.PERMANENT))
+        elif level(now) < level(was):
+            last = max((e for e in events if e.kind == H.CHANGE), key=lambda e: e.number)
+            mine.append(H.Event(n, H.STATUS, look, ENDS[look], refers=last.number,
+                                status=H.ROLLED_BACK, details=json.dumps(
+                                    {"rule": "R2" if last.category == "T" else "R1"})))
+        events += tuple(mine)
+        out.append(tuple(mine))
+    return tuple(out)
+
+
+@lru_cache(maxsize=None)
+def held(names: Tuple[str, ...], look: int, historical: bool = False) -> H.Projection:
+    """What a unit holds after this many looks."""
+    return bench(names[0]).project(tuple(e for x in log(names, historical)[:look] for e in x))
+
+
 def document(name: str) -> Json:
-    """A true document, a removal, or the start with a rule the world does not have."""
-    true = DP.written_form(C.base_document("wedge"))
-    if name == "true":
-        return true
-    if name == "wrong":
-        lineage = P.open_lineage(true)
-        from tests.test_t15_eval import literal
-        applied = P.apply(lineage, (P.AddParameter("learned_1", FRESH), P.SplitCase(
-            "Goto/outcome", lineage.ids("Goto/outcome")[-1], literal("jammed(door)"),
-            Bernoulli("learned_1", "arrived", "refused"))))
-        assert isinstance(applied, P.Applied)
-        return applied.document()
-    return DP.written_form(next(r for r in removals(true)[0] if r.id == name).document)
+    """The document of a start, or the true model with the wrong rule."""
+    return held(("true", "wrong"), 1).document() if name == "wrong" else bench(
+        name).origin.document()
 
 
 @lru_cache(maxsize=None)
@@ -111,33 +193,51 @@ def counted(seed: int, count: int) -> "collections.Counter[E.Record]":
 
 
 @lru_cache(maxsize=None)
-def values(name: str, seed: Optional[int], count: int = 0) -> DP.Values:
-    return (DP.prior_values(document(name)) if seed is None
-            else DP.fitted_values(document(name), episodes(seed, count)))
+def values(text: str, seed: Optional[int], count: int = 0) -> DP.Values:
+    return (DP.prior_values(json.loads(text)) if seed is None
+            else DP.fitted_values(json.loads(text), episodes(seed, count)))
 
 
-def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND
-          ) -> List[DP.Transaction]:
-    """The committed transactions of a unit that deployed these documents: the first before any
-    episode, one more at each look. A changed document has an event of its look."""
+@lru_cache(maxsize=None)
+def true_values() -> DP.Values:
+    return DP.true_values(D.true_bytes())
+
+
+def body(event: H.Event, **more: Any) -> Json:
+    """An event as a transaction holds it."""
+    return {**event.to_json(), **more}
+
+
+#: A change of a test and one of the historical rule, on the true model at the look at 10.
+TESTED = body(log(("true", "wrong"))[0][0])
+HISTORICAL = body(log(("true", "wrong"), True)[0][0])
+
+
+def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND,
+          arm: str = "S1") -> List[DP.Transaction]:
+    """The committed transactions of a unit that held these: the first before any episode, one
+    more at each look, with the events of its look."""
     out: List[DP.Transaction] = []
     root, receipt, parent = DP.EMPTY_ROOT, None, None
-    for i, name in enumerate(names):
-        bodies = []
-        if i and names[i - 1] != name:
-            bodies.append({"kind": "change", "category": "T", "look": i - 1})
+    events = log(tuple(names), arm == "S0")
+    for i in range(len(names)):
+        now_held = held(tuple(names), i, arm == "S0")
+        bodies = [body(e) for e in events[i - 1]] if i else []
         if i:
             bodies.append({"kind": "look", "end": ENDS[i - 1], "number": i - 1})
         data = tuple(DP.canonical(b) for b in bodies)
         now = DP.extend_root(root, data)
-        found = values(name, None) if i == 0 else values(name, seed, ENDS[i - 1])
+        text = now_held.text
+        found = (values(text, seed, ENDS[i - 1]) if i
+                 else true_values() if arm == "T" else values(text, None))
+        name, lineage = names[i], DP.canonical(now_held.to_json())
         d = DP.Deployment(
-            document=DP.canonical(document(name)).decode(), log_root=now, lineage="{}",
-            lineage_digest="1" * 64, problem_digest="2" * 64, values=found,
-            planning_digest="3" * 64, tables_sha256=DP.sha256(f"{name}/{i}/{seed}".encode()),
-            settings_digest="4" * 64, policy_sha256=DP.sha256(f"p{name}/{i}/{seed}".encode()),
-            policy_kind=kind(i), version=f"t15.r{i + 1}", parent=parent, restores=None,
-            status="consistent")
+            document=DP.canonical(json.loads(text)).decode(), log_root=now,
+            lineage=lineage.decode(), lineage_digest=DP.sha256(lineage), problem_digest="2" * 64,
+            values=found, planning_digest="3" * 64,
+            tables_sha256=DP.sha256(f"{name}/{i}/{seed}".encode()), settings_digest=SETTINGS,
+            policy_sha256=policy(name, i, seed, kind(i)), policy_kind=kind(i),
+            version=f"t15.r{i + 1}", parent=parent, restores=None, status="consistent")
         r = DP.Receipt(i + 1, receipt, root, now, tuple(DP.sha256(b) for b in data), d.digest())
         t = DP.Transaction(DP.sha256(r.dumps()), r, d, data)
         out.append(t)
@@ -145,12 +245,23 @@ def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i
     return out
 
 
+def asked(unit: int, arm: str, end: int, round_: int = 0, kind: str = "request",
+          answered: bool = True, reused: bool = False, attempts: Optional[int] = None) -> Json:
+    """A logical request. Two arms that ask the same of a unit get one answer."""
+    text = DP.sha256(f"{unit}/{end}/{round_}/{kind}".encode())
+    return {"end": end, "round": round_, "kind": kind, "request": text,
+            "answer": DP.sha256(f"answer/{text}".encode()) if answered else None, "reused": reused,
+            "attempts": attempts if attempts is not None else 0 if reused else 1 if answered else 6}
+
+
 def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], quality: float,
-             complete: bool = True, failed: Sequence[Json] = (),
-             kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND) -> None:
+             requests: Sequence[Json] = (), failed: Sequence[Json] = (),
+             kind: Callable[[int], str] = lambda i: DP.JULIA_BOUND,
+             faults: Sequence[Tuple[int, str]] = ()) -> None:
     """Traces that reach the goal with a probability `quality`, sooner or later."""
     rng = random.Random(f"{unit}/{arm}")
-    transactions = chain(names, unit % 3, kind)
+    lot = LOTS[unit % 3]
+    transactions = chain(names, lot, kind, arm)
     looks = len(names) > 1 or bool(failed)
 
     def reported(t: DP.Transaction) -> Tuple[int, str, str]:
@@ -172,18 +283,94 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
                             "traces": [trace() for _ in range(2 + 2 * (end == ENDS[-1]))]})
     writer.unit(unit, arm, transactions=transactions, failed=failed, evaluations=evaluations,
                 episodes=[reported(force(e)) for e in range(ENDS[-1])] if looks else [],
-                evidence=counted(unit % 3, ENDS[-1]) if looks else {}, complete=complete,
-                fault_affected=False)
+                evidence=counted(lot, ENDS[-1]) if looks else {}, requests=requests,
+                policies=POLICIES.__getitem__, faults=faults)
 
 
 ARMS = ("START", "P", "S0", "S1", "S1h", "H1")
+#: The arms of the open loop of the run, by set.
+LOOP_ARMS = {"validation": ("S1", "S0"), "synthetic": ("S1", "S0")}
+#: The generated model whose check the generator of the tests refuses.
+REFUSED = "G601"
+
+
+def generator(name: str) -> Optional[Json]:
+    """In the place of the registered generator, whose models no test makes: the true model for
+    every name but one."""
+    return None if name == REFUSED else document("true")
+
+
+def used() -> Json:
+    """What the manifest says a run is computed with."""
+    return {"budget": 50, "true values": {v.name: str(v.value) for v in true_values().parameters},
+            "solver settings": D.settings().canonical(), "settings sha256": SETTINGS}
+
+
+def benchmark_of(protocol: Json) -> Json:
+    """A manifest in the form of `tests.t15_data.manifest`, with the parts the verifier reads, that
+    asks for this protocol. Before the screen the strata B and O are one."""
+    starts, units = protocol["starts"], protocol["units"]
+    before = {s: "R2" if x["stratum"] in ("B", "O") else x["stratum"] for s, x in starts.items()}
+    group = {"n": "null", "e": "single", "b": "single", "o": "single", "r": "regression"}
+    streams, own = min(10, protocol["open_loop"]), protocol["set"] == "validation"
+    models = [f"G{600 + i}" for i in (0, max(protocol["open_loop"] // 10, 1) - 1)]
+
+    def ranges(uses: Any, places: int) -> Json:
+        return {use: [[first + step * p + a, first + step * p + b] for p in range(places)
+                      for a, b in runs] for use, (first, step, runs) in uses.items()}
+    return {
+        "populations": {"true document": protocol["true"], "starts": [
+            {"id": s, "group": group[s[0]], "document": x["document"]} for s, x in starts.items()]},
+        "strata before the screen": before,
+        "screen": {"streams": 2},
+        "after the screen": {
+            "strata": {s: x["stratum"] for s, x in starts.items() if before[s] == "R2"},
+            "gaps": {s: ["1/10", "0"] if x["relevant"] else ["1/10", "-1/100"]
+                     for s, x in starts.items()},
+            "planning-relevant": [s for s, x in starts.items() if x["relevant"]],
+            "streams of a planning-relevant start": protocol["selection"]["units"]},
+        "units": {name: {"rows": units, "stream options of a planning-relevant start": [2, 30, 40],
+                         "arms of an added unit": list(ARMS[:4])}
+                  for name in ("validation", "final")},
+        "seeds": {"ranges": {name: ranges(uses, len(units) if name == protocol["set"] else 3)
+                             for name, uses in I.LAYOUT.items()},
+                  "evaluation indices by look": {"10": [0, 1], "20": [1_000, 1_003]},
+                  "generated models": {"final": {m: {"values": i, "streams": [10 + i, 20 + i]}
+                                                 for i, m in enumerate(models)}}},
+        "refitting": {"scheduled looks": list(ENDS)},
+        "what a run is computed with": used(),
+        "held-out": {"episodes": 30, "sets": ["final"]},
+        "final B": {"models": models, "sampler streams of a model": streams,
+                    "arms": ["another"] if own else protocol["open_loop_arms"],
+                    "validation": {"models": models, "sampler streams of a model": streams,
+                                   "arms": protocol["open_loop_arms"] if own else ["another"]}}}
+
+
+def beside(folder: Path, what: str) -> Path:
+    return folder.parent / f"{folder.name}-{what}.json"
+
+
+def write_approval(folder: Path, **digests: str) -> Path:
+    path = beside(folder, "approved")
+    path.write_bytes(DP.canonical({"format": I.APPROVED_FORMAT, **digests}))
+    return path
+
+
+def policy_files(folder: Path) -> Path:
+    """The policy files that a run names, beside it."""
+    place = folder.parent / f"{folder.name}-policies"
+    place.mkdir(exist_ok=True)
+    for r in V.read_json(folder, "policies.jsonl", True):
+        (place / r["policy"]).write_bytes(POLICIES[r["policy"]])
+    return place
 
 
 def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop: int,
               confirmatory: bool = False, set_: str = "synthetic", idle: Sequence[str] = (),
               kind: Callable[[int, str, int], str] = lambda unit, arm, i: DP.JULIA_BOUND) -> Path:
     """`null` units of null starts, and `injected` starts of each kind with `streams` units. The
-    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment."""
+    arms of `idle` never learn on the null units; `kind` is the policy kind of a deployment. A run on
+    registered data has its benchmark and the approval of it beside it."""
     starts = {"n0": ("null", "true"), **{f"e{i:02d}": ("E", REMOVALS[i % 3])
                                          for i in range(injected)},
               "b0": ("B", REMOVALS[1]), "b1": ("B", REMOVALS[2]), "o0": ("O", REMOVALS[2]),
@@ -197,13 +384,23 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                               "arms": list(ARMS) if k < 4 else list(ARMS[:4])})
     protocol = {
         "set": set_, "true": DP.sha256(DP.canonical(document("true"))), "budget": 50,
-        "looks": list(ENDS), "evaluation": {"10": 2, "20": 4}, "held_out": 30,
-        "starts": {s: {"stratum": stratum, "gated": s[0] in "ebo", "null": s == "n0",
-                       "relevant": s[0] in "eb" or s == "r0",
+        "looks": list(ENDS), "evaluation": {"10": 2, "20": 4},
+        "held_out": 0 if set_ == "validation" else 30,
+        "starts": {s: {"stratum": "R2" if set_ == "validation" and stratum in "BO" else stratum,
+                       "gated": s[0] in "ebo", "null": s == "n0",
+                       "relevant": set_ != "validation" and (s[0] in "eb" or s == "r0"),
                        "document": DP.sha256(DP.canonical(document(name)))}
                    for s, (stratum, name) in starts.items()},
-        "units": units, "open_loop": open_loop,
-        "selection": {"starts": injected, "units": streams, "confirmatory": confirmatory}}
+        "units": units, "open_loop": open_loop, "settings": SETTINGS,
+        "open_loop_arms": list(LOOP_ARMS.get(set_, ("S1",))),
+        "selection": {"starts": 0, "units": 0, "confirmatory": False} if set_ == "validation" else {
+            "starts": injected, "units": streams, "confirmatory": confirmatory}}
+    folder.mkdir(parents=True, exist_ok=True)
+    data = DP.canonical(benchmark_of(protocol)) + b"\n"
+    protocol["benchmark"] = DP.sha256(data) if set_ in I.REGISTERED else None
+    if set_ in I.REGISTERED:
+        beside(folder, "benchmark").write_bytes(data)
+        write_approval(folder, **{set_: DP.sha256(data)})
     writer = V.RawWriter(protocol, [document(n) for n in ("true", *REMOVALS)])
     for u in units:
         unit, name = u["unit"], starts[u["start"]][1]
@@ -211,10 +408,11 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
         for arm in u["arms"]:
             names = [name] * 3
             if arm in ("S1", "S1h", "H1") and name != "true":
-                names = [name, name, "true"] if rng.random() < 0.8 else [name, "true", name]
+                names = [name, name, "true"] if rng.random() < 0.8 else [
+                    name, "true", "true" if name == REMOVALS[1] else name]
             elif arm == "S0" and name != "true":
-                names = [name, rng.choice((name, "wrong", "wrong")),
-                         rng.choice(("true", "wrong", name))]
+                names = [name, rng.choice((name, "wrong", "wrong")), "wrong"]
+                names[2] = rng.choice(("true", "wrong", name)) if names[1] == name else "wrong"
             elif unit in (3, 4) and arm in ("S1", "H1"):
                 names = [name, "wrong", name]
             quality = {"START": 0.2, "P": 0.4, "S0": 0.6}.get(arm, 0.95)
@@ -223,14 +421,36 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             failed: List[Json] = []
             if unit == null + 1 and arm == "P":
                 names, failed = names[:2], [{"look": 1, "end": 20, "reason": "solve: none"}]
+            requests = [] if arm != "H1" or unit % 2 and unit > null else [
+                asked(unit, arm, 10), asked(unit, arm, 10, kind="revise"),
+                asked(unit, arm, 20, 1, answered=unit not in (4, 5, null))]
             add_unit(writer, unit, arm, names, quality, failed=failed, kind=partial(kind, unit, arm),
-                     complete=(unit, arm) not in ((5, "H1"), (4, "H1"), (null, "H1")))
-        writer.held_out(unit, counted(100 + unit % 5, 30))
+                     requests=requests)
+        if protocol["held_out"]:
+            writer.held_out(unit, counted(100 + unit % 5, 30))
+    start, moved = writer.text(document("true")), held(("true", "wrong"), 1).sha256
     for u in range(open_loop):
-        writer.open_loop(f"G{600 + u // 10}", u % 10, False, ["F1"] if u % 40 == 7 else [])
-    folder.mkdir(parents=True, exist_ok=True)
+        model = f"G{600 + u // 10}"
+        for arm in protocol["open_loop_arms"]:
+            every = 40 if arm == "S1" else 4
+            events = log(("true", "true", "wrong"), arm != "S1")[1] if u % every == 7 % every else ()
+            if model == REFUSED:
+                writer.open_loop(model, u % 10, arm)
+            else:
+                writer.open_loop(model, u % 10, arm, start, [
+                    (10, start), (20, moved if events else start)], [body(e) for e in events])
     writer.write(folder)
     return folder
+
+
+def verify(folder: Path, **given: Any) -> Json:
+    """A run on registered data as it is verified in production; another one as a fixture."""
+    if beside(folder, "benchmark").exists():
+        given = {"benchmark": beside(folder, "benchmark"), "approved": beside(folder, "approved"),
+                 "policies": policy_files(folder), **given}
+    else:
+        given = {"fixture": True, **given}
+    return I.verify(folder, stream, generator=generator, **given)
 
 
 class Case(unittest.TestCase):
@@ -250,17 +470,17 @@ class TestTheGate(Case):
         folder = synthetic(self.root / "run", null=200, injected=22, streams=30, open_loop=1_000,
                            confirmatory=True, set_="final")
         results = evaluated(folder)
-        report = I.verify(sealed(folder), stream)
+        report = verify(sealed(folder))
         self.assertEqual(report["unit arms"], 600 + 26 * (4 * 30 + 2 * 4))
         items = results["items"]
-        self.assertEqual((report["set"], report["fixture"], report["gate"]),
-                         ("final", False, {i: x["verdict"] for i, x in items.items()}))
+        self.assertEqual((report["set"], report["mode"], report["gate"]),
+                         ("final", "production", {i: x["verdict"] for i, x in items.items()}))
         self.assertEqual(set(items), {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11a",
                                       "11b", "12"})
         self.assertEqual({i: x["verdict"] for i, x in items.items() if x["verdict"] != V.MET},
                          {"11a": V.MISSED, "11b": V.MISSED})
         self.assertEqual((items["1"]["departures"], items["2"]["events"], items["2"]["both"],
-                          items["3"]["events"]), (2, 3, 1, 25))
+                          items["3"]["events"], items["3"]["refused"]), (2, 3, 1, 25, 10))
         self.assertEqual((items["4"]["starts"], items["4"]["units"]),
                          ([f"e{i:02d}" for i in range(22)], [30] * 22))
         self.assertEqual(items["11a"]["incomplete"], 1)
@@ -282,18 +502,18 @@ class TestARunThatProvesNothing(Case):
             self.assertEqual({items[i]["verdict"] for i in ("1", "10")}, {V.MET})
             self.assertEqual(items["1"]["departures"], 0 if idle == ("S1",) else 2)
             with self.assertRaisesRegex(I.IntegrityError, f"{unit}: a scheduled look is missing"):
-                I.verify(sealed(folder), stream)
+                verify(sealed(folder))
+
+    def run_of(self, name: str, set_: str, kind: Callable[[int, str, int], str] = (
+            lambda unit, arm, i: DP.JULIA_BOUND)) -> Path:
+        folder = synthetic(self.root / name, null=6, injected=1, streams=2, open_loop=20,
+                           set_=set_, kind=kind)
+        evaluated(folder)
+        return sealed(folder)
 
     def test_the_policies_are_those_of_the_solver(self) -> None:
-        """Decision 8: one policy of the tests anywhere, or all of them, is refused; a fixture is
-        accepted when it is called one, and never on registered data. Only a run on final data has
-        a verdict."""
-        def run(name: str, set_: str, kind: Callable[[int, str, int], str]) -> Path:
-            folder = synthetic(self.root / name, null=6, injected=1, streams=2, open_loop=4,
-                               set_=set_, kind=kind)
-            evaluated(folder)
-            return sealed(folder)
-
+        """Decision 8: one policy of the tests anywhere, or all of them, is refused in production.
+        A fixture may have them and gets no verdict."""
         def one(at: int) -> Callable[[int, str, int], str]:
             return lambda unit, arm, i: (DP.TEST_QMDP if (unit, arm, i) == (7, "S1", at)
                                          else DP.JULIA_BOUND)
@@ -303,27 +523,77 @@ class TestARunThatProvesNothing(Case):
         for i, (kind, where) in enumerate((
                 (one(0), "unit 7, S1"), (one(1), "unit 7, S1"), (one(2), "unit 7, S1"),
                 (every, "unit 0, P"))):
-            for set_ in ("final", "validation", "development", "synthetic"):
-                folder = run(f"{i}-{set_}", set_, kind)
+            for set_ in I.REGISTERED:
                 with self.assertRaisesRegex(I.IntegrityError,
                                             f"{where}: a policy of the kind 'test-qmdp'"):
-                    I.verify(folder, stream)
-                if set_ == "synthetic" and i == 3:          # the name is taken as it is
-                    for other in ("Synthetic", " synthetic", ""):
-                        renamed = run(f"named-{other}", other, kind)
-                        with self.assertRaisesRegex(I.IntegrityError, "is not a fixture"):
-                            I.verify(renamed, stream, fixture=True)
-                if set_ in I.FIXTURES:
-                    report = I.verify(folder, stream, fixture=True)
-                    self.assertEqual((report["fixture"], report["gate"]), (True, None))
-                else:
-                    with self.assertRaisesRegex(I.IntegrityError, "is not a fixture"):
-                        I.verify(folder, stream, fixture=True)
-        for set_, verdicts in (("final", 13), ("validation", 0), ("development", 0),
-                               ("synthetic", 0), ("Final", 0)):
-            bound = I.verify(run(f"bound-{set_}", set_, lambda unit, arm, i: DP.JULIA_BOUND), stream)
-            self.assertEqual((bound["set"], bound["fixture"], len(bound["gate"] or ())),
-                             (set_, False, verdicts))
+                    verify(self.run_of(f"{i}-{set_}", set_, kind))
+            for set_ in I.FIXTURES:
+                report = verify(self.run_of(f"{i}-{set_}", set_, kind))
+                self.assertEqual((report["mode"], report["gate"]), ("fixture", None))
+        for set_, verdicts in (("final", 13), ("validation", 0)):
+            report = verify(self.run_of(f"bound-{set_}", set_))
+            self.assertEqual((report["set"], report["mode"], len(report["gate"] or ())),
+                             (set_, "production", verdicts))
+            self.assertEqual(report["policy files read"], report["policies"])
+
+    def test_a_run_does_not_choose_its_mode(self) -> None:
+        """The caller says whether a run is a fixture. A run that gives itself another name, no
+        benchmark or another one gains nothing: each is refused in one mode or in both."""
+        def renamed(folder: Path, **fields: Any) -> Path:
+            protocol = V.read_json(folder, "protocol.json", False)
+            V.write_json(folder / "protocol.json", {**protocol, **fields}, False)
+            evaluated(folder)
+            return sealed(folder)
+
+        def refused(folder: Path, reason: str, **given: Any) -> None:
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                verify(folder, **given)
+        fixture = {"fixture": True, "benchmark": None}
+        for set_ in I.REGISTERED:
+            folder = self.run_of(set_, set_)
+            verify(folder)
+            refused(folder, "is not a fixture", **fixture)
+            refused(folder, "is not a fixture", fixture=True)
+            refused(folder, "with its benchmark and its policy files", benchmark=None)
+            refused(folder, "with its benchmark and its policy files", policies=None)
+            other = self.root / "other.json"
+            other.write_bytes(beside(folder, "benchmark").read_bytes() + b"\n")
+            refused(folder, "not this one", benchmark=other)
+            # the approval: none, of another set, of another manifest, of another form
+            mine = DP.sha256(beside(folder, "benchmark").read_bytes())
+            rest = next(x for x in I.REGISTERED if x != set_)
+            refused(folder, "no benchmark was approved", approved=self.root / "nowhere.json")
+            for digests in ({}, {rest: mine}, {set_: "0" * 64, rest: mine}):
+                refused(folder, "not the one approved", approved=write_approval(folder, **digests))
+            beside(folder, "approved").write_bytes(DP.canonical({"format": "another", set_: mine}))
+            refused(folder, "not the one approved")
+            write_approval(folder, **{set_: mine})
+            verify(folder)
+            # the run says that it is something else
+            for name in ("development", "synthetic", rest, "Final", " final", ""):
+                again = renamed(self.copied(folder, f"{set_} as {name}"), set=name)
+                refused(again, "verified as a fixture only" if name not in I.REGISTERED
+                        else "not the one approved")
+                refused(again, "is not a fixture", **fixture)       # it still names a benchmark
+                if name in I.FIXTURES:      # without one it is a fixture, and has no verdict
+                    bare = renamed(again, benchmark=None)
+                    self.assertIsNone(verify(bare, **fixture)["gate"])
+                    refused(bare, "verified as a fixture only")
+            refused(renamed(self.copied(folder, f"{set_} bare"), benchmark=None), "names the benchmark")
+            refused(renamed(self.copied(folder, f"{set_} more"), fixture=True), "other entries")
+        plain = self.run_of("plain", "synthetic")
+        refused(plain, "is not a fixture", benchmark=other)     # a fixture has no manifest
+        for name in ("Synthetic", " synthetic", ""):
+            refused(renamed(self.run_of(f"named {name}", "synthetic"), set=name), "is not a fixture")
+        self.assertFalse(I.APPROVED.exists())           # nothing is approved in this repository
+
+    def copied(self, folder: Path, name: str) -> Path:
+        """A run with what stands beside it, under another name."""
+        new = self.root / name
+        shutil.copytree(folder, new)
+        for what in ("benchmark", "approved"):
+            shutil.copy(beside(folder, what), beside(new, what))
+        return new
 
 
 # ── what is refused ─────────────────────────────────────────────────────────────────────────
@@ -344,10 +614,27 @@ class TestRefusals(Case):
         return folder
 
     def test_the_run_is_accepted(self) -> None:
-        report = I.verify(self.copy(), stream)
-        self.assertEqual(report["files"], 10)
+        report = verify(self.copy())
+        self.assertEqual(report["files"], 12)
         items = json.loads((self.whole / "results.json").read_bytes())["items"]
         self.assertEqual({items[i]["verdict"] for i in "1234"}, {V.NOT_EVALUABLE})
+
+    def test_the_looks_after_an_event_look(self) -> None:
+        """The look that an event brought is not after itself, in both readings of the raw files."""
+        folder = self.copy()
+        rows = V.read_json(folder, "unit_arms.jsonl", True)
+        row = next(x for x in rows if x["arm"] == "S1")
+        ends = [k["end"] for k in row["looks"]]
+        row["looks"].insert(1, {"end": 15, "failed": "x", "sequence": row["looks"][0]["sequence"]})
+        V.write_json(folder / "unit_arms.jsonl", rows, True)
+        found = next(x for x in V.measure(V.RawRun.load(folder))[0]
+                     if (x["unit"], x["arm"]) == (row["unit"], "S1"))["looks"]
+        self.assertEqual([(k["end"], k["after_event_look"]) for k in found],
+                         [(ends[0], False), (15, False), *((e, True) for e in ends[1:])])
+        verifier = I.Verifier(sealed(folder), stream, True, generator=generator)
+        mine = verifier.measured()[row["unit"], "S1"]["looks"]
+        self.assertEqual([k["after_event_look"] for k in mine],
+                         [k["after_event_look"] for k in found])
 
     def test_a_changed_file(self) -> None:
         """Any byte of any file, a file too many, a file missing."""
@@ -356,14 +643,14 @@ class TestRefusals(Case):
             data = (folder / name).read_bytes()
             (folder / name).write_bytes(data[:-1] + b" \n")
             with self.assertRaisesRegex(I.IntegrityError, "not the file of the manifest"):
-                I.verify(folder, stream)
+                verify(folder)
             (folder / name).unlink()
-            with self.assertRaisesRegex(I.IntegrityError, "manifest differ"):
-                I.verify(folder, stream)
+            with self.assertRaisesRegex(I.IntegrityError, "manifests differ"):
+                verify(folder)
         folder = self.copy()
         (folder / "more.json").write_bytes(b"{}\n")
         with self.assertRaisesRegex(I.IntegrityError, "more.json"):
-            I.verify(folder, stream)
+            verify(folder)
 
     def changed(self, name: str, change: Callable[[List[Any]], Any], reason: str) -> None:
         """A file changed and the manifest written again: the content itself is refused."""
@@ -374,11 +661,11 @@ class TestRefusals(Case):
         change(rows)
         V.write_json(folder / name, rows if lines else rows[0], lines)
         with self.assertRaisesRegex(I.IntegrityError, reason):
-            I.verify(sealed(folder), stream)
+            verify(sealed(folder))
 
     def test_every_value_of_the_results(self) -> None:
         """Each value of `results.json` changed alone, and each field left out: all are found."""
-        verifier = I.Verifier(self.copy(), stream)
+        verifier = I.Verifier(self.copy(), stream, True, generator=generator)
         verifier.verify()
         mine, better = verifier.measured(), verifier.predicted()
         whole = json.loads((self.whole / "results.json").read_bytes())
@@ -423,10 +710,14 @@ class TestRefusals(Case):
                 x["looks"][-1][key] = value
             return change
         for key, value in (("recovered", None), ("incorrect", 9), ("introduced", 9),
+                           ("inherited", 9),
                            ("distance", 99), ("extra", 9), ("return", "1/3")):
             self.changed("metrics.jsonl", look(key, value), "measures at the looks")
         for key, value in (("horizon_return", "1/3"), ("follow_up", 99), ("changed", None),
-                           ("restricted_time", 1), ("relapses", [1]), ("first_recovery", 1)):
+                           ("restricted_time", 1), ("relapses", [1]), ("first_recovery", 1),
+                           ("start_incorrect", 9), ("cleared", 99), ("failed_looks", 9),
+                           ("event_looks", 9), ("contradicted", None),
+                           ("ever_introduced", None)):
             def change(rows: List[Any]) -> None:
                 x = next(r for r in rows if r["arm"] == "S1" and r["start"] == "e00")
                 self.assertNotEqual(x[key], value)
@@ -491,6 +782,24 @@ class TestRefusals(Case):
 
         def ran_elsewhere(rows: List[Any]) -> None:
             arm(rows)["episodes"][1][1] = "0" * 64
+
+        def unordered(rows: List[Any]) -> None:
+            arm(rows)["looks"].reverse()
+
+        def between(rows: List[Any]) -> None:
+            arm(rows)["looks"].insert(1, {"end": 15, "failed": "x", "sequence": 2})
+
+        def beyond(rows: List[Any]) -> None:
+            arm(rows)["looks"].append({"end": 30, "failed": "x", "sequence": 3})
+
+        def real(rows: List[Any]) -> None:
+            arm(rows)["episodes"][0][3] = float(arm(rows)["episodes"][0][3])
+
+        def there_twice(rows: List[Any]) -> None:
+            rows.append(arm(rows))
+
+        def evaluated_twice(rows: List[Any]) -> None:
+            arm(rows)["evaluations"].insert(0, arm(rows)["evaluations"][0])
         for change, reason in (
                 (trace, "measures at the looks"), (count, "evaluation episodes"),
                 (seeds, "other seeds"), (look, "scheduled look"), (evidence, "posterior mean"),
@@ -498,7 +807,10 @@ class TestRefusals(Case):
                 (negative, "not positive"), (none, "not positive"),
                 (shorter, "S1: 19 episodes"), (longer, "S1: 21 episodes"),
                 (unlearned, "scheduled look"), (learned, "never learns"),
-                (dropped, "units or arms differ"), (ran_elsewhere, "item 10")):
+                (dropped, "units or arms differ"), (ran_elsewhere, "item 10"),
+                (unordered, "looks"), (between, "looks"), (beyond, "looks"),
+                (real, "not positive"), (there_twice, "there twice"),
+                (evaluated_twice, "evaluation episodes")):
             with self.subTest(change.__name__):
                 self.changed("unit_arms.jsonl", change, reason)
 
@@ -532,17 +844,734 @@ class TestRefusals(Case):
             next(r for r in rows if "problem" in r["text"])["text"]["problem"]["discount"] = "1/2"
         self.changed("texts.jsonl", text, "is another one")
 
-        def held(rows: List[Any]) -> None:
-            rows.pop()
-        self.changed("held_out.jsonl", held, "held-out set")
+        self.changed("held_out.jsonl", lambda rows: rows.pop(), "held-out set")
+
+        def held_fewer(rows: List[Any]) -> None:
+            rows[0]["records"][0][1] -= 1       # sorted: the initial records come first
+        self.changed("held_out.jsonl", held_fewer, "29 held-out episodes")
 
         def unit(rows: List[Any]) -> None:
             rows[0]["units"].pop()
         self.changed("protocol.json", unit, "units or arms differ")
+        self.changed("protocol.json", lambda rows: rows[0]["units"].append(rows[0]["units"][0]),
+                     "there twice")
+        self.changed("open_loop.jsonl", lambda rows: rows.pop(), "open-loop units differ")
+        self.changed("protocol.json", lambda rows: rows[0].update(settings="0" * 64),
+                     "other solver settings than the run's")
+        self.changed("open_loop.jsonl", lambda rows: rows.append(rows.pop(0)) or rows.__setitem__(
+            0, rows[-1]), "open-loop units differ")
 
-        def loop(rows: List[Any]) -> None:
-            rows[0]["changes"] = ["T"]
-        self.changed("open_loop.jsonl", loop, "item 3")
+        def loop(rows: List[Any]) -> None:              # two arms change places
+            for r in rows:
+                r["arm"] = {"S1": "S0", "S0": "S1"}[r["arm"]]
+        self.changed("open_loop.jsonl", loop, "as a change|of the kind")
+
+        def loops(rows: List[Any]) -> None:             # a unit without an event gets one
+            x = next(r for r in rows if r["arm"] == "S1" and not r["changes"] and not r["refused"])
+            x["changes"] = [body(log(("true", "true", "wrong"))[1][0])]
+            x["heads"][1][1] = held(("true", "wrong"), 1).sha256
+        self.changed("open_loop.jsonl", loops, "item 3")
+
+    def test_changed_requests(self) -> None:
+        """Decision 16.4 in the rows of the requests, and the flag of a unit against them."""
+        def of(rows: List[Any], unit: int) -> List[Json]:
+            return [r for r in rows if (r["unit"], r["arm"]) == (unit, "H1")]
+
+        def put(i: int, **fields: Any) -> Callable[[List[Any]], None]:
+            return lambda rows: of(rows, 0)[i].update(fields)
+
+        def dropped(rows: List[Any]) -> None:
+            rows.remove(of(rows, 4)[-1])            # the one without an answer
+
+        def another_arm(rows: List[Any]) -> None:
+            rows.append(dict(of(rows, 0)[0], arm="S1"))
+
+        def no_unit(rows: List[Any]) -> None:
+            rows.append(dict(of(rows, 0)[0], unit=999))
+
+        def twice(rows: List[Any]) -> None:
+            rows.append(dict(of(rows, 0)[-1], round=2, end=20))
+
+        def after(rows: List[Any]) -> None:
+            of(rows, 4)[1].update(answer=None, attempts=6)
+
+        def crossed(rows: List[Any]) -> None:       # the answer of another unit, taken again
+            of(rows, 0)[0].update(reused=True, attempts=0)
+
+        def many(rows: List[Any]) -> None:
+            for r in rows:
+                if r["round"] == 0 and r["kind"] == "request":
+                    r["attempts"] = 4
+        for change, reason in (
+                (dropped, "unit 4, H1: complete is False"), (another_arm, "asks nothing"),
+                (no_unit, "no unit and arm"), (twice, "other rounds"),
+                (after, "after one without an answer"), (crossed, "not one request"),
+                (many, "4 second cycles|second cycles"),
+                (put(0, attempts=7), "7 attempts"), (put(0, attempts=0), "0 attempts"),
+                (put(1, round=1), "other rounds"), (put(1, kind="request"), "other rounds"),
+                (put(2, round=2), "other rounds"), (put(2, end=10), "other rounds"),
+                (put(2, end=15), "other rounds"), (put(1, end=20), "other rounds"),
+                (put(0, answer=None), "complete is True"),
+                (lambda rows: of(rows, 4)[-1].update(attempts=3), "given up after one")):
+            with self.subTest(reason):
+                self.changed("requests.jsonl", change, reason)
+
+        def flag(rows: List[Any]) -> None:
+            next(r for r in rows if (r["unit"], r["arm"]) == (4, "H1"))["complete"] = True
+        self.changed("unit_arms.jsonl", flag, "complete is True")
+        # three arms of a unit that ask the same get one answer, and an arm has three rounds
+        rows = [dict(asked(0, a, 10, reused=a != "H1"), unit=0, arm=a) for a in ("H1", "L", "H0")]
+        self.requests(rows, None)
+        self.requests([dict(r, reused=False, attempts=1) for r in rows], "not one request")
+        self.requests([rows[0], dict(rows[1], answer="0" * 64)], "not one request")
+        late = dict(asked(0, "L", 20), unit=0, arm="L", request=rows[0]["request"],
+                    answer=rows[0]["answer"])           # the first look at it is the one that asks
+        self.requests([rows[0], dict(late, reused=True, attempts=0)], None)
+        self.requests([dict(rows[0], reused=True, attempts=0), late], "not one request")
+        gone = dict(asked(0, "H1", 10, answered=False, attempts=I.CYCLE), unit=0, arm="H1")
+        self.requests([gone], "given up after one", False)
+        for n, refused in ((1, "1 attempts"), (2, "2 attempts"), (4, "4 attempts"),
+                           (5, "5 attempts"), (6, None), (7, "7 attempts"), (0, "0 attempts")):
+            self.requests([dict(gone, attempts=n)], refused, False)
+        for count, refused in ((3, None), (4, "4 second cycles")):      # three pauses in a run
+            with mock.patch.object(I, "ROUNDS", 4):
+                self.requests([dict(asked(u, "H1", 10), unit=0, arm="H1", attempts=4,
+                                    end=10 * (u + 1), round=u) for u in range(count)], refused)
+        with mock.patch.object(I, "SECOND_CYCLES", 0):
+            self.requests([gone], None, False)
+        self.requests([dict(rows[0], attempts=1), dict(rows[1], attempts=1)], "not one request")
+        four = [dict(asked(0, "H1", e, k), unit=0, arm="H1") for k, e in enumerate((10, 20, 30, 40))]
+        self.requests(four[:3], None)
+        self.requests(four, "other rounds")
+        with mock.patch.object(I, "MOST_REQUESTS", 2):
+            self.requests(four[:2], None)
+            self.requests(four[:3], "3 requests, 3 attempts")
+        with mock.patch.object(I, "MOST_ATTEMPTS", 3):
+            self.requests(four[:3], None)
+            self.requests([dict(four[0], attempts=2), *four[1:3]], "3 requests, 4 attempts")
+
+    def requests(self, rows: List[Json], refused: Optional[str], complete: bool = True) -> None:
+        verifier = I.Verifier.__new__(I.Verifier)
+        arms = list(dict.fromkeys(r["arm"] for r in rows))
+        verifier.horizon = 40
+        verifier.rows = {(0, a): {"complete": complete, "faults": [], "looks": [
+            {"end": e} for e in (10, 20, 30, 40)]} for a in arms}
+        verifier.requests = {(0, a): [r for r in rows if r["arm"] == a] for a in arms}
+        if refused is None:
+            verifier.check_requests()
+        else:
+            with self.assertRaisesRegex(I.IntegrityError, refused):
+                verifier.check_requests()
+
+    def test_changed_policies(self) -> None:
+        """What the solver wrote of the files it read, against what a deployment names; and the
+        policy files themselves, where they are given."""
+        def bound(name: str) -> Callable[[List[Any]], None]:
+            return lambda rows: rows[3]["bound"].update({name: "0" * 64})
+        for name in ("tables_sha256", "planning_digest", "settings_sha256"):
+            self.changed("policies.jsonl", bound(name), "solved from other files")
+        self.changed("policies.jsonl", lambda rows: rows[3].update(bound=None), "other files")
+        self.changed("policies.jsonl", lambda rows: rows[3].update(kind="test-qmdp"), "its kind")
+        self.changed("policies.jsonl", lambda rows: rows.pop(), "other policies")
+        self.changed("policies.jsonl", lambda rows: rows.append(rows[0]), "there twice")
+        folder = self.copy()
+        files = policy_files(folder)
+        named = [r["policy"] for r in V.read_json(folder, "policies.jsonl", True)]
+        report = verify(folder, policies=files)
+        self.assertEqual((report["policy files read"], report["policies"]), (len(named),) * 2)
+        self.assertEqual(verify(folder)["policy files read"], 0)
+        (files / named[5]).write_bytes(POLICIES[named[5]] + b" ")
+        with self.assertRaisesRegex(I.IntegrityError, "its file says something else"):
+            verify(folder, policies=files)
+        # a row that agrees with its deployment and not with the file the solver wrote
+        other = DP.canonical({"of": "another", "bound": json.loads(POLICIES[named[5]])["bound"]})
+        (files / named[5]).write_bytes(other)
+        with self.assertRaisesRegex(I.IntegrityError, "its file says something else"):
+            verify(folder, policies=files)
+        # a file with the right name that the solver wrote for other tables
+        digest, mine = DP.sha256(other), {"tables_sha256": "a", "planning_digest": "b",
+                                          "settings_sha256": "c"}
+        (files / digest).write_bytes(other)
+        verifier = I.Verifier.__new__(I.Verifier)
+        verifier.files, verifier.chains = files, {(0, "P"): [{"record": {
+            "policy_sha256": digest, "policy_kind": I.BOUND_POLICY, "tables_sha256": "a",
+            "planning_digest": "b", "settings_digest": "c"}}]}
+        verifier.policies = {digest: {"policy": digest, "kind": I.BOUND_POLICY, "bound": mine}}
+        with self.assertRaisesRegex(I.IntegrityError, "its file says something else"):
+            verifier.check_policies()
+        verifier.files = None
+        verifier.check_policies()
+
+    def test_the_events_an_arm_can_make(self) -> None:
+        """`Events` after nothing, after a change in effect and after one that was rolled back; with
+        and without a class-B fault before the look. A head is here the numbers of the changes in
+        effect; the record `against(n)` is impossible while the change n is in effect, `asks(n)`
+        while fewer than n are."""
+        def ops(*names: str) -> List[Json]:
+            return [{"op": n} for n in names]
+
+        def event(kind: str, number: int = 0, **fields: Any) -> Json:
+            return {**TESTED, "kind": kind, "number": number, "look": number, "details": {},
+                    "names": [], **fields}
+
+        def head(log: Sequence[Json]) -> I.Head:
+            now = [e["number"] for e in I.in_effect(log)]
+            out = {e["number"] for e in I.in_effect(log)
+                   if any(n not in now for _, n, _ in e["names"])}
+            return json.dumps([n for n in now if n not in out]), [], frozenset(out)
+
+        def possible(digest: str, record: Sequence[Any]) -> bool:
+            now, ((name, (n,)),) = json.loads(digest), record[1]
+            return len(now) >= int(n) if name == "asks" else int(n) not in now
+
+        def initial(text: str) -> str:
+            return json.dumps({"initial": text})
+        T_, F1 = event("change"), event("change", category="F1", operations=ops(
+            "add_parameter", "set_distribution"))
+        F2 = event("change", category="F2", operations=ops("add_effect"))
+        old = event("change", category="historical", operations=ops("remove_effect"))
+        resting = event("change", 1, names=[["a case", 0, 0]])
+
+        def status(name: str, number: int = 1, refers: int = 0, **details: Any) -> Json:
+            return event("status", number, refers=refers, status=name, details=details)
+
+        def r1(number: int = 1, refers: int = 0, *against: str) -> Json:
+            return status("rolled back", number, refers, rule="R1",
+                          against=[initial(x) for x in against or (f"against({refers})",)])
+        forward = status("permanent", forward="20")
+        away = event("withdrawal", 1, refers=0, category="W")
+
+        def counts(*trials: Tuple[int, int]) -> Json:
+            return status("permanent", 2, 1, trials=[
+                {"parameter": "p", "identified": n, "ambiguous": 5, "excluded": x, "missing": 0}
+                for n, x in trials])
+
+        def with_(number: int, refers: int, cause: int, look: int = 2) -> Json:
+            return {**status("withdrawn with another", number, refers, **{"with": cause}),
+                    "look": look}
+        third = [T_, r1(), event("change", 2)]       # a head that every record of the unit allows
+        twelve = [{**T_, "number": n} for n in range(12)]
+        none, late, no_reason = "not in effect", "after a fault", "without its reason"
+        apart = "that it does not rest on"
+        # arm, the log before, the event; refused in any case; refused after a fault
+        cases = [
+            ("S1", [], T_, "", "tested after"), ("S1", [], F1, "", ""), ("S1h", [], F2, "", ""),
+            ("S1", [], event("change", operations=ops("narrow_case")), "", "tested after"),
+            ("S1", [T_], {**F1, "number": 1}, "", ""),
+            ("S1", third, {**F1, "number": 3}, "no record asks", ""),
+            ("H1", third, {**F2, "number": 3}, "no record asks", ""),
+            ("H1", third, event("change", 3), "", "tested after"),
+            ("S1", twelve[:11], {**T_, "number": 11}, "", "tested after"),
+            ("S1", twelve, {**T_, "number": 12}, "more than 12 changes", "tested after"),
+            ("S1", twelve, event("change", 12), "", "tested after"),
+            ("H1", [T_], forward, "", late), ("S1", [F1], forward, "", late),
+            ("S1", [T_], status("permanent"), no_reason, late),
+            ("S1", [T_], status("permanent", rule="R1"), no_reason, late),
+            ("S1", [T_], status("permanent", forward="20", rule="R1"), no_reason, late),
+            ("S1", [T_], {**forward, "look": 0}, "in the look that made it", ""),
+            ("S1", [T_], r1(), "", ""), ("S1", [F1], r1(), "", ""), ("S1", [F2], r1(), "", ""),
+            ("S1", [T_], {**r1(), "look": 0}, "in the look that made it", ""),
+            ("S1", [T_], status("rolled back", rule="R1", against=[]), "no record against", ""),
+            ("S1", [T_], r1(1, 0, "against(7)"), "no record against", ""),
+            ("S1", [T_], r1(1, 0, "against(0)", "against(7)"), "no record against", ""),
+            ("S1", [T_], r1(1, 0, "asks(2)"), "no record against", ""),
+            ("S1", [T_], r1(1, 0, "other(0)"), "that the unit does not have", ""),
+            ("S1", [T_], r1(1, 0, "against(0)", "other(0)"), "that the unit does not have", ""),
+            ("S1", [T_], status("rolled back", rule="R2"), "", "reversed after"),
+            ("S1", [F1], status("rolled back", rule="R2"), "that was not tested", "reversed after"),
+            ("S1", [T_], status("rolled back", rule="R3"), "the status", ""),
+            ("S1", [F1], away, "", "withdrawn after"), ("S1", [T_], away, "no relaxation", ""),
+            ("S1", [F2], away, "no relaxation", ""), ("S0", [old], away, "no relaxation", ""),
+            ("S1", [F1, r1()], event("withdrawal", 2, refers=0, category="W"), "no relaxation", ""),
+            ("S1", [F1, away], event("withdrawal", 2, refers=0, category="W"), "no relaxation", ""),
+            ("S1", [F1, event("change", 1)], event("withdrawal", 2, refers=0, category="W"),
+             "while another change is provisional", "withdrawn after"),
+            ("S1", [F1, event("change", 1), status("permanent", 2, 1, forward="20")],
+             event("withdrawal", 3, refers=0, category="W"), "", "withdrawn after"),
+            ("S1", [F1, away], status("rolled back", 2, 1, rule="R2"), "that was not tested", late),
+            ("S1", [F1, away], counts((59, 0)), "", late),
+            ("S1", [F1, away], counts((60, 0), (58, 0)), no_reason, late),
+            ("S1", [F1, away], counts((200, 1)), no_reason, late),
+            ("S1", [F1, away], counts(), no_reason, late),
+            ("S0", [], old, "", ""), ("L", [], old, "", ""), ("H0", [], old, "", ""),
+            ("S0-100", [], old, "", ""), ("S0", [old], status("permanent"), "the status", ""),
+            ("S0", [old], {**r1(), "look": 0}, "the status", ""),
+            ("S0", [old, status("permanent")], status("permanent", 2), "the status", ""),
+            ("S0", [old, event("change", 1)], {**status("permanent", 2), "look": 1}, "the status", ""),
+            ("S0", [old], {**status("permanent"), "look": 0}, "", ""),
+            ("S0", [], T_, "as a change 'T'", ""), ("S1", [], old, "as a change 'historical'", ""),
+            ("S1", [], event("change", category="F2"), "as a change 'F2'", ""),
+            ("S1", [], event("change", operations=ops("add_effect")), "as a change 'T'", ""),
+            ("S1", [], event("change", operations=ops("set_distribution")), "as a change 'T'", ""),
+            ("H1", [], event("change", operations=ops("remove_case")), "as a change 'T'", ""),
+            ("S1", [], event("change", operations=[]), "as a change 'T'", ""),
+            ("S1", [], event("change", 1), "in the place of 0", ""),
+            ("S1", [T_], event("change", 0), "in the place of 1", ""),
+            ("S1", [], event("merge"), "of the kind 'merge'", ""),
+            ("S1", [], status("permanent", 0, 7), none, ""),
+            ("S1", [T_, forward], r1(2, 1), none, ""), ("S1", [T_, r1()], status("permanent", 2), none, ""),
+            ("S1", [T_, forward], r1(2), "not provisional", ""),
+            ("S1", [T_, forward], {**forward, "number": 2, "look": 2}, "not provisional", ""),
+            ("S1", [T_], status("superseded"), "the status", ""),
+            ("S1", [T_, resting, r1(2)], with_(3, 1, 0), "", ""),
+            ("S1", [T_, resting, status("permanent", 2, 1, forward="20"), {**r1(3), "look": 2}],
+             with_(4, 1, 0), "", ""),
+            ("S1", [T_, event("change", 1), r1(2)], with_(3, 1, 0), apart, ""),
+            ("S1", [T_, event("change", 1), status("permanent", 2, 1, forward="20"),
+                    {**r1(3), "look": 2}], with_(4, 1, 0), apart, ""),
+            ("S1", [T_, resting, r1(2)], with_(3, 1, 0, look=3), apart, ""),
+            ("S1", [T_, resting], with_(2, 1, 0), apart, ""),
+            ("S1", [T_, resting, r1(2)], with_(3, 1, 5), apart, ""),
+            ("S1", [T_, resting, {**r1(2, 1), "look": 2}], with_(3, 0, 1), apart, ""),
+            ("S0", [old, event("change", 1), r1(2)], with_(3, 1, 0), "the status", "")]
+        cases += [(arm, [], T_, "changes nothing", "") for arm in ("P", "P-nx", "START", "T")]
+        records = [json.loads(json.dumps(I.told(initial(x)))) for x in (
+            "asks(1)", "against(0)", "against(1)")]
+        for arm, before, e, always, closed in cases:
+            for after_fault, reason in ((False, always), (True, closed or always)):
+                with self.subTest(arm=arm, before=before, event=e, fault=after_fault):
+                    events = I.Events(arm, head, possible, records)
+                    events.log = list(before)
+                    if reason:
+                        with self.assertRaisesRegex(I.IntegrityError, reason):
+                            events.add(e, after_fault, "here")
+                    else:
+                        events.add(e, after_fault, "here")
+                        self.assertEqual(events.log, [*before, e])
+        events.log = [T_, resting, r1(2)]
+        with self.assertRaisesRegex(I.IntegrityError, "rests on one that is gone"):
+            events.now("here")
+        events.log.append(with_(3, 1, 0))
+        self.assertEqual(events.now("here"), ("[]", []))
+        historical = I.Events("S0", head, possible, records)
+        historical.log = [old]
+        with self.assertRaisesRegex(I.IntegrityError, "a historical change without its status"):
+            historical.now("here")
+        historical.log.append({**status("permanent"), "look": 0})
+        self.assertEqual(historical.now("here"), ("[0]", []))
+        # without the records of a unit (the open loop) only what a document says can be asked
+        events = I.Events("S1", head, possible, None)
+        for e in (T_, {**F2, "number": 1}, r1(2)):
+            events.add(e, False, "here")
+
+    def test_a_record_as_a_rollback_gives_it(self) -> None:
+        """The text of every record of a unit is read back as the raw files have it."""
+        told = {json.dumps(I.told(record_text(x)))
+                for e in episodes(LOTS[0], 20) for x in (e.initial, *e.transitions)}
+        self.assertEqual(told, {json.dumps(V.record_json(x)) for x in counted(LOTS[0], 20)})
+        self.assertGreater(len(told), 10)
+        self.assertEqual(I.told('{"initial":"{}"}'), ["initial", []])
+
+    def test_the_source_of_a_change(self) -> None:
+        """A change of a language model stands beside an answer of the look or of one before. A look
+        that failed has a number too."""
+        for arm, source, answered, refused in (
+                ("S1", "sweep", (), ""), ("H1", "proposal", (10,), ""), ("H1", "sweep", (), ""),
+                ("H1", "proposal", (), "nobody proposed"),
+                ("H1", "proposal", (20,), "nobody proposed"),
+                ("S1", "proposal", (10,), "nobody proposed"), ("L", "sweep", (10,), ""),
+                ("L", "sweep", (20,), "without an answer"), ("L", "sweep", (), "without an answer"),
+                ("H0", "sweep", (), "")):
+            verifier = I.Verifier.__new__(I.Verifier)
+            old = arm in I.HISTORICAL
+            e = dict(HISTORICAL if old else TESTED, look=1,
+                     details={"entries": [{"source": source}]})
+            verifier.horizon, verifier.texts, verifier._replayed = 20, {}, {}
+            verifier._documents, verifier._models, verifier.records = {}, {}, []
+            verifier.rows = {(0, arm): {"faults": [], "evidence": [], "looks": [
+                {"end": 5, "sequence": 1, "failed": "a solve"},
+                {"end": 10, "sequence": 2, "failed": None}]}}
+            verifier.requests = {(0, arm): [{"end": n, "answer": "a"} for n in answered]}
+            verifier.chains = {(0, arm): []}
+            status = [body(log(("true", "wrong"), True)[0][1], look=1)] if old else []
+            for i, bodies in enumerate(([], [e, *status])):
+                x = held(("true", "wrong"), i, old)
+                lineage = DP.canonical(x.to_json())
+                verifier.texts.update({x.sha256: json.loads(x.text),
+                                       DP.sha256(lineage): json.loads(lineage)})
+                verifier.chains[0, arm].append({
+                    "receipt": {"sequence": i + 1}, "bodies": bodies,
+                    "record": {"document": x.sha256, "lineage": DP.sha256(lineage)}})
+            with self.subTest(arm=arm, source=source, answered=answered):
+                if refused:
+                    with self.assertRaisesRegex(I.IntegrityError, refused):
+                        verifier.check_changes()
+                else:
+                    verifier.check_changes()
+
+    def rechained(self, unit: int, arm: str, change: Callable[[List[Json], Dict[str, Json]], None]
+                  ) -> Path:
+        """A run in which the deployments of one arm were changed, with every digest, receipt and
+        pointer written again after it: only what the rows mean is left to find."""
+        folder = self.copy(f"forged{len(list(self.root.iterdir()))}")
+        rows = V.read_json(folder, "deployments.jsonl", True)
+        texts = {t["digest"]: t["text"] for t in V.read_json(folder, "texts.jsonl", True)}
+        chain_ = [d for d in rows if (d["unit"], d["arm"]) == (unit, arm)]
+        change(chain_, texts)
+        for end, d in zip(ENDS, chain_[1:]):
+            d["record"]["values"] = DP.fitted_values(
+                texts[d["record"]["document"]], episodes(LOTS[unit % 3], end)).to_json()
+        root, receipt, parent = DP.EMPTY_ROOT, None, None
+        for d in chain_:
+            record = d["record"]
+            known = [b if isinstance(b, str) else DP.sha256(DP.canonical(b)) for b in d["bodies"]]
+            before = root
+            for x in known:
+                root = DP.sha256(bytes.fromhex(root) + bytes.fromhex(x))
+            lineage = DP.sha256(DP.canonical(texts[record["lineage"]]))
+            record.update(log_root=root, parent=parent, lineage_digest=lineage)
+            parent = DP.sha256(DP.canonical({**record, "document": texts[record["document"]],
+                                             "lineage": texts[record["lineage"]]}))
+            d["receipt"].update(previous_receipt=receipt, previous_root=before, root=root,
+                                events=known, deployment=parent)
+            receipt = DP.sha256(DP.canonical(d["receipt"]))
+        V.write_json(folder / "deployments.jsonl", rows, True)
+        V.write_json(folder / "texts.jsonl", [{"digest": k, "text": x} for k, x in sorted(
+            texts.items())], True)
+        evaluated(folder)
+        return sealed(folder)
+
+    def test_changes_that_the_log_does_not_hold(self) -> None:
+        """Runs forged with every digest and receipt written again. The unit is one of S1 that was
+        repaired at the look at 20: the change stands in the log, the lineage and the document."""
+        whole = V.read_json(self.whole, "deployments.jsonl", True)
+        unit = next(d["unit"] for d in whole if d["arm"] == "S1" and d["unit"] > 6
+                    and d["receipt"]["sequence"] == 3 and len(d["bodies"]) == 2
+                    and d["bodies"][0]["kind"] == "change")
+        verify(self.rechained(unit, "S1", lambda chain_, texts: None))      # the forgery itself
+
+        def silent(chain_: List[Json], texts: Json) -> None:
+            chain_[2]["bodies"].pop(0)
+
+        def undone(chain_: List[Json], texts: Json) -> None:        # a status and no change
+            chain_[2]["record"]["document"] = chain_[1]["record"]["document"]
+            chain_[2]["record"]["lineage"] = chain_[1]["record"]["lineage"]
+
+        def another(chain_: List[Json], texts: Json) -> None:
+            n = next(n for n in REMOVALS if document(n) != texts[chain_[0]["record"]["document"]])
+            x = held((n, "true"), 1)
+            digest = DP.sha256(DP.canonical(x.to_json()))
+            texts.update({x.sha256: x.document(), digest: json.loads(DP.canonical(x.to_json()))})
+            chain_[2]["record"].update(document=x.sha256, lineage=digest)
+
+        def early(chain_: List[Json], texts: Json) -> None:         # before its change
+            for part in ("document", "lineage"):
+                chain_[1]["record"][part] = chain_[2]["record"][part]
+
+        def inner(chain_: List[Json], texts: Json) -> None:         # the lineage's own document
+            lineage = {**texts[chain_[2]["record"]["lineage"]],
+                       "document": chain_[0]["record"]["document"]}
+            chain_[2]["record"]["lineage"] = DP.sha256(DP.canonical(lineage))
+            texts[chain_[2]["record"]["lineage"]] = lineage
+
+        def another_look(chain_: List[Json], texts: Json) -> None:
+            chain_[2]["bodies"][0]["look"] = 0
+
+        def alone(chain_: List[Json], texts: Json) -> None:         # the lineage as it was
+            chain_[2]["record"]["document"] = chain_[0]["record"]["document"]
+
+        def another_start(chain_: List[Json], texts: Json) -> None:
+            x = held(("true",), 0)
+            digest = DP.sha256(DP.canonical(x.to_json()))
+            texts.update({x.sha256: x.document(), digest: json.loads(DP.canonical(x.to_json()))})
+            chain_[0]["record"].update(document=x.sha256, lineage=digest)
+
+        def settings(chain_: List[Json], texts: Json) -> None:      # one solve by another solver
+            chain_[1]["record"]["settings_digest"] = "9" * 64
+
+        def relabelled(chain_: List[Json], texts: Json) -> None:
+            lineage = json.loads(json.dumps(texts[chain_[2]["record"]["lineage"]]))
+            lineage["entries"][0]["event"] = 5
+            digest = DP.sha256(DP.canonical(lineage))
+            texts[digest] = lineage
+            chain_[2]["record"]["lineage"] = digest
+
+        def renumbered(chain_: List[Json], texts: Json) -> None:
+            chain_[2]["bodies"][0]["number"] = 1
+
+        def kept(chain_: List[Json], texts: Json) -> None:          # what the log took back
+            for part in ("document", "lineage"):
+                chain_[2]["record"][part] = chain_[1]["record"][part]
+
+        def rolled_back(chain_: List[Json], texts: Json) -> None:   # in the look that made it
+            change = chain_[2]["bodies"][0]
+            chain_[2]["bodies"].insert(1, {**change, "kind": "status", "number": 1, "refers": 0,
+                                           "status": "rolled back", "details": {"rule": "R2"}})
+        for change, reason in ((silent, "another document"), (undone, "another document"),
+                               (another, "other changes than the log"),
+                               (alone, "another document"), (another_start, "another start"),
+                               (settings, "other solver settings|other files"),
+                               (relabelled, "other changes than the log"),
+                               (renumbered, "in the place of"),
+                               (rolled_back, "in the look that made it"),
+                               (kept, "another document"), (early, "another document"),
+                               (inner, "another document"),
+                               (another_look, "an event of the look 0")):
+            with self.subTest(change.__name__):
+                with self.assertRaisesRegex(I.IntegrityError, reason):
+                    verify(self.rechained(3 if change is kept else unit, "S1", change))
+
+    def test_a_fault_closes_the_tests_of_a_unit(self) -> None:
+        """After a class-B fault a tested change, its confirmation and its reversal are refused in
+        the files of a run; the same events before the fault are accepted."""
+        def faulted_at(folder: Path, unit: int, at: int, kind: str = "B", arm: str = "S1"
+                       ) -> Path:
+            rows = V.read_json(folder, "unit_arms.jsonl", True)
+            x = next(r for r in rows if (r["unit"], r["arm"]) == (unit, arm))
+            x["faults"], x["fault_affected"] = [[at, kind]], kind == "B"
+            V.write_json(folder / "unit_arms.jsonl", rows, True)
+            evaluated(folder)
+            return sealed(folder)
+
+        def permanent(chain_: List[Json], texts: Json) -> None:
+            change = chain_[1]["bodies"][0]
+            chain_[2]["bodies"][:-1] = [{
+                **change, "kind": "status", "number": 1, "look": 1, "refers": 0,
+                "status": "permanent", "details": {"forward": "20"}}]
+            for part in ("document", "lineage"):
+                chain_[2]["record"][part] = chain_[1]["record"][part]
+        # a null unit whose S1 took a wrong rule at 10 and gave it back at 20
+        with self.assertRaisesRegex(I.IntegrityError, "reversed after a fault"):
+            verify(faulted_at(self.copy("reversed"), 3, 15))
+        for at in (5, 9):                       # the look at 10 is after the episodes 0 to 9
+            with self.assertRaisesRegex(I.IntegrityError, "tested after a fault"):
+                verify(faulted_at(self.copy(f"tested{at}"), 3, at))
+        with self.assertRaisesRegex(I.IntegrityError, "reversed after a fault"):
+            verify(faulted_at(self.copy("between"), 3, 10))
+        verify(faulted_at(self.copy("class A"), 3, 5, "A"))         # it closes nothing
+        # H1 of a null unit asks at 10 and at 20, and changes nothing
+        with self.assertRaisesRegex(I.IntegrityError, "a proposal asked for after a fault"):
+            verify(faulted_at(self.copy("asked"), 0, 15, arm="H1"))
+        verify(faulted_at(self.copy("asked at A"), 0, 15, "A", "H1"))
+        verify(self.rechained(3, "S1", permanent))
+        with self.assertRaisesRegex(I.IntegrityError, "confirmed after a fault"):
+            verify(faulted_at(self.rechained(3, "S1", permanent), 3, 15))
+
+        # the same two events under the name of the rule that goes on after a fault
+        def labelled(chain_: List[Json], texts: Json) -> None:
+            permanent(chain_, texts)
+            chain_[2]["bodies"][0]["details"] = {"rule": "R1"}
+
+        def back(*against: str) -> Callable[[List[Json], Dict[str, Json]], None]:
+            def change(chain_: List[Json], texts: Json) -> None:
+                chain_[2]["bodies"][0]["details"] = {"rule": "R1", "against": list(against)}
+            return change
+
+        def relaxed(chain_: List[Json], texts: Json) -> None:       # a repair of the true model
+            base = bench("true")
+            node = "Goto/outcome"
+            step = (P.AddParameter("learned_1", FRESH), P.SetDistribution(
+                node, base.origin.ids(node)[0], Bernoulli("learned_1", "arrived", "refused")))
+            e = H.Event(0, H.CHANGE, 0, 10, details='{"entries":[]}', **H.stated(
+                base.project(()), "F1", step, P.apply(base.origin, step)))
+            x = base.project((e,))
+            lineage = json.loads(DP.canonical(x.to_json()))
+            texts.update({x.sha256: x.document(), DP.sha256(DP.canonical(lineage)): lineage})
+            chain_[1]["bodies"][0], chain_[2]["bodies"][:-1] = body(e), []
+            for d in chain_[1:]:
+                d["record"].update(document=x.sha256, lineage=DP.sha256(DP.canonical(lineage)))
+        with self.assertRaisesRegex(I.IntegrityError, "a repair that no record asks for"):
+            verify(self.rechained(3, "S1", relaxed))
+        record = record_text(episodes(LOTS[0], 1)[0].initial)
+        for forged, reason in ((labelled, "confirmed after a fault"),
+                               (back(), "no record against it"),
+                               (back(record), "no record against it")):
+            for at in (15, None):
+                folder = self.rechained(3, "S1", forged)
+                with self.assertRaisesRegex(I.IntegrityError, reason if at else
+                                            "without its reason|no record against it"):
+                    verify(faulted_at(folder, 3, at) if at else folder)
+
+    def test_changed_faults(self) -> None:
+        """A flag without a fault, a start that is missing without one, and the share of an item."""
+        def arm(rows: List[Any]) -> Json:
+            return next(r for r in rows if r["arm"] == "P" and r["unit"] > 7)
+        for fields, reason in (
+                ({"fault_affected": True}, "the faults"), ({"faults": [[3, "B"]]}, "the faults"),
+                ({"faults": [[3, "C"]]}, "the faults"), ({"faults": [[20, "A"]]}, "the faults"),
+                ({"faults": [[3, "A"], [3, "A"]]}, "the faults"),
+                ({"faults": [[4, "A"], [3, "A"]]}, "the faults"),
+                ({"faults": [[3, "B"]], "fault_affected": True}, "measures of the unit")):
+            self.changed("unit_arms.jsonl", lambda rows: arm(rows).update(fields), reason)
+
+        def lost(count: int) -> Callable[[List[Any]], None]:
+            def change(rows: List[Any]) -> None:
+                x = arm(rows)
+                x["faults"], x["fault_affected"] = [[3, "B"]], True
+                x["evidence"][0][1] -= count
+            return change
+        self.assertGreater(arm(V.read_json(self.whole, "unit_arms.jsonl", True))["evidence"][0][1], 2)
+        self.changed("unit_arms.jsonl", lost(2), "records of a start")
+        folder = self.copy("affected")
+        rows = V.read_json(folder, "unit_arms.jsonl", True)
+        x = arm(rows)
+        x["faults"], x["fault_affected"] = [[3, "A"], [7, "B"]], True
+        V.write_json(folder / "unit_arms.jsonl", rows, True)
+        items = evaluated(folder)["items"]
+        verify(sealed(folder))
+        self.assertEqual({i for i, x in items.items() if x.get("needs_review")}, {"9", "12"})
+        self.assertEqual({i: x.get("fault_affected") for i, x in items.items()}, {
+            **{i: 0 for i in items if i not in ("3", "10")}, "3": None, "10": None, "9": 1, "12": 1})
+        self.assertEqual(V.faulted(200, 2), {"fault_affected": 2, "needs_review": False})
+        self.assertEqual(V.faulted(200, 3), {"fault_affected": 3, "needs_review": True})
+        self.assertEqual([I.Verifier.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))],
+                         [V.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))])
+
+    def test_changed_open_loop(self) -> None:
+        """The heads and the log of a unit are two records: neither changes alone."""
+        def unit(rows: List[Any], changed: bool) -> Json:
+            return next(r for r in rows if bool(r["changes"]) == changed and not r["refused"])
+
+        def silent(rows: List[Any]) -> None:
+            unit(rows, True)["changes"] = []
+
+        def moved(rows: List[Any]) -> None:
+            unit(rows, False)["heads"][0][1] = "6" * 64
+
+        def earlier(rows: List[Any]) -> None:
+            x = unit(rows, True)
+            x["heads"][0][1] = x["heads"][1][1]
+
+        def nowhere(rows: List[Any]) -> None:
+            unit(rows, True)["changes"][0]["look"] = 2
+
+        def fewer(rows: List[Any]) -> None:
+            unit(rows, False)["heads"].pop()
+
+        def unordered(rows: List[Any]) -> None:
+            unit(rows, False)["heads"].reverse()
+
+        def beyond(rows: List[Any]) -> None:
+            unit(rows, False)["heads"].append([30, unit(rows, False)["start"]])
+
+        def other(rows: List[Any]) -> None:
+            unit(rows, False)["start"] = "7" * 64
+
+        def refused(rows: List[Any]) -> None:
+            unit(rows, True)["refused"] = True
+
+        def not_moved(rows: List[Any]) -> None:         # an event, and the head as it was
+            x = unit(rows, True)
+            x["heads"][1][1] = x["start"]
+
+        def one_arm(rows: List[Any]) -> None:           # a model refused in one unit alone
+            x = unit(rows, False)
+            x.update(refused=True, start=None, heads=[], changes=[])
+
+        def more(rows: List[Any]) -> None:
+            next(r for r in rows if r["refused"])["heads"].append([10, "6" * 64])
+
+        def arm(rows: List[Any]) -> None:
+            unit(rows, False)["arm"] = "S0-100"
+        def extra_arm(rows: List[Any]) -> None:         # the others are as registered
+            rows.extend([{**r, "arm": "P"} for r in rows if r["arm"] == "S1" and not r["changes"]])
+        for change, reason in ((extra_arm, "open-loop units differ"),
+                               (silent, "another document"), (moved, "another document"),
+                               (earlier, "another document"), (nowhere, "event of no look"),
+                               (fewer, "looks"), (unordered, "looks"), (beyond, "looks"),
+                               (other, "without its text|another model"),
+                               (refused, "another model|refused"), (not_moved, "another document"),
+                               (one_arm, "another model"), (more, "model that was refused"),
+                               (arm, "open-loop units differ")):
+            with self.subTest(change.__name__):
+                self.changed("open_loop.jsonl", change, reason)
+
+    def test_an_arm_that_refits_takes_the_scheduled_looks(self) -> None:
+        """A look that an event brought is one of an arm that can answer the event, and it stands
+        at a grid point up to the horizon."""
+        verifier = I.Verifier.__new__(I.Verifier)
+        verifier.protocol = {"looks": [10, 20, 40], "evaluation": {}, "held_out": 0, "open_loop": 0,
+                             "open_loop_arms": []}
+        verifier.horizon, verifier.records, verifier.held, verifier.open_loop = 40, [["initial"]], {}, []
+        between, grid = "between the scheduled ones", r"looks \["
+        self.assertTrue({30, 60} <= set(I.GRID) and 15 not in I.GRID)
+        for arm, ends, refused in (("P", (10, 20, 40), ""), ("P", (10, 20, 30, 40), between),
+                                   ("P-nx", (10, 20, 30, 40), between), ("S1", (10, 20, 30, 40), ""),
+                                   ("L", (10, 20, 30, 40), ""), ("S1", (10, 15, 20, 40), grid),
+                                   ("S1", (10, 20, 40, 60), grid), ("S1", (10, 20, 40, 30), grid),
+                                   ("S1", (10, 20, 20, 40), grid)):
+            verifier.units = {0: {"unit": 0, "arms": [arm]}}
+            verifier.rows = {(0, arm): {
+                "complete": True, "faults": [], "fault_affected": False, "evaluations": [],
+                "looks": [{"end": e} for e in ends], "episodes": [[1, "t", "p", 40]],
+                "evidence": [[0, 40]]}}
+            if refused:
+                with self.assertRaisesRegex(I.IntegrityError, refused):
+                    verifier.check_coverage()
+            else:
+                verifier.check_coverage()
+
+    def test_the_edges_of_a_unit_in_its_row(self) -> None:
+        """What the row of a unit says of its incorrect edges, against values set by hand: a wrong
+        rule at one look that is taken back counts; an edge of the start does not, and its row says
+        at which look it was gone; a start without one has no such look."""
+        rows = {(r["unit"], r["arm"]): r for r in V.read_json(self.whole, "metrics.jsonl", True)}
+        said = {k: (r["ever_introduced"], r["ever_incorrect"], r["start_incorrect"] > 0, r["cleared"])
+                for k, r in rows.items()}
+        self.assertEqual(said[3, "S1"], (True, True, False, None))
+        self.assertEqual(said[0, "S1"], (False, False, False, None))
+        repaired = {r["start"]: said[k] for k, r in rows.items() if r["arm"] == "S1"
+                    and r["unit"] > 5 and r["recovered"]}
+        self.assertEqual({s: x[:3] for s, x in repaired.items() if s in ("e00", "e01")}, {
+            "e00": (False, True, True), "e01": (False, False, False)})
+        self.assertIn(repaired["e00"][3], ENDS)
+        self.assertIsNone(repaired["e01"][3])
+
+    def test_every_set_has_its_own_stream(self) -> None:
+        """The evaluator and the verifier name the set of the run in the stream of each analysis and of
+        each interval of the open loop. Streams of the tests stand in for them."""
+        folder, asked = self.copy(), []
+
+        def instead(item: str, data: str = "final") -> Tuple[np.random.Generator, int]:
+            asked.append((item, data))
+            return stream(item)
+        with mock.patch.object(T, "analysis_stream", lambda *of: instead(*of)[0]), \
+                mock.patch.object(T, "B_REGISTERED", RESAMPLES):
+            V.write_evaluation(folder)
+        mine, asked[:] = list(asked), []
+        with mock.patch.object(I, "registered_stream", instead):
+            I.verify(sealed(folder), fixture=True, generator=generator)
+        self.assertEqual({data for _, data in (*mine, *asked)}, {"synthetic"})
+        self.assertLessEqual(set(mine), set(asked))
+        self.assertTrue({f"open loop, {arm}" for arm in ("S1", "S0")} < {item for item, _ in mine})
+        for item, data in mine:
+            self.assertEqual(I.registered_stream(item, data)[0].bit_generator.state,
+                             T.analysis_stream(item, data).bit_generator.state)
+            self.assertNotEqual(I.registered_stream(item, data)[0].bit_generator.state,
+                                I.registered_stream(item)[0].bit_generator.state)
+
+    def test_the_order_of_the_manifests(self) -> None:
+        """Each is written once, after the ones before it, and names them; times stand beside
+        them and are not compared."""
+        folder = self.copy()
+        (folder / "times_raw.json").write_bytes(b'{"seconds": 3}\n')
+        verify(folder)
+        for kind in I.MANIFESTS:
+            with self.assertRaises(FileExistsError):
+                I.seal(folder, kind)
+        (folder / I.manifest_name("metrics")).unlink()
+        with self.assertRaisesRegex(FileExistsError, "deployments"):
+            I.seal(folder, "deployments")
+        I.seal(folder, "metrics")
+        verify(folder)
+        (folder / I.manifest_name("deployments")).unlink()
+        with self.assertRaisesRegex(I.IntegrityError, "manifests differ"):
+            verify(folder)
+        with self.assertRaises(FileExistsError):
+            I.seal(folder, "deployments")
+        path = folder / I.manifest_name("raw")          # an older manifest of the raw files
+        stated = json.loads(path.read_bytes())
+        shutil.copy(self.whole / I.manifest_name("deployments"), folder)
+        stated["after"]["protocol"] = "0" * 64
+        path.write_bytes(DP.canonical(stated) + b"\n")
+        with self.assertRaisesRegex(I.IntegrityError, "manifest of raw does not follow"):
+            verify(folder)
+        before: List[str] = []                          # every one names all those before it
+        for kind in I.MANIFESTS:
+            stated = json.loads((self.whole / I.manifest_name(kind)).read_bytes())
+            self.assertEqual(stated["after"], {k: DP.sha256(
+                (self.whole / I.manifest_name(k)).read_bytes()) for k in before})
+            before.append(kind)
 
     def test_item_10_counts_a_violation(self) -> None:
         """An episode under another deployment than the one in force is counted by both, and the
@@ -555,7 +1584,262 @@ class TestRefusals(Case):
         V.write_json(folder / "unit_arms.jsonl", rows, True)
         item = evaluated(folder)["items"]["10"]
         self.assertEqual((item["violations"], item["verdict"]), (1, V.MISSED))
-        I.verify(sealed(folder), stream)
+        verify(sealed(folder))
+
+
+# ── the benchmark ───────────────────────────────────────────────────────────────────────────
+class TestTheBenchmark(Case):
+
+    def run_of(self, set_: str = "final") -> Tuple[Path, Json]:
+        """A small run on made-up data that is called final or validation, and its benchmark."""
+        folder = synthetic(self.root / f"run-{set_}", null=2, injected=1, streams=2, open_loop=20,
+                           set_=set_)
+        evaluated(folder)
+        path = beside(sealed(folder), "benchmark")
+        self.assertEqual(verify(folder)["benchmark"], DP.sha256(path.read_bytes()))
+        return folder, json.loads(path.read_bytes())
+
+    def changed(self, name: str, change: Callable[[List[Any]], Any], reason: str,
+                set_: str = "final") -> None:
+        """A file of a registered run changed, and the evaluation and the manifests written again
+        after it: the files agree with each other."""
+        folder, _ = self.run_of(set_)
+        lines = name.endswith("l")
+        rows = V.read_json(folder, name, lines)
+        rows = rows if lines else [rows]
+        change(rows)
+        V.write_json(folder / name, rows if lines else rows[0], lines)
+        evaluated(folder)
+        with self.assertRaisesRegex(I.IntegrityError, reason):
+            verify(sealed(folder))
+
+    def test_what_a_run_is_computed_with(self) -> None:
+        """Another step budget, other solver settings and other values of the true model."""
+        for budget in (49, 51, 100):
+            self.changed("protocol.json", lambda rows: rows[0].update(budget=budget),
+                         "budget of the protocol")
+        self.changed("protocol.json", lambda rows: rows[0].update(settings="0" * 64),
+                     "settings of the protocol")
+
+        def one(rows: List[Any]) -> None:
+            rows[0]["settings"] = rows[0]["settings"].upper()
+        self.changed("protocol.json", one, "settings of the protocol")
+
+    def test_a_refused_model_is_refused_by_the_generator(self) -> None:
+        """Item 3 leaves out the units of a refused model: the flag is the generator's answer and
+        not the run's, in the units with an event above all."""
+        def flagged(rows: List[Any]) -> None:
+            for r in rows:
+                if r["changes"]:
+                    r.update(refused=True, start=None, heads=[], changes=[])
+
+        def whole_model(rows: List[Any]) -> None:
+            for r in rows:
+                if r["model"] == "G600":
+                    r.update(refused=True, start=None, heads=[], changes=[])
+
+        def not_flagged(rows: List[Any]) -> None:
+            for r in rows:
+                if r["model"] == REFUSED:
+                    x = next(x for x in rows if not x["refused"] and not x["changes"])
+                    r.update(refused=False, start=x["start"], heads=x["heads"], changes=[])
+
+        def another_start(rows: List[Any]) -> None:
+            rows[0].update(start=rows[7]["heads"][1][1])
+            rows[0]["heads"] = [[end, rows[0]["start"]] for end, _ in rows[0]["heads"]]
+        for change in (flagged, whole_model, not_flagged, another_start):
+            with self.subTest(change.__name__):
+                self.changed("open_loop.jsonl", change, "the generator gives another model")
+        self.changed("open_loop.jsonl", lambda rows: rows[0].update(refused=True),
+                     "generator|refused")
+
+    def test_the_open_loop_has_every_arm_of_the_benchmark(self) -> None:
+        """On validation data the units of one arm left out, with the protocol that says so."""
+        folder, _ = self.run_of("validation")
+        rows = [r for r in V.read_json(folder, "open_loop.jsonl", True) if r["arm"] == "S1"]
+        V.write_json(folder / "open_loop.jsonl", rows, True)
+        evaluated(folder)
+        with self.assertRaisesRegex(I.IntegrityError, "open-loop units"):
+            verify(sealed(folder))
+        verifier = I.Verifier.__new__(I.Verifier)       # and beside the benchmark itself
+        verifier.benchmark = json.loads(beside(folder, "benchmark").read_bytes())
+        verifier.protocol = V.read_json(folder, "protocol.json", False)
+        verifier.units = {}
+        whole = [{**r, "arm": arm} for r in rows for arm in LOOP_ARMS["validation"]]
+        verifier.open_loop = whole
+        verifier.check_benchmark()
+        for wrong_ in (rows, whole[1:], [*whole, dict(whole[0], stream=99)]):
+            verifier.open_loop = wrong_
+            with self.assertRaisesRegex(I.IntegrityError, "not those of the benchmark"):
+                verifier.check_benchmark()
+
+    def test_the_generator_is_the_registered_one(self) -> None:
+        """`registered_model` on models of no registered set, which the tests may make: the document of the
+        generator, and None where its check refuses."""
+        self.assertIs(I.Verifier.__init__.__defaults__[-1], I.registered_model)
+        self.assertIs(I.verify.__defaults__[-1], I.registered_model)
+        index = 200
+        document_ = I.registered_model(f"G{index}")
+        self.assertEqual(document_, C.generated_document(index, beyond=True))
+        from pomdp import score
+        with mock.patch.object(score, "start_model",
+                               side_effect=score.GrammarRefused("no")):
+            self.assertIsNone(I.registered_model(f"G{index}"))
+
+    def test_every_entry_that_the_run_must_have(self) -> None:
+        """An entry of the manifest changed alone: the run is not the one it asks for."""
+        folder, whole = self.run_of()
+        verifier = I.Verifier(folder, stream, benchmark=beside(folder, "benchmark"),
+                              policies=policy_files(folder), approved=beside(folder, "approved"))
+
+        def refused(change: Callable[[Json], Any], reason: str) -> None:
+            verifier.benchmark = json.loads(json.dumps(whole))
+            change(verifier.benchmark)
+            with self.assertRaisesRegex(I.IntegrityError, reason), I.well_formed():
+                verifier.check_benchmark()
+        verifier.check_benchmark()
+        places = whole["seeds"]["ranges"]["final"]
+        for reason, change in (
+                ("true of the protocol", lambda b: b["populations"].update({
+                    "true document": "0" * 64})),
+                ("starts of the protocol", lambda b: b["populations"]["starts"][1].update(
+                    document="0" * 64)),
+                ("starts of the protocol", lambda b: b["populations"]["starts"][1].update(
+                    group="regression")),
+                ("starts of the protocol", lambda b: b["populations"]["starts"][0].update(
+                    group="single")),
+                ("starts of the protocol", lambda b: b["populations"]["starts"].pop()),
+                ("starts of the protocol", lambda b: b["strata before the screen"].update(n0="E")),
+                ("starts of the protocol", lambda b: b["after the screen"]["strata"].update(
+                    b0="O")),
+                ("planning-relevant starts than", lambda b: b["after the screen"]["gaps"].update(
+                    e00=["1/100", "0"])),
+                ("planning-relevant starts than", lambda b: b["after the screen"][
+                    "planning-relevant"].pop()),
+                ("a gap is missing", lambda b: b["after the screen"]["gaps"].pop("o0")),
+                ("a gap is missing", lambda b: b["after the screen"]["gaps"]["o0"].pop()),
+                ("not screened", lambda b: b["after the screen"]["strata"].pop("o0")),
+                ("not screened", lambda b: b["after the screen"]["strata"].update(o0="E")),
+                ("5 streams", lambda b: b["after the screen"].update({
+                    "streams of a planning-relevant start": 5})),
+                ("units of the protocol", lambda b: b["after the screen"].update({
+                    "streams of a planning-relevant start": 30})),
+                ("units of the protocol", lambda b: b["units"]["final"]["rows"][2].update(
+                    stream=9)),
+                ("units of the protocol", lambda b: b["units"]["final"]["rows"][2]["arms"].pop()),
+                ("looks of the protocol", lambda b: b["refitting"]["scheduled looks"].pop()),
+                ("evaluation of the protocol", lambda b: b["seeds"][
+                    "evaluation indices by look"].update({"20": [1_000, 1_004]})),
+                ("held_out of the protocol", lambda b: b["held-out"].update(episodes=31)),
+                ("held_out of the protocol", lambda b: b["held-out"].update(sets=[])),
+                ("open_loop of the protocol", lambda b: b["final B"].update({
+                    "sampler streams of a model": 3})),
+                ("open-loop units", lambda b: b["final B"].update(models=["G602", "G603"])),
+                ("open_loop_arms of the protocol", lambda b: b["final B"].update(arms=["S0"])),
+                ("budget of the protocol", lambda b: b[
+                    "what a run is computed with"].update(budget=49)),
+                ("another digest", lambda b: b["what a run is computed with"][
+                    "solver settings"].update(max_steps=499)),
+                ("settings of the protocol", lambda b: b["what a run is computed with"].update({
+                    "solver settings": {}, "settings sha256": DP.sha256(b"{}")})),
+                ("beyond the", lambda b: b["seeds"]["ranges"].update(final={
+                    use: x[:len(x) // len(places["learning"])] for use, x in places.items()})),
+                ("form", lambda b: b.pop("held-out"))):
+            with self.subTest(reason):
+                refused(change, reason)
+
+    def test_the_values_of_the_first_deployment(self) -> None:
+        """Arm T has the true values of the manifest, every other arm the prior means; what is
+        deployed later is fitted."""
+        folder, whole = self.run_of()
+        verifier = I.Verifier(folder, stream, benchmark=beside(folder, "benchmark"),
+                              policies=policy_files(folder), approved=beside(folder, "approved"))
+
+        def record(name: str, values_: DP.Values) -> Json:
+            return {"record": {"document": bench(name).project(()).sha256,
+                               "values": json.loads(DP.canonical(values_.to_json()))}}
+        true, start = document("true"), document(REMOVALS[0])
+        fitted = DP.fitted_values(true, episodes(1, 10))
+        t, prior = record("true", true_values()), record("true", DP.prior_values(true))
+        mine = record(REMOVALS[0], DP.prior_values(start))
+        again = record("true", fitted)
+        verifier.check_modes("T", [t], "x")
+        verifier.check_modes("S1", [mine, again, again], "x")
+        moved = json.loads(json.dumps(t))
+        moved["record"]["values"]["parameters"][0]["value"] = "1/3"
+        shifted = json.loads(json.dumps(mine))
+        shifted["record"]["values"]["parameters"][0]["value"] = "1/3"
+        named, called = json.loads(json.dumps(t)), json.loads(json.dumps(mine))
+        named["record"]["values"]["mode"] = "prior means"       # the right values, a wrong name
+        called["record"]["values"]["mode"] = "true values"
+        for arm, chain_ in (("T", [named]), ("S1", [called]), ("T", [prior]), ("T", [moved]), ("T", [again]), ("S1", [t]),
+                            ("P", [again]), ("START", [shifted]), ("S1", [mine, prior]),
+                            ("S1", [mine, again, t])):
+            with self.assertRaisesRegex(I.IntegrityError, "values of another mode"):
+                verifier.check_modes(arm, chain_, "x")
+        verifier.benchmark = None                   # a fixture has no manifest to compare with
+        verifier.check_modes("T", [moved], "x")
+
+    def test_added_units_and_the_design(self) -> None:
+        """The units of the planning-relevant starts of stratum E stand after the others, and a
+        design is confirmatory where 13.6 has it."""
+        _, b = self.run_of()
+        b["after the screen"]["streams of a planning-relevant start"] = 30
+        found = I.expected(b, "final")
+        count = len(b["units"]["final"]["rows"])
+        self.assertEqual([(u["unit"], u["start"], u["stream"]) for u in found["units"][count:]],
+                         [(count + i, "e00", 2 + i) for i in range(28)])
+        self.assertEqual(found["selection"], {"starts": 1, "units": 30, "confirmatory": False})
+        for starts, streams, confirmatory in ((17, 40, True), (17, 30, False), (22, 30, True),
+                                              (16, 40, False), (22, 2, False)):
+            ids = [f"e{i:02d}" for i in range(starts)]
+            c = json.loads(json.dumps(b))
+            c["populations"]["starts"] = [{"id": s, "group": "single", "document": ""} for s in ids]
+            c["strata before the screen"] = {s: "E" for s in ids}
+            c["units"]["final"]["rows"] = [{"unit": 0, "start": ids[0], "stream": 1, "arms": []}]
+            c["after the screen"] = {"strata": {}, "gaps": {s: ["1/20", "1/20"] for s in ids},
+                                     "planning-relevant": ids,
+                                     "streams of a planning-relevant start": streams}
+            got = I.expected(c, "final")
+            self.assertEqual(got["selection"], {"starts": starts, "units": streams,
+                                                "confirmatory": confirmatory})
+            self.assertEqual(len(got["units"]), 1 + starts * (streams - 2))
+
+    def test_the_seeds(self) -> None:
+        """Every range moved by one seed or onto another block is found, and a shared one between
+        any two uses is found where the layout does not say what a use is."""
+        _, whole = self.run_of()
+        I.check_seeds(whole)
+
+        def refused(change: Callable[[Json], Any], reason: str) -> None:
+            b = json.loads(json.dumps(whole))
+            change(b["seeds"])
+            with self.assertRaisesRegex(I.IntegrityError, reason):
+                I.check_seeds(b)
+        for name, uses in whole["seeds"]["ranges"].items():
+            for use in uses:
+                refused(lambda s: s["ranges"][name].pop(use), "without its seeds")
+                if name != "development":
+                    refused(lambda s: s["ranges"][name].update(more=[[1, 2]]), "one too many")
+                refused(lambda s: s["ranges"][name].update({use: []}), "without")
+                for end in (0, 1):
+                    def by_one(s: Json) -> None:
+                        s["ranges"][name][use][-1][end] += 1
+                    refused(by_one, "other seeds than registered")
+        for seeds, reason in (([[20_000_639, 20_000_640]], "share the seed 20000639"),
+                              ([[70_000_000, 70_000_000]], "share the seed 70000000"),
+                              ([[5, 4]], "ends before"), ([[1, 9], [9, 12]], "share the seed 9")):
+            refused(lambda s: s["ranges"]["development"].update(more=seeds), reason)
+        refused(lambda s: s["generated models"]["final"]["G600"].update(streams=[7, 7]),
+                "generated streams")
+        for seed in (20_000_000, 20_000_639, 70_000_000):
+            refused(lambda s: s["generated models"]["final"]["G600"].update(streams=[8, seed]),
+                    f"a generated stream has the seed {seed}")
+        refused(lambda s: s["ranges"].pop("validation"), "other sets than registered")
+        refused(lambda s: s["ranges"].update(another={}), "other sets than registered")
+        b = json.loads(json.dumps(whole))
+        b["seeds"]["ranges"]["development"]["more"] = [[3, 5], [6, 8]]
+        I.check_seeds(b)
 
 
 # ── the two implementations, apart ──────────────────────────────────────────────────────────
@@ -607,6 +1891,136 @@ class TestAgreement(unittest.TestCase):
                                                     "learned_1", *way))))
                     if isinstance(applied, P.Applied):
                         yield applied.document()
+
+    def agree(self, start: str, events: Tuple[H.Event, ...]) -> List[Json]:
+        """The verifier's replay of a log against the projection of `pomdp.changes`, with the
+        changes that rest on one that is gone."""
+        shown = bench(start).project(events)
+        got, entries, out = I.replayed(document(start), I.in_effect([e.to_json() for e in events]))
+        self.assertEqual((DP.sha256(DP.canonical(got)), entries, out), (
+            shown.sha256, shown.to_json()["entries"], {n for n, _ in shown.refused}))
+        return entries
+
+    def test_the_replay_of_a_log(self) -> None:
+        """Random logs with everything the rules write: relaxations, tested changes on the cases
+        that other changes made, withdrawals, rollbacks of each and of what depends on them. After
+        every event the verifier's own replay gives the document and the lineage entries of
+        `pomdp.changes`."""
+        rng, seen = random.Random(15), collections.Counter()
+        for name in REMOVALS:
+            for _ in range(8):
+                events: Tuple[H.Event, ...] = ()
+                for _ in range(10):
+                    for e in self.one_more(bench(name), events, rng, seen):
+                        events += (e,)
+                        self.agree(name, events)
+        for x in ("F1", "T", "on a made case", "withdrawal", "rolled back",
+                  "withdrawn with another"):
+            self.assertGreater(seen[x], 0, x)
+
+    def test_the_replay_states_a_change_again(self) -> None:
+        """Two hand-built logs. A change on a case that another change made, when a change before
+        both goes: the case has another identifier. And a new parameter whose name a restored
+        relaxation takes back: it has another name."""
+        base = bench("true")
+
+        def change(events: Tuple[H.Event, ...], category: str, name: str, last: Callable[
+                [P.Lineage], P.Operation]) -> Tuple[H.Event, ...]:
+            head = base.project(events)
+            step = (P.AddParameter(name, FRESH), last(head.lineage))
+            return events + (H.Event(len(events), H.CHANGE, 0, 10, **H.stated(
+                head, category, step, P.apply(head.lineage, step))),)
+
+        def split(node: str, at: int, name: str, atom: str) -> Callable[[P.Lineage], P.Operation]:
+            pair = ("arrived", "refused") if node[0] == "G" else ("freed", "unchanged")
+            return lambda lineage: P.SplitCase(node, lineage.ids(node)[at], literal(atom),
+                                               Bernoulli(name, *pair))
+
+        def back(events: Tuple[H.Event, ...], refers: int) -> Tuple[H.Event, ...]:
+            return events + (H.Event(len(events), H.STATUS, 0, 10, refers=refers,
+                                     status=H.ROLLED_BACK, details='{"rule":"R1"}'),)
+        log_ = change((), "T", "learned_1", split("ClearJam/outcome", -1, "learned_1", "open(door)"))
+        log_ = change(log_, "T", "learned_2", split("Goto/outcome", -1, "learned_2", "open(door)"))
+        made = base.project(log_).lineage.entries[-1].id_map.created[0]
+        at = base.project(log_).lineage.ids("Goto/outcome").index(made)
+        log_ = change(log_, "T", "learned_3", split("Goto/outcome", at, "learned_3",
+                                                    "jammed(door)"))
+        self.assertEqual([n[1] for n in log_[2].names], [1])
+        before, after = self.agree("true", log_), self.agree("true", back(log_, 0))
+        self.assertEqual([x["event"] for x in after], [1, 2])
+        self.assertNotEqual(before[2]["operations"], after[1]["operations"])
+
+        for name, other in (("learned_1", "learned_2"), ("learned_2", "learned_1")):
+            relax = change((), "F1", name, lambda lineage: P.SetDistribution(
+                "Goto/outcome", lineage.ids("Goto/outcome")[0],
+                Bernoulli(name, "arrived", "refused")))
+            gone = relax + (H.Event(1, H.WITHDRAW, 0, 10, refers=0, category="W"),)
+            self.assertEqual(self.agree("true", gone), [])
+            with_ = change(gone, "T", name, split("ClearJam/outcome", -1, name, "open(door)"))
+            restored = self.agree("true", back(with_, 1))
+            self.assertEqual([x["operations"][0]["name"] for x in restored], [name, other])
+
+        # a change with the parameter of another one, which `apply` refuses without that one
+        first = change((), "T", "learned_1", split("ClearJam/outcome", -1, "learned_1", "open(door)"))
+        head = base.project(first)
+        step = (split("Goto/outcome", -1, "learned_1", "open(door)")(head.lineage),)
+        both = first + (H.Event(1, H.CHANGE, 0, 10, **H.stated(
+            head, "T", step, P.apply(head.lineage, step))),)
+        self.assertEqual([x["event"] for x in self.agree("true", both)], [0, 1])
+        self.assertEqual(self.agree("true", back(both, 0)), [])
+        self.assertEqual(base.project(back(both, 0)).refused[0][0], 1)
+
+    @staticmethod
+    def one_more(base: H.Bench, events: Tuple[H.Event, ...], rng: random.Random,
+                 seen: "collections.Counter[str]") -> Tuple[H.Event, ...]:
+        """The next events of a random log."""
+        head, n = base.project(events), len(events)
+        got = [e.to_json() for e in events]
+        live = I.in_effect(got)
+        now = I.statuses(got)
+        off = [e for e in got if e["kind"] == "withdrawal" and now[e["number"]] in I.IN_EFFECT]
+        relaxed = [e for e in live if e["category"] == "F1"]
+        what = rng.choice(["F1", "T", "T", "back", "withdraw"])
+        if what == "back" and live + off:
+            free = [x for x in live[:-1] if not base.project(events, frozenset({
+                x["number"]})).refused]             # nothing after it names a case of it
+            e = rng.choice(free) if free and rng.random() < 0.5 else (live + off)[0]
+            seen["withdrawal rolled back" if e in off else "rolled back"] += 1
+            out = [H.Event(n, H.STATUS, 0, 10, refers=e["number"], status=H.ROLLED_BACK,
+                           details='{"rule":"R1"}')]
+            for dependent, _ in base.project(events, frozenset({e["number"]})).refused:
+                seen["withdrawn with another"] += 1
+                out.append(H.Event(n + len(out), H.STATUS, 0, 10, refers=dependent,
+                                   status=H.WITHDRAWN, details=json.dumps({"with": e["number"]})))
+            return tuple(out)
+        if what == "withdraw" and relaxed:
+            e = rng.choice(relaxed)
+            if base.project(events + (H.Event(n, H.WITHDRAW, 0, 10, refers=e["number"],
+                                              category="W"),)).refused:
+                return ()
+            seen["withdrawal"] += 1
+            return (H.Event(n, H.WITHDRAW, 0, 10, refers=e["number"], category="W"),)
+        lineage = head.lineage
+        node = rng.choice(("Goto/outcome", "ClearJam/outcome"))
+        made = [c for c in lineage.ids(node) if "#" not in c]        # by another change
+        case, pair = rng.choice(made or lineage.ids(node)), {
+            "Goto/outcome": ("arrived", "refused"), "ClearJam/outcome": ("freed", "unchanged")}[node]
+        name = f"learned_{rng.randint(1, 3)}"
+        taken = {p["name"] for p in head.document()["domain"].get("parameters") or []}
+        relax = what == "F1"
+        if name in taken or relax and len(H.case_distributions(lineage)[node, case].labels) != 1:
+            return ()                       # a relaxation is of a case with one label
+        step: Tuple[P.Operation, ...] = (P.AddParameter(name, FRESH), (
+            P.SetDistribution(node, case, Bernoulli(name, *pair)) if relax else P.SplitCase(
+                node, case, literal(rng.choice(("jammed(door)", "open(door)"))),
+                Bernoulli(name, *pair))))
+        try:
+            fields = H.stated(head, "F1" if relax else "T", step, P.apply(lineage, step))
+        except P.PatchRefused:
+            return ()
+        seen["F1" if relax else "T"] += 1
+        seen["on a made case"] += bool(fields["names"])
+        return (H.Event(n, H.CHANGE, 0, 10, **fields),)
 
     def test_returns_and_predictions(self) -> None:
         rules = V.Rules.of(C.base_document("wedge"), 50)
@@ -752,14 +2166,23 @@ class TestAgreement(unittest.TestCase):
                           for i, e in T.ENDPOINTS.items()})
 
     def test_it_shares_no_code_with_what_it_verifies(self) -> None:
+        """At the top it imports the meaning of a document and the application of a patch, and in
+        `registered_model` the registered generator with its check. Nothing else."""
         import ast
+
+        def ours(nodes: Iterable[ast.AST]) -> Any:
+            named = [m for n in nodes for m in (
+                [n.module] if isinstance(n, ast.ImportFrom)
+                else [a.name for a in n.names] if isinstance(n, ast.Import) else [])]
+            return {n for n in named if n and n.split(".")[0] in (
+                "pomdp", "tests", "shared", "runtime", "domains", "kit", "app")}
         tree = ast.parse(Path(I.__file__).read_text())
-        named = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
-            a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-        self.assertEqual({n for n in named if n and n.split(".")[0] in (
-            "pomdp", "tests", "shared", "runtime", "domains", "kit", "app")},
-            {"pomdp.generation", "pomdp.ground", "pomdp.patch", "pomdp.reference",
-             "shared.skill_ir"})
+        top = {"pomdp.generation", "pomdp.ground", "pomdp.patch", "pomdp.reference",
+               "shared.skill_ir"}
+        self.assertEqual(ours(tree.body), top)
+        inside, = (n for n in tree.body if getattr(n, "name", "") == "registered_model")
+        self.assertEqual(ours(ast.walk(inside)), {"pomdp.score", "tests.t12_corpus"})
+        self.assertEqual(ours(ast.walk(tree)), top | ours(ast.walk(inside)))
 
 
 # ── a real run ──────────────────────────────────────────────────────────────────────────────
@@ -775,8 +2198,9 @@ class TestARealRun(Case):
                   for n in names}
         written = DP.written_form(true)
         protocol = {
-            "set": "development", "true": DP.sha256(DP.canonical(written)), "budget": 50,
+            "set": "development", "benchmark": None, "true": DP.sha256(DP.canonical(written)), "budget": 50,
             "looks": list(ends), "evaluation": sizes, "held_out": 20, "open_loop": 0,
+            "open_loop_arms": [], "settings": DP.QMDP_SETTINGS.digest(),
             "starts": {n: {"stratum": "E" if n[1] == "1" else "B", "gated": True, "null": False,
                            "relevant": True, "document": DP.sha256(DP.canonical(d))}
                        for n, d in starts.items()},
@@ -801,9 +2225,9 @@ class TestARealRun(Case):
         folder.mkdir()
         writer.write(folder, packed=True)
         results = evaluated(folder)
-        with self.assertRaisesRegex(I.IntegrityError, "test-qmdp"):
-            I.verify(sealed(folder), stream)
-        report = I.verify(sealed(folder), stream, fixture=True)
+        with self.assertRaisesRegex(I.IntegrityError, "verified as a fixture only"):
+            verify(sealed(folder), fixture=False)
+        report = verify(sealed(folder))
         self.assertIsNone(report["gate"])
         self.assertEqual(report["episodes"], 2 * (2 * 40 + 3 * 20))
         self.assertEqual(results["items"]["10"]["violations"], 0)
@@ -856,10 +2280,11 @@ class TestARealRun(Case):
             self.solve(x)
         for end in ends if arm.rule is None else ends[-1:]:
             evaluate(end)
+        self.assertFalse(x.fault_affected)
         writer.unit(unit, arm.name, transactions=x.deployments.history(), failed=x.failures,
                     episodes=ran, evaluations=evaluations,
-                    evidence=V.records_of(document, x._episodes), complete=True,
-                    fault_affected=x.fault_affected)
+                    evidence=V.records_of(document, x._episodes),
+                    policies=x.deployments.blobs.get)
 
 
 if __name__ == "__main__":

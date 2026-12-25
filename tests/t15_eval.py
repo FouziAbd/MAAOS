@@ -9,21 +9,28 @@ form of the changes in the event log, and the traces.
     encode, decode                       the attempts of an episode as a short text
     Truth, Look, Course                  14.1: the measures of a deployed model, of a unit
     Prediction                           14.2: the prospective predictor on held-out records
-    RawWriter, RawRun                    the raw files of a run, written and read
+    unit_part, RawWriter, RawRun         the raw files of a run, written and read
     measure, evaluate                    raw files -> metrics; metrics -> the items of the gate
 
 The attempts of an evaluation episode. A letter per attempt, by the place of the skill among the
 skills of the document in sorted order: a small letter, or a capital when the backend refused it,
-followed by `*` when the attempt reached the goal. An attempt that a fault hid is not known to be
-refused and is written small. An attempt the loop itself stopped before the backend is not written:
+followed by `*` when the attempt reached the goal. An attempt whose result a fault hid is not known
+to be refused and is written small. An attempt the loop itself stopped before the backend is not written:
 it would cost the step reward, which is what the completion charge takes for the same step.
 
 The structure view. A dependency or an effect is an edge of `pomdp.structure.edge_set` (ADR T11,
 decision 1) over the states the true document reaches and every well-typed ground call, the calls
 included that the true document does not have. The view reads the meaning of a document, so a
-removal can itself give the start an edge the true document lacks. `Look.incorrect` is the measure
-as 14.1 defines it and is the one item 8 uses; `Look.introduced` counts the incorrect edges that
-the start does not have either, and is reported beside it.
+removal can itself give the start an edge the true document lacks. With E(M), E(S) and E(T) the
+edges of a deployed model, of its start and of the true document:
+
+    Look.introduced     E(M) - (E(T) + E(S)), what the learner added; item 8 counts a unit in which
+                        it is not empty at some look, a change that is rolled back later included
+    Look.inherited      E(M) & (E(S) - E(T)), what is left of the start's own incorrect edges
+    Look.incorrect      E(M) - E(T), the two together; descriptive
+
+Undoing one of two removals can uncover an incorrect edge that the other one causes and that the
+start hid. Such an edge counts as introduced (`tests/test_t15_eval.py` lists the starts).
 """
 from __future__ import annotations
 
@@ -49,6 +56,8 @@ from typing import (
     Sequence,
     Tuple,
 )
+
+import numpy as np
 
 from pomdp.deployment import Transaction, canonical, sha256
 from pomdp.fit import Episode
@@ -111,7 +120,7 @@ def attempts_of(rules: Rules, episode: RecordedEpisode) -> Tuple[Attempt, ...]:
     out = [attempt(s.call, s.pre, s.post, s.failure == REFUSED) for s in episode.steps]
     if episode.censored is not None:
         c = episode.censored
-        out.append(attempt(c.call, c.pre, c.post, False))
+        out.append(attempt(c.call, c.pre, c.post, c.refused is True))
     return tuple(out)
 
 
@@ -156,12 +165,13 @@ def decode(rules: Rules, text: str) -> Tuple[Attempt, ...]:
 @dataclass(frozen=True)
 class Look:
     """A deployed model. `incorrect`: its edges that the true document does not have; `introduced`:
-    those of them that the start does not have either; `distance`: the edges missing or added
+    those of them that the start does not have either; `inherited`: the others; `distance`: the edges missing or added
     against the true document; `extra`: the declared parameters that the comparison does not match
     to one of the true document, None when the two are not equal in meaning."""
     recovered: bool
     incorrect: int
     introduced: int
+    inherited: int
     distance: int
     progress: bool
     extra: Optional[int]
@@ -198,8 +208,8 @@ class Truth:
             matched = {name for _, name, _ in family.matching}
             extra = len({p["name"] for p in deployed["domain"]["parameters"]} - matched)
         distance = len(edges ^ self.edges)
-        return Look(family.family, len(edges - self.edges), len(edges - self.edges - before),
-                    distance, not family.family and distance < len(before ^ self.edges), extra)
+        wrong = edges - self.edges
+        return Look(family.family, len(wrong), len(wrong - before), len(wrong & before), distance, not family.family and distance < len(before ^ self.edges), extra)
 
 
 @dataclass(frozen=True)
@@ -247,7 +257,14 @@ class Course:
 
     @property
     def ever_introduced(self) -> bool:
+        """The event of item 8."""
         return any(x.introduced for x in self.looks)
+
+    @property
+    def cleared(self) -> Optional[int]:
+        """The episodes at the first look at which no incorrect edge of the start is left; None
+        when some are left at every look."""
+        return next((e for e, x in zip(self.ends, self.looks) if not x.inherited), None)
 
 
 def exact_interval(k: int, n: int, tail: float = 0.025) -> Tuple[float, float]:
@@ -354,10 +371,10 @@ class HeldOut:
 
 
 # ── 4. the raw files of a run ───────────────────────────────────────────────────────────────
-#: name -> whether it holds one JSON value per line. `open_loop` is there for a set with one.
+#: name -> whether it holds one JSON value per line.
 RAW_FILES = {"protocol.json": False, "texts.jsonl": True, "records.jsonl": True,
-             "unit_arms.jsonl": True, "deployments.jsonl": True, "held_out.jsonl": True,
-             "open_loop.jsonl": True}
+             "unit_arms.jsonl": True, "deployments.jsonl": True, "policies.jsonl": True,
+             "requests.jsonl": True, "held_out.jsonl": True, "open_loop.jsonl": True}
 
 
 def write_json(path: Path, value: Any, lines: bool) -> None:
@@ -395,30 +412,44 @@ def record_from_json(data: Sequence[Any]) -> E.Record:
 class RawRun:
     """The raw files, read.
 
-    protocol     {"set", "true": digest, "budget", "looks", "evaluation": {end: episodes},
+    protocol     {"set", "benchmark": the sha256 of the manifest of 15.6 or null, "true":
+                 digest, "budget", "settings": the sha256 of the solver settings, "looks",
+                 "evaluation": {end: episodes},
                  "held_out": episodes, "starts": {id: {"stratum", "gated", "relevant", "null",
                  "document": digest}}, "units": [{"unit", "start", "stream", "arms"}],
-                 "selection": {"starts", "units", "confirmatory"}, "open_loop": units}
+                 "selection": {"starts", "units", "confirmatory"}, "open_loop": the units of
+                 an arm of the open loop, "open_loop_arms": [arm, ...]}
     texts        digest -> a document or a lineage, as JSON
     records      the distinct records, by number
-    unit_arms    one row per unit and arm: "complete", "fault_affected", "looks" [{"end",
-                 "sequence", "failed"}], the sequence being that of the deployment in force after
-                 the look; "episodes" [[sequence, tables, policy, count], ...] as the loop
-                 reported them,
+    unit_arms    one row per unit and arm: "complete", which is false when a request of the arm
+                 has no answer; "faults" [[episode, class], ...] and "fault_affected", whether
+                 one is of class B; "looks" [{"end", "sequence", "failed"}], the sequence being
+                 that of the deployment in force after the look; "episodes" [[sequence, tables,
+                 policy, count], ...] as the loop reported them,
                  "evaluations" [{"end", "sequence", "tables", "policy", "first", "traces"}],
                  "evidence" [[record, count], ...]
     deployments  one row per deployment: "unit", "arm", "receipt", "bodies", and "record", the
                  record with its document and its lineage replaced by the digests of their
                  texts. The bodies are those of the events of its look; the last one, the record
                  of the look itself, may be given by its digest
+    policies     one row per distinct policy file: "policy", its sha256; "kind"; "bound", the
+                 block the solver wrote into it, null when there is none
+    requests     one row per logical request of a unit and arm, in the order made: "unit",
+                 "arm", "end" of its look, "round", "kind", "request" and "answer", the sha256 of
+                 each, the answer null when there is none; "reused", whether the answer is one
+                 that the unit already had; "attempts" at the provider
     held_out     one row per unit: "unit", "records" [[record, count], ...]
-    open_loop    one row per unit: "model", "stream", "refused", "changes"
+    open_loop    one row per unit and arm: "model", "stream", "arm", "refused", "start", the digest of the
+                 model's own document, "heads" [[end, digest], ...] after every look, "changes",
+                 the bodies of the events of its log. A refused model has none of the last three
     """
     protocol: Json
     texts: Dict[str, Json]
     records: List[E.Record]
     unit_arms: List[Json]
     deployments: List[Json]
+    policies: List[Json]
+    requests: List[Json]
     held_out: Dict[int, List[Tuple[int, int]]]
     open_loop: List[Json]
 
@@ -427,12 +458,56 @@ class RawRun:
         got = {name: read_json(folder, name, lines) for name, lines in RAW_FILES.items()}
         return RawRun(got["protocol.json"], {r["digest"]: r["text"] for r in got["texts.jsonl"]},
                       [record_from_json(r) for r in got["records.jsonl"]],
-                      got["unit_arms.jsonl"], got["deployments.jsonl"],
+                      got["unit_arms.jsonl"], got["deployments.jsonl"], got["policies.jsonl"],
+                      got["requests.jsonl"],
                       {r["unit"]: r["records"] for r in got["held_out.jsonl"]},
                       got["open_loop.jsonl"])
 
     def counts(self, rows: Iterable[Sequence[int]]) -> Records:
         return collections.Counter({self.records[i]: n for i, n in rows})
+
+
+def bound_block(digest: str, kind: str, read: Callable[[str], bytes]) -> Json:
+    """What the solver wrote into a policy file, read from the file itself."""
+    data = read(digest)
+    if sha256(data) != digest:
+        raise ValueError(f"the policy file {digest} has other bytes")
+    return {"policy": digest, "kind": kind, "bound": json.loads(data).get("bound")}
+
+
+def unit_part(unit: int, arm: str, *, transactions: Sequence[Transaction],
+              failed: Sequence[Mapping[str, Any]], episodes: Sequence[Tuple[int, str, str]],
+              evaluations: Sequence[Json], evidence: Mapping[E.Record, int],
+              policies: Callable[[str], bytes], requests: Sequence[Json] = (),
+              faults: Sequence[Tuple[int, str]] = ()) -> Json:
+    """The raw rows of one unit under one arm as JSON, with its texts and records written out, so
+    that they can be stored alone: from its committed transactions, the failed looks of its journal,
+    for every learning episode the deployment the loop reported, its evaluations, its evidence, its
+    faults and its requests. `policies` gives the bytes of a policy file by its sha256."""
+    looks = [{"end": f["end"], "failed": f["reason"]} for f in failed if f["look"] is not None]
+    rows, solved = [], {}
+    for t in transactions:
+        bodies, policy = list(t.events()), t.deployment.policy_sha256
+        if policy not in solved:
+            solved[policy] = bound_block(policy, t.deployment.policy_kind, policies)
+        looks += [{"end": b["end"], "failed": None} for b in bodies if b["kind"] == LOOK]
+        rows.append({"receipt": t.receipt.to_json(), "record": t.deployment.to_json(),
+                     "bodies": [b if is_event(b) else sha256(canonical(b)) for b in bodies]})
+    looks.sort(key=lambda k: k["end"])
+    sequence = 1
+    for k in looks:
+        sequence += k["failed"] is None
+        k["sequence"] = sequence
+    return {
+        "unit": unit, "arm": arm, "deployments": rows, "policies": list(solved.values()),
+        "requests": [{"unit": unit, "arm": arm, **r} for r in requests],
+        "row": {
+            "unit": unit, "arm": arm, "complete": all(r["answer"] for r in requests),
+            "faults": [list(f) for f in faults], "fault_affected": any(c == "B" for _, c in faults),
+            "looks": looks, "evaluations": list(evaluations),
+            "evidence": [[record_json(r), n] for r, n in sorted(
+                evidence.items(), key=lambda x: json.dumps(record_json(x[0])))],
+            "episodes": [[*key, len(list(same))] for key, same in itertools.groupby(episodes)]}}
 
 
 class RawWriter:
@@ -443,6 +518,7 @@ class RawWriter:
         self.protocol = protocol
         self._texts: Dict[str, Any] = {}
         self._records: Dict[E.Record, int] = {}
+        self._policies: Dict[str, Json] = {}
         self._rows: Dict[str, List[Any]] = {n: [] for n, lines in RAW_FILES.items() if lines}
         for document in documents:
             self.text(document)
@@ -457,41 +533,41 @@ class RawWriter:
         ordered = sorted(records, key=lambda r: json.dumps(record_json(r)))
         return [[self._records.setdefault(r, len(self._records)), records[r]] for r in ordered]
 
-    def unit(self, unit: int, arm: str, *, transactions: Sequence[Transaction],
-             failed: Sequence[Mapping[str, Any]], episodes: Sequence[Tuple[int, str, str]],
-             evaluations: Sequence[Json], evidence: Mapping[E.Record, int], complete: bool,
-             fault_affected: bool) -> None:
-        """One unit under one arm: its committed transactions, the failed looks of its journal,
-        and for every learning episode the deployment the loop reported."""
-        looks = [{"end": f["end"], "failed": f["reason"]} for f in failed if f["look"] is not None]
-        for t in transactions:
-            bodies, record = list(t.events()), t.deployment.to_json()
-            looks += [{"end": b["end"], "failed": None} for b in bodies if b["kind"] == LOOK]
+    def add(self, part: Json) -> None:
+        """A unit under one arm, from `unit_part`."""
+        for d in part["deployments"]:
+            record = d["record"]
             self._rows["deployments.jsonl"].append({
-                "unit": unit, "arm": arm, "receipt": t.receipt.to_json(),
-                "bodies": [b if is_event(b) else sha256(canonical(b)) for b in bodies],
+                "unit": part["unit"], "arm": part["arm"], **d,
                 "record": {**record, "document": self.text(record["document"]),
                            "lineage": self.text(record["lineage"])}})
-        looks.sort(key=lambda k: k["end"])
-        sequence = 1
-        for k in looks:
-            sequence += k["failed"] is None
-            k["sequence"] = sequence
+        for row in part["policies"]:
+            if self._policies.setdefault(row["policy"], row) != row:
+                raise ValueError(f"the policy {row['policy']} is told in two ways")
+        self._rows["requests.jsonl"] += part["requests"]
         self._rows["unit_arms.jsonl"].append({
-            "unit": unit, "arm": arm, "complete": complete, "fault_affected": fault_affected,
-            "looks": looks, "evaluations": list(evaluations), "evidence": self._counts(evidence),
-            "episodes": [[*key, len(list(same))] for key, same in itertools.groupby(episodes)]})
+            **part["row"], "evidence": self._counts({
+                record_from_json(r): n for r, n in part["row"]["evidence"]})})
+
+    def unit(self, unit: int, arm: str, **given: Any) -> None:
+        """`unit_part`, added."""
+        self.add(unit_part(unit, arm, **given))
 
     def held_out(self, unit: int, records: Mapping[E.Record, int]) -> None:
         self._rows["held_out.jsonl"].append({"unit": unit, "records": self._counts(records)})
 
-    def open_loop(self, model: str, stream: int, refused: bool, changes: Sequence[Any]) -> None:
-        self._rows["open_loop.jsonl"].append({"model": model, "stream": stream,
-                                              "refused": refused, "changes": list(changes)})
+    def open_loop(self, model: str, stream: int, arm: str, start: Optional[str] = None,
+                  heads: Sequence[Tuple[int, str]] = (), changes: Sequence[Json] = ()) -> None:
+        """A unit of the open loop under one arm; without a start, one of a model that was
+        refused."""
+        self._rows["open_loop.jsonl"].append({
+            "model": model, "stream": stream, "arm": arm, "refused": start is None, "start": start,
+            "heads": [list(h) for h in heads], "changes": list(changes)})
 
     def write(self, folder: Path, packed: bool = False) -> None:
         self._rows["texts.jsonl"] = [{"digest": d, "text": self._texts[d]}
                                      for d in sorted(self._texts)]
+        self._rows["policies.jsonl"] = [self._policies[d] for d in sorted(self._policies)]
         self._rows["records.jsonl"] = [record_json(r) for r in self._records]
         for name, lines in RAW_FILES.items():
             write_json(folder / (name + (".gz" if packed and lines else "")),
@@ -511,6 +587,7 @@ def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[J
     rules, horizon = Rules.of(truth.document, run.protocol["budget"]), run.protocol["looks"][-1]
     memo: Dict[str, Fraction] = {}
     seen: Dict[Tuple[str, str], Look] = {}
+    models: Dict[str, E.RecordModel] = {}
 
     def value(trace: str) -> Fraction:
         if trace not in memo:
@@ -521,6 +598,12 @@ def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[J
         if (start, deployed) not in seen:
             seen[start, deployed] = truth.look(run.texts[start], run.texts[deployed])
         return seen[start, deployed]
+
+    def contradicted(deployed: str, evidence: Records) -> int:
+        """The records of a unit that the model deployed in it makes impossible."""
+        if deployed not in models:
+            models[deployed] = E.RecordModel(run.texts[deployed])
+        return sum(n for r, n in evidence.items() if models[deployed](r) is None)
     units = {u["unit"]: u for u in run.protocol["units"]}
     document = {(d["unit"], d["arm"], d["receipt"]["sequence"]): d["record"]["document"]
                 for d in run.deployments}
@@ -533,27 +616,35 @@ def measure(run: RawRun, *, pair: Tuple[str, str] = ("S1", "P")) -> Tuple[List[J
         start = run.protocol["starts"][units[unit]["start"]]["document"]
         row: Json = {"unit": unit, "arm": arm, "start": units[unit]["start"],
                      "stream": units[unit]["stream"], "complete": x["complete"],
-                     "fault_affected": x["fault_affected"], "changed": (unit, arm) in changed}
+                     "fault_affected": x["fault_affected"], "changed": (unit, arm) in changed,
+                     "failed_looks": sum(k["failed"] is not None for k in x["looks"])}
         returned = {e["end"]: sum(map(value, e["traces"]), Fraction(0)) / len(e["traces"])
                     for e in x["evaluations"]}
         # An arm without looks has the deployment it began with at every scheduled one.
         looks = x["looks"] or [{"end": e, "sequence": 1} for e in run.protocol["looks"]]
+        # A look that an event brought: a deployment that an arm without event looks lacks.
+        extra = [k["end"] for k in looks if k["end"] not in run.protocol["looks"]]
         course = Course(tuple(k["end"] for k in looks), tuple(
             look(start, document[unit, arm, k["sequence"]]) for k in looks))
         row["looks"] = [{"end": k["end"], "recovered": y.recovered, "incorrect": y.incorrect,
-                         "introduced": y.introduced, "distance": y.distance,
+                         "introduced": y.introduced, "inherited": y.inherited, "distance": y.distance,
                          "progress": y.progress, "extra": y.extra,
-                         "return": str(returned[k["end"]]) if k["end"] in returned else None}
+                         "return": str(returned[k["end"]]) if k["end"] in returned else None,
+                         "after_event_look": any(e < k["end"] for e in extra)}
                         for k, y in zip(looks, course.looks)]
+        own = look(start, start).inherited
+        evidence = run.counts(x["evidence"])
+        row.update(event_looks=len(extra), contradicted=contradicted(
+            document[unit, arm, looks[-1]["sequence"]], evidence))
         row.update(recovered=course.recovered, first_recovery=course.first_recovery,
                    restricted_time=course.restricted_time, follow_up=course.follow_up,
                    at_risk=course.at_risk, relapses=list(course.relapses),
                    ever_incorrect=course.ever_incorrect, ever_introduced=course.ever_introduced,
+                   start_incorrect=own, cleared=course.cleared if own else None,
                    horizon_return=str(returned[horizon]) if horizon in returned else None)
         rows.append(row)
         if arm in pair:
-            predictions[unit, arm] = (document[unit, arm, looks[-1]["sequence"]],
-                                      run.counts(x["evidence"]))
+            predictions[unit, arm] = (document[unit, arm, looks[-1]["sequence"]], evidence)
     held: List[Json] = []
     for unit in sorted(run.held_out):
         if all((unit, arm) in predictions for arm in pair):
@@ -572,7 +663,7 @@ PAIRED: Dict[str, Tuple[str, str, str, Tuple[str, ...], bool]] = {
     "5": ("S1", "S0", "horizon_return", ("E", "B"), False),
     "6": ("S1", "START", "horizon_return", ("E", "B", "O"), False),
     "7": ("S1", "S0", "recovered", ("E",), False),
-    "8": ("S1", "S0", "ever_incorrect", ("E", "B", "O"), False),
+    "8": ("S1", "S0", "ever_introduced", ("E", "B", "O"), False),
     "9": ("S1", "P", "better", ("E", "B", "O"), False),
     "11a": ("H1", "S1h", "horizon_return", ("E", "B", "O"), False),
     "11b": ("H1", "S1h", "restricted_time", ("E",), False),
@@ -583,33 +674,44 @@ MET, MISSED, NOT_EVALUABLE = "met", "missed", "not evaluable"
 NULL_LIMITS = {"1": (200, 4), "2": (200, 4), "3": (1_000, 38)}
 
 
+def faulted(units: int, affected: int) -> Json:
+    """The fault-affected units of an item. Above 1 percent the item needs the owner's review
+    (decision 4); it is judged as it ran."""
+    return {"fault_affected": affected, "needs_review": 100 * affected > units}
+
+
 def differences(protocol: Json, rows: Sequence[Json], held: Sequence[Json], item: str
-                ) -> Tuple[List[str], List[List[Fraction]], int]:
+                ) -> Tuple[List[str], List[List[Fraction]], int, int, int]:
     """The paired differences of an item, start by start in the order of their identifiers and
-    unit by unit; and the units left out because an arm of theirs is incomplete. A start without a
-    pair keeps its place, empty."""
+    unit by unit; the units left out because an arm of theirs is incomplete; the units with an arm
+    that a fault affected; and all the units. A start without a pair keeps its place, empty."""
     first, second, name, strata, relevant = PAIRED[item]
+    # On a set without held-out data no unit has a value of item 9.
+    no_value = name == "better" and not held
     chosen = [s for s, x in sorted(protocol["starts"].items()) if x["gated"]
               and x["stratum"] in strata and (x["relevant"] or not relevant)]
     found = {(r["unit"], r["arm"]): r for r in rows}
     better = {h["unit"]: h["better"] for h in held}
     out: Dict[str, List[Fraction]] = {s: [] for s in chosen}
     listed: Dict[str, int] = {s: 0 for s in chosen}
-    incomplete = 0
+    incomplete = affected = 0
     for u in sorted(protocol["units"], key=lambda u: u["unit"]):
         if u["start"] not in out or not {first, second} <= set(u["arms"]):
             continue
         listed[u["start"]] += 1
         x, y = found.get((u["unit"], first)), found.get((u["unit"], second))
+        affected += any(r is not None and r["fault_affected"] for r in (x, y))
         if x is None or y is None or not (x["complete"] and y["complete"]):
             incomplete += 1
+        elif no_value:
+            continue
         elif name == "better":
             out[u["start"]].append(Fraction(better[u["unit"]]))
         else:
             out[u["start"]].append(Fraction(x[name]) - Fraction(y[name]))
     # A start whose units were not run with these arms is not of the population of the item.
     chosen = [s for s in chosen if listed[s]]
-    return chosen, [out[s] for s in chosen], incomplete
+    return chosen, [out[s] for s in chosen], incomplete, affected, sum(listed.values())
 
 
 def outcome_json(outcome: T.Outcome, starts: Sequence[str], units: Sequence[int],
@@ -634,16 +736,63 @@ def null_item(protocol: Json, rows: Sequence[Json], item: str) -> Json:
     lost = {u for u in units if u not in mine or not mine[u]["complete"]}
     size, limit = NULL_LIMITS[item]
     events = departed | lost
+    of = collections.Counter(u["start"] for u in protocol["units"] if u["unit"] in events)
     return {"units": len(units), "departures": len(departed), "incomplete": len(lost),
             "both": len(departed & lost), "events": len(events), "limit": limit,
+            "events by start": dict(sorted(of.items())),
+            "units with a failed look": sum(r["failed_looks"] > 0 for r in mine.values()),
             "departures_at_most": len(departed) + len(lost - departed),
+            **faulted(len(units), sum(r["fault_affected"] for r in mine.values())),
             "verdict": NOT_EVALUABLE if len(units) != size
             else MET if len(events) <= limit else MISSED}
 
 
+def over_models(counts: Sequence[int], units: int, rng: np.random.Generator) -> List[str]:
+    """The ends of the 95 percent percentile interval of the share of units with an event, from
+    `T.B_REGISTERED` resamples of the models with their counts (16.6). Descriptive: no item reads it."""
+    size, rank = T.B_REGISTERED, (T.B_REGISTERED + 1) // 40
+    drawn = np.asarray(counts)[rng.integers(0, len(counts), (size, len(counts)))].sum(axis=1)
+    drawn.sort()
+    return [str(Fraction(int(x), units)) for x in (drawn[rank - 1], drawn[size - rank])]
+
+
+def open_loop_table(protocol: Json, rows: Sequence[Json]) -> List[Json]:
+    """The operating characteristics on correct generated models, arm by arm. On validation data
+    they are diagnostic: nothing is chosen from them."""
+    out = []
+    for arm in protocol["open_loop_arms"]:
+        mine = [r for r in rows if r["arm"] == arm]
+        kept = [r for r in mine if not r["refused"]]
+        models = list(dict.fromkeys(r["model"] for r in kept))
+        of = collections.Counter(r["model"] for r in kept if r["changes"])
+        out.append({
+            "arm": arm, "units": len(kept), "refused": len(mine) - len(kept),
+            "events": sum(of.values()), "events by model": {m: of[m] for m in models if of[m]},
+            "interval over models": over_models(
+                [of[m] for m in models], len(kept), T.analysis_stream(f"open loop, {arm}",
+                                                                 protocol["set"]))
+            if kept else None})
+    return out
+
+
+def outages(protocol: Json, rows: Sequence[Json]) -> Json:
+    """The incomplete units of every arm that asks, and those that more than one arm lost: one
+    outage of the provider can hit several. No independence between units is claimed from it
+    (16.3)."""
+    lost: Dict[int, List[str]] = {}
+    for r in rows:
+        if not r["complete"]:
+            lost.setdefault(r["unit"], []).append(r["arm"])
+    of = collections.Counter(a for arms in lost.values() for a in arms)
+    return {"by arm": dict(sorted(of.items())),
+            "units with more than one": sorted(u for u, arms in lost.items() if len(arms) > 1)}
+
+
 def open_loop_item(protocol: Json, rows: Sequence[Json]) -> Json:
-    """Item 3. A model that the generator's own check refuses leaves the denominator, and the count
-    allowed is then the largest whose exact one-sided 95 percent upper bound is below 0.05."""
+    """Item 3, of S1. A model that the generator's own check refuses leaves the denominator, and
+    the count allowed is then the largest whose exact one-sided 95 percent upper bound is below
+    0.05."""
+    rows = [r for r in rows if r["arm"] == "S1"]
     kept = [r for r in rows if not r["refused"]]
     size, limit = NULL_LIMITS["3"]
     if len(kept) != size and kept:
@@ -681,8 +830,9 @@ def violations(run: RawRun) -> Json:
 
 
 def recovery_table(protocol: Json, rows: Sequence[Json]) -> List[Json]:
-    """Per arm and stratum, what 14.1 asks beside the items. Two arms recover different units, so
-    a difference between two rows of it is descriptive."""
+    """Per arm and stratum, over the complete units, what 14.1 asks beside the items and the
+    operating characteristics of the manifest. Two arms recover different units, so a difference
+    between two rows of it is descriptive."""
     groups: Dict[Tuple[str, str], List[Json]] = collections.defaultdict(list)
     for r in rows:
         if r["complete"]:
@@ -693,6 +843,11 @@ def recovery_table(protocol: Json, rows: Sequence[Json]) -> List[Json]:
         relapsed = sum(bool(r["relapses"]) for r in risk)
         out.append({
             "arm": arm, "stratum": stratum, "units": len(mine),
+            "changed": sum(r["changed"] for r in mine),
+            "contradicted at the horizon": sum(r["contradicted"] > 0 for r in mine),
+            "fault-affected": sum(r["fault_affected"] for r in mine),
+            "with a failed look": sum(r["failed_looks"] > 0 for r in mine),
+            "looks after an event": sum(r["event_looks"] for r in mine),
             "recovered at the horizon": sum(r["recovered"] for r in mine),
             "recovered at some look": sum(r["first_recovery"] is not None for r in mine),
             "partial progress at the horizon": sum(r["looks"][-1]["progress"] for r in mine),
@@ -702,8 +857,14 @@ def recovery_table(protocol: Json, rows: Sequence[Json]) -> List[Json]:
             "at risk": len(risk), "relapsed": relapsed,
             "looks of relapses": sorted(e for r in risk for e in r["relapses"]),
             "share relapsed": exact_interval(relapsed, len(risk)) if risk else None,
-            "ever an incorrect dependency or effect": sum(r["ever_incorrect"] for r in mine),
-            "ever one the start does not have": sum(r["ever_introduced"] for r in mine),
+            "ever an incorrect edge": sum(r["ever_incorrect"] for r in mine),
+            "ever an introduced one": sum(r["ever_introduced"] for r in mine),
+            "an introduced one at the horizon": sum(r["looks"][-1]["introduced"] > 0 for r in mine),
+            "start has an incorrect edge": sum(r["start_incorrect"] > 0 for r in mine),
+            "one of the start left at the horizon": sum(
+                r["looks"][-1]["inherited"] > 0 for r in mine),
+            "none of the start left, first at": sorted(
+                r["cleared"] for r in mine if r["cleared"] is not None),
             "extra parameters at the horizon": sorted(
                 r["looks"][-1]["extra"] for r in mine if r["looks"][-1]["extra"])})
     return out
@@ -724,17 +885,20 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
     items: Dict[str, Json] = {"1": null_item(p, rows, "1"), "2": null_item(p, rows, "2"),
                               "3": open_loop_item(p, run.open_loop), "10": violations(run)}
     for item in PAIRED:
-        starts, values, incomplete = differences(p, rows, held, item)
+        starts, values, incomplete, affected, count = differences(p, rows, held, item)
         outcomes[item] = (
-            analyse(item, T.sample_of(values), selection, incomplete=incomplete) if values
+            analyse(item, T.sample_of(values), selection, incomplete=incomplete, data=p["set"])
+            if values
             else T.Outcome(T.ENDPOINTS[item], T.TOO_FEW_PAIRS))
-        items[item] = outcome_json(outcomes[item], starts, [len(v) for v in values], incomplete)
+        items[item] = {**outcome_json(outcomes[item], starts, [len(v) for v in values], incomplete),
+                       **faulted(count, affected)}
     for item in ("4", "6"):
         items[item]["verdict"] = judged(outcomes[item])
     for h in T.holm({i: outcomes[i] for i in T.FAMILY}):
         items[h.item].update(entered_p=str(h.p), threshold=str(h.threshold), verdict=(
             NOT_EVALUABLE if outcomes[h.item].not_evaluable else MET if h.rejected else MISSED))
-    return {"set": p["set"], "items": items, "recovery": recovery_table(p, rows)}
+    return {"set": p["set"], "items": items, "recovery": recovery_table(p, rows),
+            "open loop": open_loop_table(p, run.open_loop), "incomplete": outages(p, rows)}
 
 
 def write_evaluation(folder: Path) -> Json:

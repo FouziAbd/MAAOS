@@ -32,6 +32,7 @@ from shared.orchestration_config import OrchestrationConfig
 from shared.planner_result import PlannerFailure
 from shared.skills import MalformedCall, UngroundedCall
 from tests import t12_corpus as C
+from tests import t15_eval as V
 from tests import t15_loop as L
 from tests.t13_injections import removals
 from tests.t8_data import SETUPS, RandomPlanner
@@ -55,6 +56,12 @@ def start(model: str, removal: str) -> str:
 def table_actions(document: Json) -> Set[str]:
     written = DP.written_form(document)
     return set(DP.deployment_tables(written, DP.prior_values(written)).actions)
+
+
+def read_from_the_record(model: str, ran: L.Ran) -> Tuple[Tuple[str, bool, bool], ...]:
+    """The attempts of an episode as the evaluator reads them from its record."""
+    rules = V.Rules.of(C.base_document(model), 50)
+    return tuple((a.skill, a.refused, a.arrived) for a in V.attempts_of(rules, ran.recorded))
 
 
 class Case(unittest.TestCase):
@@ -91,10 +98,12 @@ class Case(unittest.TestCase):
         ran: List[L.Ran] = []
 
         def run(wanted: N.EpisodeWanted, here: N.InForce) -> L.Ran:
-            return L.run_episode(SETUPS[model], here, position=wanted.position, kind=wanted.kind,
-                                 seed=seed + wanted.position,
-                                 loop_class=(faults or {}).get(wanted.position,
-                                                               ExecutiveLoopManager))
+            got = L.run_episode(SETUPS[model], here, position=wanted.position, kind=wanted.kind,
+                                seed=seed + wanted.position,
+                                loop_class=(faults or {}).get(wanted.position,
+                                                              ExecutiveLoopManager))
+            self.assertEqual(got.witnessed, read_from_the_record(model, got))
+            return got
         while L.advance(x, run, ran.append) is not None:
             self.solve(x)
         return ran
@@ -348,6 +357,38 @@ class TestFaults(Case):
         self.unit(x, "wedge", faults={4: PlannerFails})
         self.assertFalse(x.fault_affected)
         self.assertIn("T", [e.category for e in x.unit.log])
+
+    def test_the_attempts_read_twice(self) -> None:
+        """Every step of the episodes whose observation is lost: the trace and the record name the
+        same attempts, refused ones and arrivals included, and a censored attempt keeps whether the
+        backend refused it. An attempt without a result is not known to be refused."""
+        here = self.deployed("wedge", "R2:Goto:+:handle(place)")
+        seen: Dict[Tuple[Optional[bool], bool], int] = {}
+
+        def one(position: int, where: str = "", at: int = 0) -> L.Ran:
+            got = L.run_episode(SETUPS["wedge"], here, position=position,
+                                kind=S.EXPLORATION if position % 2 else S.GREEDY,
+                                seed=SEED + position, loop_class=backend_fails(where, at)
+                                if where else ExecutiveLoopManager)
+            self.assertEqual(got.witnessed, read_from_the_record("wedge", got))
+            return got
+        for position in range(6):
+            whole = one(position)
+            for k, step in enumerate(whole.recorded.steps):
+                got = one(position, "observe", k + 1)
+                lost = got.recorded.censored
+                assert lost is not None
+                self.assertEqual((got.fault, len(got.recorded.steps)), (N.CLASS_B, k))
+                self.assertEqual((lost.call, lost.post), (step.call, step.post))
+                self.assertEqual(lost.refused, step.failure == "rejected_before_transition")
+                self.assertEqual(got.witnessed, whole.witnessed[:k + 1])
+                key = (lost.refused, got.witnessed[-1][2])
+                seen[key] = seen.get(key, 0) + 1
+            hidden = one(position, "execute_skill", 1)
+            assert hidden.recorded.censored is not None
+            self.assertIsNone(hidden.recorded.censored.refused)
+            self.assertEqual(hidden.witnessed, ((whole.witnessed[0][0], False, False),))
+        self.assertEqual(set(seen), {(True, False), (False, False), (False, True)})
 
     def test_class_b(self) -> None:
         """The records before the fault stand; the attempt it hides is listed apart; an attempt

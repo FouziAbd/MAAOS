@@ -4,6 +4,8 @@
   this text (Part A, A.1 and A.6). Approved in scope: the deterministic implementation S0 to
   S8 and offline development 9a. Not authorised: live requests, validation runs, the final
   evaluation, any expenditure
+- Amended 2026-12-25 (project owner), before any validation data, live request or final seed was
+  used: Part A, A.7
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -154,6 +156,25 @@ Each is mandatory. None changes the accepted architecture.
 | Workload: 266,163 solve opportunities over three passes; costs remeasured; four manifests; timing and path metadata apart from byte identity | B, Workload and budgets; the manifests and the metadata in B 15.6 and S8, item 9 |
 
 ---
+
+### A.7 Amendments before validation (project owner, 2026-12-25)
+
+Made during S8. At that time no validation data had been generated, no live request sent and no
+final seed used, and no result of a learner was used to choose any of them. What was known is
+named in the column "Reason". The passages of Part B that change are marked "A.7" there.
+
+| # | Amendment | Before | Reason | Consequence for the claims |
+|---|---|---|---|---|
+| 1 | **Item 8** counts a unit when the learner *introduces* an incorrect edge. For the deployed model M, the start S and the true model T, with E(·) the edge set of the structure view: the unit is an event when E(M) \ (E(T) ∪ E(S)) is not empty at any look, provisional changes that are rolled back later included. The same definition holds for both arms (14.1, 14.3) | an edge of M that T does not have, wherever it came from | A static finding on the start documents: 28 of the 48 gated injected starts have an edge that the true document does not have (4 of 10 singles and 13 of 20 doubles of stratum E; 4 of 8 R2 singles; 7 of 10 mixed doubles; 1 of the 11 regression rows; none of the 5 null starts). There the first definition is met before a learner has acted, in both arms, so it measures how early the start's own error goes | Item 8 supports a statement on edges that a method adds. It says nothing on the errors of the start that a method leaves in place. These are reported beside it: the inherited edges, their removal and the look of it, and the first definition as a descriptive measure. Limit: a correct partial repair can uncover an edge that the second removal of a double was hiding, and it counts as introduced. This holds for 2 of the 60 documents that undo one removal of a drawn double (11 of 306 over all 153 pairs), and for both arms alike |
+| 2 | **The screen** (15.3) searches every sequence of at most two admissible repairs of the forms F1 and F2, whatever the order in which stage F would choose them | "an exhaustive search over the admissible stage-F repairs", which can also be read with stage F's own order | 15.2 asks for "some sequence" and says that what the registered order reaches is a criterion of no stratum; the form of a repair (6.2) decides whether it is admissible | Stratum B holds the starts that the repair language can make consistent with the screening evidence, not those that the learner does. A narrower reading could only move starts from B to O. Items 5 and 12 are the ones that read stratum B. On development data, 100 explorer episodes of one stream for each of the 171 Jam starts with an R2 component (the screen itself has 2,500), 4 doubles are B here and O when stage F's own two choices are followed |
+| 3 | **Incomplete** (16.2, 16.4) is a word on a unit under one arm: H1 is incomplete when a request of H1 has no answer. A request of L or H0 that failed does not count in item 2, unless H1 made the same request: a unit sends each distinct request once, so its failure leaves every arm that made it incomplete, H1 too | "its unit is incomplete" | 14.3 speaks of a unit "incomplete in either arm"; item 2 is a statement on H1 | Item 2 is about H1 alone. A unit incomplete in one of the two arms of a comparison leaves both arms of that comparison, and no other. One outage can hit several arms: the units that more than one arm lost are listed, and no independence between units is claimed from completeness (16.3) |
+| 4 | **The verifier has two modes** (decision 8), and the caller chooses. Production, the default, is for runs on validation and final data: it needs the benchmark manifest, the committed file `approved.json` that names the sha256 of that manifest for the set, and the policy files, and every policy must be `julia-bound`. Fixture mode is for runs on development and synthetic data: it admits `test-qmdp`, and its report has no verdict of the gate | the verifier refuses every policy that is not `julia-bound` | the default tests are offline and need runs whose policies are QMDP fixtures | None on a result: the verifier reports verdicts of the gate in production alone. The results file of the evaluator has them for every run, and on data other than the final set they are no statement on the gate. Nothing a run says about itself chooses the mode. A run that gives itself another set is refused in production, and as a fixture it has no verdict |
+| 5 | **The open loop on validation** runs S1 and the historical order at the factors 19, 100, 10^3 and 10^4 on the 200 units of G500 to G539 (15.4, 15.5) | the arms were not named | 15.4 registers the operating characteristics of the historical order beside those of R-AV; on correct models they otherwise rest on 25 null units | Diagnostic: shares of units with a structural event, set beside each other. No method, threshold, horizon or weight is chosen from them, and no gate item reads them. Final B has S1 alone |
+| 6 | **START does not run on validation** (15.5), and neither does T | the table of 15.5 lists P, S1 and S1h, and 15.4 adds the four factors; the first draft of the manifest had START as well | the text; none of the five registered purposes needs START | None. The cache of evaluations stays keyed as decision 8 says |
+
+The benchmark manifest (15.6) also holds what every run is computed with: the step budget of the
+executive, the values of the true model for arm T, and the solver settings with their digest. The
+verifier compares a run with them. Until then a run could state its own budget.
 
 ## Part B. The decisions
 
@@ -788,7 +809,9 @@ where the predecessor is not. A false one can stay deployed and provisional to t
 - **Policy kinds.** `julia-bound`: solved by `solve_bound.jl`, with the solver-written
   digests. `test-qmdp`: `pomdp.qmdp.QmdpPolicy`, for default tests. A run on validation or
   final data, and `tests/t15_integrity.py`, refuse a deployment whose policy kind is not
-  `julia-bound`: a QMDP fixture does not satisfy the provenance requirement.
+  `julia-bound`: a QMDP fixture does not satisfy the provenance requirement. *Amended (A.7,
+  4):* the verifier admits `test-qmdp` in fixture mode, which the caller names, on development
+  and synthetic data alone and without a verdict of the gate.
 - **The reference policy of arm T.** The frozen Wedge policy
   (`domains/cooperative_grid_wedge_po/artifacts/pomdp_policy.json`) has no solver-written
   binding and stays unchanged. A bound reference policy is solved from the true document by
@@ -1125,7 +1148,8 @@ procedure is chosen after the final results are seen.
 
 | Measure | Definition |
 |---|---|
-| Incorrect structural addition | the deployed model has a dependency or an effect, in the structure view of `pomdp.structure`, that the true document does not have |
+| Incorrect structural addition (item 8; amended, A.7, 1) | the deployed model has a dependency or an effect, in the structure view of `pomdp.structure`, that neither the true document nor the start of the unit has |
+| Incorrect edge, inherited or introduced (descriptive) | the deployed model has a dependency or an effect that the true document does not have. This is the first definition of item 8, kept as written; an edge of it that the start has is inherited, and the look at which none is left is reported |
 | Semantic recovery | `tests.t13_eval.compare_families(true, deployed).family`: the same applicability and the same family of distributions, parameters matched one to one by their uses, over the reachable states of the true document |
 | Partial structural progress | not semantically recovered, and fewer elements missing or added against the true document than the start has |
 | Post-recovery relapse | the unit is semantically recovered at some look and a later look deploys a model that is not |
@@ -1164,7 +1188,7 @@ fault-affected unit is analysed as it ran.
 | 5 | horizon return, S1 − S0 | strata E and B | H0: ≤ −0.05, one-sided | Holm | as 4 |
 | 6 | horizon return, S1 − START | all gated injected units | H0: ≤ 0, one-sided 0.025 | own item of G-CP: the lower end of its interval above 0 | as 4 |
 | 7 | semantic recovery at the horizon, S1 − S0 | stratum E | H0: ≤ −0.10, one-sided | Holm | as 4 |
-| 8 | a unit ever deploys an incorrect structural addition, S1 − S0 | all gated injected units | H0: ≥ 0, one-sided | Holm | as 4 |
+| 8 | a unit ever deploys an incorrect structural addition (14.1 as amended, A.7), S1 − S0 | all gated injected units | H0: ≥ 0, one-sided | Holm | as 4 |
 | 9 | w of 14.2 | all gated injected units | H0: ≤ 0, one-sided | Holm | as 4 |
 | 11a | horizon return, H1 − S1h | live injected units | H0: = 0, two-sided | Holm | a unit incomplete in either arm leaves both; above 5 percent incomplete the item does not pass |
 | 11b | episodes to first semantic recovery, restricted at 640, H1 − S1h | live units of stratum E | H0: = 0, two-sided | Holm | as 11a |
@@ -1248,7 +1272,8 @@ another stream; that is reported per unit and changes no stratum.
 
 **15.3 The screen** (validation streams; no learner runs). For every final start, the pooled
 evidence of its five validation streams (500 explorer episodes each under the start's own
-derived gate) decides B or O by an exhaustive search over the admissible stage-F repairs.
+derived gate) decides B or O by an exhaustive search over the admissible stage-F repairs: every
+sequence of at most two, whatever the order in which stage F would choose them (A.7, 2).
 Planning relevance, per stream: the evaluation return of the true document fitted on that
 stream's explorer evidence minus that of the start's structure fitted on the same evidence. A
 start is planning-relevant when the mean of the five gaps is at least 0.05; the five values
@@ -1281,7 +1306,7 @@ A contrast row without exploration is run for P and S1 on streams 0 to 3 of the 
 stratum E (120 units at 30 starts); the exact starts and streams are in the manifest (15.6).
 On validation the historical order is
 also run at factors 19, 100, 10^3 and 10^4 (`pomdp/order_c.py`) for its operating
-characteristics beside R-AV's.
+characteristics beside R-AV's, in the units and in the open loop (A.7, 5).
 
 **15.5 Data sets and seeds.** u is the position of a unit in the registered unit list, e the
 episode, i an index. The blocks are laid out so that no two uses share a seed, with a test
@@ -1290,7 +1315,7 @@ episode, i an index. The blocks are laid out so that no two uses share a seed, w
 | Set | Content | Learning | Evaluation | Other |
 |---|---|---|---|---|
 | Development | Jam: its 28 removals and true document; Wedge regression cases; the inspected final sets of T13 and T14 | 20,000,000 + 10,000·u + e | 26,000,000 + 2,000·u + i | — |
-| Validation | Wedge: 5 null starts, 18 singles, 30 doubles, 11 regression rows, 5 streams; arms P, S1, S1h; the screen; G500 to G539 open loop | 30,000,000 + 10,000·u + e | 36,000,000 + 2,000·u + i | screen 38,000,000 + 1,000·(5·start + stream) + i |
+| Validation | Wedge: 5 null starts, 18 singles, 30 doubles, 11 regression rows, 5 streams; arms P, S1, S1h, and S0 at the four factors of 15.4; the screen; G500 to G539 open loop, 5 sampler streams, arms S1 and S0 at the four factors (A.7, 5 and 6) | 30,000,000 + 10,000·u + e | 36,000,000 + 2,000·u + i | screen 38,000,000 + 1,000·(5·start + stream) + i |
 | Final A | Wedge: null 5 starts × 40 streams; stratum E 30 starts × 10, and n for the planning-relevant ones; R2 singles 8 × 10; mixed doubles 10 × 5; regression 11 × 3 | 40,000,000 + 10,000·u + e | 60,000,000 + 2,000·u + i | held-out 70,000,000 + 1,000·u + i |
 | Final B | G600 to G699, null starts, 10 sampler streams of 640 episodes, open loop (1,000 units) | sha256("t15\|final_b\|G<i>\|<k>") | — | — |
 
@@ -1327,6 +1352,8 @@ against it. D7 is conditional on it. It holds:
   any structural change the look transaction would deploy, forced or tested, provisional or
   rolled back included, with no deployment into a loop;
 - the denominator of every operating characteristic;
+- what a run is computed with: the step budget, the values of the true model, the solver settings
+  (A.7);
 - a seed-overlap check that is independent of the code that lays the seeds out, and the list
   of intentional pairings (the arms of a unit share its learning, exploration, evaluation and
   held-out seeds);
@@ -1347,7 +1374,8 @@ expected number of departures among 200 null units is at most 2 with no assumpti
 independence, and by Markov's inequality five or more have probability at most 0.4. The bound
 says nothing about operational failures.
 
-**16.2 Item 2.** One event per registered unit: a structural departure or an incomplete unit.
+**16.2 Item 2.** One event per registered unit: a structural departure of H1 or a unit that is
+incomplete under H1 (A.7, 3).
 The gate is at most 4 events in 200. Reported: all 200 units; the departures, the incomplete
 units and their overlap; and the range for the departures, from the number observed to that
 number plus the incomplete units with none observed. No interval computed on the complete
@@ -1371,8 +1399,8 @@ provider error or a rate limit. An empty or truncated completion that the provid
 an answer: it is stored, it is not retried, and the proposer treats it as an alternative with
 no valid content. If a cycle fails, the live run pauses for every live arm. After at least 30
 minutes the run resumes and that request gets one second cycle; if that fails too, its unit is
-incomplete. A run has at most three pauses; a first cycle that fails after the third pause
-makes its unit incomplete at once. A pause is a function of the past (P3). During a pause,
+incomplete under the arm that asked (A.7, 3). A run has at most three pauses; a first cycle that
+fails after the third pause makes its unit incomplete under that arm at once. A pause is a function of the past (P3). During a pause,
 offline collection and infrastructure work that do not depend on live results may continue.
 Evaluation or inspection that depends on live results waits until the raw answers are
 committed and replayed.
@@ -1455,7 +1483,7 @@ calibration and validation establish its suitability.
 | 5 | — | Not worse than the historical method in return | planning performance | Final A, strata E and B | 14.3 |
 | 6 | G-CP | Adaptation improves on the unchanged start | planning performance | Final A, gated injected units | 14.3 |
 | 7 | — | Recovery is not lost | structural recovery and semantic equivalence | Final A, stratum E | 14.3 |
-| 8 | — | Fewer incorrect structural additions | false discovery | Final A, injected | 14.3 |
+| 8 | — | Fewer incorrect structural additions (A.7, 1) | false discovery | Final A, injected | 14.3 |
 | 9 | — | Prediction improves | predictive fit | Final A, injected, held-out sets | 14.3 |
 | 10 | — | Every episode ran under a checked deployment | provenance | every run | 0 violations |
 | 11 | — | LLM hypotheses at equal weight (11a return, 11b time to recovery) | planning performance; sample efficiency | Final A, live injected units | 14.3 |
@@ -2178,6 +2206,8 @@ Decided by the owner on 2026-12-24:
 | F1 | The count that makes a withdrawal permanent (7.6) | 59 informative retained-label trials per relaxed parameter and no excluded-label occurrence; ambiguous records are not counted |
 | F2 | The retry policy (16.4) | two cycles of three attempts, serial dispatch, at most three run-wide pauses; ceiling 16,137 attempts |
 | F3 | Stage 9a | approved: offline development, opt-in Julia solves on development data included |
+
+Decided by the owner on 2026-12-25: the six amendments of A.7.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 

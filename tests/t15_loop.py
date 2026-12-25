@@ -22,12 +22,16 @@ of the world, and is raised.
 Faults (decision 4). A fault is of class A when no outcome was drawn at it: a planner failure, a
 call that failed the grounding or validation gate, the loop's own guards against cycling, and a
 refusal of the backend before an attempt. Every other fault is of class B, the unknown ones
-included. `Boundary` counts the calls that reached the backend and may have drawn: a call counts
-until the backend says by its typed contract that it attempted nothing (`refused_before_a_draw`).
-One that counts and has no result on the trace is of class B whatever the fault says of itself.
+included. `Boundary` counts the attempts where the backend makes them, and no answer takes one
+back. An attempt that counts and has no result on the trace is of class B whatever the fault says of
+itself.
 The attempt at which a class-B fault arose is complete only if its result and its observation had
 both been read before it; else it is a censored record. The loop halts on a fault, so no record of
 the episode follows it.
+
+`Ran.witnessed` reads every attempt of the episode a second time: from the typed results of the
+trace and the loop's own goal test, and not from the recorded literals. `tests.t15_eval` reads
+the record; the harness compares the two (ADR 11).
 
 Watchdog. `Watchdog` ends a run that takes more than its share of the machine: more than 8 GiB
 resident in this process and its children, or less than 4 GiB available. The number of workers is
@@ -69,6 +73,7 @@ from pomdp.store import (
 from pomdp.twin import DerivedTwin, NoRecovery
 from runtime.loop import ExecutiveLoopManager
 from runtime.policies import BeliefAwarePolicy
+from shared.execution import FailureStateClass
 from shared.faults import FaultKind, InfrastructureFault, InfrastructureFaultError
 from shared.orchestration_config import OrchestrationConfig
 from tests.t8_data import SETUPS, DomainSetup, RandomPlanner
@@ -191,12 +196,14 @@ class Listening(BeliefTrack):
 @dataclass(frozen=True)
 class Ran:
     """An episode that ran: what was recorded, the class of the fault that ended it, the version
-    label of every entry of the trace, and the deployment it ran under."""
+    label of every entry of the trace, and the deployment it ran under. `witnessed`: for every
+    attempt its skill, whether the backend refused it and whether it reached the goal."""
     recorded: RecordedEpisode
     fault: Optional[str]
     versions: Tuple[str, ...]
     tables_sha256: str
     policy_sha256: str
+    witnessed: Tuple[Tuple[str, bool, bool], ...] = ()
 
     def report(self) -> EpisodeReport:
         """What the session gets: the public and the privileged part, and no seed."""
@@ -288,7 +295,23 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
         exploration_seed=explored, deployment=here.digest, path=path, reason=reason,
         returned=None, seconds=time.perf_counter() - began, censored=censored)
     return Ran(recorded, fault, tuple(str(e.model_version) for e in entries),
-               here.tables_sha256, here.policy_sha256)
+               here.tables_sha256, here.policy_sha256,
+               _witnessed(entries, loop.task.is_satisfied_by, fault == CLASS_B))
+
+
+def _witnessed(entries: Sequence[Any], at_goal: Callable[[Any], bool], lost: bool
+               ) -> Tuple[Tuple[str, bool, bool], ...]:
+    """The attempts of a trace. The one of a class-B fault may have a call and no result."""
+    out = []
+    for e in entries:
+        run = e.execution
+        if run is not None:
+            out.append((str(run.call.skill),
+                        run.failure_class is FailureStateClass.BACKEND_REJECTED_BEFORE_TRANSITION,
+                        at_goal(run.post_state) and not at_goal(run.pre_state)))
+        elif lost and e.faults:
+            out.append((str(e.selected_call.skill), False, False))
+    return tuple(out)
 
 
 def _read(setup: DomainSetup, channels: Tuple[str, ...], entries: Sequence[Any],
@@ -314,7 +337,9 @@ def _read(setup: DomainSetup, channels: Tuple[str, ...], entries: Sequence[Any],
                 raise HarnessError(f"{name}: no observation and no fault")
             return steps, Censored(name, pre, None if run is None else literal(run.post_state),
                                    str(fault.kind.value), fault.stage or fault.source.split("::")
-                                   [-1] or "execution", fault.message)
+                                   [-1] or "execution", fault.message, None if run is None else
+                                   run.failure_class is
+                                   FailureStateClass.BACKEND_REJECTED_BEFORE_TRANSITION)
         assert given is not None
         call, outcome, observation, offered = given
         if encoder.action_name(run.call) != name or call != run.call or outcome != run.outcome:

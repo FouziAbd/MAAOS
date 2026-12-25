@@ -58,6 +58,21 @@ def faulted(position: int = 0) -> S.RecordedEpisode:
         CALLS[1], e.steps[0].post, None, "backend_api_exception", "execute", "socket closed"))
 
 
+class TestTheRefusalOfALostAttempt(unittest.TestCase):
+
+    def test_it_is_kept_on_disk(self) -> None:
+        """What the backend said of a censored attempt, or that nothing is known, is what a new
+        process reads."""
+        for said in (True, False, None):
+            e = faulted()
+            assert e.censored is not None
+            kept = dataclasses.replace(e.censored, refused=said)
+            self.assertIs(kept.to_json()["refused"], said)
+            again = S.Censored.from_json(json.loads(json.dumps(kept.to_json())))
+            self.assertEqual(again, kept)
+            self.assertIs(again.refused, said)
+
+
 def view_of(*episodes: S.RecordedEpisode) -> S.ObservationView:
     return S.ObservationView(tuple(S.separate(e)[0] for e in episodes))
 
