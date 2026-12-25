@@ -63,7 +63,8 @@ from tests.t13_injections import removals
 from tests.t8_data import SETUPS
 from tests.test_t15_changes import FRESH
 from tests.test_t15_eval import literal
-from tests.test_t15_screen import (coded, files_of, line, lined, snapshot, total, with_stops)
+from tests.test_t15_screen import (coded, files_of, line, lined, snapshot, stopped, total,
+                                   with_stops)
 from tests.test_t15_stats import evidence_with, validation
 from shared.skill_ir import Bernoulli
 
@@ -3027,6 +3028,41 @@ class TestRefusals(Case):
                     evaluated(folder)
                 with self.assertRaisesRegex(I.IntegrityError, "two outcomes"):
                     verify(sealed(folder))
+
+    def test_an_arrival_that_a_fault_hid_in_a_look(self) -> None:
+        """A.12, 2, in a whole run, in the first look of an arm and in the later one: an episode that
+        reached the goal, and then a fault of class B, is taken by both readers with the records that
+        it has; with an attempt after the arrival, or a fault of class A, it is refused."""
+        rows = V.read_json(self.whole, "unit_arms.jsonl", True)
+        row = next(r for r in rows if (r["unit"], r["arm"]) == (7, "H1"))
+        looks, words = [x["end"] for x in row["looks"]], row["tally"]["lines"].split(" ")
+        self.assertEqual((looks, row["tally"]["stops"], row["faults"]), ([10, 20], [], []))
+        read = I.read_lines(row["tally"], "the arm")
+        for look, (begin, end) in enumerate(((0, 10), (10, 20))):
+            # a greedy episode of this arm that ended without the goal would be a trigger as well
+            at = next(i for i in range(begin, end) if read[i].end == "g" and not I.greedy(i))
+            made, whole, steps = read[at].made, read[at].whole, read[at].steps
+            for kind, word, reason in (("B", f"f{made}.{whole}.{steps}", None),
+                                       ("B", f"f{made + 1}.{whole}.{steps}", "arrivals at the goal"),
+                                       ("A", f"f{made}.{whole}.{steps}", "arrivals at the goal")):
+                folder = self.copy(f"look {look} {kind} {word}")
+                changed = json.loads(json.dumps(rows))
+                here = next(r for r in changed if (r["unit"], r["arm"]) == (7, "H1"))
+                here["tally"] = lined([*words[:at], word, *words[at + 1:]], stopped(
+                    at, primitive=steps, hidden=kind == "B", **{"class": kind}))
+                here.update(faults=[[at, kind]], fault_affected=kind == "B")
+                V.write_json(folder / "unit_arms.jsonl", changed, True)
+                with self.subTest(look=look, line=word, kind=kind):
+                    if reason is None:
+                        evaluated(folder)
+                        verify(sealed(folder))
+                        continue
+                    with self.assertRaisesRegex(ValueError, "other arrivals at the goal"):
+                        evaluated(folder)
+                    with mock.patch.object(V.Checks, "run"):
+                        evaluated(folder)
+                    with self.assertRaisesRegex(I.IntegrityError, reason):
+                        verify(sealed(folder))
 
     def test_the_committed_development_run(self) -> None:
         """The two cases of the review of these rules on the evidence of a real run, `development_v4`,

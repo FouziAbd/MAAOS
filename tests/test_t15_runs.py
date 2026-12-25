@@ -3068,8 +3068,8 @@ class TestPublication(Case):
                 def write(path: Path, data: bytes) -> None:
                     """The files change after the one before this was written."""
                     real(path, data)
-                    if path.parent == self.raw and path.name in metrics and metrics.index(
-                            path.name) + 1 == metrics.index(moment):
+                    if path.parent == self.raw and moment in metrics[metrics.index(
+                            path.name) + 1:][:1]:
                         self.put_there(those)
                 with self.subTest(name, moment=moment):
                     if moment in ("the verifier", *metrics[1:]):

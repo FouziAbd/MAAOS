@@ -1568,6 +1568,7 @@ class TestHandoff(unittest.TestCase):
                 ("other seeds", lambda x: x.update({"evaluation seeds of a stream": [0, 499]}),
                  "evaluation seeds of a stream"),
                 ("another field", lambda x: x.update(more=1), "more"),
+                ("another field, which is empty", lambda x: x.update(more=None), "more"),
                 ("a field less", lambda x: x.pop("run"), "run")):
             wrong = edited(change)
             with self.subTest(name), self.assertRaisesRegex(I.IntegrityError, f"'{what}' is not"):
@@ -2290,7 +2291,7 @@ class TestHandoff(unittest.TestCase):
                 ("a part less", told(1, equal={k: v for k, v in equal.items() if k != "input"})),
                 ("nothing compared", told(1, equal={})), ("equal", told(1, equal=True)),
                 ("more left out", told(1, left_out=["pass", "processor-hours", "input"])),
-                ("more", told(1, more=1)),
+                ("more", told(1, more=1)), ("more, which is empty", told(1, more=None)),
                 *((f"no {k}", told(1, drop=k)) for k in json.loads(good[1]) if k != "approval")):
             refused(what, named, one=record)
         for passes in (["regeneration 2"], [], ["regeneration 1"] * 2, entry["passes"][::-1],

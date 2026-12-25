@@ -1396,7 +1396,7 @@ def check_passes(design: Path, approved: Path) -> Json:
                "approval": {**named, "passes": ran}, "equal": dict.fromkeys(STUDY_PARTS, True),
                "left out": list(PASS_ALONE)}
         for name in sorted({*told, *due}):
-            require(canonical(told.get(name)) == canonical(due.get(name)),
+            require(name in told and name in due and canonical(told[name]) == canonical(due[name]),
                     f"{record.name}: {name!r} is not what the files give")
         out[which] = {"evidence": due["regeneration"], "comparison": sha(data)}
     require(len(set(hours)) == len(hours), "two regenerations with the same processor-hours, which "
@@ -2410,7 +2410,8 @@ def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path) ->
         rows = check_screen(benchmark, digest, design, documents_of(run))
         made = study_input(benchmark, digest, run, design, rows)
         for name in sorted({*made, *stated}):
-            require(canonical(stated.get(name)) == canonical(made.get(name)),
+            require(name in stated and name in made
+                    and canonical(stated[name]) == canonical(made[name]),
                     f"the study input: {name!r} is not what the validation run and the screen give")
         return rows
 

@@ -2745,6 +2745,21 @@ class Accounting(unittest.TestCase):
                                  which == stated["pass"])
         for hours in (evidence[0]["processor-hours"] + 1e-9, self.START, None):
             self.assertFalse(self.account().finished(hours))
+        after, ends = [total for line, total in self.account()._totals() if line["kind"] == "used"], {
+            x["processor-hours"] for x in evidence}
+        self.assertEqual({x for x in after if any(self.account(which).finished(x)
+                                                  for which in T.PASSES)}, ends)
+        self.assertGreater(len(set(after)), 2 * len(ends))                   # of batches as well
+        # the end is after the last charge, and not where that charge began
+        account = self.account("regeneration 2")
+        began = account.used()
+        account._append("reserved", T.LAST, 0.0)
+        account._append("used", T.LAST, 0.25)
+        self.assertEqual([self.account("regeneration 2").finished(x) for x in (
+            began + 0.25, began + 0.125)], [True, False])
+        account._append("reserved", T.LAST, 0.0)
+        account._append("seen", T.LAST, 0.5)                                 # and was cut
+        self.assertFalse(self.account("regeneration 2").finished(began + 0.75))
         self.assertEqual(len({path.parent for path in self.kept()}), 3)
 
     def test_a_regeneration_that_was_cut(self) -> None:
