@@ -774,6 +774,9 @@ class TestSending(Case):
                          {(0, key.sha256): [("H1", 10, 0), ("L", 10, 0), ("H1", 20, 0)]})
         self.assertEqual(ledger("shared, answered", [sent, {**end, "ok": True}, shared]).attempts, 3)
         self.assertEqual(ledger("over", [*good, over]).ended, over)
+        stop = {"event": "stopped", "reason": "ceiling"}             # it can come at any time
+        for name, listed in (("sent", [sent]), ("failed", [sent, end]), ("pause", good[:3])):
+            self.assertEqual(ledger(f"stopped, {name}", [*listed, stop]).stopped, stop)
         other = question(0, 1)
         last = {**sent, **other.row(), "left": {"rounds": 2, "requests": 5_374,
                                                 "attempts": 16_128}}
@@ -789,6 +792,7 @@ class TestSending(Case):
                 "four attempts": [sent, {**end, "attempts": 4, "log": [{}] * 4}],
                 "no attempt": [sent, {**end, "attempts": 0, "log": []}],
                 "an attempt less than the log has": [sent, {**end, "attempts": 2}],
+                "an attempt that is true": [sent, {**end, "attempts": True, "log": [{}]}],
                 "an interruption of two attempts": [sent, {**end, "attempts": 2, "log": [{}] * 2,
                                                            "interrupted": True}],
                 "the end of a pass without the pause": [sent, end, over],

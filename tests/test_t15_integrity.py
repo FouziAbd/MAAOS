@@ -1894,6 +1894,9 @@ class TestRefusals(Case):
             for r in rows:
                 if r["round"] == 0 and r["kind"] == "request":
                     r["attempts"] = 4
+
+        def untriggered(rows: List[Any]) -> None:   # no episode of unit 7 triggers a request
+            rows.append(dict(of(rows, 0)[2], unit=7, round=0, request="0" * 64))
         for change, reason in (
                 (dropped, "unit 4, H1: complete is False"), (another_arm, "asks nothing"),
                 (no_unit, "no unit and arm"), (twice, "other rounds"),
@@ -1908,7 +1911,8 @@ class TestRefusals(Case):
                 (put(1, usable=1), "the form of a request"),
                 (lambda rows: of(rows, 4)[-1].update(usable=True), "the form of a request"),
                 (lambda rows: rows.remove(of(rows, 0)[1]), "and no revision"),
-                (lambda rows: rows.remove(of(rows, 0)[2]), "asks at the looks")):
+                (lambda rows: rows.remove(of(rows, 0)[2]), "asks at the looks"),
+                (untriggered, r"unit 7, H1: asks at the looks \[20\], and .* give \[\]")):
             with self.subTest(reason):
                 self.changed("requests.jsonl", change, reason)
 

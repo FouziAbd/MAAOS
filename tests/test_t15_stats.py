@@ -2365,18 +2365,23 @@ class Accounting(unittest.TestCase):
 
     def test_a_cut_before_a_batch_is_charged(self) -> None:
         """What a batch gave is in its file before its processor time is in the account: a cut in
-        between leaves the reservation charged and nothing to compute again."""
+        between leaves the reservation charged, or the last reading when a batch took more, and
+        nothing to compute again."""
         worked: List[int] = []
 
         def work(job: int) -> "Counter[str]":
             worked.append(job)
-            self.now += 36
+            self.now += 360                                  # more than twice what is reserved
             return Counter({"job": job})
+
+        def watched(account: T.Account, what: str, work: Any, jobs: Any, count: int) -> List[Any]:
+            done = [work(job) for job in jobs]
+            account._read(what, count)                       # as after the last of the workers
+            return done
 
         def do() -> Any:
             return self.account().batches("a", lambda job: 0.04, 1)(work, [1, 2, 3])
-        self.patched(T.Account, "_watched", lambda account, what, work, jobs, count: [
-            work(job) for job in jobs])
+        self.patched(T.Account, "_watched", watched)
         charge, cuts = T.Account._charge, [2]
 
         def cut(account: T.Account, what: str, stopped: bool = False) -> None:
@@ -2386,11 +2391,11 @@ class Accounting(unittest.TestCase):
             charge(account, what, stopped)
         with mock.patch.object(T.Account, "_charge", cut), self.assertRaises(KeyboardInterrupt):
             do()
-        self.assertEqual((worked, len(self.kept()), self.kinds()[-1]), ([1, 2], 2, "reserved"))
+        self.assertEqual((worked, len(self.kept()), self.kinds()[-1]), ([1, 2], 2, "seen"))
         self.assertEqual([each["job"] for each in do()], [1, 2, 3])
         self.assertEqual(worked, [1, 2, 3])
-        self.assertGreaterEqual(self.account().used(),
-                                T.before_the_account() + 0.02 + 0.04 * T.EXCESS)
+        self.assertGreaterEqual(self.account().used(), T.before_the_account() + 0.3)
+        self.assertLess(self.account().used(), T.before_the_account() + 0.31)
 
     def test_a_batch_that_ends_the_study(self) -> None:
         """Its file is there and opens nothing: the study is over."""
