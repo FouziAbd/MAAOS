@@ -35,7 +35,6 @@ from unittest import mock
 from pomdp import anytime as A
 from pomdp import changes as H
 from pomdp import deployment as DP
-from pomdp import hybrid as proposals
 from pomdp import hybrid_r1 as R1
 from pomdp import learn as K
 from pomdp import order_c
@@ -1397,29 +1396,28 @@ class TestRounds(Case):
     def test_a_failure_of_the_software_is_no_refused_alternative(self) -> None:
         """T14's reader takes every exception of the loader for a refusal of the model. An
         alternative is lost only when its document breaks a rule: here the loader runs out of
-        memory, once or each time, in the arms L, H0 and H1; and a document outside of the grammar
-        is refused as before."""
+        memory at one alternative or at both, in the arms L, H0 and H1; and a document outside of
+        the grammar is refused as before."""
         document = JAM[TWICE].document
         evidence = A.History(H.Bench(document).start, explored(TWICE, 10)).segment(0)
         lineage = P.open_lineage(document)
         two = [as_written(c, lineage, random.Random(5)) for c in list(candidates(lineage))[3:5]]
         text = as_text(two)
-        real, lost = score.start_model, P.open_lineage(document).text
+        real, own = score.accept, P.open_lineage(document).text
 
-        def failing(times: int) -> Callable[[Any], Any]:
+        def failing(times: int) -> Callable[..., Any]:
             left = [times]
 
-            def start(given: Any) -> Any:
-                if P.open_lineage(given).text != lost and left[0]:
+            def loaded(given: Any, stamp: Any) -> Any:
+                if P.open_lineage(given).text != own and left[0]:
                     left[0] -= 1
-                    with mock.patch.object(score, "accept", side_effect=MemoryError):
-                        return real(given)
-                return real(given)
-            return start
+                    raise MemoryError
+                return real(given, stamp)
+            return loaded
         for propose in (R.first_valid, R.hybrid, R.alternatives):
-            for times in (1, 10 ** 6):
+            for times in (1, len(two)):
                 with self.subTest(propose.__name__, times=times), mock.patch.object(
-                        proposals, "start_model", failing(times)), self.assertRaisesRegex(
+                        score, "accept", failing(times)), self.assertRaisesRegex(
                         R.Refused, "breaks no rule"):
                     propose(lineage, evidence, Provider(lambda request, n: text), 0)
         broken = {**document, "domain": {**document["domain"], "skills": []}}
