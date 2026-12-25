@@ -7744,3 +7744,197 @@ checkpoint. Those of the earlier subtasks were not repeated.
 9. The approved number of requests bounds one live folder. The protocol has to name the folder, or
    a second folder would get the number again. Recommended: name it at the freeze and check it in
    the runner.
+
+### T15, correction after the independent review of S0 to S9a (2026-12-25)
+
+A second independent review, of `f536054`, asked for changes. It is not in the repository; F1 to F7
+and 10.1 to 10.5 below are its numbers, and the table says what each finding is. The project owner
+decided the points of A.8 with it. A read-only check (`thesis-reviewer`) ran every finding again on
+an unchanged copy of `f536054`; the first corrections were begun while it ran, and each was
+committed after the check had confirmed its finding. A.9 followed. No result of T15 is affected:
+nothing has run on validation or final data, and no finding concerns the rule R-AV. No threshold,
+sample size, seed, population or estimator has changed. The decisions of the project owner add
+conditions to a verdict: items 1 and 2 pass without qualification only when every unit had a
+successful scheduled deployment (A.8, 7), item 6 needs its own calibration, and a member of the
+family that fails its calibration enters with p = 1 (A.8, 5). They also raise the ceiling of the
+statistical study from 8 to 10 processor-hours (A.8, 4).
+
+**Findings.** "Needed" is the first step that would have rested on the defect.
+
+| Finding | Check | Corrected in | Regression | Needed before |
+|---|---|---|---|---|
+| F1 a stored row of the screen was used again under another manifest | confirmed | `e4b37b0`, the code of a row in `b4d88d1` and `83a9c71`; A.8, 9 | `TestPlanningRelevance`, `TestProtocols` | validation |
+| F2 an open-loop unit with an empty or short history was a whole unit without an event | confirmed | `e4b37b0`; A.8, 8 | `TestOpenLoop`, `TestTheBenchmark` | validation |
+| F2 any exception of the loader made a generated model invalid, in the runner and in the verifier | confirmed in both | `e4b37b0`; A.8, 2; A.9, 4 | `TestGeneratedModels`, `TestTheBenchmark` | validation |
+| F3 the default suite would fail once `approved.json` exists | confirmed | `e4b37b0` | `TestARunThatProvesNothing` | validation |
+| F3 the verifier took an approval that was never committed; both readers took a key written twice | confirmed | `e4b37b0` | the same, `TestGuards` | validation |
+| F3 other malformed approvals | confirmed in part: the runner refused some of them; the choice of the mode was already right | `e4b37b0` | the same | validation |
+| F4 a failed request that is left out of the rows changes item 2 from missed to met | confirmed: five events are counted as four | `13fc148`; A.8, 13 | `TestTheLivePass` | a live request |
+| F5 a cut answer that can be read gave a repair | confirmed | `13fc148`; A.8, 12 | `TestRounds` | a live request |
+| F6 malformed rows of the calibration passed; the design, the secondary endpoints, an empty stratum and a member of the family that fails had no rule in the code | confirmed | `bdd1511`, `a8e51d7`, the verifier's reading of the power study in `b4d88d1` and `83a9c71`; A.8, 5 and 6 | `Evidence`, `TestItems`, `TestProtocols`, `TestTheGate` | stage 2 |
+| F7 arm T could deploy another solve than the reference policy | confirmed | `86c514b`; A.8, 10 | `TestReference`, `TestTheReferencePolicy` | the final run |
+| 10.1 a fault in an evaluation, screen or held-out episode was not reported | confirmed | `e4b37b0`; A.8, 3 | `TestTheEpisodesThatDoNotEnd`, `TestFaults`, `TestRefusals` | validation |
+| 10.2 the explorer held a QMDP policy that it never asked | confirmed as a matter of representation; no action came from it | `e4b37b0`; A.8, 11 | `TestTheEpisodesThatDoNotEnd` | validation |
+| 10.3 a held-out row with no, one or three means, or twice, was accepted | confirmed, wider than the case of the review | `a8e51d7` | `TestRefusals` | the final run |
+| 10.4 a shared request was attributed by the order of the arms and not by who sent it | confirmed; it refused a right run and gave no wrong verdict | `13fc148` | `TestAnswers`, `TestTheLivePass` | a live request |
+| 10.5 a second folder, a copy or an older ledger got the live budget again | confirmed: 7 calls under a ceiling of 2 | `13fc148`; A.8, 14 and 15 | `TestAccount` | a live request |
+
+The first check found eight more. N1: the verifier had the second defect of F2 itself (corrected
+with it). N2: a failure of the software while an alternative is read counted as a refused
+alternative (corrected in `13fc148`: a refusal is confirmed by the rule that it names, and anything
+else stops the run). N3: a structural change that a failed look had decided left no trace. The raw
+row now holds the number of changes, and the units are listed beside items 1 and 2; whether such a
+unit also takes away the unqualified pass is put to the project owner. N4: a calibration cell on
+which nothing was evaluable counted as calibrated (corrected in `bdd1511`). N5: the verifier takes
+the digest of the tables of a deployment from the run; that stays, and is stated here as a limit.
+N6: the verifier did not compare the generator and the sampler with the manifest (corrected in
+`e4b37b0`). N7: the loose reading of a screen row (corrected with F1). N8: with fewer than 59
+open-loop units left, item 3 is missed and not "not evaluable"; it cannot turn a miss into a pass
+and stays.
+
+**The findings R1 to R9 of the first independent review** were checked again and none has come back:
+R1 and R2 with new cases, the others by the tests that were written for them, which are in the
+default suite. R6, the calibration, now has its code, and its data at stage 2. R9 is decided: the
+ceiling is 10 processor-hours (A.8, 4). Five points above are superseded. Of S8, part 2, "Recorded
+and not changed": the approved number that bounds one live folder (3), an older copy of the ledger
+that is taken (5), and the screen file bound to its start alone (7). Of S8, part 1: a key written
+twice in the approval file, and the raw files that hold no seed, which is no longer so for the open
+loop.
+
+**Readings taken in the correction**, each of them open to the owner's review.
+
+1. The secondary endpoints are calibrated at the registered design. A live item keeps that
+   calibration when up to 5 percent of its units are incomplete, which is the bound that 14.3 has
+   for items 11a and 11b.
+2. A cut or empty answer is given to the reader as empty text. The look can then use the one further
+   turn that it is permitted, as after any answer that is not whole.
+3. A provider answer longer than the prices of the approval assume stops the sending: what it cost
+   is no longer known to be under the limit.
+4. A live pass that a ceiling stopped is not evaluated. Its answers and its ledger stay.
+5. The looks at which an arm has to ask are derived from raw data (the deviations of the episodes),
+   and not from a statement of the runner that an arm was triggered.
+
+**The benchmark manifest has a second version** (A.9). The reason: the corrections above need
+entries that the first one does not have. `benchmark.json` is as it was committed (sha256
+`c51d74f4…d8b86`); `benchmark_v2.json` has the sha256 `031d08fe…cd65`, names the first one with its
+digest and gives the entries that differ. A comparison of every entry of the two finds: `format`;
+the new entries `revises`, `live`, `reference policy`, `final B/evidence of a unit`, `after the
+screen/episodes` and `after the screen/calibration` (the last two are filled together, after the
+screen and stage 2 of the calibration); and the text of `final B/invalid model`. Populations, the
+drawn doubles, seeds, streams, arms, units, thresholds, solver settings and hypotheses are equal.
+The runner and the verifier read the second format alone, refuse the first by its format, and have
+no fallback. A default test repeats the comparison. The commands of stage 9a above name the first
+manifest and are right for the commit that they ran on; on the corrected code the same commands take
+`benchmark_v2.json`.
+
+**The development archives have a second version for the same reason.** The raw format of the
+corrected code (`maaos-t15-raw/2`) holds the counts of episodes by phase, the evidence of an
+open-loop unit, the changes of a failed look and the triggers of a live arm; the first archives have
+none of them and cannot be given them without a new run. `development/` stays as it was committed: a
+test pins the bytes of its files, the measured times and costs excepted, and the corrected evaluator
+and verifier refuse it by its format. New ones were made twice from an empty cache, by the commands
+of stage 9a with `benchmark_v2.json`, on `86c514b` and on `b4d88d1`: the same bytes in every file
+but `times_raw.json`. They are `development_v2/jam/` and `development_v2/wedge/`, and a default test
+evaluates them again. Against the first ones, the deployments, the policies, the evidence records,
+the texts and the held-out comparisons have the same bytes, and in the other files only the new
+fields differ (`refused` of an open-loop unit now holds the reason in the place of a flag). So the
+correction changed no document, policy, event or return of these runs. The arm T of the Wedge run
+deployed the registered reference policy. The code of `83a9c71` came after both runs. It changes the
+readers of the calibration, one field that a power study writes and the identity of a screen row,
+and the archives are read again with it. All episodes of both runs are now counted (learning,
+evaluation and held-out): 107,760, where one that several arms have counts for each. None met the
+backend's limit and none ended in a fault; the largest count of primitive steps is 112.
+
+**The statistical study** (R9; A.8, 4; A.9, 5), in processor-hours. Used: 0.914 and 0.863 for stage
+1 and 0.030 for stage 0, together 1.807. Still to run, by the forecast of stage 0: 5.84, together
+7.64; with the excess that stage 1 showed (a factor of 1.147), 8.50. The ceiling is 10. Earlier
+texts give 8.43 (the factor rounded to 1.14); a figure of 8.45 comes from 0.914 over a rounded 0.80.
+Both leave out stage 0. The code now holds an account: work is reserved at its forecast times 1.147
+before it begins and charged with the time of all its processes after it, work that was interrupted
+stays charged at its reservation, and work that does not fit in what is left is not begun. No stage
+of the study was run in this correction.
+
+**The trust in the account of a live budget** is stated in A.8, 15: it holds on one machine and for
+one user, and not against somebody who sets back the account and the live folder together. Outside
+of that is the provider's own statement of what it billed.
+
+**The closing review.** `thesis-reviewer` (model Fable) read `f536054..86c514b` with twelve fixed
+questions and cases of its own: 750 live passes, of which 617 died at least once at a durable write
+or in flight, 85,268 changed ledgers and 18,635 changed pieces of calibration evidence, each given
+to the runner's reader and to the verifier's, and 288 episodes of the real loop under a small
+backend limit, with 48 under the real one. It has no blocking finding and eleven recorded ones. No
+changed ledger was taken by the verifier and refused by the runner; no change of the evidence that a
+reader took gave a better outcome. Corrected in `b4d88d1`: a failed look with the status "repair
+pending" could not be verified; the identity of a screen row covered four modules of the harness and
+not the learning core, the runtime, the domains and the solver's scripts; the verifier read the
+rule's part of a power study alone; two malformed inputs were refused by a crash; the verifier's
+report named a qualified pass as "met"; and three checks had no test. The main session found one
+more in its own correction: the runner took a whole calibration row of fewer replications than
+registered, which the verifier refused.
+
+The same reviewer then read `86c514b..b4d88d1` with five fixed questions, again without a blocking
+finding. Of 25,047 calibration rows of another size, stage or number of resamples neither reader
+takes one; 384 power studies of the real procedure on made-up samples are taken by both with one
+result; the changed pieces of evidence again give no better outcome (3,112 of the 18,635 are refused
+by the runner alone, before 7,467, and none ends in a crash); 66 held-out collections with a fault
+at every place of the start are taken; and nine real runs with 18 looks at the status "repair
+pending" are verified. It found three gaps, corrected in `83a9c71`: a power study did not state its
+number of resamples; the verifier did not derive how many samples had to be compared with 9,999
+resamples, nor refuse a rejection of a draw without a population; and two earlier harnesses that
+make the recorded states were missing in the identity of a screen row. A change of one of them left
+the identity as it was and changed the gaps of three of four rows. The test now follows the
+functions that run for a row, in both domains. A last read of `b4d88d1..83a9c71` has no finding: the
+four accepted forms are refused now, the 384 studies are still taken, a changed harness gives
+another identity, and the test of the new archives fails on a change of any file but
+`times_raw.json`, which no manifest holds.
+
+Recorded and not changed:
+
+1. The verifier establishes the evidence that an open-loop unit was given, and not that the rule was
+   applied to it. A unit whose events are left out, with its heads set to the start document, agrees
+   with every check of the files, and a regeneration by the same code would repeat an omission of
+   that code. What guards the rule is the default test of the open loop on a wrong start. The limit
+   is to be stated with item 3.
+2. Two conditions on the approval of the live budget. The prompt length that it assumes has to be
+   that of the longest prompt of the design: a longer one is answered and then stops the pass. The
+   limit in money has to hold three attempts at the largest cost for every failed cycle that is
+   expected, because an attempt whose billing is not known stays set aside. A pass that stops there
+   is not evaluated.
+3. What a failed look says of its head is the runner's statement. For H1 it decides whether a
+   request was due at that look.
+4. The figures of the calibration evidence that decide nothing (upper bounds, the counts of quiet
+   samples) are compared by the runner alone.
+5. The verifier counts a fault inside the first call, before its first primitive step, among those
+   that can cost the record of a start. It allows then one missing held-out record more than the
+   fault did cost.
+6. No test says any more that `approved.json` does not exist. It is a fact of the repository on a
+   day and not a behaviour; the checkpoint report states it.
+
+**Mutations.** 138 by the main session, in disposable clones: each restores a corrected defect or
+takes away a new check, and runs the tests that name it. All were run on the code of `83a9c71`; one
+of them did not compile there and was corrected and repeated, and one was repeated after its test
+had changed (`24346ae`). 135 are killed, one of them by a run that does not end (stopped after 900
+seconds). Three change nothing, because a second check stands behind the first (a screen row with
+four gaps, a greedy episode without a policy, a look of the open loop on fewer episodes). In the
+first round six more had survived. One was written wrongly. Five showed missing tests: an episode
+that ends exactly at the backend's limit, the upper side of a two-sided calibration, the figures of
+the constructions beside the rule's, a power study after a failed calibration in the verifier, and
+the trigger in the raw data. The tests were added. Of the 19 mutations of the reviewer's first read
+16 were killed; the other three are killed by the new tests.
+
+**Gates.** The full gates pass on `24346ae`: the offline suite has 3,589 tests, none failed, 55
+skipped, in 1,400 seconds; ruff and mypy have no finding; both V1 demos are
+byte-identical; `validate-domain` has 0 FAIL for the four domains; and no frozen path has changed.
+The full run before it, on `dc04d3d`, had one failure: a test of package C imported `pomdp.hybrid`,
+which only T14 may do. The focused gates of that package had not named the test that lists it
+(`tests.test_t14_hybrid_r1`). The import is gone in `24346ae`, and the list is as it was. After the
+full run a docstring of `tests/t15_eval.py` was corrected (it named the wrong section of the ADR for
+the bound of 5 percent), under the focused gates. The numbers of this section were recomputed from
+the files by `numbers-auditor`, and corrected where they differed.
+
+**Open before the next steps.** Before validation (9b): the owner's approval of the manifest, that
+is the file `approved.json`, and the answer on N3. Before stage 2: a command that forms the input of
+the power study from the committed validation run. Today nothing compares the input that the
+evidence names with that run; only the number of starts is compared. Before the freeze (9c): the
+thresholds and the analysis in the protocol (R6). Before a live request: the costed approval of A.8,
+14, with the prices of its day.

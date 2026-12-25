@@ -737,8 +737,8 @@ def units_of(protocol: Json, item: str) -> Dict[str, List[Json]]:
 def designs(protocol: Json) -> Dict[str, T.Design]:
     """The units of every start of each secondary endpoint, in the order of the starts: the design
     it is calibrated at. A unit that turns out incomplete is counted here: the calibration is of the
-    registered design, and 16.4 bounds how many may be missing (5 percent) before the endpoint is
-    not evaluable."""
+    registered design, and 14.3 bounds how many may be missing in a live item (5 percent) before it
+    is not evaluable."""
     return {item: tuple(len(units) for units in units_of(protocol, item).values())
             for item in T.SECONDARY_NULLS}
 
