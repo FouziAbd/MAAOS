@@ -112,6 +112,7 @@ from pomdp.patch import (
     commit,
     open_lineage,
     operation_from_json,
+    operation_to_json,
 )
 from pomdp.reference import ReferenceModel
 from shared.skill_ir import WILDCARD, Bernoulli
@@ -1141,6 +1142,12 @@ def powered(row: Json, starts: int, units: int, given: Json) -> bool:
     no rejection at its place, the kinds, the percentiles, and the comparison with the registered
     number of resamples."""
     where, made = f"the power study of {starts}x{units}", row["constructions"]
+    require(set(row) == {"design", "plan", "target", "resamples", "starts without a loss at L_floor",
+                         "constructions", "agreement", "meets the power rule"}
+            and set(row["agreement"]) == {"compared", "differ", "computed again at 9,999"} and all(
+                set(x) == {"samples of a draw", "10th percentile", "median", "90th percentile",
+                           "draws", "not evaluable samples", "rejections"} for x in made.values()),
+            f"{where}: other fields")
     require((row["design"], row["plan"], row["target"], row["resamples"], {
         name: x["samples of a draw"] for name, x in made.items()}) == (
             f"{starts}x{units}", "registered", "1/20", STUDY_RESAMPLES, STUDY),
@@ -1178,6 +1185,10 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     """The first candidate, in ascending units, whose nine cells meet the standard and whose power
     study meets its rule, from the evidence of every candidate tried and of no other; 0 units and
     False when none does."""
+    require(set(evidence) == {"format", "source", "input", "prepared", "candidates", "designs",
+                              "secondary", "processor-hours"} and all(
+        set(c) == {"units", "cells", "power"} for c in evidence["candidates"]),
+        "the evidence of the design has other fields")
     require(evidence["format"] == "maaos-t15-calibration/2" and evidence["source"] == sha(
         (Path(__file__).resolve().parent / "t15_stats.py").read_bytes()),
         "the evidence of the design is of another procedure")
@@ -1361,7 +1372,7 @@ def spending(lines: Sequence[Json], run: str, budget: Json) -> Tuple[Dict[Asked,
                     and type(e["attempts"]) is int and 1 <= e["attempts"] <= CYCLE
                     and e["attempts"] == (CYCLE if e["interrupted"] else len(e["log"])),
                     f"{where}: the end of another cycle")
-            used = usage(e["tokens"])
+            used = usage(e.get("tokens"))
             known = e["ok"] and not e["interrupted"] and None not in used
             cost += (e["attempts"] - known) * largest + (
                 sum((t * x for t, x in zip(e["tokens"], each)), Fraction(0)) if known else 0)
@@ -1605,6 +1616,10 @@ Stream = Callable[[str], Tuple[np.random.Generator, int]]
 Generator = Callable[[str, str, int, Sequence[int]], Drawn]
 
 
+#: How an episode of the executive can end.
+ENDS = ("goal_reached", "halted_no_plan", "halted_repeated_failure", "budget_exhausted", "faulted")
+
+
 def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
     """What is said of the episodes of one collection (A.8, 3), numbered from `first`: how many,
     and each that met the backend's limit or was ended by a fault, once. An episode whose initial
@@ -1620,7 +1635,7 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
     for s in stops:
         require(set(s) == {"episode", "end", "reason", "primitive", "limit", "hidden", "began",
                            "class"}
-                and type(s["end"]) is str and type(s["reason"]) is str
+                and s["end"] in ENDS and type(s["reason"]) is str
                 and s["class"] in ("A", "B", None) and s["hidden"] is (s["class"] == "B")
                 and (s["end"] == "faulted") == (s["class"] is not None)
                 and type(s["primitive"]) is int and 0 <= s["primitive"] <= tally["most"]
@@ -1635,7 +1650,7 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
 # ── the screen, the input of the study and the manifest after them (15.3, 13.7; A.10, 4 to 8) ──
 SCREEN_FORMAT, STUDY_FORMAT = "maaos-t15-screen/2", "maaos-t15-study-input/1"
 SCREEN_FILES = ("screen.json", "screen_rows.jsonl.gz")
-STUDY_INPUT = "study_input.json"
+STUDY_INPUT, STUDY_EVIDENCE = "study_input.json", "study_evidence.json"
 #: Where the files are committed that the manifest of the final run follows from.
 DESIGN = APPROVED.parent.parent / "design"
 VALIDATION_RUN = APPROVED.parent.parent / "validation"
@@ -1704,49 +1719,49 @@ def mean(reward: Reward, traces: Sequence[str]) -> Fraction:
                Fraction(0)) / len(traces)
 
 
-def explained(document: Json, records: Iterable[Any]) -> bool:
-    model = Model(document)
-    return all(trials(model, r) is not None for r in records)
-
-
-@functools.lru_cache(maxsize=None)
-def no_two_repairs(document: bytes, records: Tuple[Any, ...]) -> bool:
-    """Whether every sequence of at most two repairs leaves a record that contradicts the document.
-    Which repairs there are is asked of the lists of stage F (`pomdp.admissible`); what they explain
-    is judged here."""
+def repaired(lineage: Any, records: Iterable[Any]) -> Optional[Iterator[Tuple[Json, Any]]]:
+    """None when no record contradicts the document of this lineage. Otherwise every single repair
+    that stage F permits there, written out, with the lineage after it. Which records contradict it
+    is judged here; which repairs there are is asked of the lists of stage F (`pomdp.admissible`)."""
     from types import SimpleNamespace
 
     from pomdp.admissible import Reader, Refusal, admit, effects, relaxations
     from pomdp.compile import observation_text
     from pomdp.fit import Transition
+    model = Model(lineage.document())
+    against = [r for r in records if trials(model, r) is None]
+    if not against:
+        return None
+    names = [c.name for c in model.m.channels]
+    typed = [Transition(state_of(r[1]), r[2], state_of(r[3]), observation_text(
+        model.m.visible(state_of(r[3])), r[4], names)) if r[0] == "step" else state_of(r[1])
+        for r in against]
+    score = SimpleNamespace(evidence=SimpleNamespace(records=typed), contradicted_records=lambda: [
+        (i, None, None) for i in range(len(typed))])
 
-    def after(lineage: Any, left: int) -> bool:
-        model = Model(lineage.document())
-        against = [r for r in records if trials(model, r) is None]
-        if not against:
-            return False
-        if not left:
-            return True
-        names = [c.name for c in model.m.channels]
-        typed = [Transition(state_of(r[1]), r[2], state_of(r[3]), observation_text(
-            model.m.visible(state_of(r[3])), r[4], names)) if r[0] == "step" else state_of(r[1])
-            for r in against]
-        score = SimpleNamespace(evidence=SimpleNamespace(records=typed), contradicted_records=lambda: [
-            (i, None, None) for i in range(len(typed))])
+    def permitted() -> Iterator[Tuple[Json, Any]]:
         reader = Reader(lineage)
         for patch in (*relaxations(reader, score), *effects(reader, score)):    # type: ignore[arg-type]
             applied = admit(lineage, patch)
-            if not isinstance(applied, Refusal) and not after(
-                    commit(lineage, applied, PatchStamp("0", "t15")), left - 1):
-                return False
-        return True
+            if not isinstance(applied, Refusal):
+                yield ({"operations": [operation_to_json(op) for op in patch]},
+                       commit(lineage, applied, PatchStamp("0", "t15")))
+    return permitted()
+
+
+@functools.lru_cache(maxsize=None)
+def no_two_repairs(document: bytes, records: Tuple[Any, ...]) -> bool:
+    """Whether every sequence of at most two repairs leaves a record that contradicts the document."""
+    def after(lineage: Any, left: int) -> bool:
+        found = repaired(lineage, records)
+        return found is not None and (not left or all(after(x, left - 1) for _, x in found))
     return after(open_lineage(json.loads(document)), REPAIRS)
 
 
 def check_repairs(document: Json, stratum: str, repairs: Any, records: Sequence[Any], who: str
                   ) -> None:
-    """The stratum of a start with an R2 component: B with at most two repairs of the forms F1 and
-    F2 after which no record contradicts it, each of them asked for by a record; or O."""
+    """The stratum of a start with an R2 component: B with at most two repairs after which no record
+    contradicts it, each of them one that stage F permits at its place; or O."""
     if stratum == "O":
         require(repairs is None and no_two_repairs(canonical(document), tuple(records)),
                 f"{who}: the stratum O, and repairs that explain the evidence")
@@ -1755,16 +1770,12 @@ def check_repairs(document: Json, stratum: str, repairs: Any, records: Sequence[
             f"{who}: the stratum {stratum!r} without its repairs")
     lineage = open_lineage(document)
     for patch in repairs:
-        made = {op["op"] for op in patch["operations"]}
-        require(set(patch) == {"operations"} and any(made and made <= FORMS[f] for f in FORCED),
-                f"{who}: {sorted(made)} as a repair")
-        require(not explained(lineage.document(), records), f"{who}: a repair too many")
-        try:
-            lineage = commit(lineage, apply(lineage, tuple(
-                operation_from_json(op) for op in patch["operations"])), PatchStamp("0", "t15"))
-        except PatchRefused as error:
-            raise IntegrityError(f"{who}: a repair that does not apply") from error
-    require(explained(lineage.document(), records), f"{who}: a record that the repairs leave")
+        permitted = repaired(lineage, records)
+        require(permitted is not None, f"{who}: a repair too many")
+        assert permitted is not None
+        lineage = next((x for made, x in permitted if canonical(made) == canonical(patch)), None)
+        require(lineage is not None, f"{who}: a repair that stage F does not permit there")
+    require(repaired(lineage, records) is None, f"{who}: a record that the repairs leave")
 
 
 def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[str, Json],
@@ -1823,6 +1834,8 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
             require(set(stream) == {"records", *SIDES}, f"{where}: other fields")
             check_tally(tallies["collection"][k], sizes[0], f"{where}, collection")
             records = [(fixed(r), n) for r, n in stream["records"]]
+            require(stream["records"] == sorted(stream["records"], key=lambda x: json.dumps(x[0])),
+                    f"{where}: its records in another order")
             require(len({r for r, _ in records}) == len(records)
                     and all(type(n) is int and n > 0 for _, n in records), f"{where}: its records")
             require(sum(n for r, n in records if r[0] == "initial") == sizes[0] - sum(
@@ -1844,10 +1857,13 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
                         f"{at}: other values than the posterior means of its records")
                 tables, planning = compiled(canonical(documents[name]), canonical(dict(due)))
                 require(here["tables"] == tables, f"{at}: the tables of other values")
+                require(re.fullmatch("[0-9a-f]{64}", here["policy"]) is not None,
+                        f"{at}: no digest of a policy")
                 require(solved.setdefault(tables, (here["policy"], planning))[0] == here["policy"],
                         f"{at}: two policies for the same tables")
                 check_tally(stated, sizes[1], f"{at}, evaluation")
-                require(len(here["traces"]) == sizes[1], f"{at}: other episodes")
+                require(type(here["traces"]) is list and len(here["traces"]) == sizes[1],
+                        f"{at}: other episodes")
                 for x in stated["stops"]:
                     text = here["traces"][x["episode"]]
                     require((x["end"] != "goal_reached" or text.endswith("*"))
@@ -1915,7 +1931,9 @@ def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Seq
     require(len(arms) == len(raw), "a unit and arm is there twice")
     chains: Dict[Tuple[int, str], Dict[int, Json]] = collections.defaultdict(dict)
     for d in rows_of(run, "deployments.jsonl"):
-        chains[d["unit"], d["arm"]][d["receipt"]["sequence"]] = d["record"]
+        chain, sequence = chains[d["unit"], d["arm"]], d["receipt"]["sequence"]
+        require(sequence not in chain, "a deployment is there twice")
+        chain[sequence] = d["record"]
     horizon = benchmark["refitting"]["horizon"]
     first, last = benchmark["seeds"]["evaluation indices by look"][str(horizon)]
     reward = Reward(Model(documents_of(run)[benchmark["populations"]["true document"]]),
@@ -1933,7 +1951,8 @@ def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Seq
                 require(row["looks"][-1]["end"] == horizon and at["sequence"] == max(chain) and (
                     at["tables"], at["policy"]) == (record["tables_sha256"], record["policy_sha256"]),
                     f"{name}, stream {k}, {arm}: not the deployment at the horizon")
-                require((at["first"], at["first"] + len(at["traces"]) - 1) == (first, last),
+                require(type(at["traces"]) is list
+                        and (at["first"], at["first"] + len(at["traces"]) - 1) == (first, last),
                         f"{name}, stream {k}, {arm}: other evaluation seeds")
                 listed.append({
                     "unit": units[k], "sequence": at["sequence"], "tables": at["tables"],
@@ -1971,12 +1990,16 @@ def check_handoff(benchmark: Json, design: Path, run: Path,
     behind its digests give (A.10, 6): they are of the manifest that was approved for validation,
     which is this one without them."""
     with well_formed():
-        data = (design / STUDY_INPUT).read_bytes()
+        data, evidence = ((design / name).read_bytes() for name in (STUDY_INPUT, STUDY_EVIDENCE))
         stated, after = json.loads(data), benchmark[FILLED]
         require(benchmark[HANDED_OVER] == {"screen": sha((design / SCREEN_FILES[0]).read_bytes()),
-                                           "study input": sha(data)}
+                                           "study input": sha(data), "study evidence": sha(evidence)}
                 and canonical(stated) + b"\n" == data,
-                "the manifest names another screen or another study input")
+                "the manifest names another screen, another study input or other evidence")
+        require(canonical(after["calibration"]) + b"\n" == evidence,
+                "the manifest has other evidence of the design than the file")
+        require(set(after) == set(json.loads(before_the_screen(benchmark))[FILLED]),
+                "the manifest has other entries after the screen")
         rows = check_study_input(stated, benchmark, run, design, code)
         require(canonical(after["calibration"]["input"]) == canonical(stated["input"])
                 and after["calibration"]["prepared"] == sha(data),
@@ -2548,12 +2571,12 @@ class Verifier:
         require(max(self.units, default=-1) < places, f"a unit beyond the {places} with seeds")
 
     def check_design(self) -> None:
-        """On final data the manifest follows from committed files: the screen, the validation run
-        and the input of the study (A.10, 6)."""
+        """On final data the manifest follows from committed files: the screen, the validation run,
+        the input of the study and its evidence (A.10, 6)."""
         if self.benchmark is None or self.protocol["set"] != JUDGED:
             return
         design, run = self.design
-        for path in (*(design / n for n in (*SCREEN_FILES, STUDY_INPUT)), *(
+        for path in (*(design / n for n in (*SCREEN_FILES, STUDY_INPUT, STUDY_EVIDENCE)), *(
                 run / manifest_name(kind) for kind in MANIFESTS), *(
                     stored(run, n) for files in MANIFESTS.values() for n in files)):
             self.committed(path)
@@ -2582,10 +2605,10 @@ class Verifier:
                 require(k["failed"] is not None
                         or k["status"] == chain[k["sequence"] - 1]["record"]["status"],
                         f"{who}: the status at the look at {k['end']}")
-                require(set(k) == {"end", "failed", "stage", "sequence", "decided", "status"}
-                        and (k["stage"], k["decided"]) == (None, None) if k["failed"] is None else
-                        k["stage"] in STAGES and k["failed"].startswith(f"{k['stage']}: ")
-                        and isinstance(k["decided"], dict),
+                require(set(k) == {"end", "failed", "stage", "sequence", "decided", "status"} and (
+                            (k["stage"], k["decided"]) == (None, None) if k["failed"] is None else
+                            k["stage"] in STAGES and k["failed"].startswith(f"{k['stage']}: ")
+                            and isinstance(k["decided"], dict)),
                         f"{who}: the failure of the look at {k['end']}")
             start = self.protocol["starts"][self.units[unit]["start"]]["document"]
             first = self.protocol["true"] if arm == "T" else start

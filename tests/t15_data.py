@@ -923,7 +923,9 @@ def _due(made: Screened, start: Start, evaluated: int, need: Callable[[bool, str
         need(set(stream) == {"records", *SIDES}, f"stream {k}: other fields")
         stated = stream["records"]
         records = {record_from_json(r): n for r, n in stated}
-        need(all(type(n) is int and n > 0 for n in records.values())
+        need(all(type(n) is int and n > 0 for n in records.values()) and sum(
+            n for r, n in records.items() if r[0] != "initial") <= (
+                made.tally["collection"][k]["episodes"] * rules.budget)
              and canonical(ordered(records)) == canonical(stated),
              f"stream {k}: records that are not in their form")
         begun = made.tally["collection"][k]
@@ -940,17 +942,13 @@ def _due(made: Screened, start: Start, evaluated: int, need: Callable[[bool, str
             need(re.fullmatch("[0-9a-f]{64}", here["policy"]) is not None
                  and solved.setdefault(tables, here["policy"]) == here["policy"],
                  f"stream {k}, {side}: two policies for the same tables")
-            need(len(here["traces"]) == evaluated, f"stream {k}, {side}: other episodes")
+            need(type(here["traces"]) is list and len(here["traces"]) == evaluated,
+                 f"stream {k}, {side}: other episodes")
             stops = {s["episode"]: s for s in made.tally["evaluation"][len(SIDES) * k + i]["stops"]}
             counted = Counter(here["traces"])
             for text in counted:
                 if text not in returns:
-                    attempts = decode(rules, text)
-                    need(encode(rules, attempts) == text
-                         and not any(a.arrived for a in attempts[:-1])
-                         and not any(a.arrived and a.refused for a in attempts)
-                         and len(attempts) <= rules.budget, f"stream {k}, {side}: {text!r}")
-                    returns[text] = episode_return(rules, attempts)
+                    returns[text] = episode_return(rules, decode(rules, text))
             for e, stop in stops.items():
                 text = here["traces"][e]
                 need((stop["end"] != GOAL or text.endswith("*")) and (stop["began"] or not text),
@@ -995,7 +993,7 @@ def _refitted(document: bytes, records: bytes) -> Tuple[List[List[str]], str]:
 #: Where the files are committed that a design follows from (A.10, 6 and 8): the raw files of the
 #: validation run; the screen, the study input.
 VALIDATION_RUN, DESIGN = PROTOCOL.parent / "validation", PROTOCOL.parent / "design"
-STUDY_INPUT = "study_input.json"
+STUDY_INPUT, STUDY_EVIDENCE = "study_input.json", "study_evidence.json"
 #: The two files of a finished screen: the header, and the rows in the order of the starts.
 SCREEN_HEADER, SCREEN_ROWS = "screen.json", "screen_rows.jsonl.gz"
 

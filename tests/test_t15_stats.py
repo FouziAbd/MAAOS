@@ -1848,6 +1848,7 @@ class Accounting(unittest.TestCase):
         rate = T.rate_of(stored("benchmark.json")["rows"])
         for launch in (
                 lambda: self.account().run("nothing", 0.0, self.fail),
+                lambda: self.account().total(),
                 lambda: self.account().batches("nothing", lambda job: 0.0, 1)(nap, [0.0]),
                 lambda: T.study(validation(), Evidence().designs, self.account(), rate, "2" * 64)):
             with self.assertRaisesRegex(T.OverBudget, "the study is over"):
@@ -2134,6 +2135,13 @@ class Accounting(unittest.TestCase):
                 self.path.write_text("".join(json.dumps(x) + "\n" for x in bad))
                 with self.assertRaises(T.Malformed):
                     self.account().run("b", 0.0, self.fail)
+        whole = json.dumps(reserved) + "\n"
+        for cut in (whole + whole[:30], whole[:-1], whole + "\n"):
+            with self.subTest(cut=cut[-10:]):
+                self.path.write_text(cut)
+                with self.assertRaises(T.Malformed):
+                    self.account().run("b", 0.0, self.fail)
+                self.assertEqual(self.path.read_text(), cut)
 
     def test_the_batches_change_no_result(self) -> None:
         """Small calibrations and a small power study, in batches of several sizes and with one to

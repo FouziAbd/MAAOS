@@ -1754,9 +1754,16 @@ class Account:
         self._before = self._seen = 0.0                   # of a batch: the total, its last reading
 
     def lines(self) -> List[Json]:
+        """What the file says. A line that a cut left unfinished, or that its past does not give, is
+        refused, and nothing is begun on such a file until somebody has looked at it."""
         if not self.path.exists():
             return []
-        out = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()]
+        text = self.path.read_text(encoding="utf-8")
+        try:
+            out = [json.loads(line) for line in text.splitlines()]
+        except ValueError as error:
+            raise Malformed(f"{self.path.name}: {error}") from error
+        whole(not out or text.endswith("\n"), f"{self.path.name}: its last line has no end")
         last: Json = {"kind": "used", "what": None}
         for i, line in enumerate(out):
             kind, hours = line.get("kind"), line.get("processor-hours")
@@ -1862,7 +1869,9 @@ class Account:
         self._settle(stopped)
 
     def total(self) -> float:
-        """What the study used in all, with what this launch used since its last batch."""
+        """What the study used in all, with what this launch used since its last batch. None once the
+        study is over."""
+        self._settle()
         self._before, self._seen = self.used(), 0.0
         self._append("reserved", "between the batches", 0.0)
         self._charge("between the batches")
@@ -2047,9 +2056,9 @@ def study(given: Validation, designs: Designs, account: Account, rate: Rate, pre
           workers: int = 1) -> Json:
     """Stage 2 and the power study, in the order of 13.6, as the evidence that `judged` reads; then
     the secondary endpoints, at the units that the selected design gives them. `prepared` is the
-    sha256 of the committed file that `given` was read from. A piece whose unfinished batches do not
+    sha256 of the committed file that `given` was read from. A piece whose forecast does not
     fit in what is left of the ceiling is not begun; one that is begun is done in batches of the
-    account, and a batch that an earlier launch finished is not done again. When the
+    account, each admitted by itself, and a batch that an earlier launch finished is not done again. When the
     total is above the ceiling there is no result, also when nothing is left to do. It is run after
     the owner's approval of this input and before the protocol freeze, whose manifest holds its
     result (A.10, 8), and never on data that is not the registered validation run."""

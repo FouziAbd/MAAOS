@@ -76,7 +76,7 @@ from pomdp.store import (
     separate,
 )
 from pomdp.twin import DerivedTwin, NoRecovery
-from runtime.loop import ExecutiveLoopManager
+from runtime.loop import EpisodeOutcome, ExecutiveLoopManager
 from runtime.policies import BeliefAwarePolicy
 from shared.execution import FailureStateClass
 from shared.faults import FaultKind, InfrastructureFault, InfrastructureFaultError
@@ -296,6 +296,7 @@ def tally_problem(said: Any, episodes: int) -> Optional[str]:
     for s in stops:
         faulted, hidden = s["class"] is not None, s["class"] == CLASS_B
         if (s["class"] not in (None, CLASS_A, CLASS_B) or faulted != (s["end"] == FAULTED)
+                or s["end"] not in set(EpisodeOutcome)
                 or s["hidden"] is not hidden or not (faulted or s["limit"])
                 or not 0 <= s["primitive"] <= most
                 or s["limit"] is not (s["primitive"] == BACKEND_STEPS)

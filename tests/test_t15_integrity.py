@@ -2503,6 +2503,8 @@ class TestRefusals(Case):
                 (put(2, 1, "decided", "events", 0, "category", value="F1"), "as a change 'F1'"),
                 (put(2, 1, "decided", value=None), "the failure of the look at 20"),
                 (put(2, 1, "stage", value="solved"), "the failure of the look at 20"),
+                (put(2, 1, "another", value=1), "the failure of the look at 20"),
+                (put(2, 0, "another", value=1), "the failure of the look at 10"),
                 (put(2, 1, "stage", value="check"), "the failure of the look at 20"),
                 (put(2, 1, "failed", value="none"), "the failure of the look at 20"),
                 (put(2, 0, "stage", value="solve"), "the failure of the look at 10"),
@@ -3257,7 +3259,7 @@ class TestTheBenchmark(Case):
         verify(folder, checked, committed=asked.append, **places)
         checked.assert_called_once_with(b, places["design"], places["validation"])
         due = {places["design"] / n for n in ("screen.json", "screen_rows.jsonl.gz",
-                                              "study_input.json")}
+                                              "study_input.json", "study_evidence.json")}
         due |= {places["validation"] / n for kind, files in I.MANIFESTS.items()
                 for n in (*files, f"manifest_{kind}.json")}
         self.assertEqual({p for p in asked if self.root not in p.parents}, due)
@@ -3290,7 +3292,8 @@ class TestTheBenchmark(Case):
         self.assertEqual([(u["unit"], u["start"], u["stream"]) for u in found["units"][count:]],
                          [(count + i, "e00", 2 + i) for i in range(28)])
         # 13.6 has no candidate for one start, whatever the evidence says of the units.
-        evidenced(b, [])["after the screen"]["calibration"]["candidates"] = [{"units": 30}]
+        evidenced(b, [])["after the screen"]["calibration"]["candidates"] = [
+            {"units": 30, "cells": [], "power": None}]
         with self.assertRaisesRegex(I.IntegrityError, "no candidate"):
             I.expected(b, "final")
 
@@ -3333,7 +3336,8 @@ class TestTheBenchmark(Case):
         for starts, units, reason in ((17, 30, "no evidence for the candidate of 40"),
                                       (16, 40, "no candidate")):
             c = evidenced(screened(starts, units), [])
-            c["after the screen"]["calibration"]["candidates"] = [{"units": units}]
+            c["after the screen"]["calibration"]["candidates"] = [
+                {"units": units, "cells": [], "power": None}]
             with self.assertRaisesRegex(I.IntegrityError, reason):
                 I.expected(c, "final")
 
@@ -3562,9 +3566,12 @@ class TestAgreement(unittest.TestCase):
             text = "".join(rng.choice("abcdeABCDE") for _ in range(rng.randrange(50)))
             for t in (text, text + rng.choice("abcde") + "*"):
                 self.assertEqual(reward(t), V.episode_return(rules, V.decode(rules, t)))
-        for bad in ("a*b", "z", "A*", "a" * 51, "1"):
-            with self.assertRaises(I.IntegrityError):
-                reward(bad)
+        for bad in ("a*b", "z", "A*", "a" * 51, "1", "*", "*a", "a**", "a*b*", "a ", "f", "F", "a\n",
+                    "\u0430", 7, None, ["a"]):
+            with I.well_formed(), self.assertRaises((I.IntegrityError, TypeError)):
+                reward(bad)                               # type: ignore[arg-type]
+            with self.assertRaisesRegex(ValueError, "no episode has the attempts"):
+                V.decode(rules, bad)                      # type: ignore[arg-type]
         for name in ("true", "wrong", *REMOVALS):
             model = I.Model(document(name))
             for seed in range(3):
@@ -3700,8 +3707,8 @@ class TestAgreement(unittest.TestCase):
     def test_it_shares_no_code_with_what_it_verifies(self) -> None:
         """At the top it imports the meaning of a document and the application of a patch; in
         `broken_rule` the rules of the generator, in `registered_model` the registered generator and
-        sampler, in `compiled` the compiler of the tables files, and in `no_two_repairs` the lists of
-        the repairs that stage F can propose. Nothing else."""
+        sampler, in `compiled` the compiler of the tables files, and in `repaired` the lists of the
+        repairs that stage F can propose. Nothing else."""
         import ast
 
         def ours(nodes: Iterable[ast.AST]) -> Any:
@@ -3716,7 +3723,7 @@ class TestAgreement(unittest.TestCase):
         self.assertEqual(ours(tree.body), top)
         inside = {"broken_rule": {"pomdp", "shared"},      # both rule lists, and two file names
                   "compiled": {"pomdp.bundle", "pomdp.compile", "pomdp.deployment"},   # A.10, 3
-                  "no_two_repairs": {"pomdp.admissible", "pomdp.compile", "pomdp.fit"},  # A.10, 4
+                  "repaired": {"pomdp.admissible", "pomdp.compile", "pomdp.fit"},  # A.10, 4
                   "registered_model": {"tests.t12_corpus", "tests.t13_data"}}
         for n in tree.body:
             if n not in tree.body or isinstance(n, (ast.Import, ast.ImportFrom)):
@@ -3854,7 +3861,14 @@ class TestThePowerEvidence(unittest.TestCase):
                 ("other loss sizes", power(**{"starts without a loss at L_floor": 0}),
                  "do not agree", "other loss sizes"),
                 ("another rule", power(**{"meets the power rule": False}), "do not agree",
-                 "another result")):
+                 "another result"),
+                ("a field more", lambda x: x.update(more=1), "not maaos-t15-cal", "other fields"),
+                ("a field more of a candidate", lambda x: x["candidates"][0].update(more=1),
+                 "other fields of a candidate", "other fields"),
+                ("a field more of a study", power(more=1), "do not agree", "other fields"),
+                ("a field more of a comparison", compared(more=1), "do not agree", "other fields"),
+                ("a field more of a construction", study(more=1), "not what its draws give",
+                 "other fields")):
             evidence = self.evidence()
             self.assertEqual(rule(evidence)["rejections"].count(0), 8)
             change(evidence)

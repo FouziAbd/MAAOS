@@ -1280,13 +1280,15 @@ class TestTheLimits(Case):
         lines = self.lines("good")
         for k, listed in enumerate((
                 [-1, 5], [5, -900_000], [True, 5], [5, False], [7.0, 5], [5, 0.5], ["7", 5],
-                [[7], 5], [], [7], [7, 5, 0], [None], [None, None, None], None, 7, "75",
+                [[7], 5], [], [7], [7, 5, 0], [None], [None, None, None], None, 7, "75", ...,
                 {"0": 7, "1": 5})):
             for at in (3, 5):                             # the middle and the last cycle
                 with self.subTest(listed=listed, at=at):
                     name = f"line-{k}-{at}"
-                    self.written(name, [e if n != at else {**e, "tokens": listed}
-                                        for n, e in enumerate(lines)], "good")
+                    self.written(name, [e if n != at else {
+                        **{x: y for x, y in e.items() if x != "tokens"},
+                        **({} if listed is ... else {"tokens": listed})}      # ...: no entry
+                        for n, e in enumerate(lines)], "good")
                     self.refused(name, "token counts that are none", "is no usage of tokens")
         for tokens in ([7.0, len(GARBAGE)], [7, None], [8, len(GARBAGE)]):     # of the answer
             with self.subTest(answer=tokens):
@@ -2901,9 +2903,10 @@ class TestOpenLoop(Case):
 
     def test_the_control_with_known_errors(self) -> None:
         """A.10, 15. The committed file: no correct model has a change; every model without an atom
-        of an effect has one; so has every one without a dependency of a probability that its
-        evidence contradicts, but two that the rule leaves and reports as refuted; and none without
-        a precondition, which the evidence cannot show. The first models are made again."""
+        of an effect has one, after which 60 of 125 have another meaning than the model; so has every
+        one without a dependency of a probability that its evidence contradicts, but two; six of
+        these 142, the two among them, end refuted; and none has one without a precondition, which
+        the evidence cannot show. The first models are made again."""
         stated = json.loads((R.CONTROL / R.CONTROL_FILE).read_bytes())
         cases = stated["cases"]
         self.assertEqual(stated["table"], R.control_table(cases))
@@ -2912,6 +2915,10 @@ class TestOpenLoop(Case):
             "with the meaning of the model")] for rule, x in stated["table"].items()}, {
                 "none": [40, 0, 0, 0, 40], "R1": [125, 69, 125, 0, 65],
                 "R2": [77, 0, 0, 0, 18], "R3": [148, 142, 140, 2, 142]})
+        self.assertEqual(collections.Counter(
+            (c["rule"], c["contradictions of the start"] > 0,
+             c["has the meaning of the model at the end"]) for c in cases
+            if c["status of the last look"] == H.UNRESOLVED), {("R3", True, False): 6})
         self.assertEqual(dict.fromkeys(c["model"] for c in cases),
                          dict.fromkeys(f"G{i}" for i in D.GENERATED[D.DEVELOPMENT].models))
         for c in cases:
@@ -3132,8 +3139,8 @@ def evidence_for(rows: Sequence[D.Screened], tried: Any = None, over: Any = ()) 
                               if tried is None else tried, R.designs_at(b, after), over))
 
 
-#: In the place of the digests of a screen and of a study input; `tests.test_t15_screen` has whole ones.
-HANDED = {"screen": "5" * 64, "study input": "6" * 64}
+#: In the place of the digests of the files behind a manifest; `tests.test_t15_screen` has whole ones.
+HANDED = {"screen": "5" * 64, "study input": "6" * 64, "study evidence": "7" * 64}
 
 
 @functools.lru_cache(maxsize=None)
@@ -3212,9 +3219,9 @@ class TestProtocols(Case):
                 ("maaos-t15-calibration/1", ("format",), "calibration/2", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
                 (10.5, ("processor-hours",), "the ceiling is 10", "10.5 processor-hours"),
-                (None, ("processor-hours",), "calibration/2", "does not have its form"),
+                (None, ("processor-hours",), "calibration/2", "has other fields"),
                 ("0" * 63, ("prepared",), "no sha256", "does not name the file of its input"),
-                (None, ("prepared",), "calibration/2", "does not have its form"),
+                (None, ("prepared",), "calibration/2", "has other fields"),
                 (evidence["input"]["floors"][1:], ("input", "floors"), "form|floor", "of 24 starts"),
                 (evidence["candidates"][1:], ("candidates",), "candidate", "candidate of 30"),
                 (evidence["candidates"][:1], ("candidates",), "candidate", "candidate of 40"),
@@ -3250,7 +3257,7 @@ class TestProtocols(Case):
                 ("1/7", (*sparse, "90th percentile"), "sparse", "another result"),
                 ({"scale": 199}, (*sparse, "draws"), "sparse", "other kinds"),
                 (-1, (*sparse, "not evaluable samples"), "sparse", "no count"),
-                (None, (*power, "agreement"), "agreement", "does not have its form"),
+                (None, (*power, "agreement"), "agreement", "other fields"),
                 (99, (*power, "resamples"), "24x30", "another study"),
                 (2_001, (*power, "agreement", "compared"), "9,999", "no count"),
                 (0, (*power, "agreement", "compared"), "9,999", "comparison with 9,999"),

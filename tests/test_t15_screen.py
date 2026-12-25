@@ -18,6 +18,7 @@ import hashlib
 import io
 import itertools
 import json
+import os
 import tempfile
 import unittest
 from fractions import Fraction as F
@@ -27,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
 from pomdp import deployment as DP
+from pomdp import patch as P
 from pomdp.compile import observation_text
 from pomdp.fit import Episode, Transition
 from pomdp.generation import accept
@@ -332,7 +334,10 @@ class TestEvidence(unittest.TestCase):
              "other values"),
             ("other tables", to(zero, *first, "start", "tables"), "tables of other",
              "tables of other"),
-            ("no digest of a policy", to("x", *first, "start", "policy"), "policies", "policies"),
+            ("no digest of a policy", to("x", *first, "start", "policy"), "policies",
+             "no digest of a policy"),
+            ("the attempts as one text", to("c" * 500, *first, "start", "traces"),
+             "other episodes", "other episodes"),
             ("two policies in a start", to(zero, *first, "start", "policy"), "two policies",
              "two policies"),
             ("two policies in two starts", lambda rows: [s["true"].update(policy=zero) for s in
@@ -348,6 +353,12 @@ class TestEvidence(unittest.TestCase):
              "its records"),
             ("a record twice", to(lambda x: [[x[0][0], 125], [x[0][0], 125], x[1]], *first,
                                   "records"), "not in their form|other episodes", "its records"),
+            ("the records in another order", to(lambda x: x[::-1], *first, "records"),
+             "not in their form", "in another order"),
+            ("more steps than the budget has", to(lambda x: [[["step", *x[0][0][1:], "Goto(A,goal)",
+                                                               x[0][0][1], ["ok", "none"]], 25_001],
+                                                             *x], *first, "records"),
+             "not in their form", "more steps|another order"),
             ("another field of a stream", to(1, *first, "more"), "other fields", "other fields"),
             ("another field of a deployment", to(1, *first, "true", "more"), "other fields",
              "other fields"),
@@ -374,6 +385,9 @@ class TestEvidence(unittest.TestCase):
                   ("more steps than the most", tally(500, stopped(3, primitive=10)), "stop of"),
                   ("a limit that is none", tally(500, stopped(3, limit=True)), "stop of"),
                   ("no start in class A", tally(500, stopped(3, began=False)), "stop of"),
+                  ("an end that is none", tally(500, stopped(
+                      3, end="banana", limit=True, primitive=200, **{"class": None}), most=200),
+                   "stop of"),
                   ("a reason that is no text", tally(500, stopped(3, reason=None)), "form"),
                   ("another field", {**tally(500), "more": 1}, "other fields"))),
             ("an episode without a start, and its record", to(tally(500, stopped(
@@ -403,9 +417,11 @@ class TestEvidence(unittest.TestCase):
             ("three repairs", lambda rows: rows[2].update(repairs=[repair] * 3), "does not give",
              "without its repairs"),
             ("a repair of another form", lambda rows: rows[2].update(repairs=[split]),
-             "does not give", "as a repair"),
+             "does not give", "does not permit there"),
             ("a repair of nothing", lambda rows: rows[2].update(repairs=[{"operations": []}]),
-             "does not give", "as a repair"),
+             "does not give", "does not permit there"),
+            ("a repair with another field", lambda rows: rows[2].update(repairs=[
+                {**repair, "more": 1}]), "does not give", "does not permit there"),
             ("repairs of a start of E", lambda rows: rows[e].update(repairs=[]), "does not give",
              "its stratum"),
             ("another stratum of E", lambda rows: rows[e].update(stratum="null"), "stratum",
@@ -437,6 +453,47 @@ class TestEvidence(unittest.TestCase):
             with self.subTest(name):
                 self.assertNotEqual(DP.canonical(rows), stored)
                 self.refused(put(self.root, rows), mine, theirs)
+
+    def test_three_repairs_in_one(self) -> None:
+        """Three steps with an observation that no model gives, each in another case. Every one has a
+        repair, and no two explain all three. The three written as one repair are none: both readers
+        refuse them, and take the stratum O (the counterexample of a review of the correction)."""
+        at, start = frozenset({("at", ("A", "handle_left"))}), self.starts[3]
+        none, a = ("none", "none"), next(s for s in initial_states() if not s)
+        steps = (("step", a, "Goto(A,handle_left)", at, none),
+                 ("step", a, "Inspect(A,door)", a, ("none", "shows_jam")),
+                 ("step", at, "ClearJam(A,handle_left,door)", at, none))
+        begun = {("initial", s): 1 for s in initial_states()}
+        operations: List[Json] = []
+        for i, step in enumerate(steps, 1):
+            alone = D.screen_repairs(start.document, D.rebuilt(D.true_start().document,
+                                                               {**begun, step: 1}))
+            assert alone is not None
+            one, = D.repairs_json(alone) or ()
+            operations += json.loads(json.dumps(one["operations"]).replace(
+                '"learned_1"', f'"learned_{i}"'))
+        self.assertEqual([op["op"] for op in operations], ["add_parameter", "set_distribution"] * 3)
+        self.assertIsNone(D.screen_repairs(start.document, D.rebuilt(
+            D.true_start().document, begun | {step: 1 for step in steps})))
+        lineage = P.open_lineage(start.document)
+        lineage = P.commit(lineage, P.apply(lineage, tuple(map(
+            P.operation_from_json, operations))), P.PatchStamp("0", "test"))
+        self.assertTrue(all(I.trials(I.Model(lineage.document()), I.fixed(V.record_json(step)))
+                            is not None for step in steps))         # they do explain the steps
+        streams = [stream(start, (), steps)] * 5
+        for stratum, repairs in ((D.O, None), (D.B, [{"operations": operations}]),
+                                 (D.B, [{"operations": operations[i:i + 2]} for i in (0, 2, 4)])):
+            rows = json.loads(DP.canonical(self.rows))
+            rows[3].update(stratum=stratum, repairs=repairs, streams=streams,
+                           gaps=[str(gap_of(streams[0]))] * 5)
+            folder = put(self.root, rows)
+            with self.subTest(stratum, repairs=repairs and len(repairs)):
+                if stratum == D.O:
+                    self.assertEqual(self.read(folder)[3].stratum, D.O)
+                    self.checked(folder)
+                else:
+                    self.refused(folder, "does not give",
+                                 "does not permit there|without its repairs")
 
     def width(self) -> F:
         least, most = V.return_range(V.Rules.of(D.true_start().document, D.BUDGET))
@@ -616,7 +673,8 @@ class TestHandoff(unittest.TestCase):
         cls.input = R.study_input(cls.manifest, cls.run_, cls.design)
         (cls.design / D.STUDY_INPUT).write_bytes(cls.input)
         cls.evidence = cls.evidence_of(json.loads(cls.input)["input"])
-        cls.final = R.designed(cls.manifest, cls.design, cls.input, cls.evidence)
+        (cls.design / D.STUDY_EVIDENCE).write_bytes(DP.canonical(cls.evidence) + b"\n")
+        cls.final = R.designed(cls.manifest, cls.design, cls.input, DP.canonical(cls.evidence) + b"\n")
 
     @classmethod
     def evidence_of(cls, given: Json) -> Json:
@@ -704,8 +762,34 @@ class TestHandoff(unittest.TestCase):
             record = next(d["record"] for d in made["deployments.jsonl"] if (
                 d["unit"], d["arm"], d["receipt"]["sequence"]) == (unit, "S1", 4))
             at.update(sequence=4, tables=record["tables_sha256"], policy=record["policy_sha256"])
+
+        def another(sequence: int, last: bool = False) -> Callable[[Json], None]:
+            """One more deployment of the unit, like its last one, which the evaluation is of or not."""
+            def change(made: Json) -> None:
+                old = [d for d in made["deployments.jsonl"] if (d["unit"], d["arm"]) == (unit, "S1")][-1]
+                new = json.loads(DP.canonical(old))
+                new["receipt"]["sequence"] = sequence
+                made["deployments.jsonl"].insert(
+                    made["deployments.jsonl"].index(old) + (not last), new)
+            return change
         units = self.benchmark["units"]["validation"]["rows"]
         for name, change, mine, theirs in (
+                ("a refused attempt that arrives", horizon("S1", traces=["A*"] + ["c*"] * 499),
+                 "no episode has the attempts 'A\\*'", "not a trace"),
+                ("an attempt after the goal", horizon("S1", traces=["c*a"] + ["c*"] * 499),
+                 "no episode has the attempts 'c\\*a'", "not a trace"),
+                ("two arrivals", horizon("S1", traces=["c**"] + ["c*"] * 499),
+                 "no episode has the attempts", "not a trace"),
+                ("an arrival of nothing", horizon("P", traces=["*c"] + ["c*"] * 499),
+                 "no episode has the attempts", "not a trace"),
+                ("no such skill", horizon("P", traces=["z*"] + ["c*"] * 499),
+                 "no episode has the attempts", "not a trace"),
+                ("the attempts as one text", horizon("S1", traces="c" * 500), "other evaluation",
+                 "seeds"),
+                ("a deployment after the last look", another(6), "at the horizon", "at the horizon"),
+                ("a deployment twice", another(5), "there twice", "there twice"),
+                ("a deployment twice, the second first", another(5, True), "there twice",
+                 "there twice"),
                 ("a stream is missing", lambda made: made["unit_arms.jsonl"].remove(row(made, "P")),
                  "not in the run", "KeyError"),
                 ("a stream twice", lambda made: made["unit_arms.jsonl"].append(row(made, "P")),
@@ -793,14 +877,15 @@ class TestHandoff(unittest.TestCase):
                                     code=lambda _: code())
 
     def test_the_manifest_of_the_final_run(self) -> None:
-        """It is the approved one with the result of the screen, the evidence and two digests; the
+        """It is the approved one with the result of the screen, the evidence and three digests; the
         runner and the verifier read it, and read the files behind it."""
         final = json.loads(self.final)
         self.assertEqual({k for k in final if final[k] != self.benchmark.get(k)},
                          {"after the screen", R.HANDED_OVER})
         self.assertEqual(final[R.HANDED_OVER], {
             "screen": DP.sha256((self.design / D.SCREEN_HEADER).read_bytes()),
-            "study input": DP.sha256(self.input)})
+            "study input": DP.sha256(self.input),
+            "study evidence": DP.sha256(DP.canonical(self.evidence) + b"\n")})
         self.assertEqual(I.before_the_screen(final), self.manifest)
         after = final["after the screen"]
         self.assertEqual((len(after["planning-relevant"]), after[R.STREAMS]), (RELEVANT + 1, 40))
@@ -817,6 +902,16 @@ class TestHandoff(unittest.TestCase):
             def edit(b: Json) -> None:
                 b["after the screen"][key] = change(b["after the screen"][key])
             return edit
+
+        def fewer(evidence: Json) -> Json:
+            """The same study with a sample less rejected in a draw of the sensitivity: it decides
+            nothing, and the evidence is another one."""
+            out = json.loads(DP.canonical(evidence))
+            study = next(c["power"] for c in out["candidates"][::-1] if c.get("power"))
+            counts = study["constructions"]["sparse"]["rejections"]
+            at = max(range(len(counts)), key=counts.__getitem__)
+            counts[at] -= 1
+            return dict(out)
         for label, edit, theirs in (
                 ("a gap", after("gaps", lambda x: {**x, name: ["1/10"] * 5}), "'gaps' is not"),
                 ("a stratum", after("strata", lambda x: {**x, two: "B"}), "'strata' is not"),
@@ -824,13 +919,19 @@ class TestHandoff(unittest.TestCase):
                 ("another order", after("planning-relevant", lambda x: x[::-1]), "'planning-rel"),
                 ("the episodes", after("episodes", lambda x: {}), "'episodes' is not"),
                 ("evidence of another input", after("calibration", lambda x: {
-                    **x, "input": T.input_json(validation(RELEVANT))}), "of another input"),
+                    **x, "input": T.input_json(validation(RELEVANT))}), "other evidence of the"),
                 ("evidence of another file", after("calibration", lambda x: {
-                    **x, "prepared": "0" * 64}), "of another input"),
+                    **x, "prepared": "0" * 64}), "other evidence of the"),
+                ("other rejections than the file has", after("calibration", fewer),
+                 "other evidence of the"),
+                ("another entry after the screen", lambda b: b["after the screen"].update(more=1),
+                 "other entries after"),
                 ("another screen", lambda b: b[R.HANDED_OVER].update(screen="0" * 64),
                  "another screen"),
                 ("another study input", lambda b: b[R.HANDED_OVER].update({"study input": "0" * 64}),
-                 "another screen or another"),
+                 "another screen, another study input"),
+                ("evidence of another digest", lambda b: b[R.HANDED_OVER].update(
+                    {"study evidence": "0" * 64}), "or other evidence"),
                 ("a digest more", lambda b: b[R.HANDED_OVER].update(more="0" * 64), "another screen"),
                 ("no digests", lambda b: b.pop(R.HANDED_OVER), "handed over"),
                 ("another entry", lambda b: b["screen"].update(streams=6), "not the validation run")):
@@ -844,6 +945,7 @@ class TestHandoff(unittest.TestCase):
         # files that another screen gave, and the digests of them in the manifest
         rows = whole_rows(RELEVANT + 1)
         design = self.screen(rows)
+        (design / D.STUDY_EVIDENCE).write_bytes(DP.canonical(self.evidence) + b"\n")
         for both in (False, True):
             wrong = json.loads(self.final)
             if both:
@@ -852,25 +954,37 @@ class TestHandoff(unittest.TestCase):
                 R.handed_over(DP.canonical(wrong) + b"\n", design, self.run_)
             with self.assertRaisesRegex(I.IntegrityError, "study input|another screen"):
                 I.check_handoff(wrong, design, self.run_, code=lambda _: code())
-        with self.assertRaisesRegex(R.Refused, "of another input"):
-            R.designed(self.manifest, self.design, self.input, self.evidence_of(
-                T.input_json(validation(RELEVANT))))
-        with self.assertRaisesRegex(R.Refused, "of another input"):
-            R.designed(self.manifest, self.design, self.input, {**self.evidence, "prepared": "0" * 64})
+        evidence = DP.canonical(self.evidence) + b"\n"
+        for found, what in ((self.evidence_of(T.input_json(validation(RELEVANT))), "of another input"),
+                            ({**self.evidence, "prepared": "0" * 64}, "of another input")):
+            with self.assertRaisesRegex(R.Refused, what):
+                R.designed(self.manifest, self.design, self.input, DP.canonical(found) + b"\n")
+        with self.assertRaisesRegex(R.Refused, "not in its form"):
+            R.designed(self.manifest, self.design, self.input, evidence[:-1])
+        # evidence of this input whose file is another than the one that the manifest was made from
+        design = self.screen(name="with other evidence")
+        other = DP.canonical(fewer(self.evidence)) + b"\n"
+        (design / D.STUDY_EVIDENCE).write_bytes(other)
+        for digest in (DP.sha256(evidence), DP.sha256(other)):
+            wrong = json.loads(self.final)
+            wrong[R.HANDED_OVER]["study evidence"] = digest
+            with self.assertRaisesRegex(R.Refused, "the manifest is not what"):
+                R.handed_over(DP.canonical(wrong) + b"\n", design, self.run_)
+            with self.assertRaisesRegex(I.IntegrityError, "or other evidence|other evidence of the"):
+                I.check_handoff(wrong, design, self.run_, code=lambda _: code())
         with self.assertRaisesRegex(R.Refused, "other code than that of the commit"), \
                 mock.patch.object(R, "code_of", lambda commit: {}):
-            R.designed(self.manifest, self.design, self.input, self.evidence)
+            R.designed(self.manifest, self.design, self.input, evidence)
 
     def test_the_commands(self) -> None:
         """`study-input` and `design` from committed files under the approval for validation. They
         open no set, need no token, solve nothing and write one file."""
-        design, evidence = self.screen(), self.here / "evidence.json"
+        design, evidence = self.screen(), DP.canonical(self.evidence) + b"\n"
         (design / D.STUDY_INPUT).unlink()
-        evidence.write_bytes(DP.canonical(self.evidence))
         approval, out = self.here / "approved.json", self.here / "out"
         common = ["--design", str(design), "--run", str(self.run_), "--out", str(out)]
         first = ["study-input", *common, "--policies", str(self.here)]
-        second = ["design", *common, "--evidence", str(evidence)]
+        second = ["design", *common]
 
         def never(*_: Any, **__: Any) -> Any:
             raise AssertionError("it opens a set, runs or solves something")
@@ -910,6 +1024,9 @@ class TestHandoff(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, D.STUDY_INPUT):
                 R.main(second)
             (design / D.STUDY_INPUT).write_bytes(self.input)
+            with self.assertRaisesRegex(FileNotFoundError, D.STUDY_EVIDENCE):
+                R.main(second)
+            (design / D.STUDY_EVIDENCE).write_bytes(evidence)
             R.main(second)
             self.assertEqual((out / "benchmark_screened.json").read_bytes(), self.final)
             self.assertEqual(sorted(p.name for p in out.iterdir()),
@@ -945,7 +1062,8 @@ class TestHandoff(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for target, name, value in (
                     (R, "APPROVED", approval), (I, "code_of", lambda commit: code()),
-                    (T, "study", study), (R, "committed", lambda paths: held.extend(paths))):
+                    (T, "study", study), (R, "committed", lambda paths: held.extend(paths)),
+                    (R, "commit_of_code", lambda: held.append(Path("the code")))):
                 stack.enter_context(mock.patch.object(target, name, value))
             stack.enter_context(mock.patch("builtins.print", lambda text: said.append(
                 json.loads(text))))
@@ -960,6 +1078,9 @@ class TestHandoff(unittest.TestCase):
             approve(validation=self.digest, study=digest)
             with mock.patch.object(R, "committed", side_effect=R.Refused("it is not committed")), \
                     self.assertRaisesRegex(R.Refused, "not committed"):
+                R.main(argv)
+            with mock.patch.object(R, "commit_of_code", side_effect=R.Refused("other code")), \
+                    self.assertRaisesRegex(R.Refused, "other code"):
                 R.main(argv)
             wrong = json.loads(self.input)                       # approved, and made by hand
             wrong["input"]["differences"][0][0] = "1/2"
@@ -984,15 +1105,18 @@ class TestHandoff(unittest.TestCase):
                              {k: len(d) for k, d in self.evidence["designs"].items()})
             self.assertEqual(len(after), 64)
             self.assertGreater(rate, 0)
-            self.assertEqual((out / R.STUDY_EVIDENCE).read_bytes(),
+            self.assertEqual((out / D.STUDY_EVIDENCE).read_bytes(),
                              DP.canonical(self.evidence) + b"\n")
-            self.assertLessEqual({"t15_stats.py", "t15_eval.py", "t15_data.py", "t15_integrity.py",
-                                  "t15_runs.py", "benchmark.json", D.STUDY_INPUT, D.SCREEN_HEADER,
+            self.assertLessEqual({"t15_stats.py", "t15_integrity.py", "the code",
+                                  "benchmark.json", D.STUDY_INPUT, D.SCREEN_HEADER,
                                   D.SCREEN_ROWS, "unit_arms.jsonl.gz", "manifest_raw.json"},
                                  {p.name for p in held})
             with self.assertRaisesRegex(R.Refused, "the study is over"):
                 R.main(argv)
-            (out / R.STUDY_EVIDENCE).unlink()
+            os.replace(out / D.STUDY_EVIDENCE, design / D.STUDY_EVIDENCE)     # committed already
+            with self.assertRaisesRegex(R.Refused, "the study is over"):
+                R.main(argv)
+            (design / D.STUDY_EVIDENCE).unlink()
             with mock.patch.object(T, "study", lambda *_: {**self.evidence, "source": "0" * 64}), \
                     self.assertRaisesRegex(R.Refused, "the evidence of the design"):
                 R.main(argv)

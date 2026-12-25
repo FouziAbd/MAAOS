@@ -39,6 +39,7 @@ import gzip
 import itertools
 import json
 import math
+import re
 import string
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -173,7 +174,14 @@ def encode(rules: Rules, attempts: Iterable[Attempt]) -> str:
 
 
 def decode(rules: Rules, text: str) -> Tuple[Attempt, ...]:
+    """The attempts of an episode from their text, or a `ValueError` when no episode has it: every
+    letter is a skill, only an accepted attempt reaches the goal and nothing follows it, and there
+    are not more attempts than the budget."""
     out: List[Attempt] = []
+    if (type(text) is not str or not re.fullmatch(r"[A-Za-z]*([a-z]\*)?", text)
+            or any(ord(c) - ord("a") >= len(rules.letters) for c in text.lower())
+            or len(text.rstrip("*")) > rules.budget):
+        raise ValueError(f"no episode has the attempts {text!r}")
     for c in text:
         if c == "*":
             out[-1] = Attempt(out[-1].skill, out[-1].refused, True)

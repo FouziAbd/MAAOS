@@ -640,7 +640,8 @@ class Ledger:
         elif event == "cycle":
             require(key == self.open, "a cycle ends that was not sent")
             require(1 <= e["attempts"] <= CYCLE, f"{e['attempts']} attempts in a cycle")
-            require(counted(e["tokens"]), f"token counts that are none: {e['tokens']!r}")
+            require(counted(e.get("tokens")),
+                    f"token counts that are none: {e.get('tokens')!r}")
             self.cycles.setdefault(key, []).append(e)
             self.open = None
             if self.prices is not None:
@@ -2314,7 +2315,6 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
 
 
 HANDED_OVER = "handed over"
-STUDY_EVIDENCE = "study_evidence.json"
 CONTROL, CONTROL_FILE = D.PROTOCOL.parent / "control", "open_loop_control.json"
 
 
@@ -2338,8 +2338,7 @@ def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json, handed: Ma
     """The bytes of the manifest with the result of the screen: the strata of the starts with an R2
     component, the gaps of every start and the planning-relevant ones; and with the evidence of
     stage 2 and of the power study, which gives the number of their streams (A.8, 6). Nobody states
-    that number. `handed`: the digests of the header of the screen and of the study input that all of
-    it follows from (A.10, 6)."""
+    that number. `handed`: the digests of the files that all of it follows from (A.10, 6)."""
     b = manifest_of(data)
     require(b["after the screen"]["planning-relevant"] is None and HANDED_OVER not in b,
             "the manifest has the result of a screen")
@@ -2404,7 +2403,7 @@ def code_of(commit: str) -> Json:
 def commit_of_code() -> str:
     """The commit that is checked out, whose code has to be the one that runs."""
     commit = git("rev-parse", "HEAD").decode().strip()
-    require(code_of(commit) == D.screen_code(), "the code of the screen is not committed as it is")
+    require(code_of(commit) == D.screen_code(), "the code of the harness is not committed as it is")
     return commit
 
 
@@ -2457,6 +2456,7 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
     arms = {(r["unit"], r["arm"]): r for r in raw.unit_arms}
     records = {(d["unit"], d["arm"], d["receipt"]["sequence"]): d["record"] for d in raw.deployments}
     require(len(arms) == len(raw.unit_arms), "a unit and arm of the run is there twice")
+    require(len(records) == len(raw.deployments), "a deployment of the run is there twice")
     relevant = primary([r.start for r in rows if D.planning_relevant(r.gaps)])
     least, most = V.return_range(rules)
     nothing = V.episode_return(rules, ())
@@ -2473,15 +2473,20 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
             at = [e for e in row["evaluations"] if e["end"] == D.HORIZON]
             require(len(at) == 1 and row["looks"][-1]["end"] == D.HORIZON,
                     f"{where}: not one evaluation at the horizon")
-            e, record = at[0], records[u, arm, row["looks"][-1]["sequence"]]
-            require((e["sequence"], e["tables"], e["policy"]) == (
-                row["looks"][-1]["sequence"], record["tables_sha256"], record["policy_sha256"]),
+            e, last = at[0], max(n for v, a, n in records if (v, a) == (u, arm))
+            record = records[u, arm, last]
+            require((row["looks"][-1]["sequence"], e["sequence"], e["tables"], e["policy"]) == (
+                last, last, record["tables_sha256"], record["policy_sha256"]),
                 f"{where}: the evaluation is not of the deployment at the horizon")
-            require((e["first"], len(e["traces"])) == (
+            require(type(e["traces"]) is list and (e["first"], len(e["traces"])) == (
                 D.EVALUATED[D.HORIZON][0], len(D.EVALUATED[D.HORIZON])),
                 f"{where}: other evaluation episodes than registered")
+            try:
+                mean = V.mean_return(rules, e["traces"])
+            except ValueError as error:
+                raise Refused(f"{where}: {error}") from error
             found[arm].append({"unit": u, "sequence": e["sequence"], "tables": e["tables"],
-                               "policy": e["policy"], "return": str(V.mean_return(rules, e["traces"]))})
+                               "policy": e["policy"], "return": str(mean)})
         returned = {arm: [Fraction(x["return"]) for x in found[arm]] for arm in PAIR}
         differences.append([a - b for a, b in zip(*(returned[arm] for arm in PAIR))])
         floors.append(sum(returned["P"], Fraction(0)) / len(returned["P"]) - nothing)
@@ -2502,31 +2507,33 @@ def raw_files(run: Path) -> List[Path]:
 
 
 def handed_over(data: bytes, design: Optional[Path] = None, run: Optional[Path] = None) -> None:
-    """The committed files behind the manifest of the final run: the screen, the validation run and
-    the study input that its digests name give exactly this manifest (A.10, 6)."""
+    """The committed files behind the manifest of the final run: the screen, the validation run, the
+    study input and the evidence that its digests name give exactly this manifest (A.10, 6)."""
     design, run = design or D.DESIGN, run or D.VALIDATION_RUN
     b = manifest_of(data)
     require(isinstance(b.get(HANDED_OVER), dict), "the manifest names no screen and no study input")
-    committed([design / name for name in (D.SCREEN_HEADER, D.SCREEN_ROWS, D.STUDY_INPUT)])
+    committed([design / name for name in (D.SCREEN_HEADER, D.SCREEN_ROWS, D.STUDY_INPUT,
+                                          D.STUDY_EVIDENCE)])
     committed(raw_files(run))
     before = D.manifest_bytes()
     given = (design / D.STUDY_INPUT).read_bytes()
     require(given == study_input(before, run, design),
             "the study input is not what the validation run and the screen give")
-    require(data == designed(before, design, given, b["after the screen"]["calibration"]),
+    require(data == designed(before, design, given, (design / D.STUDY_EVIDENCE).read_bytes()),
             "the manifest is not what the screen, the study input and the evidence give")
 
 
-def designed(data: bytes, screen: Path, given: bytes, evidence: Any) -> bytes:
+def designed(data: bytes, screen: Path, given: bytes, found: bytes) -> bytes:
     """The manifest after the screen, from the files of the screen, the bytes of the study input and
-    the evidence of the study, which has to be of this input."""
-    stated = json.loads(given)
+    those of the evidence of the study, which has to be of this input."""
+    stated, evidence = json.loads(given), json.loads(found)
+    require(DP.canonical(evidence) + b"\n" == found, "the evidence of the design is not in its form")
     require(isinstance(evidence, dict) and (DP.canonical(evidence.get("input")), evidence.get(
         "prepared")) == (DP.canonical(stated["input"]), DP.sha256(given)),
         "the evidence of the design is of another input")
     return screened(data, read_screen(screen, data), evidence, {
         "screen": DP.sha256((screen / D.SCREEN_HEADER).read_bytes()),
-        "study input": DP.sha256(given)})
+        "study input": DP.sha256(given), "study evidence": DP.sha256(found)})
 
 
 # ── 13b. the reference policy of the arm T (decision 8; A.8, 10) ────────────────────────────
@@ -2737,12 +2744,13 @@ def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json
     """Stage 2 and the power study on the approved input, and their evidence for the owner's review
     (A.10, 13). The input is made again from the committed files before any of the ceiling is used."""
     data, path = _handed(given), given.design / D.STUDY_INPUT
-    timing, out = T.RESULTS / "benchmark.json", given.out / STUDY_EVIDENCE
-    committed([path, timing, *raw_files(given.run),
-               Path(__file__), *(Path(str(m.__file__)) for m in (T, V, D, I))])
+    timing, out = T.RESULTS / "benchmark.json", given.out / D.STUDY_EVIDENCE
+    committed([path, timing, *raw_files(given.run), Path(str(T.__file__)), Path(str(I.__file__))])
+    commit_of_code()                                      # and every file that reads the input
     prepared = path.read_bytes()
     check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(prepared))
-    require(not out.exists(), f"{out.name} is there: the study is over")
+    require(not out.exists() and not (given.design / D.STUDY_EVIDENCE).exists(),
+            f"{out.name} is there: the study is over")
     require(study_input(data, given.run, given.design) == prepared,
             "the study input is not what the committed run and screen give")
     I.check_study_input(json.loads(prepared), json.loads(data), given.run, given.design)
@@ -2761,9 +2769,10 @@ def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json
 def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """The committed screen, study input and evidence of stage 2 to the manifest of the final run,
     which is not approved by this."""
-    data, paths = _handed(given), (given.design / D.STUDY_INPUT, given.evidence)
+    data = _handed(given)
+    paths = [given.design / name for name in (D.STUDY_INPUT, D.STUDY_EVIDENCE)]
     committed(paths)
-    made = designed(data, given.design, paths[0].read_bytes(), json.loads(paths[1].read_bytes()))
+    made = designed(data, given.design, *(path.read_bytes() for path in paths))
     I.check_handoff(json.loads(made), given.design, given.run)
     D.write_once(given.out / "benchmark_screened.json", made)
     return {"manifest": DP.sha256(made), **{k: json.loads(made)["after the screen"][k]
@@ -2852,15 +2861,12 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
         if name in ("study-input", "study", "design"):
             p.add_argument("--benchmark", type=Path, metavar="FILE", default=D.MANIFEST)
             p.add_argument("--design", type=Path, metavar="DIR", default=D.DESIGN,
-                           help="the committed files of the screen, and of the study input")
+                           help="the committed files of the screen, and then of the study")
             p.add_argument("--run", type=Path, metavar="DIR", default=D.VALIDATION_RUN,
                            help="the committed raw files of the validation run")
             if name == "study-input":
                 p.add_argument("--policies", type=Path, metavar="DIR", required=True,
                                help="the policy files of the validation run")
-            if name == "design":
-                p.add_argument("--evidence", type=Path, metavar="FILE", required=True,
-                               help="the committed evidence of stage 2 and of the power study")
             continue
         p.add_argument("--open", choices=I.REGISTERED, help="the set that is to be opened")
         p.add_argument("--benchmark", type=Path, metavar="FILE")
