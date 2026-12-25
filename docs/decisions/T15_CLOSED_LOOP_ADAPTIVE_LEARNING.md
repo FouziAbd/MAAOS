@@ -213,6 +213,19 @@ units and the 4 events stay, and a unit without a successful look is still no ev
 adds a second statement that the first cannot make, because a unit that deploys nothing cannot
 depart. It is therefore recorded as an addition and not as a change of a gate item.
 
+### A.9 The second version of the benchmark manifest (project owner, 2026-12-25)
+
+Nothing had been run on validation or final data. No population, selected double, seed, stream
+allocation, arm, unit, threshold or hypothesis changes.
+
+| # | Decision | Where | What it means |
+|---|---|---|---|
+| 1 | **The manifest has a second version**, `docs/thesis/results/t15/protocol/benchmark_v2.json`, in the format `maaos-t15-benchmark/2`. The first, `benchmark.json`, stays as it was committed | 15.6 | sha256 of the first: `c51d74f4c9cfc66ddd93bdc8959c9e8efe08bb006aebc3fd6e02c7e226fd8b86`; of the second: `031d08febba4e24a2e6241ff65c9688e4d555ca4eb4e8486a115eaa5251ccd65`. The second names the first with its digest, the reason and the entries that differ. The runner and the verifier read the second format alone and refuse the first; neither falls back |
+| 2 | **What differs**, for A.8: the text on an invalid generated model (row 2) and on the evidence of an open-loop unit (row 8); empty places for the episodes of the screen (row 3) and for the evidence of the calibration (row 6); the reference policy with its comparison (row 10); the live folder and the ceilings of 16.4 (rows 14 and 15); the format and the link to the first version | 15.6 | A default test compares every entry of the two files and finds these and no other |
+| 3 | **Development archives** follow the same rule. The committed ones, `development/`, stay as they are. If the raw format of the corrected code cannot hold them, new ones are made by the same commands and the same seeds and stored beside them under another name | S8, 9a | The cause and the relation of the two are in the running record. Development data are no evidence on a method |
+| 4 | **How an invalid generated model is recognised** (A.8, 2). The text of an exception is not read. A model is refused when a rule list names a problem, or when a `raise` statement of the typed representation itself raised a plain `ValueError` with no other exception behind it. Anything else stops the run: a `MemoryError`, a `RuntimeError`, an operation that failed inside the representation, a failure of the infrastructure, and any case in which the two cannot be told apart | 15.6 | The denominator of item 3 gets smaller for a broken rule alone. The verifier applies the rule again with its own code |
+| 5 | **The figures of the statistical study**, in processor-hours. Used: 0.914 and 0.863 for stage 1 and 0.030 for stage 0, which had not been counted, together 1.807. Still to run, by the forecast of stage 0: 5.84. Total 7.64, and 8.50 when the rest costs what stage 1 cost over its own forecast (0.9140 against 0.7971, a factor of 1.147) | 13.5; A.8, 4 | A.8 gives 1.78, 7.62 and 8.43. It left out stage 0 and rounded that factor to 1.14; 0.914 over a rounded 0.80 gives 8.45, and no rounding gives 8.47, before stage 0 is counted. The ceiling of 10 is not affected |
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
