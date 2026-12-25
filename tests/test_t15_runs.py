@@ -63,6 +63,7 @@ from tests.t8_data import SETUPS
 from tests.test_t14_hybrid_r1 import all_go_out, deletion, with_reset
 from tests.test_t14_proposals import as_written
 from tests.test_t15_loop import MonitorFails, PlannerFails
+from tests.test_t15_screen import whole_rows
 from tests.test_t15_stats import evidence_with
 from tests.test_t14_search import GARBAGE, as_text, document_of, written_back
 
@@ -2591,6 +2592,16 @@ def evidence_for(rows: Sequence[D.Screened], tried: Any = None, over: Any = ()) 
                               if tried is None else tried, R.designs_at(b, after), over))
 
 
+#: In the place of the digests of a screen and of a study input; `tests.test_t15_screen` has whole ones.
+HANDED = {"screen": "5" * 64, "study input": "6" * 64}
+
+
+@functools.lru_cache(maxsize=None)
+def after_the_screen() -> bytes:
+    """The manifest of a final run after a made-up screen with 17 planning-relevant starts of E."""
+    return R.screened(benchmark(), screen_rows(17), evidence_for(screen_rows(17)), HANDED)
+
+
 def approve(path: Path, **stated: Any) -> None:
     """An approval of the tests, in a temporary folder."""
     path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **stated}) + b"\n")
@@ -2612,7 +2623,7 @@ class TestProtocols(Case):
                 (24, [(30, *failed), (40, *weak)], 10), (30, [(30, *failed), (40, *good)], 40)):
             rows = screen_rows(relevant)
             cases.append((D.FINAL, R.screened(benchmark(), rows, evidence_for(
-                rows, tried, over if relevant == 24 else ())), streams, relevant))
+                rows, tried, over if relevant == 24 else ()), HANDED), streams, relevant))
         for name, data, streams, relevant in cases:
             protocol, due = R.protocol_of(data, name), I.expected(json.loads(data), name)
             self.assertEqual(protocol, {
@@ -2635,7 +2646,7 @@ class TestProtocols(Case):
         of the file are changed one at a time, and what is left would give the same design."""
         rows = screen_rows(24)
         evidence = evidence_for(rows, [(30, (), 319), (40, (), 400)])
-        manifest = json.loads(R.screened(benchmark(), rows, evidence))
+        manifest = json.loads(R.screened(benchmark(), rows, evidence, HANDED))
         after = manifest["after the screen"]
         self.assertEqual(I.expected(manifest, D.FINAL)["selection"]["units"], 40)
 
@@ -2738,7 +2749,7 @@ class TestProtocols(Case):
     def test_a_manifest_that_asks_for_something_else(self) -> None:
         """Every entry but the screen has to be what this code makes, for both sets; what the
         screen filled in has to agree with itself."""
-        screened = R.screened(benchmark(), screen_rows(17), evidence_for(screen_rows(17)))
+        screened = after_the_screen()
         for path, value in ((("what a run is computed with", "budget"), 49),
                             (("what a run is computed with", "settings sha256"), "0" * 64),
                             (("what a run is computed with", "true values"), {"jam_prior": "1/2"}),
@@ -2770,9 +2781,10 @@ class TestProtocols(Case):
     def test_the_manifest_after_the_screen(self) -> None:
         rows = screen_rows(17)
         evidence = evidence_for(rows)
-        data = R.screened(benchmark(), rows, evidence)
+        data = R.screened(benchmark(), rows, evidence, HANDED)
         before, after = json.loads(benchmark()), json.loads(data)
         told = after.pop("after the screen")
+        self.assertEqual(after.pop(R.HANDED_OVER), HANDED)
         empty = before.pop("after the screen")
         self.assertEqual(after, before)
         self.assertEqual(set(told), set(empty))
@@ -2789,13 +2801,13 @@ class TestProtocols(Case):
                       (benchmark(), fewer, evidence), (benchmark(), rows, evidence_for(fewer)),
                       (benchmark(), rows[::-1], evidence), (benchmark(), no_class, evidence)):
             with self.assertRaises(R.Refused):
-                R.screened(*given)
+                R.screened(*given, HANDED)
 
     def test_the_screen_of_a_start(self) -> None:
         """Development data, a short screen: the gaps are those of every stream by itself."""
         solver, sizes = batches(R.qmdp(), lambda n, made: made)
         start, setup, true = JAM[TWICE], SETUPS[D.JAM], D.true_start(D.JAM).document
-        with mock.patch.object(D, "screen_class", wraps=D.screen_class) as classed:
+        with mock.patch.object(D, "screen_repairs", wraps=D.screen_repairs) as classed:
             row = R.screen_start(start, 3, R.Policies(solver, self.root), D.DEVELOPMENT,
                                  collected=range(6), evaluated_on=range(500, 503))
         self.assertEqual(len(sizes), 1)
@@ -2815,6 +2827,13 @@ class TestProtocols(Case):
                           for phase in ("collection", "evaluation")], [[6] * 5, [3] * 10])
         self.assertEqual(row.stratum, D.screen_class(start.document, pooled))
         classed.assert_called_once_with(start.document, pooled)      # of all five streams
+        self.assertEqual(row.repairs, D.repairs_json(D.screen_repairs(start.document, pooled)))
+        # what it keeps gives it again, and the reader finds a row of it whole
+        of = D.screen_identity("b", 3, start, (solver.kind, "s"), range(6), range(500, 503),
+                               D.DEVELOPMENT)
+        stored = json.loads(DP.canonical({"of": of, **row.to_json()}))
+        self.assertEqual(DP.canonical(D.read_screened(stored, of, start).to_json()),
+                         DP.canonical(row.to_json()))
         single = R.screen_start(JAM[WRONG], 4, R.Policies(solver, self.root), D.DEVELOPMENT,
                                 collected=range(1), evaluated_on=range(500, 501))
         self.assertEqual(single.stratum, JAM[WRONG].stratum)     # by the witnesses, not the screen
@@ -2826,10 +2845,8 @@ class TestProtocols(Case):
     def screening(self, stop: int = 0) -> Tuple[Callable[..., Any], List[str], Dict[str, Any]]:
         """`run_screen` on a made-up screen: no episode is made. It stops at the call `stop`."""
         solver = R.julia()
-        def tally(n: int) -> Json:
-            return {"episodes": n, "most": 9, "stops": []}
-        whole = {"collection": [tally(500)] * 5, "evaluation": [tally(500)] * 10}
-        rows = {r.start: dataclasses.replace(r, tally=whole) for r in screen_rows(2)}
+        rows = {r["start"]: D.Screened(r["start"], r["stratum"], tuple(map(F, r["gaps"])), r["tally"],
+                                       r["streams"], r["repairs"]) for r in whole_rows(2)}
         asked = [""][:0]
 
         def one(start: D.Start, place: int, policies: Any, name: str, allow: Any) -> D.Screened:
@@ -2905,7 +2922,7 @@ class TestProtocols(Case):
         refused("another .*start", mock.patch.object(D, "manifest_bytes", benchmark),
                 mock.patch.object(D, "starts", lambda: (starts[1], starts[0], *starts[2:])))
         refused("another code", mock.patch.object(D, "manifest_bytes", benchmark),
-                mock.patch.object(D, "code_sha256", lambda files: "0" * 64))
+                mock.patch.object(D, "screen_code", lambda: {}))
 
     def test_a_row_that_is_missing_doubled_or_spoiled(self) -> None:
         run_, asked, rows = self.screening()
@@ -2938,34 +2955,51 @@ class TestProtocols(Case):
         self.assertEqual(asked[made:], [D.starts()[1].id])
 
     def test_a_mixed_screen_is_not_finalized(self) -> None:
-        """The command that writes the screened manifest reads the same rows with the same check."""
+        """The command that writes the files of the screen reads the same rows with the same check. It
+        takes no evidence of a calibration (A.10, 6), and it runs with the code of the commit alone."""
         run_, asked, rows = self.screening()
         run_(benchmark())
         path = self.root / "out" / "screen" / "start_7.json"
         stored = json.loads(path.read_bytes())
         path.write_bytes(DP.canonical({**stored, "of": {**stored["of"], "benchmark": "0" * 64}}))
-        given = argparse.Namespace(set=D.VALIDATION, out=self.root / "out",
-                                   calibration=self.root / "evidence.json")
-        given.calibration.write_bytes(DP.canonical(evidence_for(list(rows.values()))))
+        given = argparse.Namespace(set=D.VALIDATION, out=self.root / "out")
+        watch = type("Watch", (), {"check": staticmethod(lambda: None)})
+        code, commit = D.screen_code(), R.git("rev-parse", "HEAD").decode().strip()
         with mock.patch.object(R, "_registered", return_value=("x", benchmark())), \
+                mock.patch.object(I, "check_screen") as opened, \
                 mock.patch.object(R, "APPROVED", self.root / "approved.json"):
-            watch = type("Watch", (), {"check": staticmethod(lambda: None)})
-            with self.assertRaisesRegex(R.Refused, "start_7.json: .*another benchmark"):
+            with mock.patch.object(R, "code_of", lambda name: {**code, "pomdp/*.py": "0" * 64}), \
+                    self.assertRaisesRegex(R.Refused, "not committed as it is"):
                 R._screen(given, R.julia(), watch)
-            path.write_bytes(DP.canonical(stored))
-
-            def uncommitted(paths: Any) -> None:
-                if given.calibration in paths:
-                    raise R.Refused("evidence.json is not committed")
-            with mock.patch.object(R, "committed", uncommitted), \
-                    self.assertRaisesRegex(R.Refused, "evidence.json is not committed"):
-                R._screen(given, R.julia(), watch)
-            self.assertFalse((given.out / "benchmark_screened.json").exists())
-            said = R._screen(given, R.julia(), watch)
+            with mock.patch.object(R, "code_of", lambda name: code):
+                with self.assertRaisesRegex(R.Refused, "start_7.json: .*another benchmark"):
+                    R._screen(given, R.julia(), watch)
+                self.assertFalse((given.out / D.SCREEN_HEADER).exists())
+                path.write_bytes(DP.canonical(stored))
+                opened.assert_not_called()
+                said = R._screen(given, R.julia(), watch)
+                (b, digest, folder, texts, policies), _ = opened.call_args
+                self.assertEqual((b, digest, folder, policies), (
+                    json.loads(benchmark()), DP.sha256(benchmark()), given.out, given.out / "blobs"))
+                self.assertEqual(set(texts), {s.sha256 for s in (D.true_start(), *D.starts())})
+                first = {name: (given.out / name).read_bytes() for name in (D.SCREEN_HEADER,
+                                                                            D.SCREEN_ROWS)}
+                self.assertEqual(said["files"], {n: DP.sha256(x) for n, x in first.items()})
+                self.assertEqual(json.loads(first[D.SCREEN_HEADER])["commit"], commit)
+                self.assertEqual([r.start for r in R.read_screen(given.out, benchmark())],
+                                 list(rows))
+                # again, and at another commit with the same code: the same files
+                self.assertEqual(R._screen(given, R.julia(), watch), said)
+                with mock.patch.object(R, "commit_of_code", lambda: "b" * 40):
+                    self.assertEqual(R._screen(given, R.julia(), watch), said)
+                (given.out / D.SCREEN_ROWS).write_bytes(b"x")
+                with self.assertRaises(FileExistsError):
+                    R._screen(given, R.julia(), watch)
+        self.assertEqual(len(asked), len(rows))
         self.assertEqual([said["episodes"][phase]["episodes"] for phase in (
             "collection", "evaluation")], [len(rows) * 2_500, len(rows) * 5_000])
-        after = json.loads((given.out / "benchmark_screened.json").read_bytes())
-        self.assertEqual(after["after the screen"]["episodes"], said["episodes"])
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            R.parsed(["screen", "--out", "x", "--calibration", "y"])
 
 
 class TestGuards(Case):
@@ -2975,6 +3009,12 @@ class TestGuards(Case):
         super().setUp()
         self.manifest, self.approval = self.root / D.MANIFEST.name, self.root / "approved.json"
         there = mock.patch.object(R, "APPROVED", self.approval)
+        there.start()
+        self.addCleanup(there.stop)
+        there = mock.patch.object(R, "handed_over")         # `tests.test_t15_screen` has the files
+        self.handed = there.start()
+        self.addCleanup(there.stop)
+        there = mock.patch.object(R, "commit_of_code", lambda: "a" * 40)
         there.start()
         self.addCleanup(there.stop)
         for target, name in ((D, "_seed"), (D, "generated_seed"), (D, "generated_document"),
@@ -3013,8 +3053,7 @@ class TestGuards(Case):
         """Each of the conditions alone is missing, and each time the command stops before anything
         is made; with all of them, the first thing it makes is the guard of this module."""
         for name in I.REGISTERED:
-            self.manifest.write_bytes(benchmark() if name == D.VALIDATION else R.screened(
-                benchmark(), screen_rows(17), evidence_for(screen_rows(17))))
+            self.manifest.write_bytes(benchmark() if name == D.VALIDATION else after_the_screen())
             digest = DP.sha256(self.manifest.read_bytes())
             protocol = R.protocol_of(self.manifest.read_bytes(), name)
             budget = {**{k: v for k, v in AUTHORIZED.items() if k not in ("set", "benchmark")},
@@ -3025,6 +3064,7 @@ class TestGuards(Case):
             other = next(x for x in I.REGISTERED if x != name)
             for command in ("collect", "replay", "screen", "open-loop", "evaluate"):
                 argv = self.argv(command, name)
+                self.handed.reset_mock()
                 with self.subTest(command=command, set=name):
                     if command == "screen" and name == D.FINAL:
                         self.refused(argv, env, "validation data")
@@ -3104,13 +3144,17 @@ class TestGuards(Case):
                             mock.patch.object(R, "committed", lambda paths: None), \
                             self.assertRaises(R.Refused if refused else Fired):
                         R.main(argv)
+                    if name == D.VALIDATION or command == "evaluate":
+                        self.handed.assert_not_called()
+                    else:                       # the files behind the manifest, before the run
+                        self.handed.assert_called_with(self.manifest.read_bytes())
                     for left in ("out", "live"):
                         shutil.rmtree(self.root / left, ignore_errors=True)
 
     def test_a_run_on_a_closed_set_by_the_functions(self) -> None:
         """The same without the commands: a run is not opened without its token, and takes the
         pinned solver alone; the screened manifest is needed on final data."""
-        data = {D.VALIDATION: benchmark(), D.FINAL: R.screened(benchmark(), screen_rows(17), evidence_for(screen_rows(17)))}
+        data = {D.VALIDATION: benchmark(), D.FINAL: after_the_screen()}
         there = mock.patch.object(R, "committed", lambda paths: None)
         there.start()
         self.addCleanup(there.stop)

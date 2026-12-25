@@ -47,6 +47,7 @@ from tests.t13_eval import compare_families
 from tests.t13_injections import elements, removals
 from tests.t8_data import SETUPS
 from tests.test_t15_integrity import refusals
+from tests.test_t15_screen import made_row
 from tests.test_t13_score import FIRM, LIT, SOFT, atom, lit, one, press, toy
 
 Json = Dict[str, Any]
@@ -957,26 +958,34 @@ class TestPlanningRelevance(unittest.TestCase):
 
     def test_the_five_values_are_kept(self) -> None:
         row = D.Screened("x", "B", (F(1, 3), F(0), F(-1, 10), F(1, 60), F(0)), {
-            "collection": ({"episodes": 1},), "evaluation": []}).to_json()
+            "collection": ({"episodes": 1},), "evaluation": []}, ({"records": []},), []).to_json()
         self.assertEqual(row, {"start": "x", "stratum": "B", "mean": "1/20", "relevant": True,
                                "gaps": ["1/3", "0", "-1/10", "1/60", "0"], "tally": {
-                                   "collection": [{"episodes": 1}], "evaluation": []}})
+                                   "collection": [{"episodes": 1}], "evaluation": []},
+                               "streams": [{"records": []}], "repairs": []})
+        self.assertIsNone(D.Screened("x", "E", (F(0),) * 5).to_json()["repairs"])
 
     def test_a_stored_row_is_whole_and_of_its_screen(self) -> None:
-        """A.8, 9. Every field of the identity and of the row, changed alone."""
+        """A.8, 9. Every field of the identity and of the row, changed alone. What the evidence of a
+        row says is in `tests.test_t15_screen`."""
         starts, solver = D.starts(), ("julia-bound", "s")
         two = next(i for i, s in enumerate(starts) if s.stratum == D.WITH_R2)
-        ended = {"episode": 3, "class": None, "limit": True}
+        ended = {"episode": 3, "end": "budget_exhausted", "reason": "", "primitive": 200,
+                 "limit": True, "hidden": False, "began": True, "class": None}
 
         def tally(n: int) -> Json:
-            return {"episodes": n, "most": 9, "stops": [ended] if n == 500 else []}
-        for place in (1, two):
+            return {"episodes": n, "most": 200, "stops": [ended]}
+        one = next(i for i, s in enumerate(starts) if s.stratum == D.E)
+        for place in (one, two):
             start = starts[place]
             of = D.screen_identity("b", place, start, solver)
-            made = D.Screened(start.id, "O" if place == two else start.stratum, (F(1, 3), *[F(0)] * 4),
-                              {"collection": [tally(500)] * 5, "evaluation": [tally(500)] * 10})
-            row = json.loads(DP.canonical({"of": of, **made.to_json()}))
-            self.assertEqual(D.read_screened(row, of, start), made)
+            row = made_row(b"", place, start, (((("c*", "Ac*"), 125),),) + ((),) * 4,
+                           D.O if place == two else None)
+            row.update(of=of, tally={"collection": [tally(500)] * 5, "evaluation": [tally(500)] * 10})
+            made = D.read_screened(row, of, start)
+            self.assertEqual((made.stratum, made.gaps), (
+                "O" if place == two else start.stratum, (F(149, 10_000), 0, 0, 0, 0)))
+            self.assertEqual(json.loads(DP.canonical({"of": of, **made.to_json()})), row)
             others = {
                 "benchmark": D.screen_identity("c", place, start, solver),
                 "place": D.screen_identity("b", place + 1, start, solver),
@@ -989,7 +998,7 @@ class TestPlanningRelevance(unittest.TestCase):
             with mock.patch.dict(D.SCREEN, {D.VALIDATION: dataclasses.replace(
                     D.SCREEN[D.VALIDATION], base=1)}):
                 others["collection, evaluation"] = D.screen_identity("b", place, start, solver)
-            with mock.patch.object(D, "code_sha256", return_value="0" * 64):
+            with mock.patch.object(D, "screen_code", return_value={}):
                 others["code"] = D.screen_identity("b", place, start, solver)
             for name, other in others.items():
                 with self.subTest(name), self.assertRaisesRegex(ValueError, f"another .*{name}"):
@@ -1003,23 +1012,26 @@ class TestPlanningRelevance(unittest.TestCase):
             for wrong in (
                     None, [], {}, put(more=1), {k: v for k, v in row.items() if k != "mean"},
                     put(of=None), put(of={}), put(of={**of, "more": 1}), put(start=starts[0].id),
-                    put(stratum="Z"), put(stratum=D.WITH_R2), put(stratum="B" if place == 1 else "E"),
+                    put(stratum="Z"), put(stratum=D.WITH_R2), put(stratum="B" if place == one else "E"),
                     put(gaps=gaps[:3]), put(gaps=[*gaps, "0"]), put(gaps=None), put(gaps="11111"),
                     put(gaps=[1 / 3, *gaps[1:]]), put(gaps=[None, *gaps[1:]]),
                     put(gaps=["2/6", *gaps[1:]]), put(gaps=["1/0", *gaps[1:]]),
                     put(gaps=["nan", *gaps[1:]]), put(gaps=["1/2", *gaps[1:]]),
+                    put(streams=None), put(streams=[]), put(streams=row["streams"][:4]),
+                    put(streams=[None] * 5), put(streams=[{}] * 5), put(repairs=[None]),
                     put(mean="1/20"), put(relevant=not row["relevant"]), put(relevant=1),
                     put(tally={}), put(tally={"collection": row["tally"]["collection"]}),
                     put(tally={**row["tally"], "evaluation": row["tally"]["evaluation"][:9]}),
                     put(tally={**row["tally"], "collection": [tally(499)] * 5}),
                     put(tally={**row["tally"], "collection": [{"episodes": 500}] * 5}),
-                    put(tally={**row["tally"], "collection": None})):
+                    put(tally={**row["tally"], "collection": None}), put(tally={
+                        **row["tally"], "collection": [None] * 5})):
                 with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                     D.read_screened(wrong, of, start)
         self.assertEqual(D.screen_totals([made, made]), {
-            "collection": {"episodes": 5_000, "most primitive steps": 9, "at the limit": 10,
+            "collection": {"episodes": 5_000, "most primitive steps": 200, "at the limit": 10,
                            "at the limit without a fault": 10, "class A": 0, "class B": 0},
-            "evaluation": {"episodes": 10_000, "most primitive steps": 9, "at the limit": 20,
+            "evaluation": {"episodes": 10_000, "most primitive steps": 200, "at the limit": 20,
                            "at the limit without a fault": 20, "class A": 0, "class B": 0}})
 
     def test_the_code_of_a_screen_is_all_that_makes_a_row(self) -> None:
@@ -1062,6 +1074,12 @@ print(json.dumps([sorted(ran), [m.__file__ for m in sys.modules.values()
                 seen.append(D.code_sha256("*.py"))
             (Path(root) / "b.py").rename(Path(root) / "c.py")
             self.assertEqual(len({*seen, D.code_sha256("*.py")}), 5)
+            now = D.code_sha256("*.py")
+        self.assertNotEqual(D.code_sha256("*.py"), now)
+        with tempfile.TemporaryDirectory() as root:                 # of a copy, by its own names
+            for name in ("a.py", "c.py"):
+                (Path(root) / name).write_text("2")
+            self.assertEqual(D.code_sha256("*.py", Path(root)), now)
 
     def test_a_policy_of_other_tables_is_refused(self) -> None:
         document = D.jam_starts()[0].document
@@ -1089,7 +1107,7 @@ class TestNoLearner(unittest.TestCase):
         for name in self.LEARNERS:
             self.assertNotIn(f"pomdp.{name}", taken)
         self.assertNotIn("pomdp", taken)
-        self.assertEqual(taken["pomdp.session"], {"GRID", "HORIZON", "SCHEDULED", "InForce"})
+        self.assertEqual(taken["pomdp.session"], {"GOAL", "GRID", "HORIZON", "SCHEDULED", "InForce"})
         self.assertEqual(taken["pomdp.admissible"],
                          {"Reader", "Refusal", "admit", "effects", "relaxations"})
         self.assertFalse({"t15_runs", "t14_runs", "t13_runs"} & taken.get("tests", set()))

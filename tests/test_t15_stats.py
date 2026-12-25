@@ -1418,15 +1418,18 @@ def validation(starts: int = 25) -> T.Validation:
 
 
 def study_of(starts: int, units: int, rejections: int = 400, compared: int = 2_000,
-             differ: int = 0) -> Dict[str, Any]:
-    """A made-up power study of `validation` at the registered plan, as a file gives it back."""
+             differ: int = 0, given: Any = None) -> Dict[str, Any]:
+    """A made-up power study of `given`, else of `validation`, at the registered plan, as a file gives
+    it back."""
+    given = given or validation(starts)
     made = {name: T.summary(T.REGISTERED.rule_samples if name == T.RULE else 200, [
         {"rejections": 0 if kind in (T.ALL_ZERO, T.INFEASIBLE) else
          rejections if name == T.RULE else 100, f"kind {kind}": 1}
-        for kind in T.kinds_of(validation(starts), T.REGISTERED, name)]) for name in T.CONSTRUCTIONS}
+        for kind in T.kinds_of(given, T.REGISTERED, name)]) for name in T.CONSTRUCTIONS}
     return T.as_stored({
         "design": f"{starts}x{units}", "plan": "registered", "target": T.TARGET, "resamples": 999,
-        "starts without a loss at L_floor": 1, "constructions": made, "agreement": {
+        "starts without a loss at L_floor": sum(size <= 0 for size in given.floors),
+        "constructions": made, "agreement": {
             "compared": compared, "differ": differ, "computed again at 9,999": differ > 20},
         "meets the power rule": rejections >= 320})
 
@@ -1435,13 +1438,14 @@ def evidence_with(starts: int, tried: Any, designs: T.Designs, over: Any = (), *
                   ) -> Any:
     """Made-up evidence of a design. `tried`: of every candidate the units, the nulls that fail, and
     the rejections of every draw of its power study. `over`: the cells of the secondary endpoints
-    that fail."""
+    that fail. `input`: the validation input, else the made-up one."""
+    given = T.input_of(fields["input"]) if "input" in fields else validation(starts)
     chosen = next((units for units, failed, power in tried if not failed and power >= 320), 10)
     return {"format": T.EVIDENCE, "source": T.source(), "input": T.input_json(validation(starts)),
             "candidates": [{
                 "units": units, "cells": stage_two(T.standard_cells(starts, units), [
                     ("4", null, T.UPPER) for null in failed]),
-                "power": None if failed else study_of(starts, units, power)}
+                "power": None if failed else study_of(starts, units, power, given=given)}
                 for units, failed, power in tried],
             "designs": {item: list(d) for item, d in designs(chosen).items()},
             "secondary": stage_two(T.secondary_cells(designs(chosen)), over), **fields}

@@ -57,11 +57,14 @@ from __future__ import annotations
 import argparse
 import dis
 import functools
+import gzip
 import hashlib
 import itertools
 import json
 import random
+import re
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -83,8 +86,11 @@ from typing import (
 
 from pomdp.admissible import Reader, Refusal, admit, effects, relaxations
 from pomdp.candidates import candidates
-from pomdp.compile import Tables
+from pomdp.compile import Tables, observation_text
 from pomdp.deployment import (
+    JULIA_BOUND,
+    PRIOR_MEANS,
+    ParameterValue,
     Policy,
     Values,
     canonical,
@@ -99,7 +105,7 @@ from pomdp.deployment import (
     written_form,
     SolverSettings,
 )
-from pomdp.fit import Episode, fitted_domain
+from pomdp.fit import Episode, Transition, fitted_domain
 # The two rule lists in the form that raises: their public forms turn every exception into a text.
 from pomdp.generation import (
     _generation_problems,
@@ -121,8 +127,10 @@ from pomdp.patch import (
     open_lineage,
     operation_to_json,
 )
+from pomdp.ground import Grounding
+from pomdp.reference import ReferenceModel
 from pomdp.score import AttemptEpisode, Evidence, score_document, start_model
-from pomdp.session import GRID, HORIZON, SCHEDULED, InForce
+from pomdp.session import GOAL, GRID, HORIZON, SCHEDULED, InForce
 from pomdp.store import EXPLORATION, GREEDY, ObservationView, learning_episodes, separate
 from shared.orchestration_config import OrchestrationConfig
 from shared.skill_ir import Predicate
@@ -146,8 +154,18 @@ from tests.t13_injections import (
     _text,
     removals,
 )
-from tests.t15_eval import Rules, attempts_of, episode_return
-from tests.t15_loop import EXPLORATION_OFFSET, NoPolicy, Tally, run_episode
+from tests.t15_eval import (
+    Prediction,
+    Rules,
+    attempts_of,
+    decode,
+    encode,
+    episode_return,
+    ordered,
+    record_from_json,
+    return_range,
+)
+from tests.t15_loop import EXPLORATION_OFFSET, NoPolicy, Tally, run_episode, tally_problem
 from tests.t15_stats import largest_count
 from tests.t8_data import SETUPS, DomainSetup
 
@@ -691,29 +709,35 @@ def collect_screen(setup: DomainSetup, start: Start, seeds: Sequence[int]) -> Ex
     return explore(setup, start.document, seeds)
 
 
-def screen_class(start_document: Json, evidence: Sequence[Episode]) -> str:
-    """B when no record contradicts the start, or when some sequence of at most two stage-F repairs
-    leaves none; else O. Every repair of either form that the table admits is tried at every step,
-    also one that stage F would not take first."""
+def screen_repairs(start_document: Json, evidence: Sequence[Episode]) -> Optional[List[Patch]]:
+    """A sequence of at most two stage-F repairs after which no record contradicts the start, the
+    empty one when none does, or None. Every repair of either form that the table admits is tried at
+    every step, also one that stage F would not take first."""
     start = start_model(start_document)
     records = Evidence(start, evidence)
     failed: Set[Tuple[str, int]] = set()
 
-    def explained(lineage: Lineage, left: int) -> bool:
+    def explained(lineage: Lineage, left: int) -> Optional[List[Patch]]:
         score = score_document(start, records, lineage.document())
         if not score.contradictions:
-            return True
+            return []
         if not left or (lineage.text, left) in failed:
-            return False
+            return None
         reader = Reader(lineage)
         for patch in (*relaxations(reader, score), *effects(reader, score)):
             applied = admit(lineage, patch)
-            if not isinstance(applied, Refusal) and explained(commit(lineage, applied, STAMP),
-                                                              left - 1):
-                return True
+            if not isinstance(applied, Refusal):
+                rest = explained(commit(lineage, applied, STAMP), left - 1)
+                if rest is not None:
+                    return [patch, *rest]
         failed.add((lineage.text, left))
-        return False
-    return B if explained(open_lineage(start_document), SCREEN_REPAIRS) else O
+        return None
+    return explained(open_lineage(start_document), SCREEN_REPAIRS)
+
+
+def screen_class(start_document: Json, evidence: Sequence[Episode]) -> str:
+    """B when at most two stage-F repairs explain the evidence, else O."""
+    return O if screen_repairs(start_document, evidence) is None else B
 
 
 def screen_models(true: Json, start: Json, evidence: Sequence[Episode]
@@ -745,42 +769,77 @@ def mean_gap(gaps: Sequence[Fraction]) -> Fraction:
 class Screened:
     """What the screen says of a start: its stratum, and the gap of every stream. `tally`: what is
     reported of its episodes, `collection` one `Tally` for a stream, `evaluation` one for the true
-    document and one for the start on a stream."""
+    document and one for the start on a stream. The evidence of them (A.10, 4): `streams`, for each
+    stream the counts of its explorer records and, under `true` and `start`, what `evaluator` keeps
+    of the model that was fitted on them; `repairs`, for a start with an R2 component the ones that
+    put it in B, None for one in O and for every other start."""
     start: str
     stratum: str
     gaps: Tuple[Fraction, ...]
     tally: Mapping[str, Sequence[Json]] = field(default_factory=lambda: {
         "collection": [], "evaluation": []})
+    streams: Sequence[Json] = ()
+    repairs: Optional[Sequence[Json]] = None
 
     def to_json(self) -> Json:
         return {"start": self.start, "stratum": self.stratum, "gaps": [str(g) for g in self.gaps],
                 "mean": str(mean_gap(self.gaps)), "relevant": planning_relevant(self.gaps),
-                "tally": {name: list(found) for name, found in self.tally.items()}}
+                "tally": {name: list(found) for name, found in self.tally.items()},
+                "streams": list(self.streams),
+                "repairs": None if self.repairs is None else list(self.repairs)}
+
+
+SIDES = ("true", "start")
+
+
+def rebuilt(true: Json, records: Mapping[Any, int]) -> Tuple[Episode, ...]:
+    """Episodes with these records, each as often as it is counted: one for every initial state, and
+    all the steps in the first. A repair and a fit read of evidence the counts of its records, and
+    not which episode a record is from."""
+    model = ReferenceModel(Grounding(*accept(true, LOAD_STAMP)))
+    names, states, steps = [c.name for c in model.channels], [], []
+    for record, n in records.items():
+        if record[0] == "initial":
+            states += [record[1]] * n
+        else:
+            _, pre, call, post, symbols = record
+            steps += [Transition(pre, call, post, observation_text(
+                model.visible(post), symbols, names))] * n
+    return tuple(Episode(s, tuple(steps) if i == 0 else ()) for i, s in enumerate(states))
 
 
 #: The code that makes a row of the screen: the harness with what it takes from earlier ones, the
 #: learning core, the runtime with the domains and their backend, and the solver's scripts. The
 #: starts are in the identity themselves.
 SCREEN_CODE = ("tests/t6_evaluation.py", "tests/t7_evaluation.py", "tests/t8_data.py",
-               "tests/t15_data.py", "tests/t15_eval.py", "tests/t15_loop.py", "tests/t15_runs.py",
+               "tests/t13_eval.py", "tests/t15_data.py", "tests/t15_eval.py",
+               "tests/t15_loop.py", "tests/t15_runs.py",
                "pomdp/*.py", "shared/**/*.py", "runtime/*.py", "kit/*.py",
                "app/*.py", "domains/__init__.py", "domains/cooperative_grid_*po/*.py",
                "functional_layer/custom_env/cooperative_grid/*.py", "julia/*.jl")
-SCREEN_FORMAT = "maaos-t15-screen/1"
+#: /1 had the gaps and the tallies of a start, and no evidence that they follow from.
+SCREEN_FORMAT = "maaos-t15-screen/2"
 
 
-def code_sha256(files: str) -> str:
-    """The digest of the names and the bytes of the files of the repository that a pattern gives."""
-    return sha256(canonical([[p.relative_to(ROOT).as_posix(), sha256(p.read_bytes())]
-                             for p in sorted(ROOT.glob(files))]))
+def code_sha256(files: str, root: Optional[Path] = None) -> str:
+    """The digest of the names and the bytes of the files of the repository that a pattern gives.
+    `root`: another copy of the tree."""
+    root = root or ROOT
+    return sha256(canonical([[p.relative_to(root).as_posix(), sha256(p.read_bytes())]
+                             for p in sorted(root.glob(files))]))
+
+
+def screen_code(root: Optional[Path] = None) -> Json:
+    return {files: code_sha256(files, root) for files in SCREEN_CODE}
 
 
 def screen_identity(benchmark: str, place: int, start: Start, solver: Tuple[str, str],
                     collected: Sequence[int] = COLLECTED, evaluated: Sequence[int] = SCREENED,
-                    name: str = VALIDATION) -> Json:
+                    name: str = VALIDATION, code: Optional[Json] = None) -> Json:
     """Everything a row of the screen depends on (A.8, 9): the manifest, the start with its place
     and its document, the seeds of its streams, the sizes, the solver with its settings, and the
-    code. `solver`: the kind and the digest of the settings. It draws nothing."""
+    code: that of the working tree, or for a finished screen the one it was made with. `solver`: the
+    kind and the digest of the settings. It draws nothing."""
     blocks = [SCREEN[name].base + SCREEN[name].stride * (VALIDATION_STREAMS * place + k)
               for k in range(VALIDATION_STREAMS)]
 
@@ -792,18 +851,20 @@ def screen_identity(benchmark: str, place: int, start: Start, solver: Tuple[str,
         "streams": VALIDATION_STREAMS, "collection": seeds(collected),
         "evaluation": seeds(evaluated), "episodes": [len(collected), len(evaluated)],
         "policy kind": solver[0], "settings": solver[1],
-        "code": {files: code_sha256(files) for files in SCREEN_CODE}}
+        "code": screen_code() if code is None else code}
 
 
 def read_screened(row: Any, identity: Json, start: Start) -> Screened:
     """A stored row of the screen, or a `ValueError` when it is not a whole row of this identity:
     five gaps, each an exact fraction in lowest terms, a stratum that the start can have, the mean and
-    the relevance that the gaps give, and every episode."""
+    the relevance that the gaps give, and every episode. The tallies follow the rules of a tally, and
+    the gaps and the stratum are the ones that the evidence in the row gives (A.10, 4 and 5)."""
     def need(ok: bool, what: str) -> None:
         if not ok:
             raise ValueError(f"the screen of {start.id}: {what}")
     need(isinstance(row, dict) and set(row) == {
-        "of", "start", "stratum", "gaps", "mean", "relevant", "tally"}, "other fields")
+        "of", "start", "stratum", "gaps", "mean", "relevant", "tally", "streams", "repairs"},
+         "other fields")
     other = sorted(k for k in {*identity, *(row["of"] if isinstance(row["of"], dict) else ())}
                    if not isinstance(row["of"], dict) or row["of"].get(k) != identity.get(k))
     need(not other, f"it was made with another {', '.join(other)}")
@@ -821,16 +882,165 @@ def read_screened(row: Any, identity: Json, start: Start) -> Screened:
     collected, evaluated = identity["episodes"]
     found = row["tally"]
     need(isinstance(found, dict) and set(found) == {"collection", "evaluation"}
-         and all(isinstance(x, list) and all(isinstance(t, dict) and set(t) == {
-             "episodes", "most", "stops"} for t in x) for x in found.values())
-         and [t["episodes"] for t in found["collection"]] == [collected] * VALIDATION_STREAMS
-         and [t["episodes"] for t in found["evaluation"]] == [evaluated] * 2 * VALIDATION_STREAMS,
+         and all(isinstance(x, list) for x in found.values())
+         and len(found["collection"]) == VALIDATION_STREAMS
+         and len(found["evaluation"]) == len(SIDES) * VALIDATION_STREAMS,
          "other episodes than registered")
-    made = Screened(start.id, row["stratum"], exact, found)
+    for phase, count in (("collection", collected), ("evaluation", evaluated)):
+        for i, t in enumerate(found[phase]):
+            wrong = tally_problem(t, count)
+            need(wrong is None, f"{phase} {i}: {wrong}")
+    least, most = return_range(Rules.of(true_start(start.domain).document, BUDGET))
+    need(all(abs(g) <= most - least for g in exact), "a gap beyond the range of a return")
+    need(isinstance(row["streams"], list) and len(row["streams"]) == VALIDATION_STREAMS
+         and isinstance(row["repairs"], (list, type(None))), "not the evidence of every stream")
+    made = Screened(start.id, row["stratum"], exact, found, row["streams"], row["repairs"])
     # by the bytes: in Python 1 == True, and in a file they are two values
     need(canonical({"of": identity, **made.to_json()}) == canonical(row),
          "a mean or a relevance that the gaps do not give")
+    try:
+        due = _due(made, start, evaluated, need)
+    except (KeyError, TypeError, AttributeError, IndexError) as error:
+        raise ValueError(f"the screen of {start.id}: evidence that is not in its form: {error!r}"
+                         ) from error
+    need(due == (made.gaps, made.stratum, made.repairs),
+         "gaps, a stratum or repairs that the evidence does not give")
     return made
+
+
+def _due(made: Screened, start: Start, evaluated: int, need: Callable[[bool, str], None]
+         ) -> Tuple[Tuple[Fraction, ...], str, Optional[Sequence[Json]]]:
+    """The gaps, the stratum and the repairs that the evidence of a row gives. The values that were
+    deployed are computed again from the counts of the records, the tables files from the values,
+    and every return from the attempts of its episode."""
+    true = true_start(start.domain).document
+    rules = Rules.of(true, BUDGET)
+    solved: Dict[str, str] = {}
+    returns: Dict[str, Fraction] = {}
+    pooled: Dict[Any, int] = {}
+    gaps = []
+    for k, stream in enumerate(made.streams):
+        need(set(stream) == {"records", *SIDES}, f"stream {k}: other fields")
+        stated = stream["records"]
+        records = {record_from_json(r): n for r, n in stated}
+        need(all(type(n) is int and n > 0 for n in records.values())
+             and canonical(ordered(records)) == canonical(stated),
+             f"stream {k}: records that are not in their form")
+        begun = made.tally["collection"][k]
+        need(sum(n for r, n in records.items() if r[0] == "initial") == begun["episodes"] - sum(
+            not s["began"] for s in begun["stops"]), f"stream {k}: other episodes than its tally")
+        returned, seen = {}, {}
+        for i, (side, document) in enumerate(((SIDES[0], true), (SIDES[1], start.document))):
+            here = stream[side]
+            need(set(here) == {"values", "tables", "policy", "traces"}, f"stream {k}: other fields")
+            values, tables = _refitted(canonical(document), canonical(stated))
+            need(canonical(here["values"]) == canonical(values),
+                 f"stream {k}, {side}: other values than the records give")
+            need(here["tables"] == tables, f"stream {k}, {side}: the tables of other values")
+            need(re.fullmatch("[0-9a-f]{64}", here["policy"]) is not None
+                 and solved.setdefault(tables, here["policy"]) == here["policy"],
+                 f"stream {k}, {side}: two policies for the same tables")
+            need(len(here["traces"]) == evaluated, f"stream {k}, {side}: other episodes")
+            stops = {s["episode"]: s for s in made.tally["evaluation"][len(SIDES) * k + i]["stops"]}
+            counted = Counter(here["traces"])
+            for text in counted:
+                if text not in returns:
+                    attempts = decode(rules, text)
+                    need(encode(rules, attempts) == text
+                         and not any(a.arrived for a in attempts[:-1])
+                         and not any(a.arrived and a.refused for a in attempts)
+                         and len(attempts) <= rules.budget, f"stream {k}, {side}: {text!r}")
+                    returns[text] = episode_return(rules, attempts)
+            for e, stop in stops.items():
+                text = here["traces"][e]
+                need((stop["end"] != GOAL or text.endswith("*")) and (stop["began"] or not text),
+                     f"stream {k}, {side}, episode {e}: another end than its stop")
+            total = sum((returns[text] * n for text, n in counted.items()), Fraction(0))
+            returned[side], seen[side] = total / evaluated, (tables, here["traces"])
+        need(seen["true"][0] != seen["start"][0] or seen["true"][1] == seen["start"][1],
+             f"stream {k}: one model with one policy on the same seeds, and two outcomes")
+        gaps.append(returned["true"] - returned["start"])
+        for r, n in records.items():
+            pooled[r] = pooled.get(r, 0) + n
+    if start.stratum != WITH_R2:
+        return tuple(gaps), start.stratum, None
+    found = _repaired(canonical(start.document), canonical(true), canonical(ordered(pooled)))
+    return tuple(gaps), O if found is None else B, found
+
+
+def repairs_json(found: Optional[Sequence[Patch]]) -> Optional[List[Json]]:
+    return None if found is None else [{"operations": [operation_to_json(op) for op in patch]}
+                                       for patch in found]
+
+
+@functools.lru_cache(maxsize=None)
+def _repaired(document: bytes, true: bytes, records: bytes) -> Optional[List[Json]]:
+    return repairs_json(screen_repairs(json.loads(document), rebuilt(json.loads(true), {
+        record_from_json(r): n for r, n in json.loads(records)})))
+
+
+@functools.lru_cache(maxsize=None)
+def _refitted(document: bytes, records: bytes) -> Tuple[List[List[str]], str]:
+    """The values that these records give to a document, and the digest of its tables file at them.
+    The values are counted from the records and do not come from the fitter. The tables do not
+    depend on the mode that is written here."""
+    whole = json.loads(document)
+    means = Prediction(whole, {record_from_json(r): n for r, n in json.loads(records)}).means()
+    values = Values(PRIOR_MEANS, tuple(ParameterValue(p["name"], means[p["name"]])
+                                       for p in whole["domain"].get("parameters") or []))
+    return ([[v.name, str(v.value)] for v in values.parameters],
+            sha256(solver_input(deployment_tables(whole, values))))
+
+
+#: Where the files are committed that a design follows from (A.10, 6 and 8): the raw files of the
+#: validation run; the screen, the study input.
+VALIDATION_RUN, DESIGN = PROTOCOL.parent / "validation", PROTOCOL.parent / "design"
+STUDY_INPUT = "study_input.json"
+#: The two files of a finished screen: the header, and the rows in the order of the starts.
+SCREEN_HEADER, SCREEN_ROWS = "screen.json", "screen_rows.jsonl.gz"
+
+
+def screen_files(rows: Sequence[Json], commit: str) -> Dict[str, bytes]:
+    """The files of a finished screen from its stored rows, in the order of the starts (A.10, 6). The
+    header holds the digest of every row, what all of them share, and the commit whose code made
+    them."""
+    first, lines = rows[0]["of"], [canonical(r) for r in rows]
+    header = {**{k: first[k] for k in ("format", "benchmark", "set", "policy kind", "settings",
+                                       "code")},
+              "commit": commit,
+              "rows": [{"start": r["start"], "sha256": sha256(x)} for r, x in zip(rows, lines)],
+              "planning-relevant": [r["start"] for r in rows if r["relevant"]]}
+    return {SCREEN_HEADER: canonical(header) + b"\n",
+            SCREEN_ROWS: gzip.compress(b"".join(x + b"\n" for x in lines), mtime=0)}
+
+
+def read_screen(folder: Path, manifest: bytes) -> Tuple[Json, List[Screened]]:
+    """A finished screen: its header and its rows, each read with the check of `read_screened` as a
+    row of this manifest, of the pinned solver and of the code that the header names. It draws no
+    seed, runs nothing and solves nothing. A `ValueError` when a file is not what the rows give."""
+    data = {name: (folder / name).read_bytes() for name in (SCREEN_HEADER, SCREEN_ROWS)}
+    header, places = json.loads(data[SCREEN_HEADER]), starts()
+    rows = [json.loads(line) for line in gzip.decompress(data[SCREEN_ROWS]).splitlines()]
+    if [r["start"] for r in rows] != [s.id for s in places]:
+        raise ValueError("the screen is not of the starts of the benchmark in their order")
+    if (header["benchmark"], header["set"]) != (sha256(manifest), VALIDATION):
+        raise ValueError("the screen is of another benchmark or set")
+    solver = JULIA_BOUND, settings().digest()
+    if (header["policy kind"], header["settings"]) != solver:
+        raise ValueError("the screen has policies of another solver")
+    out: List[Screened] = []
+    policies: Dict[str, str] = {}
+    for place, (row, start) in enumerate(zip(rows, places)):
+        out.append(read_screened(row, screen_identity(
+            header["benchmark"], place, start, solver, code=header["code"]), start))
+        for here in (stream[side] for stream in row["streams"] for side in SIDES):
+            if policies.setdefault(here["tables"], here["policy"]) != here["policy"]:
+                raise ValueError(f"the screen of {start.id}: two policies for the same tables")
+    due = screen_files(rows, header["commit"])
+    if due[SCREEN_HEADER] != data[SCREEN_HEADER] or gzip.decompress(
+            due[SCREEN_ROWS]) != gzip.decompress(data[SCREEN_ROWS]):
+        raise ValueError("the header of the screen is not the one that its rows give")
+    return header, out
 
 
 def screen_totals(rows: Sequence[Screened]) -> Json:
@@ -850,18 +1060,26 @@ def screen_totals(rows: Sequence[Screened]) -> Json:
 
 
 def evaluator(setup: DomainSetup, seeds: Sequence[int], solve: Solve,
-              ends: Optional[List[Tally]] = None) -> Evaluate:
+              ends: Optional[List[Tally]] = None, kept: Optional[List[Json]] = None) -> Evaluate:
     """The mean return over one greedy episode per seed, by the return rule of decision 11. What is
-    reported of the episodes of every call goes to `ends`."""
+    reported of the episodes of every call goes to `ends`, and what the return follows from to
+    `kept`: the values, the digests of the tables file and of the policy, and the attempts of every
+    episode in the order of the seeds."""
     def evaluate(document: Json, values: Values) -> Fraction:
         here, rules = in_force(document, values, solve), Rules.of(document, BUDGET)
-        total, tally = Fraction(0), Tally()
+        total, tally, traces = Fraction(0), Tally(), []
         for i, seed in enumerate(seeds):
             ran = run_episode(setup, here, position=i, kind=GREEDY, seed=seed)
             tally.add(ran)
-            total += episode_return(rules, attempts_of(rules, ran.recorded))
+            attempts = attempts_of(rules, ran.recorded)
+            traces.append(encode(rules, attempts))
+            total += episode_return(rules, attempts)
         if ends is not None:
             ends.append(tally)
+        if kept is not None:
+            kept.append({"values": [[v.name, str(v.value)] for v in values.parameters],
+                         "tables": here.tables_sha256, "policy": here.policy_sha256,
+                         "traces": traces})
         return total / len(seeds)
     return evaluate
 

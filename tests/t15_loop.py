@@ -269,6 +269,43 @@ class Tally:
         return {"episodes": self.episodes, "most": self.most, "stops": [dict(s) for s in self.stops]}
 
 
+#: What is said of a stop, and the type of each entry.
+STOP = {"episode": int, "end": str, "reason": str, "primitive": int, "limit": bool, "hidden": bool,
+        "began": bool, "class": (str, type(None))}
+
+
+def tally_problem(said: Any, episodes: int) -> Optional[str]:
+    """What is wrong with a stored tally of so many episodes, or None. The rules are those that
+    `Ran.stop` keeps: a count of primitive steps up to the backend's limit; every stop an episode of
+    the collection, once and in order; a fault of one class and the end `faulted` together; `limit`
+    exactly at the limit; and an episode without a start only by a fault of class B before a step."""
+    if not isinstance(said, dict) or set(said) != {"episodes", "most", "stops"}:
+        return "other fields"
+    most, stops = said["most"], said["stops"]
+    if type(said["episodes"]) is not int or said["episodes"] != episodes:
+        return f"other episodes than the {episodes}"
+    if type(most) is not int or not 0 <= most <= BACKEND_STEPS:
+        return f"{most!r} primitive steps"
+    if not isinstance(stops, list) or not all(isinstance(s, dict) and set(s) == set(STOP) and all(
+            isinstance(s[k], t) and (t is not int or type(s[k]) is int) for k, t in STOP.items())
+            for s in stops):
+        return "a stop that is not in its form"
+    at = [s["episode"] for s in stops]
+    if at != sorted(set(at)) or not all(0 <= e < episodes for e in at):
+        return "a stop of no episode of it, or one that is there twice"
+    for s in stops:
+        faulted, hidden = s["class"] is not None, s["class"] == CLASS_B
+        if (s["class"] not in (None, CLASS_A, CLASS_B) or faulted != (s["end"] == FAULTED)
+                or s["hidden"] is not hidden or not (faulted or s["limit"])
+                or not 0 <= s["primitive"] <= most
+                or s["limit"] is not (s["primitive"] == BACKEND_STEPS)
+                or not (s["began"] or hidden and s["primitive"] == 0)):
+            return f"the stop of episode {s['episode']}"
+    if (most == BACKEND_STEPS) and not any(s["limit"] for s in stops):
+        return "an episode at the limit that is not named"
+    return None
+
+
 def symbolic_literals(symbolic: Any) -> State:
     """The literals of a symbolic state of a door domain: the named places and the open door. An
     agent in the hall is at no place."""

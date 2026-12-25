@@ -37,6 +37,11 @@ where there is one:
                   of episodes, and the digest of the evidence at every look; the head after every
                   look beside the log
     episodes      the ones that met the backend's limit or were ended by a fault, by phase and arm
+    screen        every start with the values, the tables, the returns, the gaps and the stratum that
+                  its stored evidence gives; whether the attempts of an episode are what the backend
+                  gave for its seed, a regeneration shows
+    design        the input of the study again from the validation run and the screen, and what the
+                  manifest of the final run holds of them
     benchmark     what a run says of its set, starts, strata, units, streams, arms, counts and
                   selection against the committed manifest (ADR T15, 15.6), and the seed blocks of
                   that manifest against each other
@@ -1490,15 +1495,17 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
     and each that met the backend's limit or was ended by a fault, once. An episode whose initial
     state was not recorded made no step, and its fault is of class B."""
     stops = tally["stops"]
-    require(set(tally) == {"episodes", "most", "stops"} and tally["episodes"] == episodes
-            and type(tally["most"]) is int and 0 <= tally["most"] <= BACKEND_STEPS,
+    require(set(tally) == {"episodes", "most", "stops"} and type(tally["episodes"]) is int
+            and tally["episodes"] == episodes and type(tally["most"]) is int and 0 <= tally["most"] <= BACKEND_STEPS,
             f"{who}: the count of episodes")
     at = [s["episode"] for s in stops]
-    require(at == sorted(set(at)) and all(first <= e < first + episodes for e in at),
+    require(all(type(e) is int for e in at) and at == sorted(set(at))
+            and all(first <= e < first + episodes for e in at),
             f"{who}: an episode that is not of it")
     for s in stops:
         require(set(s) == {"episode", "end", "reason", "primitive", "limit", "hidden", "began",
                            "class"}
+                and type(s["end"]) is str and type(s["reason"]) is str
                 and s["class"] in ("A", "B", None) and s["hidden"] is (s["class"] == "B")
                 and (s["end"] == "faulted") == (s["class"] is not None)
                 and type(s["primitive"]) is int and 0 <= s["primitive"] <= tally["most"]
@@ -1510,6 +1517,375 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0) -> None:
             f"{who}: an episode at the limit that is not named")
 
 
+# ── the screen, the input of the study and the manifest after them (15.3, 13.7; A.10, 4 to 8) ──
+SCREEN_FORMAT, STUDY_FORMAT = "maaos-t15-screen/2", "maaos-t15-study-input/1"
+SCREEN_FILES = ("screen.json", "screen_rows.jsonl.gz")
+STUDY_INPUT = "study_input.json"
+#: Where the files are committed that the manifest of the final run follows from.
+DESIGN = APPROVED.parent.parent / "design"
+VALIDATION_RUN = APPROVED.parent.parent / "validation"
+FILLED, HANDED_OVER = "after the screen", "handed over"
+SIDES = ("true", "start")
+RELEVANT, STREAMS, REPAIRS = Fraction(1, 20), 5, 2
+#: The files that make a row of the screen, by hand from A.8, 9.
+SCREEN_CODE = ("tests/t6_evaluation.py", "tests/t7_evaluation.py", "tests/t8_data.py",
+               "tests/t13_eval.py", "tests/t15_data.py", "tests/t15_eval.py",
+               "tests/t15_loop.py", "tests/t15_runs.py",
+               "pomdp/*.py", "shared/**/*.py", "runtime/*.py", "kit/*.py", "app/*.py",
+               "domains/__init__.py", "domains/cooperative_grid_*po/*.py",
+               "functional_layer/custom_env/cooperative_grid/*.py", "julia/*.jl")
+
+
+def code_of(commit: str) -> Json:
+    """The digests of these files in a commit, read from the objects of git."""
+    require(re.fullmatch("[0-9a-f]{40}", commit) is not None, f"{commit!r} names no commit")
+
+    def git(*words: str, given: bytes = b"") -> bytes:
+        done = subprocess.run(["git", "-C", str(ROOT), *words], input=given, capture_output=True)
+        require(done.returncode == 0, f"git {words[0]} fails on the commit {commit[:8]}")
+        return done.stdout
+    objects = {}
+    for line in git("ls-tree", "-r", "-z", commit).split(b"\0")[:-1]:
+        meta, name = line.split(b"\t", 1)
+        objects[name.decode()] = meta.split()[2]
+    out = {}
+    for files in SCREEN_CODE:
+        form = re.compile(re.escape(files).replace(r"\*\*/", "(?:[^/]+/)*").replace(
+            r"\*", "[^/]*"))
+        names = sorted((n for n in objects if form.fullmatch(n)), key=lambda n: n.split("/"))
+        rows, data = [], git("cat-file", "--batch", given=b"".join(
+            objects[n] + b"\n" for n in names))
+        for path in names:
+            head, data = data.split(b"\n", 1)
+            size = int(head.split()[2])
+            rows.append([path, sha(data[:size])])
+            data = data[size + 1:]
+        out[files] = sha(canonical(rows))
+    return out
+
+
+def before_the_screen(benchmark: Json) -> bytes:
+    """The bytes of the manifest that was approved for validation, from the one after the screen."""
+    b = {k: v for k, v in benchmark.items() if k != HANDED_OVER}
+    first = b["strata before the screen"]
+    b[FILLED] = {"strata": {s: None for s, x in first.items() if x == "R2"},
+                 "gaps": {r["id"]: None for r in b["populations"]["starts"]},
+                 "planning-relevant": None, "episodes": None, "calibration": None,
+                 "streams of a planning-relevant start": None}
+    return canonical(b) + b"\n"
+
+
+def range_of(reward: Reward) -> Tuple[Fraction, Fraction]:
+    """The least and the greatest return of an episode, over the traces that repeat one letter: what
+    an attempt gives does not depend on the ones before it."""
+    letters = [chr(97 + i) for i in range(len(reward.skills))]
+    return (min(reward(x * reward.budget) for x in (*letters, "A")),
+            max(reward(x + "*") for x in letters))
+
+
+def mean(reward: Reward, traces: Sequence[str]) -> Fraction:
+    """The mean return of these episodes; a text that is there often is read once."""
+    return sum((reward(t) * n for t, n in collections.Counter(traces).items()),
+               Fraction(0)) / len(traces)
+
+
+def explained(document: Json, records: Iterable[Any]) -> bool:
+    model = Model(document)
+    return all(trials(model, r) is not None for r in records)
+
+
+@functools.lru_cache(maxsize=None)
+def no_two_repairs(document: bytes, records: Tuple[Any, ...]) -> bool:
+    """Whether every sequence of at most two repairs leaves a record that contradicts the document.
+    Which repairs there are is asked of the lists of stage F (`pomdp.admissible`); what they explain
+    is judged here."""
+    from types import SimpleNamespace
+
+    from pomdp.admissible import Reader, Refusal, admit, effects, relaxations
+    from pomdp.compile import observation_text
+    from pomdp.fit import Transition
+
+    def after(lineage: Any, left: int) -> bool:
+        model = Model(lineage.document())
+        against = [r for r in records if trials(model, r) is None]
+        if not against:
+            return False
+        if not left:
+            return True
+        names = [c.name for c in model.m.channels]
+        typed = [Transition(state_of(r[1]), r[2], state_of(r[3]), observation_text(
+            model.m.visible(state_of(r[3])), r[4], names)) if r[0] == "step" else state_of(r[1])
+            for r in against]
+        score = SimpleNamespace(evidence=SimpleNamespace(records=typed), contradicted_records=lambda: [
+            (i, None, None) for i in range(len(typed))])
+        reader = Reader(lineage)
+        for patch in (*relaxations(reader, score), *effects(reader, score)):    # type: ignore[arg-type]
+            applied = admit(lineage, patch)
+            if not isinstance(applied, Refusal) and not after(
+                    commit(lineage, applied, PatchStamp("0", "t15")), left - 1):
+                return False
+        return True
+    return after(open_lineage(json.loads(document)), REPAIRS)
+
+
+def check_repairs(document: Json, stratum: str, repairs: Any, records: Sequence[Any], who: str
+                  ) -> None:
+    """The stratum of a start with an R2 component: B with at most two repairs of the forms F1 and
+    F2 after which no record contradicts it, each of them asked for by a record; or O."""
+    if stratum == "O":
+        require(repairs is None and no_two_repairs(canonical(document), tuple(records)),
+                f"{who}: the stratum O, and repairs that explain the evidence")
+        return
+    require(stratum == "B" and isinstance(repairs, list) and len(repairs) <= REPAIRS,
+            f"{who}: the stratum {stratum!r} without its repairs")
+    lineage = open_lineage(document)
+    for patch in repairs:
+        made = {op["op"] for op in patch["operations"]}
+        require(set(patch) == {"operations"} and any(made and made <= FORMS[f] for f in FORCED),
+                f"{who}: {sorted(made)} as a repair")
+        require(not explained(lineage.document(), records), f"{who}: a repair too many")
+        try:
+            lineage = commit(lineage, apply(lineage, tuple(
+                operation_from_json(op) for op in patch["operations"])), PatchStamp("0", "t15"))
+        except PatchRefused as error:
+            raise IntegrityError(f"{who}: a repair that does not apply") from error
+    require(explained(lineage.document(), records), f"{who}: a record that the repairs leave")
+
+
+def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[str, Json],
+                 policies: Optional[Path] = None,
+                 code: Optional[Callable[[str], Json]] = None) -> List[Json]:
+    """The files of a finished screen against the manifest that was approved for validation, with
+    the sha256 `digest`: every start once and in order, with the registered seeds, the pinned solver
+    and the code of the commit that the header names; and for each stream the values, the tables, the
+    returns and the gap that its evidence gives. `documents`: the starts and the true document by
+    their digest. `policies`: the directory of the policy files, which are then opened. Returns the
+    rows."""
+    data = [(design / name).read_bytes() for name in SCREEN_FILES]
+    header, lines = json.loads(data[0]), gzip.decompress(data[1]).split(b"\n")
+    require(lines.pop() == b"" and canonical(header) + b"\n" == data[0], "the form of the screen")
+    rows: List[Json] = [json.loads(line) for line in lines]
+    require(all(canonical(r) == line for r, line in zip(rows, lines)), "the form of the screen")
+    listed, used = benchmark["populations"]["starts"], benchmark["what a run is computed with"]
+    require([r["start"] for r in rows] == [s["id"] for s in listed],
+            "the screen is not of the starts of the benchmark in their order")
+    require(set(header["code"]) == set(SCREEN_CODE) and header["code"] == (code or code_of)(
+                header["commit"]),
+            "the screen was made with other code than that of the commit it names")
+    truth = benchmark["populations"]["true document"]
+    for name in (truth, *(s["document"] for s in listed)):
+        require(sha(canonical(documents[name])) == name, f"the document {name[:8]} is another one")
+    models = {name: Model(documents[name]) for name in (truth, *(s["document"] for s in listed))}
+    reward = Reward(models[truth], used["budget"])
+    solved: Dict[str, Tuple[str, str]] = {}
+    least, most = range_of(reward)
+    collected, evaluated = (LAYOUT["validation"][f"screen, {x}"] for x in ("collection", "evaluation"))
+    sizes = [b - a + 1 for _, _, ((a, b),) in (collected, evaluated)]
+    require(sizes == [benchmark["screen"][x] for x in ("episodes", "evaluation episodes")]
+            and benchmark["screen"]["streams"] == STREAMS, "the sizes of the screen")
+    for place, (row, s) in enumerate(zip(rows, listed)):
+        who = f"the screen of {s['id']}"
+        require(set(row) == {"of", "start", "stratum", "gaps", "mean", "relevant", "tally",
+                             "streams", "repairs"}, f"{who}: other fields")
+        seeds = [[[first + step * (STREAMS * place + k) + at for at in run] for k in range(STREAMS)]
+                 for first, step, (run,) in (collected, evaluated)]
+        require(canonical(row["of"]) == canonical({
+            "format": SCREEN_FORMAT, "benchmark": digest, "set": "validation", "place": place,
+            "start": s["id"], "document": s["document"], "true": truth, "streams": STREAMS,
+            "collection": seeds[0], "evaluation": seeds[1], "episodes": sizes,
+            "policy kind": BOUND_POLICY, "settings": used["settings sha256"],
+            "code": header["code"]}), f"{who}: a row of another screen")
+        tallies = row["tally"]
+        require(set(tallies) == {"collection", "evaluation"} and [
+            len(tallies[x]) for x in ("collection", "evaluation")] == [STREAMS, 2 * STREAMS]
+            and len(row["streams"]) == STREAMS, f"{who}: not every stream")
+        require(len(row["gaps"]) == STREAMS and all(
+            abs(Fraction(g)) <= most - least for g in row["gaps"]),
+            f"{who}: a gap beyond the range of a return")
+        gaps, pooled = [], []
+        for k, stream in enumerate(row["streams"]):
+            where = f"{who}, stream {k}"
+            require(set(stream) == {"records", *SIDES}, f"{where}: other fields")
+            check_tally(tallies["collection"][k], sizes[0], f"{where}, collection")
+            records = [(fixed(r), n) for r, n in stream["records"]]
+            require(len({r for r, _ in records}) == len(records)
+                    and all(type(n) is int and n > 0 for _, n in records), f"{where}: its records")
+            require(sum(n for r, n in records if r[0] == "initial") == sizes[0] - sum(
+                not x["began"] for x in tallies["collection"][k]["stops"]),
+                f"{where}: the records of other episodes than its tally")
+            require(sum(n for r, n in records if r[0] != "initial") <= sizes[0] * used["budget"],
+                    f"{where}: more steps than the budget has")
+            pooled += [r for r, _ in records]
+            found = {}
+            for i, side in enumerate(SIDES):
+                name, here = truth if side == "true" else s["document"], stream[side]
+                at, stated = f"{where}, {side}", tallies["evaluation"][2 * k + i]
+                require(set(here) == {"values", "tables", "policy", "traces"}, f"{at}: other fields")
+                model = models[name]
+                counts, _ = tally(model, records)
+                due = [[p.name, str((model.priors[p.name][0] + counts[p.name][0]) / (
+                    sum(model.priors[p.name]) + sum(counts[p.name])))] for p in model.domain.parameters]
+                require(canonical(here["values"]) == canonical(due),
+                        f"{at}: other values than the posterior means of its records")
+                tables, planning = compiled(canonical(documents[name]), canonical(dict(due)))
+                require(here["tables"] == tables, f"{at}: the tables of other values")
+                require(solved.setdefault(tables, (here["policy"], planning))[0] == here["policy"],
+                        f"{at}: two policies for the same tables")
+                check_tally(stated, sizes[1], f"{at}, evaluation")
+                require(len(here["traces"]) == sizes[1], f"{at}: other episodes")
+                for x in stated["stops"]:
+                    text = here["traces"][x["episode"]]
+                    require((x["end"] != "goal_reached" or text.endswith("*"))
+                            and (x["began"] or text == ""), f"{at}: another end than its stop")
+                found[side] = (tables, here["policy"], here["traces"], mean(reward, here["traces"]))
+            a, b = found["true"], found["start"]
+            require(a[:2] != b[:2] or a[2] == b[2],
+                    f"{where}: one model with one policy on the same seeds, and two outcomes")
+            gaps.append(a[3] - b[3])
+        require(row["gaps"] == [str(g) for g in gaps] and row["mean"] == str(sum(gaps) / STREAMS)
+                and row["relevant"] is (sum(gaps) >= RELEVANT * STREAMS),
+                f"{who}: gaps, a mean or a relevance that its evidence does not give")
+        before = benchmark["strata before the screen"][s["id"]]
+        if before == "R2":
+            check_repairs(documents[s["document"]], row["stratum"], row["repairs"],
+                          sorted(set(pooled), key=repr), who)
+        else:
+            require((row["stratum"], row["repairs"]) == (before, None), f"{who}: its stratum")
+    require(canonical(header) == canonical({
+        "format": SCREEN_FORMAT, "benchmark": digest, "set": "validation",
+        "policy kind": BOUND_POLICY, "settings": used["settings sha256"], "code": header["code"],
+        "commit": header["commit"], "rows": [{"start": r["start"], "sha256": sha(line)}
+                                             for r, line in zip(rows, lines)],
+        "planning-relevant": [r["start"] for r in rows if r["relevant"]]}),
+        "the header of the screen is not the one that its rows give")
+    for tables, (policy, planning) in solved.items() if policies is not None else ():
+        assert policies is not None
+        content = (policies / policy).read_bytes()
+        require(sha(content) == policy and json.loads(content).get("bound") == {
+            "tables_sha256": tables, "planning_digest": planning,
+            "settings_sha256": used["settings sha256"]}, f"the policy {policy[:8]} of the screen: its "
+                                                         f"file says something else")
+    return rows
+
+
+def primary(benchmark: Json, relevant: Iterable[str]) -> List[str]:
+    """The planning-relevant starts of stratum E among the gated ones, in their order."""
+    chosen, strata = set(relevant), benchmark["strata before the screen"]
+    return [r["id"] for r in benchmark["populations"]["starts"] if r["id"] in chosen
+            and r["group"] in ("single", "double") and strata[r["id"]] == "E"]
+
+
+def documents_of(run: Path) -> Dict[str, Json]:
+    return {r["digest"]: r["text"] for r in rows_of(run, "texts.jsonl")}
+
+
+def validation_run(benchmark: Json, digest: str, run: Path) -> Json:
+    """The protocol of the validation run of this benchmark, whose files are those of its manifests."""
+    check_files(run)
+    protocol: Json
+    protocol, = rows_of(run, "protocol.json")
+    require((protocol["format"], protocol["set"], protocol["benchmark"]) == (
+        RAW_FORMAT, "validation", digest), "the run is not the validation run of this benchmark")
+    require(protocol["units"] == benchmark["units"]["validation"]["rows"],
+            "the run has other units than registered")
+    return protocol
+
+
+def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Sequence[Json]) -> Json:
+    """The input of the study, made here from the raw files of the validation run and the rows of the
+    screen, which `check_screen` has read: S1 less P at the horizon, on the shared evaluation seeds."""
+    protocol = validation_run(benchmark, digest, run)
+    raw = rows_of(run, "unit_arms.jsonl")
+    arms = {(r["unit"], r["arm"]): r for r in raw}
+    require(len(arms) == len(raw), "a unit and arm is there twice")
+    chains: Dict[Tuple[int, str], Dict[int, Json]] = collections.defaultdict(dict)
+    for d in rows_of(run, "deployments.jsonl"):
+        chains[d["unit"], d["arm"]][d["receipt"]["sequence"]] = d["record"]
+    horizon = benchmark["refitting"]["horizon"]
+    first, last = benchmark["seeds"]["evaluation indices by look"][str(horizon)]
+    reward = Reward(Model(documents_of(run)[benchmark["populations"]["true document"]]),
+                    benchmark["what a run is computed with"]["budget"])
+    out, differences, floors = [], [], []
+    for name in primary(benchmark, (r["start"] for r in rows if r["relevant"])):
+        units = {u["stream"]: u["unit"] for u in protocol["units"] if u["start"] == name}
+        require(sorted(units) == list(range(STREAMS)), f"{name}: not the five streams")
+        found: Dict[str, List[Json]] = {"S1": [], "P": []}
+        for k in range(STREAMS):
+            for arm, listed in found.items():
+                row, chain = arms[units[k], arm], chains[units[k], arm]
+                at, = (e for e in row["evaluations"] if e["end"] == horizon)
+                record = chain[max(chain)]
+                require(row["looks"][-1]["end"] == horizon and at["sequence"] == max(chain) and (
+                    at["tables"], at["policy"]) == (record["tables_sha256"], record["policy_sha256"]),
+                    f"{name}, stream {k}, {arm}: not the deployment at the horizon")
+                require((at["first"], at["first"] + len(at["traces"]) - 1) == (first, last),
+                        f"{name}, stream {k}, {arm}: other evaluation seeds")
+                listed.append({
+                    "unit": units[k], "sequence": at["sequence"], "tables": at["tables"],
+                    "policy": at["policy"], "return": str(mean(reward, at["traces"]))})
+        s1, p = ([Fraction(x["return"]) for x in found[arm]] for arm in ("S1", "P"))
+        differences.append([str(Fraction(round((a - b) * 10 ** 9), 10 ** 9)) for a, b in zip(s1, p)])
+        floors.append(str(sum(p) / STREAMS - reward("")))
+        out.append({"start": name, **found})
+    least, most = range_of(reward)
+    return {"format": STUDY_FORMAT, "benchmark": digest,
+            "screen": sha((design / SCREEN_FILES[0]).read_bytes()),
+            "run": {kind: sha((run / manifest_name(kind)).read_bytes()) for kind in MANIFESTS},
+            "evaluation seeds of a stream": [first, last], "return without the goal": str(reward("")),
+            "range of a return": [str(least), str(most)], "starts": out,
+            "input": {"differences": differences, "floors": floors, "largest": str(most - least)}}
+
+
+def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path,
+                      code: Optional[Callable[[str], Json]] = None) -> List[Json]:
+    """A stated input of the study is the one that the files give. Returns the rows of the screen."""
+    with well_formed():
+        digest = sha(before_the_screen(benchmark))
+        validation_run(benchmark, digest, run)
+        rows = check_screen(benchmark, digest, design, documents_of(run), code=code)
+        made = study_input(benchmark, digest, run, design, rows)
+        for name in sorted({*made, *stated}):
+            require(canonical(stated.get(name)) == canonical(made.get(name)),
+                    f"the study input: {name!r} is not what the validation run and the screen give")
+        return rows
+
+
+def check_handoff(benchmark: Json, design: Path, run: Path,
+                  code: Optional[Callable[[str], Json]] = None) -> None:
+    """What the manifest of the final run holds of the screen and of the study is what the files
+    behind its digests give (A.10, 6): they are of the manifest that was approved for validation,
+    which is this one without them."""
+    with well_formed():
+        data = (design / STUDY_INPUT).read_bytes()
+        stated, after = json.loads(data), benchmark[FILLED]
+        require(benchmark[HANDED_OVER] == {"screen": sha((design / SCREEN_FILES[0]).read_bytes()),
+                                           "study input": sha(data)}
+                and canonical(stated) + b"\n" == data,
+                "the manifest names another screen or another study input")
+        rows = check_study_input(stated, benchmark, run, design, code)
+        require(canonical(after["calibration"]["input"]) == canonical(stated["input"]),
+                "the evidence of the design is of another input")
+        first = benchmark["strata before the screen"]
+        totals = {}
+        for phase in ("collection", "evaluation"):
+            found = [t for r in rows for t in r["tally"][phase]]
+            stops = [s for t in found for s in t["stops"]]
+            totals[phase] = {
+                "episodes": sum(t["episodes"] for t in found),
+                "most primitive steps": max(t["most"] for t in found),
+                "at the limit": sum(s["limit"] for s in stops),
+                "at the limit without a fault": sum(s["limit"] and s["class"] is None for s in stops),
+                "class A": sum(s["class"] == "A" for s in stops),
+                "class B": sum(s["class"] == "B" for s in stops)}
+        for name, due in (("strata", {r["start"]: r["stratum"] for r in rows
+                                      if first[r["start"]] == "R2"}),
+                          ("gaps", {r["start"]: r["gaps"] for r in rows}),
+                          ("planning-relevant", [r["start"] for r in rows if r["relevant"]]),
+                          ("episodes", totals)):
+            require(canonical(after[name]) == canonical(due),
+                    f"the manifest: {name!r} is not what the screen gives")
+
+
 class Verifier:
     """Reads a folder once; every `check_` raises `IntegrityError` or passes."""
 
@@ -1517,9 +1893,10 @@ class Verifier:
                  benchmark: Optional[Path] = None, policies: Optional[Path] = None,
                  approved: Path = APPROVED, generator: Generator = registered_unit,
                  committed: Callable[[Path], None] = committed,
-                 live: Optional[Path] = None) -> None:
+                 live: Optional[Path] = None, design: Path = DESIGN,
+                 validation: Path = VALIDATION_RUN) -> None:
         self.folder, self.fixture, self.generator = folder, fixture, generator
-        self.committed, self.live = committed, live
+        self.committed, self.live, self.design = committed, live, (design, validation)
         self.budget: Optional[Json] = None                # the approved one, with its set
         check_files(folder)
         raw = {name: rows_of(folder, name) for name in RAW}
@@ -2053,6 +2430,18 @@ class Verifier:
         places = len(self.benchmark["seeds"]["ranges"][p["set"]]["learning"])
         require(max(self.units, default=-1) < places, f"a unit beyond the {places} with seeds")
 
+    def check_design(self) -> None:
+        """On final data the manifest follows from committed files: the screen, the validation run
+        and the input of the study (A.10, 6)."""
+        if self.benchmark is None or self.protocol["set"] != JUDGED:
+            return
+        design, run = self.design
+        for path in (*(design / n for n in (*SCREEN_FILES, STUDY_INPUT)), *(
+                run / manifest_name(kind) for kind in MANIFESTS), *(
+                    stored(run, n) for files in MANIFESTS.values() for n in files)):
+            self.committed(path)
+        check_handoff(self.benchmark, design, run)
+
     def check_deployments(self) -> None:
         """The chain of every unit and arm; each look published one deployment or none; the start
         deployed the start; the values of each look are the posterior means of the evidence up to
@@ -2526,6 +2915,7 @@ class Verifier:
 
     def verify(self) -> Json:
         self.check_benchmark()
+        self.check_design()
         self.check_texts()
         self.check_coverage()
         self.check_deployments()
@@ -2557,7 +2947,8 @@ class Verifier:
 def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
            benchmark: Optional[Path] = None, policies: Optional[Path] = None,
            approved: Path = APPROVED, generator: Generator = registered_unit,
-           committed: Callable[[Path], None] = committed, live: Optional[Path] = None) -> Json:
+           committed: Callable[[Path], None] = committed, live: Optional[Path] = None,
+           design: Path = DESIGN, validation: Path = VALIDATION_RUN) -> Json:
     """Every check on a folder with raw files, metrics, results and their manifests. The first
     thing that does not agree is raised as an `IntegrityError`.
 
@@ -2568,11 +2959,12 @@ def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
     gate. Nothing in the run chooses the mode: one that names another set is refused in both. When an
     arm asks a language model, the live pass is read from the one folder that the benchmark names.
 
-    `stream`, `approved`, `generator`, `committed` and `live` are for tests, which make up a run on
-    final data without a registered seed and without a commit. The command gives none of them."""
+    `stream`, `approved`, `generator`, `committed`, `live`, `design` and `validation` are for tests,
+    which make up a run on final data without a registered seed and without a commit. The command
+    gives none of them."""
     with well_formed():
         return Verifier(folder, stream, fixture, benchmark, policies, approved, generator,
-                        committed, live).verify()
+                        committed, live, design, validation).verify()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:

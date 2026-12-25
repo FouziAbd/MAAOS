@@ -144,6 +144,26 @@ def episode_return(rules: Rules, attempts: Sequence[Attempt]) -> Fraction:
     return total
 
 
+def mean_return(rules: Rules, traces: Sequence[str]) -> Fraction:
+    """The mean return of episodes written as `encode` writes them; a text that is there often is
+    read once."""
+    return sum((episode_return(rules, decode(rules, text)) * n for text, n in
+                collections.Counter(traces).items()), Fraction(0)) / len(traces)
+
+
+def return_range(rules: Rules) -> Tuple[Fraction, Fraction]:
+    """The least and the greatest return that an episode can have (A.10, 5): the whole budget on
+    accepted attempts of the dearest skill without the goal, and the goal at the first attempt. For
+    a reward rule in which a step costs, no skill gives and the goal gives more than it costs."""
+    dearest = min([Fraction(0), *rules.skills.values()])
+    best = max([Fraction(0), *(rules.skills.get(name, Fraction(0)) for name in rules.letters)])
+    if rules.step >= 0 or best > 0 or rules.goal <= 0:
+        raise ValueError("another reward rule than the one that the bound is for")
+    least = episode_return(rules, ()) + dearest * (
+        1 - rules.discount ** rules.budget) / (1 - rules.discount)
+    return least, rules.step + best + rules.goal
+
+
 def encode(rules: Rules, attempts: Iterable[Attempt]) -> str:
     out = ""
     for a in attempts:
@@ -339,6 +359,10 @@ class Prediction:
 
     def impossible(self, record: E.Record) -> bool:
         return self._model(record) is None
+
+    def means(self) -> Dict[str, Fraction]:
+        """The posterior mean of every parameter, from the counts."""
+        return {name: a / (a + b) for name, (a, b) in self._start.items()}
 
     def _joint(self, exponents: Mapping[str, Sequence[int]]) -> Fraction:
         top = bottom = 1

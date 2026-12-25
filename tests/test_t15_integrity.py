@@ -785,15 +785,18 @@ def stated_triggers() -> Any:
     return mock.patch.object(I.Verifier, "triggers", lambda self, row: sorted(row["deviations"]))
 
 
-def verify(folder: Path, **given: Any) -> Json:
-    """A run on registered data as it is verified in production; another one as a fixture."""
+def verify(folder: Path, handoff: Any = None, **given: Any) -> Json:
+    """A run on registered data as it is verified in production; another one as a fixture. `handoff`
+    stands for the check of the files behind the manifest of a final run, which no run here has:
+    `tests.test_t15_screen` has them."""
     if beside(folder, "benchmark").exists():
         given = {"benchmark": beside(folder, "benchmark"), "approved": beside(folder, "approved"),
                  "policies": policy_files(folder), "live": live_of(folder), **given}
     else:
         given = {"fixture": True, **given}
-    return I.verify(folder, stream, **{"generator": generator, "committed": lambda path: None,
-                                       **given})
+    with mock.patch.object(I, "check_handoff", handoff or (lambda *files: None)):
+        return I.verify(folder, stream, **{"generator": generator, "committed": lambda path: None,
+                                           **given})
 
 
 def spoiled(document: Json) -> Iterator[Tuple[Any, Json]]:
@@ -1103,7 +1106,9 @@ class TestARunThatProvesNothing(Case):
             given = inspect.signature(made).parameters
             self.assertIs(given["committed"].default, I.committed)
             self.assertIsNone(given["live"].default)
-        self.assertEqual(inspect.signature(I.verify).parameters["approved"].default, I.APPROVED)
+        for name, path in (("approved", I.APPROVED), ("design", I.DESIGN),
+                           ("validation", I.VALIDATION_RUN)):
+            self.assertEqual(inspect.signature(I.verify).parameters[name].default, path)
 
         def git(*said: str) -> None:
             subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t",
@@ -1122,14 +1127,24 @@ class TestARunThatProvesNothing(Case):
         refused("benchmark")
         git("add", benchmark.name)
         git("commit", "-qm", "the benchmark")
+        design = {"design": self.root / "design", "validation": self.root / "validation"}
+        for path in (*(design["design"] / n for n in (*I.SCREEN_FILES, I.STUDY_INPUT)),
+                     *(design["validation"] / n for kind, files in I.MANIFESTS.items()
+                       for n in (*files, I.manifest_name(kind)))):
+            with self.assertRaisesRegex(I.IntegrityError, "is not committed as it is"):
+                verify(folder, committed=I.committed, **design)
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"{}")
+            git("add", str(path.relative_to(self.root)))
+        git("commit", "-qm", "the validation run and the design")
         for name in ("answers/unit_0.jsonl", "header.json", "ledger.jsonl"):
             with self.assertRaisesRegex(I.IntegrityError, "is not committed as it is"):
-                verify(folder, committed=I.committed)       # the live pass is not whole in git
+                verify(folder, committed=I.committed, **design)     # the live pass is not whole
             git("add", str((live_of(folder) / name).relative_to(self.root)))
             git("commit", "-qm", name)
         git("add", str(live_of(folder).relative_to(self.root)))
         git("commit", "-qm", "the live pass")
-        verify(folder, committed=I.committed)
+        verify(folder, committed=I.committed, **design)
         whole = approved.read_bytes()
         stated = json.loads(whole)
         approved.write_bytes(DP.canonical({**stated, "validation": "0" * 64}) + b"\n")
@@ -1137,7 +1152,7 @@ class TestARunThatProvesNothing(Case):
         git("add", approved.name)
         refused("approved")
         approved.write_bytes(whole)
-        verify(folder, committed=I.committed)
+        verify(folder, committed=I.committed, **design)
 
     def test_the_command_has_no_way_around_the_commit(self) -> None:
         """What the tests replace has no flag, and the command calls `verify` without it."""
@@ -1146,7 +1161,8 @@ class TestARunThatProvesNothing(Case):
             I.main([str(self.root), "--benchmark", "b", "--policies", "p"])
         self.assertEqual(verify_.call_args.kwargs, {
             "fixture": False, "benchmark": Path("b"), "policies": Path("p")})
-        for flag in ("--committed", "--approved", "--generator", "--live"):
+        for flag in ("--committed", "--approved", "--generator", "--live", "--design",
+                     "--validation"):
             with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
                 I.main([str(self.root), flag, "x"])
 
@@ -3187,6 +3203,36 @@ class TestTheBenchmark(Case):
         verifier.benchmark = None                   # a fixture has no manifest to compare with
         verifier.check_modes("T", [moved], "x")
 
+    def test_the_files_behind_the_manifest(self) -> None:
+        """A.10, 6: a final run is verified after the committed files that its manifest follows from,
+        and no other run has such files."""
+        folder, b = self.run_of()
+        checked, asked = mock.Mock(), []
+        places = {"design": Path("some/design"), "validation": Path("some/run")}
+        verify(folder, checked, committed=asked.append, **places)
+        checked.assert_called_once_with(b, places["design"], places["validation"])
+        due = {places["design"] / n for n in ("screen.json", "screen_rows.jsonl.gz",
+                                              "study_input.json")}
+        due |= {places["validation"] / n for kind, files in I.MANIFESTS.items()
+                for n in (*files, f"manifest_{kind}.json")}
+        self.assertEqual({p for p in asked if self.root not in p.parents}, due)
+        for path in sorted(due):
+            def refusing(given: Path) -> None:
+                I.require(given != path, f"{given.name} is not committed as it is")
+            with self.assertRaisesRegex(I.IntegrityError, f"{path.name} is not committed"):
+                verify(folder, checked, committed=refusing, **places)
+        with self.assertRaisesRegex(I.IntegrityError, "the screen is another"):
+            verify(folder, mock.Mock(side_effect=I.IntegrityError("the screen is another")))
+        checked.reset_mock()
+        verify(self.run_of("validation")[0], checked)
+        fixture = synthetic(self.root / "fixture", null=2, injected=1, streams=2, open_loop=20)
+        evaluated(fixture)
+        verify(sealed(fixture), checked)
+        checked.assert_not_called()
+        # by default, the registered places
+        self.assertEqual((I.DESIGN, I.VALIDATION_RUN), (D.DESIGN, D.VALIDATION_RUN))
+        self.assertEqual(I.DESIGN.relative_to(I.ROOT).as_posix(), "docs/thesis/results/t15/design")
+
     def test_added_units_and_the_design(self) -> None:
         """The units of the planning-relevant starts of stratum E stand after the others, and a
         design is confirmatory where 13.6 has it."""
@@ -3609,7 +3655,8 @@ class TestAgreement(unittest.TestCase):
     def test_it_shares_no_code_with_what_it_verifies(self) -> None:
         """At the top it imports the meaning of a document and the application of a patch; in
         `broken_rule` the rules of the generator, in `registered_model` the registered generator and
-        sampler, and in `compiled` the compiler of the tables files. Nothing else."""
+        sampler, in `compiled` the compiler of the tables files, and in `no_two_repairs` the lists of
+        the repairs that stage F can propose. Nothing else."""
         import ast
 
         def ours(nodes: Iterable[ast.AST]) -> Any:
@@ -3624,6 +3671,7 @@ class TestAgreement(unittest.TestCase):
         self.assertEqual(ours(tree.body), top)
         inside = {"broken_rule": {"pomdp", "shared"},      # both rule lists, and two file names
                   "compiled": {"pomdp.bundle", "pomdp.compile", "pomdp.deployment"},   # A.10, 3
+                  "no_two_repairs": {"pomdp.admissible", "pomdp.compile", "pomdp.fit"},  # A.10, 4
                   "registered_model": {"tests.t12_corpus", "tests.t13_data"}}
         for n in tree.body:
             if n not in tree.body or isinstance(n, (ast.Import, ast.ImportFrom)):
