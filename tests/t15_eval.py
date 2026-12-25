@@ -627,7 +627,8 @@ class Checks:
         if any(n < 0 for n in stand.values()):
             return "a step from where no episode was"
         goals = sum(x.end == L.LETTERS[GOAL] for x in lines)
-        if not goals <= arrived <= goals + sum(s["class"] == L.CLASS_B for s in mine):
+        if not goals <= arrived <= goals + sum(
+                L.arrived_before(lines[s["episode"] - begin], s) for s in mine):
             return "other arrivals at the goal than its episodes have"
         if moved > sum(x.primitive for x in lines):
             return "more changes of the state than primitive steps"
@@ -638,14 +639,15 @@ class Checks:
         lines = [L.line_of(word) for word in L.words_of(tally)]
         if len(episodes) != len(lines):
             return "the records of other episodes than its tally"
-        hidden = {s["episode"] for s in tally["stops"] if s["class"] == L.CLASS_B}
+        stops = {s["episode"]: s for s in tally["stops"]}
         for i, (records, line) in enumerate(zip(episodes, lines)):
             assert line is not None
             steps = [r for r in records if r[0] != "initial"]
             arrived = bool(steps) and self.rules.is_goal(steps[-1][3])
             if len(steps) != line.complete or sum(
                     r[1] != r[3] for r in steps) > line.primitive or (
-                    arrived != (line.end == L.LETTERS[GOAL]) and not (arrived and i in hidden)):
+                    arrived != (line.end == L.LETTERS[GOAL])
+                    and not (arrived and i in stops and L.arrived_before(line, stops[i]))):
                 return f"episode {i}: the records of another episode than its line"
         return None
 
@@ -677,10 +679,11 @@ class Checks:
         arrived = bool(made) and made[-1].arrived
         if arrived != (line.end == L.LETTERS[GOAL]) and not (arrived and kind == L.CLASS_B):
             return "the goal, and an end without it, or the reverse"
-        # A refused attempt takes no primitive step; of one whose result is missing nothing is known.
+        # A refused attempt takes no primitive step; of one whose result is missing nothing is known,
+        # but that an arrival takes one, which a complete short attempt has already (A.12, 3).
         accepted = [a.skill in ONE_STEP for a in made[:line.complete] if not a.refused]
         lost = [a.skill in ONE_STEP for a in made[line.complete:] if not a.refused]
-        least = sum(accepted) + (arrived and made[-1].skill not in ONE_STEP)
+        least = sum(accepted) + (arrived and (bool(lost) or not accepted[-1]))
         most = sum(1 if one else L.LONGEST_WALK for one in (*accepted, *lost))
         return None if least <= line.primitive <= most else (
             "primitive steps that these attempts do not make")
@@ -714,10 +717,10 @@ class Checks:
 
     def run(self, run: RawRun) -> None:
         """Refuse a run whose stored episodes are not what was counted, or in which two evaluations
-        of one unit with the same model, policy and seeds differ (A.11, 5)."""
+        of one unit with the same model, policy and seeds differ (A.11, 5; A.12, 1)."""
         document = {(d["unit"], d["arm"], d["receipt"]["sequence"]): d["record"]["document"]
                     for d in run.deployments}
-        same: Dict[Any, Tuple[str, Json]] = {}
+        calm: Dict[Any, Calm] = {}
         for x in run.unit_arms:
             self._row(x, [run.counts(part) for part in x["evidence"]],
                       None if x["sequences"] is None else [
@@ -726,9 +729,9 @@ class Checks:
                 where = f"unit {x['unit']}, {x['arm']}, the evaluation at {e['end']}"
                 key = (x["unit"], e["first"], len(e["traces"]), e["tables"], e["policy"],
                        document[x["unit"], x["arm"], e["sequence"]])
-                there, other = same.setdefault(key, (where, e))
-                if differ(e, other):
-                    raise ValueError(f"{where} differs from {there}, of the same model, policy and "
+                other = calm.setdefault(key, Calm()).add(where, e)
+                if other is not None:
+                    raise ValueError(f"{where} differs from {other}, of the same model, policy and "
                                      f"seeds")
         for unit, records in run.held_out.items():
             tally = run.held_tallies[unit]
@@ -738,14 +741,37 @@ class Checks:
                 raise ValueError(f"unit {unit}, held out: {problem}")
 
 
+class Calm:
+    """What evaluations of the same model with the same policy on the same seeds have in common
+    (A.12, 1): at every index the first episode that no fault ended, with the evaluation it is of. Two
+    of them that differ are found in whatever order they come."""
+
+    def __init__(self) -> None:
+        self.episodes: List[Optional[Tuple[str, str]]] = []
+        self.origin: List[str] = []
+
+    def add(self, where: str, e: Json) -> Optional[str]:
+        """One more, with its "tally" and its "traces". Which one has another episode, and where."""
+        found = list(zip(L.words_of(e["tally"]), e["traces"]))
+        if not self.origin:
+            self.episodes, self.origin = [None] * len(found), [where] * len(found)
+        if found == self.episodes:
+            return None
+        for i, (episode, other) in enumerate(zip(found, self.episodes)):
+            if episode[0][0] == L.LETTERS[FAULTED]:
+                continue
+            if other is None:
+                self.episodes[i], self.origin[i] = episode, where
+            elif other != episode:
+                return f"{self.origin[i]} in the episode at {i}"
+        return None
+
+
 def differ(first: Json, second: Json) -> bool:
     """Whether two evaluations on the same seeds have an episode that no fault ended in either and
     that is another one. Each has its "tally" and its "traces"."""
-    if (first["traces"], first["tally"]) == (second["traces"], second["tally"]):
-        return False
-    fault = L.LETTERS[FAULTED]
-    return any(a != b and fault not in (a[0][0], b[0][0]) for a, b in zip(*(
-        zip(L.words_of(x["tally"]), x["traces"]) for x in (first, second))))
+    calm = Calm()
+    return [calm.add("", x) for x in (first, second)] != [None, None]
 
 
 def bound_block(digest: str, kind: str, read: Callable[[str], bytes]) -> Json:

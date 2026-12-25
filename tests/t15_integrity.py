@@ -177,6 +177,15 @@ STUDY_APPROVED = "study"
 #: study allows the original pass alone.
 REGENERATIONS_APPROVED = "study regenerations"
 REGENERATIONS = ("regeneration 1", "regeneration 2")
+#: The first pass of the study, which its evidence names like the others (A.12, 5), and what the
+#: evidence of two passes can differ in.
+ORIGINAL, PASS_ALONE = "original", ("pass", "processor-hours")
+#: The format of the record of a regeneration, and the parts that it says are equal.
+RECORD_FORMAT = "maaos-t15-study-comparison/2"
+STUDY_PARTS = ("the cells of stage 2", "the kinds of the outer draws", "the simulated rejections",
+               "the agreement with 9,999 resamples", "the selection of the design",
+               "the designs of the secondary endpoints", "the cells of the secondary endpoints",
+               "input", "prepared", "source", "environment", "format", "all but what is left out")
 ROOT = Path(__file__).resolve().parent.parent
 APPROVED = ROOT / "docs" / "thesis" / "results" / "t15" / "protocol" / "approved.json"
 #: The format of the one manifest that a run is verified against. The first one, `benchmark.json`, had
@@ -1250,13 +1259,15 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     """The first candidate, in ascending units, whose nine cells meet the standard and whose power
     study meets its rule, from the evidence of every candidate tried and of no other; 0 units and
     False when none does."""
-    require(set(evidence) == {"format", "source", "environment", "input", "prepared", "candidates",
-                              "designs", "secondary", "processor-hours"} and all(
+    require(set(evidence) == {"format", "pass", "source", "environment", "input", "prepared",
+                              "candidates", "designs", "secondary", "processor-hours"} and all(
         set(c) == {"units", "cells", "power"} for c in evidence["candidates"]),
         "the evidence of the design has other fields")
-    require(evidence["format"] == "maaos-t15-calibration/3" and evidence["source"] == sha(
+    require(evidence["format"] == "maaos-t15-calibration/4" and evidence["source"] == sha(
         (Path(__file__).resolve().parent / "t15_stats.py").read_bytes()),
         "the evidence of the design is of another procedure")
+    require(evidence["pass"] == ORIGINAL, f"the evidence of the design is of the pass "
+                                          f"{evidence['pass']!r}, and not of the original one")
     made_with = evidence["environment"]
     require(type(made_with) is dict and sorted(made_with) == ["numpy", "python"] and all(
         type(x) is str and re.fullmatch(r"[0-9]+([.][0-9a-zA-Z+]+)+", x)
@@ -1324,24 +1335,73 @@ def differences(a: Any, b: Any, at: Tuple[Union[str, int], ...] = ()
         yield at
 
 
-def check_regeneration(original: Path, again: Path) -> None:
-    """The evidence of a regeneration of the study agrees with that of the original pass (A.11, 10):
-    every value of the one is at its place in the other, but for the processor-hours. Those are what
-    the one account said, so that the later pass has more of them, which a copy of the original has
-    not. Whether the original is whole, `selected` says."""
+def check_regeneration(original: Path, again: Path, which: str) -> float:
+    """The evidence of this regeneration of the study agrees with that of the original pass (A.11,
+    10; A.12, 5): each names its pass, and every other value of the one is at its place in the other,
+    but for the processor-hours. Those are what the one account said, so that the later pass has more
+    of them, which a copy of the original has not. They are given back. Whether the original is whole,
+    `selected` says."""
     with well_formed():
         stated = []
         for path in (original, again):
             data = path.read_bytes()
             stated.append(json.loads(data))
             require(canonical(stated[-1]) + b"\n" == data, f"{path.name} is not in its form")
+        for path, evidence, named in zip((original, again), stated, (ORIGINAL, which)):
+            require(evidence["pass"] == named, f"{path.name} is of the pass {evidence['pass']!r}, "
+                                               f"and not of {named!r}")
         differ = ["/".join(map(str, at)) for at in differences(*stated)
-                  if at != ("processor-hours",)]
+                  if at not in {(name,) for name in PASS_ALONE}]
         require(not differ, f"{again.name} and {original.name} differ at {len(differ)} places, "
                             f"the first of them {''.join(differ[:1])!r}")
         first, second = map(hours_of, stated)
         require(first < second, f"{again.name} states {second} processor-hours and {original.name} "
                                 f"{first}: it is no later pass of the same account")
+        return second
+
+
+def regeneration_files(which: str) -> Tuple[str, str]:
+    """The names of the evidence and of the record of a regeneration of the study."""
+    k = which.removeprefix("regeneration ")
+    return f"study_evidence_regeneration_{k}.json", f"study_comparison_regeneration_{k}.json"
+
+
+def check_passes(design: Path, approved: Path) -> Json:
+    """Both regenerations of the study beside the study input and the original evidence (A.12, 5):
+    the owner approved each of them for this input and this evidence; its evidence names it and
+    agrees with the original one, compared here; and its record says of what it is what the files
+    give. Returns the digests that the manifest of the final run has of them."""
+    entry = approval_of(approved).get(REGENERATIONS_APPROVED)
+    require(entry is not None, "no regeneration of the study is approved")
+    first, original = (design / name for name in (STUDY_INPUT, STUDY_EVIDENCE))
+    named = {"input": sha(first.read_bytes()), "evidence": sha(original.read_bytes())}
+    require({k: entry[k] for k in named} == named,
+            "the regenerations are approved for another input or for other evidence of the study")
+    out, hours, of = {}, [], json.loads(original.read_bytes())
+    for which in REGENERATIONS:
+        require(which in entry["passes"], f"{which} of the study is not approved")
+        evidence, record = (design / name for name in regeneration_files(which))
+        for path in (evidence, record):
+            require(path.is_file(), f"{which} of the study: {path.name} is not there")
+        hours.append(check_regeneration(original, evidence, which))
+        data = record.read_bytes()
+        told = json.loads(data)
+        require(canonical(told) + b"\n" == data, f"{record.name} is not in its form")
+        ran = told["approval"]["passes"]
+        require(ran == [x for x in REGENERATIONS if x in ran] and which in ran,
+                f"{record.name}: {which} ran without its approval")
+        due = {"format": RECORD_FORMAT, "pass": which, "original": named["evidence"],
+               "regeneration": sha(evidence.read_bytes()), "study input": named["input"],
+               "source": of["source"], "environment": of["environment"],
+               "approval": {**named, "passes": ran}, "equal": dict.fromkeys(STUDY_PARTS, True),
+               "left out": list(PASS_ALONE)}
+        for name in sorted({*told, *due}):
+            require(canonical(told.get(name)) == canonical(due.get(name)),
+                    f"{record.name}: {name!r} is not what the files give")
+        out[which] = {"evidence": due["regeneration"], "comparison": sha(data)}
+    require(len(set(hours)) == len(hours), "two regenerations with the same processor-hours, which "
+                                           "are the total of one account")
+    return out
 
 
 def expected(benchmark: Json, set_: str) -> Json:
@@ -1817,6 +1877,13 @@ def check_tally(tally: Json, episodes: int, who: str, first: int = 0, budget: in
             f"{who}: another greatest number of primitive steps than its lines have")
 
 
+def faulted_at_goal(x: Told, stop: Json) -> bool:
+    """An episode whose line does not say that it reached the goal, and whose records can (A.12, 2): a
+    fault of class B ended it after a whole attempt that moved something. An attempt that is not whole
+    was asked for after the goal had been tested, so that the episode was not there."""
+    return (stop["class"], stop["began"]) == ("B", True) and x.whole == x.made >= 1 and x.steps >= 1
+
+
 def check_attempts(reward: Reward, traces: Any, tally: Json, who: str, first: int = 0) -> None:
     """The attempts of evaluation episodes against the lines of their tally, which `check_tally` has
     read (A.11, 4): as many; the goal at the last one, when the episode ended there or a fault of
@@ -1880,9 +1947,10 @@ class Words:
         return self._read[record]
 
     def check(self, records: Iterable[Tuple[Any, int]], lines: Sequence[Told],
-              stops: Sequence[Json], total: Any, who: str) -> None:
-        """The records of some episodes with their counts against the lines of these episodes, the
-        stops among them and the sum that the harness counted (A.11, 2 and 3)."""
+              stops: Sequence[Json], total: Any, who: str, first: int = 0) -> None:
+        """The records of some episodes with their counts against the lines of these episodes, which
+        begin with the episode `first`, the stops among them and the sum that the harness counted
+        (A.11, 2 and 3)."""
         begun = steps = moved = goals = added = 0
         reached: Dict[State, int] = collections.defaultdict(int)
         left: Dict[State, int] = collections.defaultdict(int)
@@ -1907,26 +1975,31 @@ class Words:
         require(all(n <= reached[state] for state, n in left.items()),
                 f"{who}: a step from a state where no episode was")
         came = sum(x.end == "g" for x in lines)
-        require(came <= goals <= came + sum(s["class"] == "B" for s in stops),
-                f"{who}: {goals} arrivals at the goal, and {came} episodes that ended there")
+        more = sum(faulted_at_goal(lines[s["episode"] - first], s) for s in stops)
+        require(came <= goals <= came + more,
+                f"{who}: {goals} arrivals at the goal, {came} episodes that ended there and {more} "
+                f"that a fault can have ended there")
         require(moved <= sum(x.steps for x in lines),
                 f"{who}: more changes of the state than primitive steps")
 
 
 def check_twins(evaluations: Iterable[Tuple[str, Any, Json]]) -> None:
     """Evaluations with the same key, which says the model, the policy and the seeds, have the same
-    episodes (A.11, 5). An episode that a fault ended in one of the two is left out."""
-    first: Dict[Any, Tuple[str, Json]] = {}
+    episodes (A.11, 5). All of a key are read side by side, index by index: those that no fault ended
+    there are one and the same, whatever the others are (A.12, 1)."""
+    groups: Dict[Any, List[Tuple[str, Json]]] = collections.defaultdict(list)
     for where, key, e in evaluations:
-        if key not in first:
-            first[key] = where, e
+        groups[key].append((where, e))
+    for group in groups.values():
+        if len(group) < 2:
             continue
-        there, other = first[key]
-        for at, (a, b, x, y) in enumerate(zip(e["traces"], other["traces"], *(
-                z["tally"]["lines"].split() for z in (e, other)))):
-            require((a, x) == (b, y) or "f" in (x[0], y[0]),
-                    f"{where}, the episode at {at}: another one than in {there}, with the same "
-                    f"model, policy and seeds: two outcomes")
+        columns = zip(*(zip(e["tally"]["lines"].split(), e["traces"], strict=True)
+                        for _, e in group), strict=True)
+        for at, told in enumerate(columns):
+            seen = {episode: where for episode, (where, _) in zip(told, group)
+                    if not episode[0].startswith("f")}
+            require(len(seen) < 2, f"the episode at {at}: another one in {' than in '.join(seen.values())}"
+                                   f", with the same model, policy and seeds: two outcomes")
 
 
 # ── the screen, the input of the study and the manifest after them (15.3, 13.7; A.10, 4 to 8) ──
@@ -1936,7 +2009,7 @@ STUDY_INPUT, STUDY_EVIDENCE = "study_input.json", "study_evidence.json"
 #: Where the files are committed that the manifest of the final run follows from.
 DESIGN = APPROVED.parent.parent / "design"
 VALIDATION_RUN = APPROVED.parent.parent / "validation"
-FILLED, HANDED_OVER = "after the screen", "handed over"
+FILLED, HANDED_OVER, HANDED_PASSES = "after the screen", "handed over", "study regenerations"
 SIDES = ("true", "start")
 RELEVANT, STREAMS, REPAIRS = Fraction(1, 20), 5, 2
 #: The files that make a row of the screen, by hand from A.8, 9.
@@ -2342,17 +2415,20 @@ def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path) ->
         return rows
 
 
-def check_handoff(benchmark: Json, design: Path, run: Path) -> None:
-    """What the manifest of the final run holds of the screen and of the study is what the files
-    behind its digests give (A.10, 6): they are of the manifest that was approved for validation,
-    which is this one without them."""
+def check_handoff(benchmark: Json, design: Path, run: Path, approved: Path = APPROVED) -> None:
+    """What the manifest of the final run holds of the screen and of the study, with both of its
+    regenerations, is what the files behind its digests give (A.10, 6; A.12, 5): they are of the
+    manifest that was approved for validation, which is this one without them."""
     with well_formed():
         data, evidence = ((design / name).read_bytes() for name in (STUDY_INPUT, STUDY_EVIDENCE))
         stated, after = json.loads(data), benchmark[FILLED]
-        require(benchmark[HANDED_OVER] == {"screen": sha((design / SCREEN_FILES[0]).read_bytes()),
-                                           "study input": sha(data), "study evidence": sha(evidence)}
+        handed = {"screen": sha((design / SCREEN_FILES[0]).read_bytes()), "study input": sha(data),
+                  "study evidence": sha(evidence)}
+        require({k: v for k, v in benchmark[HANDED_OVER].items() if k != HANDED_PASSES} == handed
                 and canonical(stated) + b"\n" == data,
                 "the manifest names another screen, another study input or other evidence")
+        require(benchmark[HANDED_OVER].get(HANDED_PASSES) == check_passes(design, approved),
+                "the manifest names other regenerations of the study than the files")
         require(canonical(after["calibration"]) + b"\n" == evidence,
                 "the manifest has other evidence of the design than the file")
         require(set(after) == set(json.loads(before_the_screen(benchmark))[FILLED]),
@@ -2393,6 +2469,7 @@ class Verifier:
                  validation: Path = VALIDATION_RUN) -> None:
         self.folder, self.fixture, self.generator = folder, fixture, generator
         self.committed, self.live, self.design = committed, live, (design, validation)
+        self.approved = approved
         self.budget: Optional[Json] = None                # the approved one, with its set
         check_files(folder)
         raw = {name: rows_of(folder, name) for name in RAW}
@@ -2538,7 +2615,7 @@ class Verifier:
             for before, end, part, total in zip([0, *ends], ends, row["evidence"], row["sums"]):
                 self.words.check([(self.records[i], n) for i, n in part], lines[before:end],
                                  [s for s in stops if before <= s["episode"] < end], total,
-                                 f"{who}, the look at {end}")
+                                 f"{who}, the look at {end}", before)
             self.check_sequences(arm, row, {s["episode"] for s in stops if not s["began"]}, who)
             require(faults == [[s["episode"], s["class"]] for s in row["tally"]["stops"]
                                if s["class"] is not None], f"{who}: other faults than its episodes")
@@ -2588,11 +2665,12 @@ class Verifier:
             require(all(state_of(r[1]) == before and not self.true.g.is_goal(before)
                         for before, r in zip(at, records[1:])),
                     f"{who}, episode {position}: a record that does not follow the one before it")
-        hidden = {s["episode"] for s in row["tally"]["stops"] if s["class"] == "B"}
+        by = {s["episode"]: s for s in row["tally"]["stops"]}
         for position, (episode, x) in enumerate(zip(found, read_lines(row["tally"], who))):
             steps = [self.records[i] for i in episode[1:]]
             goal = bool(steps) and self.true.g.is_goal(state_of(steps[-1][3]))
-            require(len(steps) == x.whole and (goal is (x.end == "g") or goal and position in hidden)
+            require(len(steps) == x.whole and (goal is (x.end == "g") or goal and position in by
+                                               and faulted_at_goal(x, by[position]))
                     and sum(state_of(r[1]) != state_of(r[3]) for r in steps) <= x.steps,
                     f"{who}, episode {position}: its records and its line tell two episodes")
         for before, k, part in zip([0, *(k["end"] for k in row["looks"])], row["looks"],
@@ -2938,15 +3016,17 @@ class Verifier:
 
     def check_design(self) -> None:
         """On final data the manifest follows from committed files: the screen, the validation run,
-        the input of the study and its evidence (A.10, 6)."""
+        the input of the study, its evidence, and that of both regenerations with their records
+        (A.10, 6; A.12, 5)."""
         if self.benchmark is None or self.protocol["set"] != JUDGED:
             return
         design, run = self.design
         for path in (*(design / n for n in (*SCREEN_FILES, STUDY_INPUT, STUDY_EVIDENCE)), *(
+                design / n for which in REGENERATIONS for n in regeneration_files(which)), *(
                 run / manifest_name(kind) for kind in MANIFESTS), *(
                     stored(run, n) for files in MANIFESTS.values() for n in files)):
             self.committed(path)
-        check_handoff(self.benchmark, design, run)
+        check_handoff(self.benchmark, design, run, self.approved)
 
     def check_deployments(self) -> None:
         """The chain of every unit and arm; each look published one deployment or none; the start

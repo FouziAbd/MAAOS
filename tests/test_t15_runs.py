@@ -2468,10 +2468,10 @@ def stream(item: str) -> Tuple[Any, int]:
 def evaluated_by(evaluate: Callable[..., Json]) -> Callable[..., Json]:
     """With the stream of the tests, for the evaluator and for the verifier that it asks."""
     def evaluated_(folder: Path, check: Any = lambda place: I.verify(place, stream, fixture=True),
-                   reference: Optional[Path] = None) -> Json:
+                   reference: Optional[Path] = None, checked: Optional[R.Chain] = None) -> Json:
         with mock.patch.object(T, "analysis_stream", lambda item, data: stream(item)[0]), \
                 mock.patch.object(T, "B_REGISTERED", 399):
-            return evaluate(folder, check, reference)
+            return evaluate(folder, check, reference, checked)
     return evaluated_
 
 
@@ -2837,6 +2837,8 @@ class TestPublication(Case):
         shutil.copytree(self.whole, self.root / "run")
         self.raw = self.root / "run" / "raw"
         # nothing of an evaluation collects or learns
+        self.real = [(target, name, getattr(target, name)) for target, name in (
+            (L, "run_episode"), (R, "Hired"), (R, "Team"))]
         for target, name in ((L, "run_episode"), (R, "Hired"), (R, "Team")):
             there = mock.patch.object(target, name, side_effect=Fired(name))
             there.start()
@@ -3005,6 +3007,118 @@ class TestPublication(Case):
             evaluated_by(R.evaluate)(self.raw, another)
         self.assertFalse(set(files(self.raw)) - set(self.before))
 
+    def others(self) -> Dict[str, Dict[str, bytes]]:
+        """The raw files of other runs, each whole and of the same code: of the same domain, of the
+        same protocol with the same rows in another packing, and of the other domain."""
+        run = R.Run(self.root / "another", small((("P",),), held_out=2), R.qmdp())
+        with contextlib.ExitStack() as stack:
+            for target, name, real in self.real:
+                stack.enter_context(mock.patch.object(target, name, real))
+            R.replay(run)
+        changed, wedge = self.root / "changed", self.root / "wedge"
+        shutil.copytree(self.whole / "raw", changed)
+        packed = changed / "unit_arms.jsonl.gz"
+        packed.write_bytes(gzip.compress(gzip.decompress(packed.read_bytes()), 1, mtime=0))
+        wedge.mkdir()
+        for name, data in files(D.PROTOCOL.parent / "development_v4" / D.WEDGE).items():
+            if name.removesuffix(".gz") in I.RAW:
+                (wedge / name).write_bytes(data)
+        coded(wedge)
+        for place in (changed, wedge):
+            for kind in I.RAW_KINDS:
+                (place / I.manifest_name(kind)).unlink(missing_ok=True)
+            for kind in I.RAW_KINDS:
+                I.seal(place, kind)
+        out = {name: files(place) for name, place in (
+            ("the same domain", run.raw), ("the same protocol", changed), ("the other domain", wedge))}
+        for name, place in ((run.raw.name, run.raw), ("changed", changed), ("wedge", wedge)):
+            R.to_evaluate(place)                           # each of them could be evaluated
+        self.assertEqual(out["the same protocol"][I.manifest_name("protocol")],
+                         self.before[I.manifest_name("protocol")])
+        return out
+
+    def put_there(self, those: Dict[str, bytes]) -> None:
+        """Other raw files in the place of the ones that are there, with what else is there."""
+        for name in files(self.raw):
+            if name in I.MANIFESTS["metrics"]:
+                continue
+            (self.raw / name).unlink()
+        for name, data in those.items():
+            (self.raw / name).write_bytes(data)
+
+    def test_the_raw_files_of_another_run(self) -> None:
+        """A.12, 4. Another run, whose own seals hold, in the place of the raw files: while the
+        candidate is verified, and before each of the files that are published. The results of the
+        first run get no manifest beside the files of the second one, they are kept with the reason,
+        and the evaluation of either can be made."""
+        metrics = [*I.MANIFESTS["metrics"], I.manifest_name("metrics")]
+        for name, those in self.others().items():
+            for moment in ("the verifier", *metrics):
+                self.put_there(self.before)
+                for n in metrics:                              # of the moment before
+                    (self.raw / n).unlink(missing_ok=True)
+                failed = len(self.failed())
+                real = R.write_durably
+
+                def check(place: Path) -> None:
+                    I.verify(place, stream, fixture=True)
+                    if moment == "the verifier":
+                        self.put_there(those)
+
+                def write(path: Path, data: bytes) -> None:
+                    """The files change after the one before this was written."""
+                    real(path, data)
+                    if path.parent == self.raw and path.name in metrics and metrics.index(
+                            path.name) + 1 == metrics.index(moment):
+                        self.put_there(those)
+                with self.subTest(name, moment=moment):
+                    if moment in ("the verifier", *metrics[1:]):
+                        with mock.patch.object(R, "write_durably", write), self.assertRaisesRegex(
+                                R.Refused, "not the ones that were checked: another manifest_.*raw"):
+                            evaluated_by(R.evaluate)(self.raw, check)
+                    else:                                  # they change before anything is read
+                        with self.assertRaisesRegex(R.Refused, "not the ones that were checked"):
+                            before = R.to_evaluate(self.raw)
+                            self.put_there(those)
+                            evaluated_by(R.evaluate)(self.raw, check, None, before)
+                    there = files(self.raw)
+                    left = 0 if moment == "the verifier" else metrics.index(moment)
+                    self.assertEqual((set(there) - set(those), {n: there[n] for n in those}),
+                                     (set(metrics[:left]), those))
+                    kept = self.failed()[failed:]
+                    self.assertEqual(len(kept), moment != metrics[0])
+                    for p in kept:
+                        self.assertIn("not the ones that were checked", (p / "reason.txt").read_text())
+                        self.assertEqual({n: x for n, x in files(p).items() if n != "reason.txt"},
+                                         self.after)
+            # what is there now is evaluated as what it is
+            evaluated(self.raw)
+            I.verify(self.raw, stream, fixture=True)
+            self.assertEqual({n: x for n, x in files(self.raw).items() if n not in metrics}, those)
+            for n in metrics:
+                (self.raw / n).unlink()
+        self.put_there(self.before)
+        self.published()
+
+    def test_the_raw_files_change_while_they_are_copied(self) -> None:
+        """The copy is of another run than the one that was checked, and when the files are as they
+        were again nothing beside them would say it."""
+        those, real = self.others()["the same domain"], tempfile.mkdtemp
+
+        def made(**named: Any) -> str:
+            self.put_there(those)
+            return real(**named)
+
+        def check(place: Path) -> None:
+            self.assertEqual({n: x for n, x in files(place).items() if n in those}, those)
+            I.verify(place, stream, fixture=True)
+            self.put_there(self.before)
+        with mock.patch.object(tempfile, "mkdtemp", made), self.assertRaisesRegex(
+                R.Refused, "changed while they were copied"):
+            evaluated_by(R.evaluate)(self.raw, check)
+        self.assertEqual((files(self.raw), len(self.failed())), (self.before, 1))
+        self.published()
+
     def test_other_code_evaluates_nothing(self) -> None:
         with mock.patch.object(R, "running_code", lambda: "0" * 64), \
                 self.assertRaisesRegex(R.Refused, "made by other code"):
@@ -3099,8 +3213,9 @@ class TestPublication(Case):
                                    benchmark=Path("b"), regeneration=False)
         watch = mock.Mock()
         live: List[Any] = []
+        chain = {"the manifests": b"of the files"}
         with contextlib.ExitStack() as stack:
-            for name, value in (("permit", ("x", b"")), ("_behind", None), ("to_evaluate", None),
+            for name, value in (("permit", ("x", b"")), ("_behind", None), ("to_evaluate", chain),
                                 ("open_loop_again", 0), ("manifest_of", manifest)):
                 stack.enter_context(mock.patch.object(R, name, note(name, value)))
             stack.enter_context(mock.patch.object(V.RawRun, "load"))
@@ -3112,12 +3227,12 @@ class TestPublication(Case):
                 live.append((name, again, pass_ and pass_.folder))
             stack.enter_context(mock.patch.object(R, "committed_first", committed_first))
             made = stack.enter_context(mock.patch.object(
-                R, "evaluate", side_effect=lambda raw, check, reference: check(raw)))
+                R, "evaluate", side_effect=lambda raw, check, reference, checked: check(raw)))
             R._evaluate(given, R.qmdp(), watch)
             self.assertEqual(done, ["permit", "_behind", "to_evaluate", "manifest_of", "committed",
                                     "open_loop_again", "verify"])
             self.assertEqual(live, [(D.FINAL, False, D.ROOT / "docs/x")])
-            self.assertIsNone(made.call_args.args[2])
+            self.assertEqual(made.call_args.args[2:], (None, chain))    # what was checked before it
             given.regeneration = True
             R._evaluate(given, R.qmdp(), watch)
             self.assertEqual((live[1][1], made.call_args.args[2]), (True, R.REFERENCE[D.FINAL]))
@@ -3890,7 +4005,9 @@ def evidence_for(rows: Sequence[D.Screened], tried: Any = None, over: Any = ()) 
 
 
 #: In the place of the digests of the files behind a manifest; `tests.test_t15_screen` has whole ones.
-HANDED = {"screen": "5" * 64, "study input": "6" * 64, "study evidence": "7" * 64}
+HANDED = {"screen": "5" * 64, "study input": "6" * 64, "study evidence": "7" * 64,
+          "study regenerations": {which: {"evidence": "8" * 64, "comparison": "9" * 64}
+                                  for which in I.REGENERATIONS}}
 
 
 @functools.lru_cache(maxsize=None)
@@ -3966,12 +4083,12 @@ class TestProtocols(Case):
         idle = T.as_stored(T.cell_row(T.STANDARD, T.standard_cells(24, 30)[0], collections.Counter({
             "replications": 10_000, T.NO_VARIANCE: 10_000})))       # nothing was evaluable
         for value, path, mine, theirs in (
-                ("maaos-t15-calibration/2", ("format",), "calibration/3", "another procedure"),
+                ("maaos-t15-calibration/2", ("format",), "calibration/4", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
                 (10.5, ("processor-hours",), "the ceiling is 10", "10.5 processor-hours"),
-                (None, ("processor-hours",), "calibration/3", "has other fields"),
+                (None, ("processor-hours",), "calibration/4", "has other fields"),
                 ("0" * 63, ("prepared",), "no sha256", "does not name the file of its input"),
-                (None, ("prepared",), "calibration/3", "has other fields"),
+                (None, ("prepared",), "calibration/4", "has other fields"),
                 (evidence["input"]["floors"][1:], ("input", "floors"), "form|floor", "of 24 starts"),
                 (evidence["candidates"][1:], ("candidates",), "candidate", "candidate of 30"),
                 (evidence["candidates"][:1], ("candidates",), "candidate", "candidate of 40"),
@@ -4019,7 +4136,7 @@ class TestProtocols(Case):
                 (2_001, (*power, "agreement", "differ"), "9,999", "no count"),
                 ([0.5] * 24, ("input", "floors"), "form", "not in its form"),
                 ("2/2", ("input", "largest"), "form", "not in its form"),
-                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/3",
+                ([["0"] * 5] * 23 + [["0"] * 4 + [None]], ("input", "differences"), "calibration/4",
                  "does not have its form|not in its form"),
                 (evidence["input"]["differences"][1:] + [["1/3", "0", "0", "0", "0"]],
                  ("input", "differences"), "10|multiple|form|round", "not in its form"),
@@ -4460,7 +4577,7 @@ class TestGuards(Case):
                     else:                       # the files behind the manifest, before the run
                         self.handed.assert_called_with(self.manifest.read_bytes())
                         self.verified.assert_called_with(json.loads(self.manifest.read_bytes()),
-                                                         D.DESIGN, D.VALIDATION_RUN)
+                                                         D.DESIGN, D.VALIDATION_RUN, R.APPROVED)
                         self.verified.side_effect = I.IntegrityError("of another run")
                         with mock.patch.dict(os.environ, env), \
                                 mock.patch.object(R, "committed", lambda paths: None), \

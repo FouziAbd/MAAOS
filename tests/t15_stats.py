@@ -1542,7 +1542,9 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
 
 
 # ── the evidence of a protocol (13.6; A.8, 5 and 6) ─────────────────────────────────────────
-EVIDENCE = "maaos-t15-calibration/3"
+EVIDENCE = "maaos-t15-calibration/4"
+#: The passes of the study (A.11, 10). There is no other one.
+PASSES = ("original", "regeneration 1", "regeneration 2")
 
 
 def source() -> str:
@@ -1589,23 +1591,31 @@ class Judged:
     uncalibrated: Mapping[str, str]
 
 
-def judged(evidence: Any, starts: int, designs: Designs) -> Judged:
+def hours_of_study(evidence: Json) -> float:
+    """What the whole study had used when this pass ended, by its evidence."""
+    hours = evidence["processor-hours"]
+    whole(type(hours) in (int, float) and before_the_account() <= hours <= CEILING_HOURS,
+          f"a study of {hours!r} processor-hours, and the ceiling is {CEILING_HOURS}")
+    return float(hours)
+
+
+def judged(evidence: Any, starts: int, designs: Designs, which: str = PASSES[0]) -> Judged:
     """The order of 13.6 applied again to the stored evidence. `starts` is S_rel of the screen and
     `designs` what the units give; neither is taken from the evidence. It holds the candidates that
     were tried, in ascending order: the nine cells of each, the power study of each that met the
-    standard, and none after the one that is selected. It names the file of its input and the
-    versions it was made with, and says what the whole study used, which is not above the ceiling.
-    """
+    standard, and none after the one that is selected. It names the pass that it is of, which has
+    to be `which` (A.12, 5), the file of its input and the versions it was made with, and says what
+    the whole study used, which is not above the ceiling."""
     try:
-        whole(set(evidence) == {"format", "source", "environment", "input", "prepared",
+        whole(set(evidence) == {"format", "pass", "source", "environment", "input", "prepared",
                                 "candidates", "designs", "secondary", "processor-hours"}
               and evidence["format"] == EVIDENCE, f"not {EVIDENCE}")
+        whole(evidence["pass"] == which, f"evidence of the pass {evidence['pass']!r}, and not of "
+                                         f"{which!r}")
         whole(evidence["source"] == source(), "evidence of another procedure than this one")
         whole(is_environment(evidence["environment"]), "the versions of Python and numpy")
         whole(is_digest(evidence["prepared"]), "the file of the input has no sha256")
-        hours = evidence["processor-hours"]
-        whole(type(hours) in (int, float) and before_the_account() <= hours <= CEILING_HOURS,
-              f"a study of {hours!r} processor-hours, and the ceiling is {CEILING_HOURS}")
+        hours_of_study(evidence)
         given = input_of(evidence["input"])
         whole(len(given.differences) == starts,
               f"evidence for {len(given.differences)} starts, and the screen gives {starts}")
@@ -1635,10 +1645,10 @@ def judged(evidence: Any, starts: int, designs: Designs) -> Judged:
     return Judged(chosen, uncalibrated(evidence["secondary"], due))
 
 
-#: The passes of the study (A.11, 10). There is no other one.
-PASSES = ("original", "regeneration 1", "regeneration 2")
-#: What two passes can differ in: the total of the one account, which only grows.
-LEFT_OUT = ("processor-hours",)
+#: What two passes can differ in: which one it is, and the total of the one account, which only grows.
+LEFT_OUT = ("pass", "processor-hours")
+#: The last charge of a pass, after which its evidence says the total.
+LAST = "between the batches"
 
 
 def parts_of(evidence: Json) -> Json:
@@ -1839,7 +1849,8 @@ class Account:
             last = line
         return out
 
-    def used(self) -> float:
+    def _totals(self) -> Iterator[Tuple[Json, float]]:
+        """Every line with the total after it."""
         total, reserved, margin, batch = before_the_account(), 0.0, 0.0, 0.0
         for line in self.lines():
             kind, hours = line["kind"], line["processor-hours"]
@@ -1850,7 +1861,16 @@ class Account:
                 batch = max(reserved, hours + margin)
             elif kind == "used":
                 total, batch = total + hours, 0.0
-        return total + batch
+            yield line, total + batch
+
+    def used(self) -> float:
+        *_, total = before_the_account(), *(total for _, total in self._totals())
+        return total
+
+    def finished(self, hours: Any) -> bool:
+        """Whether evidence with these processor-hours was made at an end of this pass."""
+        return any((line["pass"], line["what"], line["kind"]) == (self.which, LAST, "used")
+                   and total == hours for line, total in self._totals())
 
     def _append(self, kind: str, what: str, hours: float, margin: float = 0.0) -> None:
         new = not self.path.exists()
@@ -1891,14 +1911,21 @@ class Account:
         finally:
             os.close(place)
 
+    def _ended(self) -> bool:
+        lines = self.lines()
+        return bool(lines) and lines[-1]["kind"] == "overrun"
+
+    def over(self) -> bool:
+        """Whether the study is over without a result, for every pass of it. Nothing is written."""
+        return self._ended() or self.used() > CEILING_HOURS
+
     def _settle(self, stopped: bool = False) -> None:
         """Refuse to go on once the total is above the ceiling, or a batch was stopped before it. It
         is written down once, and holds for every later launch."""
-        used, lines = self.used(), self.lines()
-        over = bool(lines) and lines[-1]["kind"] == "overrun"
-        if (stopped or used > CEILING_HOURS) and not over:
+        used = self.used()
+        if (stopped or used > CEILING_HOURS) and not self._ended():
             self._append("overrun", "the study", used)
-        if stopped or over or used > CEILING_HOURS:
+        if self.over():
             raise OverBudget(f"the study is over: {used:.3f} of {CEILING_HOURS} processor-hours "
                              f"used, and it has no result")
 
@@ -1935,8 +1962,8 @@ class Account:
         study is over."""
         self._settle()
         self._before, self._seen = self.used(), 0.0
-        self._append("reserved", "between the batches", 0.0)
-        self._charge("between the batches")
+        self._append("reserved", LAST, 0.0)
+        self._charge(LAST)
         return self.used()
 
     def _kept(self) -> pathlib.Path:
@@ -2155,7 +2182,8 @@ def study(given: Validation, designs: Designs, account: Account, rate: Rate, pre
                 break
         others = designs(chosen)
         evidence = {
-            "format": EVIDENCE, "source": source(), "environment": environment(),
+            "format": EVIDENCE, "pass": account.which, "source": source(),
+            "environment": environment(),
             "input": input_json(given), "prepared": prepared, "candidates": tried,
             "designs": {item: list(d) for item, d in others.items()},
             "secondary": cells_of("stage 2, the secondary endpoints", secondary_cells(others))}

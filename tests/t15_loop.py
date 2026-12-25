@@ -393,6 +393,14 @@ def line_problem(line: Line, stop: Optional[Mapping[str, Any]], budget: int) -> 
     return None
 
 
+def arrived_before(line: Line, stop: Mapping[str, Any]) -> bool:
+    """Whether the complete attempts of a stopped episode can have reached the goal and its line does
+    not say so (A.12, 2). A fault of class B came after them. The loop asks for the goal before it
+    asks for a call, so that an attempt which is not complete shows that none before it arrived."""
+    return bool(stop["class"] == CLASS_B and stop["began"]
+                and 0 < line.attempts == line.complete and line.primitive)
+
+
 def tally_problem(said: Any, episodes: int, budget: int, first: int = 0) -> Optional[str]:
     """What is wrong with a stored tally of so many episodes, numbered from `first`, or None. The
     rules are those that `Ran` keeps: a count of primitive steps up to the backend's limit; every stop

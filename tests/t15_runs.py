@@ -2248,15 +2248,29 @@ def replay(run: Run, live: Optional[Live] = None, **how: Any) -> None:
     run.assemble(run.run_open_loop(how.get("watch", lambda: None)))
 
 
-def to_evaluate(folder: Path) -> None:
+#: The manifests of the raw files of a run by their names. With their seals they say what each file is.
+Chain = Mapping[str, bytes]
+
+
+def raw_chain(folder: Path) -> Chain:
+    return {name: (folder / name).read_bytes() for name in map(I.manifest_name, I.RAW_KINDS)}
+
+
+def to_evaluate(folder: Path, checked: Optional[Chain] = None) -> Chain:
     """Refuse raw files whose evaluation is not to be made: nothing is computed or written here. The
     whole chain of the seals of the raw files holds, no result is published beside them, and the code
-    is the one that made them."""
+    is the one that made them. `checked`: what this gave before, which the files still have to be;
+    another run whose own seals hold is none of it (A.12, 4)."""
     require((folder / I.manifest_name("deployments")).is_file(), "the raw files are not sealed")
     require(not (folder / I.manifest_name("metrics")).exists(),
             "the run is evaluated, and a published result is not replaced")
     I.check_raw(folder)
     same_code(folder, running_code())
+    chain = raw_chain(folder)
+    other = sorted(name for name in chain if checked is not None and chain[name] != checked[name])
+    require(not other, f"the raw files are not the ones that were checked: another "
+                       f"{', '.join(other)}")
+    return chain
 
 
 #: The folders in which the runs on the registered sets are committed.
@@ -2301,14 +2315,18 @@ def set_aside(folder: Path, what: Path, reason: str) -> Path:
 
 
 def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.verify(
-        place, fixture=True), reference: Optional[Path] = None) -> Json:
+        place, fixture=True), reference: Optional[Path] = None, checked: Optional[Chain] = None
+             ) -> Json:
     """The metrics of the sealed raw files, published whole or not at all (A.11, 6). They are made
     in a folder of their own with a copy of the raw files, sealed there and checked there; then they
     are put beside the raw files, the manifest last. A run is evaluated when it has that manifest. What
     fails on the way leaves the raw files as they are, and is kept under `failed/`. `reference`: the
-    committed run that a regeneration has to give again, byte for byte."""
+    committed run that a regeneration has to give again, byte for byte. `checked`: the manifests of
+    the raw files that the caller has checked. These, the copy and the files beside which the result
+    is put are the same ones (A.12, 4). A program that writes there without the lock of the folder, in
+    the moment between the last reading and the manifest, is not seen here but by the next reader."""
     with alone(folder):
-        to_evaluate(folder)
+        checked = to_evaluate(folder, checked)
         mine = f"evaluation-{folder.name}-"
         for stage in sorted(p for p in folder.parent.iterdir()       # with eight characters after it
                             if p.name.startswith(mine) and len(p.name) == len(mine) + 8):
@@ -2326,15 +2344,18 @@ def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.ver
             results = V.write_evaluation(stage)
             I.seal(stage, "metrics")
             check(stage)
-            made = [I.stored(stage, n).name for n in I.MANIFESTS["metrics"]] + [
-                I.manifest_name("metrics")]
-            for name in made if reference is not None else ():
+            require(raw_chain(stage) == checked,
+                    "the raw files changed while they were copied: these results are of others")
+            made = {name: (stage / name).read_bytes() for name in (
+                *(I.stored(stage, n).name for n in I.MANIFESTS["metrics"]),
+                I.manifest_name("metrics"))}
+            for name, data in made.items() if reference is not None else ():
                 assert reference is not None
-                require((stage / name).read_bytes() == (reference / name).read_bytes(),
+                require(data == (reference / name).read_bytes(),
                         f"the regeneration gives another {name} than the committed one")
-            to_evaluate(folder)                           # still the files that were copied
-            for name in made:
-                write_durably(folder / name, (stage / name).read_bytes())
+            for name, data in made.items():
+                to_evaluate(folder, checked)
+                write_durably(folder / name, data)
         except BaseException as error:
             set_aside(folder, stage, f"{type(error).__name__}: {error}")
             raise
@@ -2511,8 +2532,7 @@ def found_by_screen(b: Json, rows: Sequence[D.Screened]) -> Json:
         "episodes": D.screen_totals(rows)}
 
 
-def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json, handed: Mapping[str, str]
-             ) -> bytes:
+def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json, handed: Json) -> bytes:
     """The bytes of the manifest with the result of the screen: the strata of the starts with an R2
     component, the gaps of every start and the planning-relevant ones; and with the evidence of
     stage 2 and of the power study, which gives the number of their streams (A.8, 6). Nobody states
@@ -2705,25 +2725,116 @@ def raw_files(run: Path) -> List[Path]:
     return sorted(p for p in run.iterdir() if not p.name.startswith("times_"))
 
 
+COMPARISON_FORMAT = "maaos-t15-study-comparison/2"
+
+
+def of_pass(what: str, which: str) -> str:
+    """The name of a file of a regeneration of the study."""
+    return f"study_{what}_{which.replace(' ', '_')}.json"
+
+
+#: The files of both regenerations.
+AGAIN = tuple(of_pass(what, which) for which in T.PASSES[1:] for what in ("evidence", "comparison"))
+
+
+def allowed(approved: Json, which: str, original: bytes) -> Json:
+    """The entry of the approval for this regeneration of the study with this original evidence."""
+    entry = approved.get(I.REGENERATIONS_APPROVED)
+    if entry is None:
+        raise Refused("no regeneration of the study is approved")
+    require(entry["evidence"] == DP.sha256(original),
+            "the regenerations are approved for other evidence of the original pass")
+    require(which in entry["passes"], f"{which} of the study is not approved")
+    return dict(entry)
+
+
+def record_of(which: str, given: bytes, original: bytes, again: bytes, entry: Json) -> Json:
+    """The record of a regeneration (A.12, 5): of what it is, under which entry of the approval it
+    ran, and the comparison of its evidence with the original one, made here. Evidence that names
+    another pass has none, and none has evidence above the ceiling."""
+    try:
+        first, second = json.loads(original), json.loads(again)
+        require(DP.canonical(second) + b"\n" == again, f"the evidence of {which} is not in its form")
+        require(second["pass"] == which,
+                f"the evidence is of the pass {second['pass']!r}, and not of {which!r}")
+        require(T.hours_of_study(first) < T.hours_of_study(second),
+                f"the evidence of {which} has not more processor-hours than the original one: it is "
+                f"no later pass of the same account")
+        return {"format": COMPARISON_FORMAT, "pass": which, "original": DP.sha256(original),
+                "regeneration": DP.sha256(again), "study input": DP.sha256(given),
+                "source": second["source"], "environment": second["environment"],
+                "approval": {"input": DP.sha256(given), "evidence": DP.sha256(original),
+                             "passes": entry["passes"]},
+                "equal": T.compared(first, second), "left out": list(T.LEFT_OUT)}
+    except Refused:
+        raise
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        raise Refused(f"the evidence of {which}: {error!r}") from error
+
+
+def charged(which: str, evidence: Json) -> None:
+    """The one account has an end of this pass with the total that its evidence says (A.12, 5)."""
+    require(T.Account(which=which).finished(evidence["processor-hours"]),
+            f"the account of the study has no end of the pass {which!r} at the total that its "
+            f"evidence says, {evidence['processor-hours']!r} processor-hours")
+
+
+def in_agreement(which: str, record: Json) -> None:
+    differ = [part for part, equal in record["equal"].items() if not equal]
+    require(not differ, f"{which} differs from the original pass in {'; '.join(differ)}")
+
+
+def regenerated(design: Path, given: bytes, original: bytes, approved: Json) -> Json:
+    """The digests of both regenerations of the study and of their records, which are of this input
+    and of this original evidence, approved for both, and equal to it. What a record says is made
+    again and not relied on."""
+    out, hours = {}, []
+    for which in T.PASSES[1:]:
+        entry = allowed(approved, which, original)
+        paths = [design / of_pass(what, which) for what in ("evidence", "comparison")]
+        for path in paths:
+            require(path.is_file(), f"{which} of the study: {path.name} is not there")
+        again, told = (path.read_bytes() for path in paths)
+        try:
+            ran = json.loads(told)["approval"]["passes"]
+            require(which in ran and ran == [x for x in T.PASSES[1:] if x in ran],
+                    f"{paths[1].name}: {which} ran without its approval")
+        except (KeyError, TypeError, ValueError) as error:
+            raise Refused(f"{paths[1].name} is not in its form: {error!r}") from error
+        record = record_of(which, given, original, again, {**entry, "passes": ran})
+        in_agreement(which, record)
+        require(DP.canonical(record) + b"\n" == told,
+                f"{paths[1].name} is not the record of these files")
+        hours.append(json.loads(again)["processor-hours"])
+        out[which] = {"evidence": DP.sha256(again), "comparison": DP.sha256(told)}
+    require(len(set(hours)) == len(hours), "two regenerations with the same processor-hours, which "
+                                           "are the total of one account")
+    return out
+
+
 def handed_over(data: bytes, design: Optional[Path] = None, run: Optional[Path] = None) -> None:
     """The committed files behind the manifest of the final run: the screen, the validation run, the
-    study input and the evidence that its digests name give exactly this manifest (A.10, 6)."""
+    study input, the evidence and both of its regenerations, that its digests name, give exactly this
+    manifest, and the study and the regenerations were approved (A.10, 6; A.12, 5)."""
     design, run = design or D.DESIGN, run or D.VALIDATION_RUN
     b = manifest_of(data)
     require(isinstance(b.get(HANDED_OVER), dict), "the manifest names no screen and no study input")
-    committed([design / name for name in (*D.SCREEN_FILES, D.STUDY_INPUT, D.STUDY_EVIDENCE)])
+    committed([design / name for name in (*D.SCREEN_FILES, D.STUDY_INPUT, D.STUDY_EVIDENCE, *AGAIN)])
     committed(raw_files(run))
     before = D.manifest_bytes()
     given = (design / D.STUDY_INPUT).read_bytes()
     require(given == study_input(before, run, design),
             "the study input is not what the validation run and the screen give")
-    require(data == designed(before, design, given, (design / D.STUDY_EVIDENCE).read_bytes()),
+    approved = check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(given))
+    require(data == designed(before, design, given, (design / D.STUDY_EVIDENCE).read_bytes(),
+                             approved),
             "the manifest is not what the screen, the study input and the evidence give")
 
 
-def designed(data: bytes, screen: Path, given: bytes, found: bytes) -> bytes:
+def designed(data: bytes, screen: Path, given: bytes, found: bytes, approved: Json) -> bytes:
     """The manifest after the screen, from the files of the screen, the bytes of the study input and
-    those of the evidence of the study, which has to be of this input."""
+    those of the evidence of the study, which has to be of this input, and from both regenerations of
+    it beside the screen, which this approval has to allow."""
     stated, evidence = json.loads(given), json.loads(found)
     require(DP.canonical(evidence) + b"\n" == found, "the evidence of the design is not in its form")
     require(isinstance(evidence, dict) and (DP.canonical(evidence.get("input")), evidence.get(
@@ -2731,7 +2842,8 @@ def designed(data: bytes, screen: Path, given: bytes, found: bytes) -> bytes:
         "the evidence of the design is of another input")
     return screened(data, read_screen(screen, data), evidence, {
         "screen": DP.sha256((screen / D.SCREEN_HEADER).read_bytes()),
-        "study input": DP.sha256(given), "study evidence": DP.sha256(found)})
+        "study input": DP.sha256(given), "study evidence": DP.sha256(found),
+        I.HANDED_PASSES: regenerated(screen, given, found, approved)})
 
 
 # ── 13b. the reference policy of the arm T (decision 8; A.8, 10) ────────────────────────────
@@ -2880,7 +2992,7 @@ def _behind(data: bytes, name: str) -> None:
     with its own code before anything of the set is made or evaluated."""
     if name == D.FINAL:
         handed_over(data)
-        I.check_handoff(json.loads(data), D.DESIGN, D.VALIDATION_RUN)
+        I.check_handoff(json.loads(data), D.DESIGN, D.VALIDATION_RUN, APPROVED)
 
 
 def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
@@ -2956,14 +3068,6 @@ def _study_input(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
             "input": stated["input"], "processor-hours of the study": prices}
 
 
-COMPARISON_FORMAT = "maaos-t15-study-comparison/1"
-
-
-def of_pass(what: str, which: str) -> str:
-    """The name of a file of a regeneration of the study."""
-    return f"study_{what}_{which.replace(' ', '_')}.json"
-
-
 class Ready(NamedTuple):
     """What a pass of the study begins with: the manifest, what its screen gave, the bytes of the
     study input, and the approvals."""
@@ -3016,51 +3120,57 @@ def _study_regeneration(given: argparse.Namespace, solver: Solver, watch: L.Watc
     """The study computed again by a pass that has its own approval, and its evidence beside the
     committed one of the original pass (A.11, 10). What is refused before the pass is refused before
     any of the ceiling is used. Both files are written also when the two passes differ, and that is
-    no success."""
+    no success. A pass that was cut between its two files is not computed again: its record is made
+    from its evidence, which says that it is of this pass (A.12, 6)."""
     which, original = T.PASSES[given.which], given.design / D.STUDY_EVIDENCE
     names = [of_pass(what, which) for what in ("evidence", "comparison")]
-    ready = _ready(given, names, original)
-    found, entry = original.read_bytes(), ready.approved.get(I.REGENERATIONS_APPROVED)
-    if entry is None:
-        raise Refused("no regeneration of the study is approved")
-    require(entry["evidence"] == DP.sha256(found),
-            "the regenerations are approved for other evidence of the original pass")
-    require(which in entry["passes"], f"{which} of the study is not approved")
-    first = json.loads(found)
+    ready = _ready(given, names[1:], original)
+    found = original.read_bytes()
+    entry, first = allowed(ready.approved, which, found), json.loads(found)
     judged(first, ready.manifest, ready.after)            # whole, and of the procedure that runs
     require((first["input"], first["prepared"]) == (
         json.loads(ready.prepared)["input"], DP.sha256(ready.prepared)),
         "the evidence of the original pass is of another input")
     require(first["environment"] == T.environment(), f"the original pass was made with "
             f"{first['environment']}, and this is {T.environment()}")
-    made = DP.canonical(_passed(given, ready, which)) + b"\n"
-    D.write_once(given.out / names[0], made)
-    equal = T.compared(first, json.loads(made))
-    told = DP.canonical({
-        "format": COMPARISON_FORMAT, "pass": which, "original": DP.sha256(found),
-        "regeneration": DP.sha256(made), "equal": equal, "left out": list(T.LEFT_OUT)}) + b"\n"
-    D.write_once(given.out / names[1], told)
-    differ = [part for part, same in equal.items() if not same]
-    require(not differ, f"{which} differs from the original pass in {'; '.join(differ)}")
-    return {"evidence": DP.sha256(made), "comparison": DP.sha256(told),
-            "processor-hours": json.loads(made)["processor-hours"], "equal": sorted(equal)}
+    charged(T.PASSES[0], first)
+    there = {path.read_bytes() for path in (folder / names[0] for folder in (
+        given.design, given.out)) if path.is_file()}
+    if there:
+        require(len(there) == 1, f"two files of evidence of {which}, which are not the same")
+        made, = there
+        with T.Account(which=which).alone():              # no other launch, and the study is not over
+            record = record_of(which, ready.prepared, found, made, entry)
+            require(all(record["equal"][part] for part in ("prepared", "source", "environment")),
+                    f"the evidence of {which} is of another input, procedure or environment")
+            charged(which, json.loads(made))
+    else:
+        made = DP.canonical(_passed(given, ready, which)) + b"\n"
+        D.write_once(given.out / names[0], made)
+        record = record_of(which, ready.prepared, found, made, entry)
+    data = DP.canonical(record) + b"\n"
+    D.write_once(given.out / names[1], data)
+    in_agreement(which, record)
+    return {"evidence": DP.sha256(made), "comparison": DP.sha256(data),
+            "processor-hours": json.loads(made)["processor-hours"], "equal": sorted(record["equal"])}
 
 
 def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """The committed run, screen, study input and evidence of stage 2 to the manifest of the final
     run, which is not approved by this. It needs the approval of this study input, as the study, and
-    both regenerations of the evidence, committed, by the verifier equal to it (A.11, 10)."""
+    both regenerations of the evidence, committed with their records, approved, and equal to it by
+    both readers (A.11, 10; A.12, 5). A study that broke the ceiling, in whichever pass, has none."""
     data = _handed(given)
     paths = [given.design / name for name in (D.STUDY_INPUT, D.STUDY_EVIDENCE)]
-    again = [given.design / of_pass("evidence", which) for which in T.PASSES[1:]]
-    committed([*paths, *again, *raw_files(given.run)])
-    check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(paths[0].read_bytes()))
-    for path in again:
-        I.check_regeneration(paths[1], path)
-    require(len({path.read_bytes() for path in again}) == len(again),
-            "the evidence of one regeneration is there under two names")
-    made = designed(data, given.design, *(path.read_bytes() for path in paths))
-    I.check_handoff(json.loads(made), given.design, given.run)
+    committed([*paths, *(given.design / name for name in AGAIN), *raw_files(given.run)])
+    approved = check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(paths[0].read_bytes()))
+    require(not T.Account().over(), "the study is over: its account is above the ceiling, and it has "
+                                    "no result")
+    made = designed(data, given.design, *(path.read_bytes() for path in paths), approved)
+    for which, path in zip(T.PASSES, [paths[1], *(
+            given.design / of_pass("evidence", which) for which in T.PASSES[1:])]):
+        charged(which, json.loads(path.read_bytes()))
+    I.check_handoff(json.loads(made), given.design, given.run, APPROVED)
     D.write_once(given.out / "benchmark_screened.json", made)
     return {"manifest": DP.sha256(made), **{k: json.loads(made)["after the screen"][k]
                                             for k in ("planning-relevant", STREAMS)}}
@@ -3099,7 +3209,7 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
     name = json.loads((raw / "protocol.json").read_bytes())["set"]
     require(name not in I.REGISTERED if fixture else name == given.open,
             f"a run on {name} data is not evaluated like this")
-    to_evaluate(raw)
+    checked = to_evaluate(raw)
     if not fixture:
         asks = any(set(u["arms"]) & set(LIVE) for u in read_line(
             raw / "protocol.json")["units"])
@@ -3110,7 +3220,7 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
     check = functools.partial(I.verify, fixture=fixture, policies=given.out / "blobs",
                               benchmark=None if fixture else given.benchmark)
     said: List[Json] = []
-    evaluate(raw, lambda place: said.append(check(place)), reference)
+    evaluate(raw, lambda place: said.append(check(place)), reference, checked)
     return said[0]
 
 

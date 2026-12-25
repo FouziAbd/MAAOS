@@ -1250,6 +1250,8 @@ class TestARunThatProvesNothing(Case):
         design = {"design": self.root / "design", "validation": self.root / "validation"}
         for path in (*(design["design"] / n for n in (*I.SCREEN_FILES, I.STUDY_INPUT,
                                                       I.STUDY_EVIDENCE)),
+                     *(design["design"] / f"study_{what}_regeneration_{k}.json"
+                       for k in (1, 2) for what in ("evidence", "comparison")),
                      *(design["validation"] / n for kind, files in I.MANIFESTS.items()
                        for n in (*files, I.manifest_name(kind)))):
             with self.assertRaisesRegex(I.IntegrityError, "is not committed as it is"):
@@ -2978,6 +2980,129 @@ class TestRefusals(Case):
         self.assertTrue(any(len(x) > 1 for x in found.values()))
         self.assertTrue(all(len({t for t, _ in x}) == len(x) for x in found.values()))
 
+    def test_a_fault_excuses_its_own_episode_alone(self) -> None:
+        """A.12, 1, in a whole run: three arms of a unit deployed the same model and policy, and one
+        episode of their evaluation is lost to a failed reset in one of them. In whatever order the
+        three come, the other two have to agree on it: the runner makes no metrics of a run in which
+        they do not, and the verifier refuses the metrics that were made of it all the same."""
+        unit, arms, first = 8, ("S1", "S1h", "H1"), 1_000
+        reset = {"end": "faulted", "reason": "reset", "primitive": 0, "limit": False,
+                 "hidden": True, "began": False, "class": "B"}
+        kinds = {"lost": ("f0.0.0", ""), "no plan": ("n0.0.0", ""), "another trace": ("g5.5.5", "dbacc*"),
+                 "another line": ("g5.5.6", "ddacc*"), "as it was": ("g5.5.5", "ddacc*")}
+
+        def written(name: str, *what: Dict[int, str]) -> Path:
+            """The run with these episodes in the last evaluation of the three arms."""
+            folder = self.copy(name)
+            rows = V.read_json(folder, "unit_arms.jsonl", True)
+            for arm, those in zip(arms, what, strict=True):
+                e = next(r for r in rows if (r["unit"], r["arm"]) == (unit, arm))["evaluations"][-1]
+                self.assertEqual((e["first"], e["traces"][:2], e["tally"]["stops"]),
+                                 (first, ["ddacc*"] * 2, []))
+                words = e["tally"]["lines"].split(" ")
+                for i, kind in those.items():
+                    words[i], e["traces"][i] = kinds[kind]
+                e["tally"] = lined(words, *({**reset, "episode": first + i} for i, kind in sorted(
+                    those.items()) if kind == "lost"))
+            V.write_json(folder / "unit_arms.jsonl", rows, True)
+            return folder
+        fine = [*itertools.permutations(({0: "lost"}, {}, {})), *itertools.permutations(
+            ({0: "lost"}, {0: "lost"}, {})), ({0: "lost"}, {1: "lost"}, {}),
+            ({0: "lost", 1: "lost"}, {0: "lost"}, {1: "lost"}),
+            ({0: "lost"}, {0: "no plan"}, {0: "no plan"}), ({0: "lost"},) * 3]
+        bad = [*(x for other in ("no plan", "another trace", "another line")
+                 for x in itertools.permutations(({0: "lost"}, {0: other}, {}))),
+               ({0: "lost", 1: "lost"}, {0: "lost"}, {1: "no plan"})]
+        for n, what in enumerate(x for x in dict.fromkeys(map(DP.canonical, [*fine, *bad]))):
+            case = [{int(i): kind for i, kind in x.items()} for x in json.loads(what)]
+            folder, good = written(f"case {n}", *case), tuple(case) in fine
+            with self.subTest(case):
+                if good:
+                    evaluated(folder)
+                    verify(sealed(folder))
+                    continue
+                with self.assertRaisesRegex(ValueError, "differs from .* in the episode at [01], of"):
+                    evaluated(folder)
+                with mock.patch.object(V.Checks, "run"):
+                    evaluated(folder)
+                with self.assertRaisesRegex(I.IntegrityError, "two outcomes"):
+                    verify(sealed(folder))
+
+    def test_the_committed_development_run(self) -> None:
+        """The two cases of the review of these rules on the evidence of a real run, `development_v4`,
+        in memory. Three evaluations with one key, one episode lost to a reset in one of them and
+        another one in the other two, in every order. And the records of a look with eight arrivals,
+        of which a line says that it had none, beside a reset that failed: in the first look and in
+        every later one."""
+        run = V.RawRun.load(D.PROTOCOL.parent / "development_v4" / D.WEDGE)
+        checks = V.Checks(run.texts[run.protocol["true"]], run.protocol["budget"])
+        verifier = I.Verifier(D.PROTOCOL.parent / "development_v4" / D.WEDGE, stream, True,
+                              generator=generator)
+        chains = {key: {d["receipt"]["sequence"]: d["record"] for d in chain}
+                  for key, chain in verifier.chains.items()}
+        rows = [x for x in run.unit_arms if x["unit"] == 252 and x["arm"] in ("P", "S1", "S1h")]
+        self.assertEqual([x["arm"] for x in rows], ["P", "S1", "S1h"])
+        reset = {"end": "faulted", "reason": "reset", "primitive": 0, "limit": False,
+                 "hidden": True, "began": False, "class": "B"}
+
+        def with_first(row: Json, word: str, text: str) -> Json:
+            """The row with another first episode in its last evaluation."""
+            e = row["evaluations"][-1]
+            stops = [{**reset, "episode": e["first"]}] if word[0] == "f" else []
+            return {**row, "evaluations": [*row["evaluations"][:-1], {
+                **e, "traces": [text, *e["traces"][1:]], "tally": lined(
+                    [word, *e["tally"]["lines"].split(" ")[1:]], *stops, *e["tally"]["stops"])}]}
+        lost, none = ("f0.0.0", ""), ("n0.0.0", "")
+        for changed, fine in (((lost, None, None), True), ((lost, none, none), True),
+                              ((lost, lost, none), True), ((lost, None, none), False)):
+            made = [x if how is None else with_first(x, *how) for x, how in zip(rows, changed)]
+            for order in itertools.permutations(made):
+                with self.subTest(changed=changed, order=[x["arm"] for x in order]):
+                    for read, error, what in (
+                            (lambda: checks.run(dataclasses.replace(run, unit_arms=list(order))),
+                             ValueError, "differs from"),
+                            (lambda: I.check_evaluations(list(order), chains, verifier.reward),
+                             I.IntegrityError, "two outcomes")):
+                        if fine:
+                            read()
+                            continue
+                        with self.assertRaisesRegex(error, what):
+                            read()
+        # the records of each look of P, with a reset that failed after its last episode
+        row, before = rows[0], 0
+        for look, part, summed in zip(row["looks"], row["evidence"], row["sums"], strict=True):
+            end, counts = look["end"], run.counts(part)
+            words = row["tally"]["lines"].split(" ")[:end]
+            stops = [s for s in row["tally"]["stops"] if s["episode"] < end]
+            goal = next(i for i, w in enumerate(words) if i >= before and w[0] == "g")
+            made, whole, steps = words[goal][1:].split(".")
+            for word, stop, fine in (
+                    (words[goal], None, True), (f"n{words[goal][1:]}", None, False),
+                    (f"f{made}.{whole}.{steps}", {"primitive": int(steps), "began": True}, True),
+                    (f"f{int(made) + 1}.{whole}.{steps}", {"primitive": int(steps), "began": True},
+                     False)):
+                mine = [*stops, *([] if stop is None else [{**reset, **stop, "episode": goal}]),
+                        {**reset, "episode": end}]
+                told = lined([*words[:goal], word, *words[goal + 1:], "f0.0.0"],
+                             *sorted(mine, key=lambda s: s["episode"]))
+                with self.subTest(look=end, word=word):
+                    self.assertIsNone(checks.tally(told, end + 1))
+                    I.check_tally(told, end + 1, "x")
+                    self.assertEqual(checks.evidence(counts, told, summed, before, end + 1) is None,
+                                     fine)
+
+                    def read() -> None:
+                        verifier.words.check(
+                            [(I.fixed(V.record_json(r)), n) for r, n in counts.items()],
+                            I.read_lines(told, "x")[before:],
+                            [s for s in told["stops"] if s["episode"] >= before], summed, "x", before)
+                    if fine:
+                        read()
+                        continue
+                    with self.assertRaisesRegex(I.IntegrityError, "arrivals at the goal"):
+                        read()
+            before = end
+
     def test_changed_faults(self) -> None:
         """A flag without a fault, a start that is missing without one, and the share of an item."""
         def arm(rows: List[Any]) -> Json:
@@ -3156,9 +3281,12 @@ class TestRefusals(Case):
         for name, sequences, tally, problem in (
                 ("as it is", whole, told, None),
                 ("a fault after the goal was seen", whole, said(goal, late, {
-                    "episode": goal, "class": "B"}), None),
+                    "episode": goal, "class": "B", "began": True}), None),
                 ("a fault that hid nothing, after the goal", whole, said(goal, late, {
-                    "episode": goal, "class": "A"}), f"episode {goal}: "),
+                    "episode": goal, "class": "A", "began": True}), f"episode {goal}: "),
+                ("a fault in an attempt after the goal", whole, said(
+                    goal, f"f{at.made + 1}.{at.whole}.{at.steps}",
+                    {"episode": goal, "class": "B", "began": True}), f"episode {goal}: "),
                 ("the goal, and another end", whole, said(goal, none), f"episode {goal}: "),
                 ("a step less", [e[:-1] if i == long else e for i, e in enumerate(whole)], told,
                  f"episode {long}: "),
@@ -3815,10 +3943,13 @@ class TestTheBenchmark(Case):
         checked, asked = mock.Mock(), []
         places = {"design": Path("some/design"), "validation": Path("some/run")}
         verify(folder, checked, committed=asked.append, **places)
-        checked.assert_called_once_with(b, places["design"], places["validation"])
+        checked.assert_called_once_with(b, places["design"], places["validation"],
+                                        beside(folder, "approved"))
         due = {places["design"] / n for n in (
             "screen.json", "screen_rows.jsonl.gz", "screen_source.json.gz", "study_input.json",
-            "study_evidence.json")}
+            "study_evidence.json", "study_evidence_regeneration_1.json",
+            "study_comparison_regeneration_1.json", "study_evidence_regeneration_2.json",
+            "study_comparison_regeneration_2.json")}
         due |= {places["validation"] / n for kind, files in I.MANIFESTS.items()
                 for n in (*files, f"manifest_{kind}.json")}
         self.assertEqual({p for p in asked if self.root not in p.parents}, due)
@@ -4103,6 +4234,211 @@ class TestAgreement(unittest.TestCase):
                     with self.assertRaises(I.IntegrityError):
                         I.check_attempts(reward, [text], said, "an episode")
 
+    def test_every_attempt_that_an_executive_can_make(self) -> None:
+        """A.11, 1 and 4; A.12, 3. An executive with two attempts, whose walks take two primitive steps
+        at most, is followed through everything that can happen to it, with every skill of the problem.
+        Each reader accepts exactly what this gives, among all attempts of up to two letters, every
+        end, every number of complete attempts and of primitive steps, and every kind of fault."""
+        budget, walk = 2, 2
+        true = C.base_document("wedge")
+        reward = I.Reward(I.Model(true), budget)
+        letters = [(chr(97 + i), s in ("ClearJam", "CooperateOpen", "Inspect"))
+                   for i, s in enumerate(reward.skills)]
+        self.assertEqual(sorted({short for _, short in letters}), [False, True])
+        can = set()
+
+        def follow(text: str, steps: int) -> None:
+            """After these complete attempts, not at the goal."""
+            n = len(text)
+            can.add((text, "f", n, steps, "B"))
+            if n == budget:
+                can.add((text, "b", n, steps, None))
+                return
+            can.update({(text, "n", n, steps, None), (text, "f", n, steps, "A")})
+            for letter, short in letters:
+                refused = text + letter.upper()
+                can.add((refused, "f", n, steps, "B"))        # refused, and not observed
+                follow(refused, steps)
+                for more in range((1 if short else walk) + 1):
+                    now = text + letter
+                    can.add((now, "f", n, steps + more, "B"))           # no result or no observation
+                    if more:                                            # and it was seen to arrive
+                        can.add((f"{now}*", "f", n, steps + more, "B"))
+                        can.add((f"{now}*", "g", n + 1, steps + more, None))
+                        can.add((f"{now}*", "f", n + 1, steps + more, "B"))
+                    if more or not short:
+                        follow(now, steps + more)
+        follow("", 0)
+        every = [c for x, _ in letters for c in (x, x.upper())]
+        texts = ["", *every, *(a + b for a in every for b in every)]
+        texts += [f"{x}*" for x in texts if x and x[-1].islower()]
+        tried = 0
+        with mock.patch.object(I, "WALK", walk), mock.patch.object(L, "LONGEST_WALK", walk):
+            checks = V.Checks(true, budget)                  # inside, since it keeps what it answers
+            for text, end, less, steps, kind in itertools.product(
+                    texts, "gnbf", (0, 1), range(2 * walk + 2), (None, "A", "B")):
+                made = len(text.rstrip("*"))
+                said = {"episodes": 1, "most": steps, "lines": f"{end}{made}.{made - less}.{steps}",
+                        "stops": [] if kind is None else [{
+                            "episode": 0, "end": I.ENDS[end], "reason": "", "primitive": steps,
+                            "limit": False, "hidden": kind == "B", "began": True, "class": kind}]}
+                fine, tried = (text, end, made - less, steps, kind) in can, tried + 1
+                mine = made >= less and (checks.tally(said, 1) or checks.attempts([text], said)) is None
+                try:
+                    I.check_tally(said, 1, "x", budget=budget)
+                    I.check_attempts(reward, [text], said, "x")
+                    theirs = True
+                except I.IntegrityError:
+                    theirs = False
+                self.assertEqual((mine, theirs), (fine, fine), (text, said))
+                can.discard((text, end, made - less, steps, kind))
+        self.assertFalse(can)                                # all that can happen was tried
+        self.assertGreater(tried, 10_000)
+
+    def test_a_short_skill_that_arrives_without_its_result(self) -> None:
+        """The case of A.12, 3 by hand, for every skill: a fault of class B in the attempt that was
+        seen to arrive. Without a primitive step it is no episode."""
+        true = C.base_document("wedge")
+        checks, reward = V.Checks(true, 50), I.Reward(I.Model(true), 50)
+        for i, skill in enumerate(reward.skills):
+            text = f"{chr(97 + i)}*"
+            for steps, whole, fine in ((0, 0, False), (1, 0, True), (0, 1, False), (1, 1, True),
+                                       (2, 1, skill not in I.SHORT), (2, 0, skill not in I.SHORT)):
+                said = {"episodes": 1, "most": steps, "lines": f"f1.{whole}.{steps}", "stops": [{
+                    "episode": 0, "end": "faulted", "reason": "", "primitive": steps, "limit": False,
+                    "hidden": True, "began": True, "class": "B"}]}
+                with self.subTest(skill=skill, steps=steps, whole=whole):
+                    self.assertIsNone(checks.tally(said, 1))
+                    I.check_tally(said, 1, "x")
+                    self.assertEqual(checks.attempts([text], said) is None, fine)
+                    if fine:
+                        I.check_attempts(reward, [text], said, "x")
+                        continue
+                    with self.assertRaisesRegex(I.IntegrityError, "primitive steps, which these"):
+                        I.check_attempts(reward, [text], said, "x")
+
+    def test_equal_evaluations_in_every_order(self) -> None:
+        """A.12, 1. Every three evaluations of two episodes, in every order, and larger sets with other
+        keys between them. Both readers accept exactly the sets in which no index has two different
+        episodes that no fault ended, so that the order decides nothing."""
+        def evaluation(episodes_: Sequence[Tuple[str, str]]) -> Json:
+            return {"traces": [t for _, t in episodes_], "tally": {
+                "lines": " ".join(w for w, _ in episodes_)}}
+
+        def fine(found: Sequence[Tuple[Any, Sequence[Tuple[str, str]]]]) -> bool:
+            calm: Dict[Any, set] = {}
+            for key, episodes_ in found:
+                for i, x in enumerate(episodes_):
+                    if x[0][0] != "f":
+                        calm.setdefault((key, i), set()).add(x)
+            return all(len(x) == 1 for x in calm.values())
+
+        def both(found: Sequence[Tuple[Any, Sequence[Tuple[str, str]]]]) -> bool:
+            made = [(f"evaluation {n}", key, evaluation(x)) for n, (key, x) in enumerate(found)]
+            calm: Dict[Any, V.Calm] = {}
+            mine = [calm.setdefault(key, V.Calm()).add(where, e) for where, key, e in made]
+            try:
+                I.check_twins(made)
+            except I.IntegrityError as error:
+                self.assertIn("two outcomes", str(error))
+                self.assertNotEqual(set(mine), {None}, found)
+                return False
+            self.assertEqual(set(mine), {None}, found)
+            return True
+        # a fault before anything and one later; an episode; another trace; another line; both others
+        kinds = (("f0.0.0", ""), ("f1.0.3", "d"), ("g2.2.5", "dc*"), ("g2.2.5", "ec*"),
+                 ("g2.2.6", "dc*"), ("n0.0.0", ""))
+        every = list(itertools.product(kinds, repeat=2))
+        decided = collections.Counter()
+        for three in itertools.combinations_with_replacement(every, 3):
+            due = fine([("k", x) for x in three])
+            decided[due] += 1
+            for order in set(itertools.permutations(three)):
+                self.assertEqual(both([("k", x) for x in order]), due, order)
+        self.assertGreater(min(decided[True], decided[False]), 1_000)
+        rng, seen = random.Random(151), collections.Counter()
+        for _ in range(3_000):
+            some = [(rng.choice("ab"), [rng.choices(kinds, (6, 3, 12, 1, 1, 1))[0] for _ in range(3)])
+                    for _ in range(rng.randint(2, 6))]
+            due = fine(some)
+            seen[due] += 1
+            for _ in range(3):
+                rng.shuffle(some)
+                self.assertEqual(both(some), due, some)
+        self.assertGreater(min(seen[True], seen[False]), 300)
+        # what is said of two that differ names both, and not the one with the fault between them
+        a, b, c = (evaluation([x]) for x in (kinds[2], kinds[0], kinds[5]))
+        calm = V.Calm()
+        self.assertEqual([calm.add(n, e) for n, e in (("one", b), ("two", a), ("three", c))],
+                         [None, None, "two in the episode at 0"])
+        with self.assertRaisesRegex(I.IntegrityError, "at 0: another one in two than in three"):
+            I.check_twins([("one", 1, b), ("two", 1, a), ("three", 1, c)])
+
+    def test_every_arrival_that_a_fault_can_hide(self) -> None:
+        """A.12, 2. Collections of up to three episodes, of every kind that has a line, with every
+        number of arrivals among their records. Both readers accept exactly those of episodes that
+        the executive can have: all that ended at the goal, and none, some or all of those that a
+        fault of class B ended after a whole attempt that moved something."""
+        true = C.base_document("wedge")
+        checks, words = V.Checks(true, 50), I.Words(I.Model(true))
+        start = min(words.starts, key=sorted)
+        goal = next(s for s in I.Model(true).reachable() if words.true.g.is_goal(s))
+        call, good = sorted(words.calls)[0], tuple(sorted(some)[0] for some in words.symbols)
+        idle, arriving = (("step", start, call, post, good) for post in (start, goal))
+        # an episode: its line, the class of its fault, whether it began, and whether its records arrive
+        kinds: Sequence[Tuple[str, Optional[str], bool, Tuple[bool, ...]]] = (
+            ("g2.2.3", None, True, (True,)), ("g1.1.1", None, True, (True,)),
+            ("n2.2.3", None, True, (False,)), ("n0.0.0", None, True, (False,)),
+            ("f0.0.0", "B", False, (False,)),                       # the reset failed
+            ("f0.0.0", "B", True, (False,)),                        # before an attempt
+            ("f1.0.2", "B", True, (False,)),                        # in the first attempt
+            ("f3.2.5", "B", True, (False,)),                        # in an attempt after others
+            ("f2.2.0", "B", True, (False,)),                        # nothing was moved
+            ("f2.2.3", "A", True, (False,)),                        # nothing was drawn
+            ("f2.2.3", "B", True, (False, True)), ("f1.1.1", "B", True, (False, True)))
+        decided = collections.Counter()
+        for some in itertools.chain.from_iterable(
+                itertools.combinations_with_replacement(kinds, n) for n in (1, 2, 3)):
+            lines = [x[0] for x in some]
+            stops = [{"episode": i, "end": "faulted", "reason": "", "primitive": int(
+                w.rpartition(".")[2]), "limit": False, "hidden": kind == "B", "began": began,
+                "class": kind} for i, (w, kind, began, _) in enumerate(some) if kind is not None]
+            said, first = lined(lines, *stops), 640              # the same slice of a longer tally
+            before = lined(["n0.0.0"] * first + lines, *({**s, "episode": s["episode"] + first}
+                                                         for s in stops))
+            told = I.read_lines(said, "x")
+            begun, whole = sum(x[2] for x in some), sum(x.whole for x in told)
+            can = {sum(x) for x in itertools.product(*(x[3] for x in some))}
+            for arrivals in range(min(begun, whole) + 1):
+                records = {r: n for r, n in ((("initial", start), begun), (arriving, arrivals),
+                                             (idle, whole - arrivals)) if n}
+                added = total([[V.record_json(r), n] for r, n in records.items()])
+                mine = [checks.evidence(records, said, added) is None,
+                        checks.evidence(records, before, added, first, first + len(some)) is None]
+                for tally, at in ((said, 0), (before, first)):
+                    try:
+                        words.check([(I.fixed(V.record_json(r)), n) for r, n in records.items()],
+                                    told, tally["stops"], added, "x", at)
+                        mine.append(True)
+                    except I.IntegrityError:
+                        mine.append(False)
+                self.assertEqual(mine, [arrivals in can] * 4, (some, arrivals))
+                decided[arrivals in can] += 1
+        self.assertGreater(min(decided.values()), 500)
+        self.assertIsNone(checks.tally(said, len(some)))
+        # by episode: the records of each in their order, where two whole attempts are one step and
+        # another, and the second one arrives
+        for line_, kind, began, arrive in kinds:
+            told, = I.read_lines({"lines": line_}, "x")
+            if told.whole != 2:
+                continue
+            stop = [] if kind is None else [{"episode": 0, "class": kind, "began": began}]
+            for last, arrives in ((idle, False), (arriving, True)):
+                with self.subTest(line=line_, kind=kind, arrives=arrives):
+                    self.assertEqual(checks.sequences(
+                        [[("initial", start), idle, last]], {"lines": line_, "stops": stop}) is None,
+                        arrives in arrive)
+
     def test_what_no_record_is(self) -> None:
         """A.11, 3. A step of the fixed problem with one word of it changed, and what a start model
         would contradict, which stays a record."""
@@ -4167,8 +4503,9 @@ class TestAgreement(unittest.TestCase):
         one, none = f"{V.record_number(('initial', start)):064x}", "0" * 64
         self.assertIsNone(checks.evidence(begun, said, one, 0, 1))
         self.assertIsNone(checks.evidence({}, said, none, 1, 2))
-        for records, total, at in (({}, none, 0), (begun, one, 1)):
-            self.assertIn("other episodes", checks.evidence(records, said, total, at, at + 1) or "")
+        for records, digest, at in (({}, none, 0), (begun, one, 1)):
+            self.assertIn("other episodes",
+                          checks.evidence(records, said, digest, at, at + 1) or "")
 
     @staticmethod
     def shown(target: str) -> str:

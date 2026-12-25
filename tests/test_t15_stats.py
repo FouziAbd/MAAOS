@@ -1596,7 +1596,8 @@ def evidence_with(starts: int, tried: Any, designs: T.Designs, over: Any = (), *
     that fail. `input`: the validation input, else the made-up one."""
     given = T.input_of(fields["input"]) if "input" in fields else validation(starts)
     chosen = next((units for units, failed, power in tried if not failed and power >= 320), 10)
-    return {"format": T.EVIDENCE, "source": T.source(), "environment": T.environment(),
+    return {"format": T.EVIDENCE, "pass": "original", "source": T.source(),
+            "environment": T.environment(),
             "input": T.input_json(validation(starts)), "prepared": "1" * 64,
             "processor-hours": 7.64, "candidates": [{
                 "units": units, "cells": stage_two(T.standard_cells(starts, units), [
@@ -1644,8 +1645,8 @@ class Evidence(unittest.TestCase):
         self.refused(self.evidence(()), "no evidence for the candidate of 30")
         # membership in the table of candidates selects nothing: no evidence, no design
         self.assertIn(30, T.candidates(25))
-        self.refused({}, "not maaos-t15-calibration/3")
-        self.refused(None, "not maaos-t15-calibration/3")
+        self.refused({}, "not maaos-t15-calibration/4")
+        self.refused(None, "not maaos-t15-calibration/4")
         # starts for which the table has no candidate: the fallback, and nothing may have been tried
         none = {**self.evidence(()), "input": T.input_json(validation(16))}
         got = T.judged(none, 16, self.designs).selection
@@ -1823,19 +1824,19 @@ class Comparison(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.first = json.loads(I.canonical(Evidence().evidence(((30, (), 319), (40, (), 400)))))
-        cls.again = {**cls.first, "processor-hours": 8.5}
+        cls.again = {**cls.first, "pass": "regeneration 1", "processor-hours": 8.5}
 
-    def verified(self, again: Any, original: Any = None) -> None:
+    def verified(self, again: Any, original: Any = None, which: str = "regeneration 1") -> None:
         with tempfile.TemporaryDirectory() as folder:
             paths = [pathlib.Path(folder) / f"{name}.json" for name in ("original", "again")]
             for path, stated in zip(paths, (self.first if original is None else original, again)):
                 path.write_bytes(stated if isinstance(stated, bytes) else
                                  I.canonical(stated) + b"\n")
-            I.check_regeneration(*paths)
+            I.check_regeneration(paths[0], paths[1], which)
 
     def test_what_agrees(self) -> None:
-        """All of it but the hours, which are left out and nothing else."""
-        self.assertEqual(T.LEFT_OUT, ("processor-hours",))
+        """All of it but the name of the pass and the hours, which are left out and nothing else."""
+        self.assertEqual((T.LEFT_OUT, I.PASS_ALONE), (("pass", "processor-hours"),) * 2)
         found = T.compared(self.first, self.again)
         self.assertTrue(all(found.values()))
         self.assertEqual(list(found), [
@@ -1843,7 +1844,37 @@ class Comparison(unittest.TestCase):
             "the agreement with 9,999 resamples", "the selection of the design",
             "the designs of the secondary endpoints", "the cells of the secondary endpoints",
             "input", "prepared", "source", "environment", "format", "all but what is left out"])
+        self.assertEqual(tuple(found), I.STUDY_PARTS)
         self.verified(self.again)
+
+    def test_the_pass_that_evidence_is_of(self) -> None:
+        """Both of two files say it, and each is taken as what it says and as nothing else."""
+        self.verified({**self.again, "pass": "regeneration 2"}, which="regeneration 2")
+        for again, original, which, what in (
+                ({"pass": "regeneration 2"}, {}, "regeneration 1",
+                 "again.json is of the pass 'regeneration 2', and not of 'regeneration 1'"),
+                ({}, {}, "regeneration 2",
+                 "again.json is of the pass 'regeneration 1', and not of 'regeneration 2'"),
+                ({"pass": "original"}, {}, "regeneration 1", "again.json is of the pass 'original'"),
+                ({}, {"pass": "regeneration 1"}, "regeneration 1",
+                 "original.json is of the pass 'regeneration 1', and not of 'original'"),
+                ({"pass": None}, {}, "regeneration 1", "of the pass None"),
+                ({"pass": 1}, {}, "regeneration 1", "of the pass 1")):
+            with self.subTest(what), self.assertRaisesRegex(I.IntegrityError, what):
+                self.verified({**self.again, **again}, {**self.first, **original}, which)
+        for name in ("regeneration 1", "original ", "Original", None, 0, ["original"]):
+            wrong = Evidence().evidence(**{"pass": name})
+            with self.subTest(name):
+                with self.assertRaisesRegex(T.Malformed, "evidence of the pass .*not of 'original'"):
+                    Evidence().judged(wrong)
+                with self.assertRaisesRegex(I.IntegrityError, "is of the pass .*not of the origin"):
+                    I.selected(wrong, 25)
+        first = Evidence().evidence(**{"pass": "regeneration 1"})
+        self.assertEqual(T.judged(first, 25, Evidence().designs, "regeneration 1").selection.units,
+                         30)
+        for which in ("original", "regeneration 2"):
+            with self.assertRaisesRegex(T.Malformed, f"and not of '{which}'"):
+                T.judged(first, 25, Evidence().designs, which)
 
     def test_a_difference_in_any_part(self) -> None:
         """One value changed at a time: the parts that are named, and the place that the verifier
@@ -1890,7 +1921,8 @@ class Comparison(unittest.TestCase):
                 place = re.escape("/".join(map(str, path)))
                 with self.assertRaisesRegex(I.IntegrityError, f"differ at .* places.*'{place}"):
                     self.verified(wrong)
-        for name in set(self.first) - {"candidates", "designs", "secondary", "processor-hours"}:
+        for name in set(self.first) - {"candidates", "designs", "secondary", "processor-hours",
+                                       "pass"}:
             wrong = {k: v for k, v in self.again.items() if k != name}
             with self.subTest(missing=name), self.assertRaisesRegex(
                     I.IntegrityError, f"differ at 1 places.*'{name}'"):
@@ -1949,7 +1981,7 @@ class Comparison(unittest.TestCase):
                 with self.assertRaisesRegex(I.IntegrityError, "names no version of Python and of"):
                     I.selected(evidence, 25)
         evidence = {k: v for k, v in good.items() if k != "environment"}
-        with self.assertRaisesRegex(T.Malformed, "not maaos-t15-calibration/3"):
+        with self.assertRaisesRegex(T.Malformed, "not maaos-t15-calibration/4"):
             Evidence().judged(evidence)
         with self.assertRaisesRegex(I.IntegrityError, "other fields"):
             I.selected(evidence, 25)
@@ -2702,9 +2734,17 @@ class Accounting(unittest.TestCase):
             paths = [pathlib.Path(folder) / f"{k}.json" for k in range(3)]
             for path, stated in zip(paths, evidence):
                 path.write_bytes(I.canonical(stated) + b"\n")
-            for path, stated in zip(paths[1:], evidence[1:]):
+            for path, stated, which in zip(paths[1:], evidence[1:], T.PASSES[1:]):
                 self.assertTrue(all(T.compared(evidence[0], stated).values()))
-                I.check_regeneration(paths[0], path)
+                I.check_regeneration(paths[0], path, which)
+        self.assertEqual([x["pass"] for x in evidence], list(T.PASSES))
+        # the account says at which totals each pass ended, and at no other one
+        for which in T.PASSES:
+            for stated in evidence:
+                self.assertEqual(self.account(which).finished(stated["processor-hours"]),
+                                 which == stated["pass"])
+        for hours in (evidence[0]["processor-hours"] + 1e-9, self.START, None):
+            self.assertFalse(self.account().finished(hours))
         self.assertEqual(len({path.parent for path in self.kept()}), 3)
 
     def test_a_regeneration_that_was_cut(self) -> None:
