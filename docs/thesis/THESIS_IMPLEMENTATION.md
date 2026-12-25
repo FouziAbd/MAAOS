@@ -7672,3 +7672,62 @@ fault, of class A or B by where the limit falls) is measured in stage 9a and was
 sentence on it in the ADR is put to the owner; N5 (an S1 null unit without complete data counts as
 an event of item 1) stays as it is: S1 sends no request, so it can come only from a run that is
 not whole, and it counts against the method.
+
+### T15, checkpoint: the deterministic implementation is complete (2026-12-25)
+
+S0 to S8 and stage 9a are done. The work stops here for an independent review and the decisions of
+the project owner. Not run: validation (9b), the protocol freeze (9c), live requests and the final
+run (9d), the evaluation (9e). No gate item of T15 has a verdict. The file `approved.json` does
+not exist.
+
+| Subtask | Commit | Closing read | Tests in the suite |
+|---|---|---|---|
+| S0 the ADR | `d5372cd` | owner's acceptance | |
+| S1 the rule R-AV | `24c3825` | no blocking finding left | `test_t15_anytime` |
+| S2 admissible changes, the look | `f303a1f` | the same | `test_t15_admissible`, `test_t15_changes` |
+| S3 the order at any factor | `bdd00b8` | the same | `test_t15_order_c` |
+| S4 checked deployments | `098692f` | the same | `test_t15_deployment` |
+| S5 stores, session, twin | `d6c616b` | the same | `test_t15_store`, `test_t15_session` |
+| S6 one episode of the executive | `2789f1f` | the same | `test_t15_loop` |
+| S7 statistics, evaluator, verifier | `16f3247` | the same; then the independent review of S0 to S7 | `test_t15_stats`, `test_t15_eval`, `test_t15_integrity` |
+| corrections after that review | `b391caa` | the same | in the modules above |
+| S8, part 1: benchmark, raw format, verifier | `4c35eb5` | first read three blocking findings, second read one; a re-check without one | `test_t15_data`, `test_t15_integrity` |
+| S8, part 2: arms, live protocol, runner | `ddf5983` | no blocking finding; five others closed, with a re-check | `test_t15_runs` |
+| stage 9a | `d01dbc4` | its first text was audited: three statements were wrong and five had no stored output; they were corrected, or measured again with the output in `development/costs.json` | `test_t15_runs` |
+
+**The full gates** ran on `d01dbc4`, a clean tree, and passed: the offline suite 3,523 tests OK
+(55 skipped, opt-in), ruff, mypy, both V1 demos byte for byte, `validate-domain` for the four
+domains without a failure, and the frozen paths unchanged against `b5ad347`. Only documents were
+committed after it. The suite took 1,230 s on the development machine; before T15 it took about
+ten minutes. The opt-in classes of the runner passed on `ddf5983`, with the pinned solver and with
+the long runs; those of the earlier subtasks are reported with their subtasks and were not
+repeated.
+
+**For the project owner**, none decided here:
+
+1. Four readings that decide what is drawn or the denominator of item 3: the labels `E` and
+   `mixed` in the text of the draw (6), the big-endian byte order of a seed (7), one draw of the
+   parameter values for a generated model (8), and `pomdp.score.start_model` as the generator's
+   own validity check (17). Recommended: as implemented. No data was seen under any of them.
+2. The backend ends an episode after 200 primitive steps. An episode that meets the limit can be
+   read as a fault, of class A or B by where the limit falls; a class-B fault closes the tests of
+   its unit. The largest count in 86,360 development episodes is 112. One sentence in the ADR is
+   asked for. Recommended: the ADR names the limit, keeps this reading, and has the number of such
+   episodes reported.
+3. The statistical study (R9): the whole of it is forecast at 7.62 processor-hours, and at 8.43
+   with the excess that stage 1 showed, against a ceiling of 8; 1.78 are used. Stage 2 needs a
+   decision on the ceiling or on its size.
+4. The protocol does not bind its thresholds and analysis yet, and one member of the Holm family
+   is uncalibrated (R6): both at the freeze.
+5. Items 1 to 3 count no event for a unit in which every look failed. The number of such units is
+   printed beside each verdict.
+6. Every arm that made a failed request is incomplete, H1 too when it made the same request as L
+   (A.7, row 3).
+7. The development sample of at most 60 live requests keeps its own approval.
+8. A live run that its ceiling stops can be neither continued nor evaluated, also after a later
+   approval of a higher number: its answers are paid for and unusable. Recommended: approve the
+   full ceiling of the frozen protocol at once, or decide before the freeze that a raised ceiling
+   continues the same run.
+9. The approved number of requests bounds one live folder. The protocol has to name the folder, or
+   a second folder would get the number again. Recommended: name it at the freeze and check it in
+   the runner.
