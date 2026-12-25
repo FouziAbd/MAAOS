@@ -10,6 +10,8 @@
   under the same condition: Part A, A.8 and A.9
 - Amended a third time 2026-12-25 (project owner), after a third independent review and under the
   same condition: Part A, A.10
+- Amended a fourth time 2026-12-25 (project owner), after a fourth independent review and under the
+  same condition: Part A, A.11
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -276,6 +278,43 @@ owner and not approved: no approval file exists.
 *The development archives.* The raw format of row 3 cannot hold the runs of `development_v2/`. Under
 A.9, 3 the same runs were made again by the same commands and seeds as `development_v3/`, and the two
 earlier versions stay as they were committed.
+
+### A.11 Amendments after the fourth independent review (2026-12-25)
+
+The fourth independent review read the tree at `134d5c9` and asked for changes. No validation or
+final data had been generated, no live request sent, stage 2 of the calibration and the power study
+not run, and nothing approved for a run. No threshold, hypothesis, estimand, sample size, seed,
+population, stratum rule, arm, family or gate item changes.
+
+*Decisions of the project owner.* The technical direction of A.10 is accepted, subject to the
+corrections below; rows 1, 2 and 11 stay as decided. The two readings of 13.7 at the end of A.10 are
+accepted before any validation outcome was seen: (c) is scaled from any strictly positive retained
+mean where the scaled values stay in the range, else shifted, and the limit of 0.005 belongs to (a)
+alone; a value that the shift of (a*) moves to exactly 0 belongs to the mass at zero of (d), and a
+start takes a loss only with a nonzero value and a positive loss size. `benchmark_v2.json` stays the
+candidate, not approved. The ceiling stays 10 processor-hours. A study needs an original pass and two
+regenerations that compute everything again; their allowance is decided when the design is known.
+
+The rows below carry the corrections out. They are put to the owner with the pull request.
+
+| # | Decision | Where | What it means |
+|---|---|---|---|
+| 1 | **Every episode of every collection has its own line** (formats `maaos-t15-raw/4` and `maaos-t15-screen/3`): how it ended, the attempts of the executive, the completed ones, and the primitive steps of the backend. It holds for the learning, evaluation, held-out and screening episodes | 9.2, 14.1, 15.3 | The line is counted at the boundary of the episode, and not from the records or the attempts that are stored beside it. One primitive step is not one attempt: a walk takes many or none, a refused call takes none. What must hold is what the executive can do. At most the budget of attempts, and at most one of them without its result, by a fault of class B. The goal reached means that the last attempt arrived. The budget exhausted means exactly 50 attempts without the goal. No plan means fewer, without the goal. A fault of class A comes after complete attempts, fewer than the budget, and never after the goal, since the loop tests the goal first. A fault of class B can come after a goal that was observed, which then counts. No primitive step without an attempt that the backend accepted or whose result is missing; a pull, a shake and an inspection that were accepted take one each, an arrival takes one at least, and a walk visits no cell twice |
+| 2 | **The records of a collection have a sum of digests**, taken from the trace of each episode before anything is pooled: the sha256 of every record, added modulo 2^256, for each look of an arm, each stream of the screen and each held-out set | 9.2, 14.1, 15.3 | The readers compute it from the stored records and their counts. A record that is missing, too many, counted wrongly or stored under another number is found, also when others are left. It is a check against defects of writing and pooling, and no protection against somebody who computes it again. That the trace itself was the backend's is shown by running the episodes again, and not by a file |
+| 3 | **What a record can be.** An initial state is one of those of the fixed problem: its observable part with one of the hidden completions. Every other state consists of facts of the declared predicates and objects, every call is one of the model, every symbol one of its channel. The records of a collection form episodes: no state is left more often than it was reached, no step leaves the goal, and the arrivals are those that the lines of the episodes tell | 15.3, 14.1 | Nothing is asked of a record that a start could decide. A record that contradicts a start is the evidence that the learner is for, and is accepted. It is not asked either that the true model allows a step: the backend is the authority of what happened. A refused attempt, an episode without an attempt, and the complete prefix of an episode that a fault ended stay evidence |
+| 4 | **The attempts of an evaluation episode agree with its line**, at the index less the first index of the evaluation. An episode that a fault ended before its initial state has no attempt and the whole completion charge | 11, 14.1, 15.3 | It is checked when the evaluation is written, when the runner reads a run or a screen, by the verifier, and by both computations of the study input. A run that fails gives no study input |
+| 5 | **Two evaluations of a unit with the same document, tables file, policy file and seeds have the same episodes**, line by line, but for one that a fault ended in either | 8, 11 | The tables file holds the fitted values. The key of the cache (decision 8) is not changed: two arms whose deployments differ in their log are evaluated twice, and then compared |
+| 6 | **An evaluation is published whole or not at all.** The seals of the protocol, the raw files and the deployments are checked before anything is computed. The metrics are made in a folder of their own with a copy of the raw files, the verifier passes there, and only then the files are put beside the raw ones, the manifest of the metrics last. A run is evaluated when it has that manifest | S9d, S9e | A failure leaves the raw files ready for the next try, and what was made is kept under `failed/` with the reason. A published result is never replaced. On a registered set the raw files have to be, byte for byte, the ones committed for that set, and the stored answers have to be committed and their pass ended. An *original* evaluation finds no metrics there. A *regeneration* is asked for by name, finds them, and has to give the same bytes; its own files need no commit |
+| 7 | **A run is bound to the code that makes its evidence.** `implementation.json`, sealed with the protocol, has a digest of every group of source files that a run loads: the learner, admissibility, confirmation, the session, the harness, the evaluation, the arms of T14, the generator and sampler, the runtime, the domains with their backend, and the scripts of the solver; and the versions of Python and numpy | 9.2, 16.3, S9 | It is compared when a run begins and resumes, before a finished unit, the work of an unfinished one or a row of the open loop is used, by every worker when it starts, between the live pass and its replay, and before an evaluation. A difference stops the run and touches no file. The way on is the code of the commit that the file names, or the owner. Documents and tests are not in it, and neither is the verifier, which checks evidence and makes none. A test compares the list with the modules that a run loads. It is not part of the protocol, whose bytes do not change |
+| 8 | **The source is kept with what it made.** A run and a finished screen have the text of these files, the commit they are of, and the git objects that join the two: the commit and the trees above the files | 15.3, S9 | The identity of a commit is a digest of its content, so a reader recomputes that these files are in that commit without having it. A shallow clone, or a history that was squashed, can check a run. That the commit was ever part of the history of the repository is not shown by it; the reader says whether the repository has the commit. The comparison is with that commit, and never with the working tree. A development run on code that is not committed names no commit and is accepted as a fixture alone |
+| 9 | **The need of an owner's review is told where the verdict is told.** The results, the gates and the report of the verifier list every item with more than 1 percent of fault-affected units, with the numbers, and say of a gate whether it is *unconditional*: met, not qualified, and no item of it to be reviewed | decision 4, 14.3, Gate | Three statements stay three: the criterion, the adequacy of the implementation with its qualification, and the review. A review changes no verdict |
+| 10 | **The three passes of the study.** The original one and `regeneration 1` and `regeneration 2`; there is no other name. Each has its own kept batches, begins with none, and goes on after a cut from its own alone. All of them charge the one account under the one ceiling, and a breach ends all three. A regeneration needs an entry of its own in `approved.json`, with the digests of the study input and of the original evidence and the passes it allows. The entry `study` allows the original pass alone | 13.5, 13.7; A.10, 13 and 14 | A regeneration takes the committed input, the same source of the procedure and the same versions of Python and numpy, else it is not begun. Its evidence is a file of its own, and no pass writes over another. Everything in the evidence has to be equal but the processor-hours: the cells of stage 2, the kind of every outer draw, the rejections, the agreement counts, the selection, the designs. A difference is written down and is no success. The manifest of the final run is made when both agree. The command of the study input also prices one pass and three for the design that the screen gave. No study is run in this phase of the work |
+
+*What a reader establishes, and what it does not.* From files alone: that the evidence is complete
+against what was counted at the boundary, consistent with the executive, and gives the stated values.
+Not from files alone: that the count at the boundary was right, that no episode was left out by the
+harness as a whole, that a primitive count is the backend's beyond the bounds of row 1, and the
+rejections of the study. Those need the episodes and the study to be run again.
 
 ## Part B. The decisions
 
