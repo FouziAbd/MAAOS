@@ -524,31 +524,38 @@ FAMILY_LEVEL = Fraction(1, 20)
 
 @dataclass(frozen=True)
 class HolmRow:
+    """`reason`: why a member entered with 1 without a p-value of its own that could be read."""
     item: str
     p: Fraction                                       # as entered
     threshold: Fraction
     rejected: bool
+    reason: Optional[str] = None
 
 
-def entered_p(outcome: Outcome) -> Fraction:
-    """What a member brings to the family: 1 when it is not evaluable, min(1, 2p) when it is
-    one-sided, its two-sided p otherwise."""
-    if outcome.not_evaluable is not None or outcome.p is None:
+def entered_p(outcome: Outcome, reason: Optional[str] = None) -> Fraction:
+    """What a member brings to the family: 1 when it is not evaluable or has no calibration, for
+    this `reason`; min(1, 2p) when it is one-sided, its two-sided p otherwise."""
+    if reason is not None or outcome.not_evaluable is not None or outcome.p is None:
         return Fraction(1)
     return outcome.p if outcome.endpoint.direction == TWO else min(Fraction(1), 2 * outcome.p)
 
 
-def holm(outcomes: Mapping[str, Outcome]) -> Tuple[HolmRow, ...]:
+def holm(outcomes: Mapping[str, Outcome], uncalibrated: Mapping[str, str] = {}
+         ) -> Tuple[HolmRow, ...]:
     """Holm's procedure over the seven members, each present: the k-th smallest p is compared with
-    0.05/(8 - k) up to the first that is larger. Equal p-values are taken in item order."""
+    0.05/(8 - k) up to the first that is larger. Equal p-values are taken in item order. A member
+    without a calibration that met the standard is named in `uncalibrated` with its reason. It keeps
+    its place with p = 1: the family is not made smaller for it (A.8, 5)."""
     if set(outcomes) != set(FAMILY):
         raise ValueError(f"the family is {', '.join(FAMILY)}")
-    ordered = sorted(FAMILY, key=lambda item: (entered_p(outcomes[item]), FAMILY.index(item)))
+    enter = {item: entered_p(outcomes[item], uncalibrated.get(item)) for item in FAMILY}
+    ordered = sorted(FAMILY, key=lambda item: (enter[item], FAMILY.index(item)))
     rows, still = [], True
     for k, item in enumerate(ordered, 1):
-        p, threshold = entered_p(outcomes[item]), FAMILY_LEVEL / (len(FAMILY) + 1 - k)
+        p, threshold = enter[item], FAMILY_LEVEL / (len(FAMILY) + 1 - k)
         still = still and p <= threshold
-        rows.append(HolmRow(item, p, threshold, still))
+        rows.append(HolmRow(item, p, threshold, still,
+                            uncalibrated.get(item) or outcomes[item].not_evaluable))
     return tuple(rows)
 
 
@@ -1066,43 +1073,108 @@ def standard_cells(starts: int, units: int) -> List[Cell]:
 
 
 def secondary_cells(designs: Mapping[str, Design]) -> List[Cell]:
-    """Stage 2 for the secondary endpoints, each at its own starts and units."""
+    """Stage 2 for the secondary endpoints, each at its own starts and units, in their order. An
+    endpoint whose population has no start has an empty design and no cell."""
     if set(designs) != set(SECONDARY_NULLS):
         raise ValueError(f"the secondary endpoints are {', '.join(SECONDARY_NULLS)}")
     return [Cell(item, null, designs[item])
-            for item, nulls in SECONDARY_NULLS.items() for null in nulls]
+            for item, nulls in SECONDARY_NULLS.items() for null in nulls if designs[item]]
 
 
-def meets_standard(rows: Sequence[Json], starts: int, units: int) -> bool:
+class Malformed(ValueError):
+    """Evidence of a calibration or of a power study that is missing, incomplete, inconsistent or
+    not in its form. It is a failure of integrity (A.8, 5): no statement that a calibration failed,
+    and nothing is concluded from it."""
+
+
+def whole(ok: bool, what: str) -> None:
+    if not ok:
+        raise Malformed(what)
+
+
+def same(stated: Any, due: Any) -> bool:
+    """As JSON, where 1, 1.0 and true are three values."""
+    return json.dumps(stated, sort_keys=True) == json.dumps(due, sort_keys=True)
+
+
+def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
+    """The counts of a stored row, each a whole number between 0 and what it is a count of."""
+    where = f"{cell.item}, {cell.null}, {design_name(cell.design)}"
+    tails, lost = ENDPOINTS[cell.item].tails, NULLS[cell.null].loss is not None
+
+    def number(name: str, value: Any, most: int) -> int:
+        whole(type(value) is int and 0 <= value <= most, f"{where}: {name} is {value!r}")
+        return int(value)
+    out: "Counter[str]" = Counter(replications=number(
+        "the number of replications", row["replications"], stage.replications))
+    whole(isinstance(row["not evaluable"], dict) and isinstance(row["rejections"], dict)
+          and set(row["rejections"]) == set(tails), f"{where}: not the sides {', '.join(tails)}")
+    left = stage.replications
+    for reason, value in row["not evaluable"].items():
+        out[reason] = number(reason, value, left)
+        left -= out[reason]
+    for tail in tails:
+        out[f"rejections {tail}"] = number(f"rejections {tail}", row["rejections"][tail], left)
+    for name, there, most in (
+            ("infinite in its direction", ENDPOINTS[cell.item].holm, left),
+            ("without a loss", lost, stage.replications),
+            ("checked at 9,999", bool(stage.checked), stage.checked)):
+        rest = "checked, differ" if name.startswith("checked") else f"{name}, rejected"
+        if there:
+            out[name.removesuffix(" at 9,999")] = number(name, row[name], most)
+            total = row[name] if stage.checked else sum(row["rejections"].values())
+            out[rest] = number(rest, row[rest], min(row[name], total))
+    return out
+
+
+def stored_cells(rows: Any, cells: Sequence[Cell], stage: Stage = STANDARD) -> List[Json]:
+    """The stored rows of these cells: one for each, in their order, and every one what `cell_row`
+    makes of its counts at the registered size. So a row has its item, null, design, stage and
+    sizes, the sides of its test, and no derived field that its counts do not give."""
+    whole(isinstance(rows, list) and len(rows) == len(cells),
+          f"{len(rows) if isinstance(rows, list) else 'no'} rows for {len(cells)} cells")
+    for row, cell in zip(rows, cells):
+        where = f"{cell.item}, {cell.null}, {design_name(cell.design)}"
+        try:
+            due = cell_row(stage, cell, counted(row, cell, stage))
+        except (KeyError, TypeError, AttributeError) as error:
+            raise Malformed(f"{where}: not a row of the calibration: {error!r}") from error
+        whole(same(row, due), f"{where}: the row is not what its counts give")
+    return list(rows)
+
+
+NO_START = "no start is in its population"
+
+
+def shortcoming(rows: Sequence[Json]) -> Optional[str]:
+    """Why an endpoint with these cells of stage 2 is not calibrated, or None: a null with a side
+    that rejects too often, or one on which no replication was evaluable, which shows nothing."""
+    limit = largest_count(STANDARD.replications, TOLERANCE)
+    over = [f"{row['null']} {tail}: {k} of {STANDARD.replications}" for row in rows
+            for tail, k in row["rejections"].items() if k > limit]
+    idle = [row["null"] for row in rows
+            if sum(row["not evaluable"].values()) >= STANDARD.replications]
+    if not rows:
+        return NO_START
+    if over:
+        return f"the calibration does not meet the standard ({'; '.join(over)})"
+    return f"no evaluable replication under {', '.join(idle)}" if idle else None
+
+
+def meets_standard(rows: Any, starts: int, units: int) -> bool:
     """Whether the rows of stage 2 meet the standard at a design: the nine nulls once each, at that
     design, at the registered size. A row of the map is refused: the map selects nothing."""
-    admitted(starts, units)
-    name = design_name((units,) * starts)
-    mine = [row for row in rows if row["item"] == "4" and row["design"] == name]
-    if (sorted(row["null"] for row in mine) != sorted(PRIMARY_NULLS)
-            or any((row["stage"], row["replications"], row["resamples"])
-                   != (STANDARD.name, STANDARD.replications, STANDARD.resamples)
-                   for row in mine)):
-        raise ValueError(f"not the nine cells of stage 2 at {name}")
-    limit = largest_count(STANDARD.replications, TOLERANCE)
-    return all(row["rejections"][UPPER] <= limit for row in mine)
+    return shortcoming(stored_cells(rows, standard_cells(starts, units))) is None
 
 
-def calibrated_endpoints(rows: Sequence[Json], designs: Mapping[str, Design]) -> Dict[str, bool]:
-    """For each secondary endpoint whether all its nulls meet the standard, from the rows of stage 2
-    at its own design. One that fails is reported as not calibrated and is not confirmatory."""
-    limit, out = largest_count(STANDARD.replications, TOLERANCE), {}
-    wanted = {(cell.item, cell.null): design_name(cell.design) for cell in secondary_cells(designs)}
-    mine = [row for row in rows if row["item"] in SECONDARY_NULLS]
-    if (sorted((row["item"], row["null"]) for row in mine) != sorted(wanted)
-            or any((row["stage"], row["replications"], row["resamples"], row["design"])
-                   != (STANDARD.name, STANDARD.replications, STANDARD.resamples,
-                       wanted[row["item"], row["null"]]) for row in mine)):
-        raise ValueError("not the cells of stage 2 of the secondary endpoints")
-    for item in SECONDARY_NULLS:
-        out[item] = all(k <= limit for row in mine if row["item"] == item
-                        for k in row["rejections"].values())
-    return out
+def uncalibrated(rows: Any, designs: Mapping[str, Design]) -> Dict[str, str]:
+    """Every secondary endpoint, item 6 among them, that is not calibrated, with the reason: from
+    the rows of stage 2 at its own design. It is reported as exploratory and is not confirmatory."""
+    cells = secondary_cells(designs)
+    checked_ = list(zip(cells, stored_cells(rows, cells)))
+    found = {item: shortcoming([row for cell, row in checked_ if cell.item == item])
+             for item in SECONDARY_NULLS}
+    return {item: reason for item, reason in found.items() if reason is not None}
 
 
 # ── power (13.7) ────────────────────────────────────────────────────────────────────────────
@@ -1346,9 +1418,12 @@ def agreement_samples(feasible: Sequence[bool], samples: int, wanted: int) -> Li
     return [count[i] for i in range(len(feasible))]
 
 
-def summary(powers: Sequence[Fraction], counts: Sequence[Mapping[str, int]]) -> Json:
+def summary(samples: int, counts: Sequence[Mapping[str, int]]) -> Json:
+    """A construction: the rejections of every draw, in order, and what follows from them."""
     kinds = sorted({key for count in counts for key in count if key.startswith("kind ")})
-    return {"median": percentile(powers, Fraction(1, 2)),
+    rejections = [count.get("rejections", 0) for count in counts]
+    powers = [Fraction(k, samples) for k in rejections]
+    return {"samples of a draw": samples, "rejections": rejections, "median": percentile(powers, Fraction(1, 2)),
             "10th percentile": percentile(powers, Fraction(1, 10)),
             "90th percentile": percentile(powers, Fraction(9, 10)),
             "draws": {kind[5:]: sum(count.get(kind, 0) for count in counts) for kind in kinds},
@@ -1374,8 +1449,7 @@ def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers:
         counts = _mapped(power_draw, [PowerJob(plan, given, units, name, i, samples, plan.resamples,
                                                also[i] if name == RULE else 0) for i in draws],
                          workers)
-        powers = [Fraction(count["rejections"], samples) for count in counts]
-        out["constructions"][name] = summary(powers, counts)
+        out["constructions"][name] = summary(samples, counts)
         if name == RULE:
             compared = sum(count["checked"] for count in counts)
             differ = sum(count["checked, differ"] for count in counts)
@@ -1383,16 +1457,135 @@ def power_study(given: Validation, units: int, plan: Plan = REGISTERED, workers:
             if again:
                 counts = _mapped(power_draw, [PowerJob(plan, given, units, name, i, samples,
                                                        B_REGISTERED) for i in draws], workers)
-                powers = [Fraction(count["rejections"], samples) for count in counts]
-                out["constructions"][name] = summary(powers, counts)
+                out["constructions"][name] = summary(samples, counts)
             out["agreement"] = {"compared": compared, "differ": differ,
                                 "computed again at 9,999": again}
-            out["meets the power rule"] = holds(powers)
+            out["meets the power rule"] = holds(
+                [Fraction(k, samples) for k in out["constructions"][name]["rejections"]])
     return out
 
 
+def as_stored(value: Any) -> Any:
+    """A result as its JSON file gives it back, a fraction as its text."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def stored_power(row: Any, starts: int, units: int, plan: Plan = REGISTERED) -> bool:
+    """Whether a stored power study meets the rule of 13.7. It has to be a study of this design at
+    the registered plan, with every construction and draw, and every figure has to be the one that
+    the rejections of the draws give."""
+    where = f"the power study of {starts}x{units}"
+    try:
+        made = row["constructions"]
+        whole(isinstance(made, dict) and set(made) == set(CONSTRUCTIONS), f"{where}: constructions")
+        for name, x in made.items():
+            samples = plan.rule_samples if name == RULE else plan.other_samples
+            counts, kinds = x["rejections"], x["draws"]
+            whole(isinstance(counts, list) and len(counts) == plan.draws and all(
+                type(k) is int and 0 <= k <= samples for k in counts), f"{where}: {name}, draws")
+            whole(isinstance(kinds, dict) and all(type(k) is int and k > 0 for k in kinds.values())
+                  and sum(kinds.values()) == plan.draws and set(kinds) <= {
+                      ALL_ZERO, INFEASIBLE, SCALED, SHIFTED, MIXED}
+                  and sum(k > 0 for k in counts) <= plan.draws - sum(
+                      kinds.get(kind, 0) for kind in (ALL_ZERO, INFEASIBLE)),
+                  f"{where}: {name}, kinds of draws")
+            idle = x["not evaluable samples"]
+            whole(type(idle) is int and 0 <= idle <= plan.draws * samples - sum(counts),
+                  f"{where}: {name}, samples that are not evaluable")
+            due = summary(samples, [{"rejections": k} for k in counts])
+            whole(same(x, as_stored({**due, "draws": kinds, "not evaluable samples": idle})),
+                  f"{where}: {name} is not what its draws give")
+        seen, differ = row["agreement"]["compared"], row["agreement"]["differ"]
+        empty = sum(made[RULE]["draws"].get(kind, 0) for kind in (ALL_ZERO, INFEASIBLE))
+        whole(type(seen) is int and type(differ) is int and 0 <= differ <= seen
+              and seen == min(plan.agreement, (plan.draws - empty) * plan.rule_samples),
+              f"{where}: the comparison with 9,999 resamples")
+        idle = row["starts without a loss at L_floor"]
+        whole(type(idle) is int and 0 <= idle <= starts, f"{where}: starts without a loss")
+        meets = holds([Fraction(k, plan.rule_samples) for k in made[RULE]["rejections"]])
+        whole(same(row, as_stored({
+            "design": f"{starts}x{units}", "plan": plan.name, "target": TARGET,
+            "starts without a loss at L_floor": idle, "constructions": made, "agreement": {
+                "compared": seen, "differ": differ, "computed again at 9,999":
+                bool(seen) and Fraction(differ, seen) > AGREEMENT_LIMIT},
+            "meets the power rule": meets})), f"{where}: fields that do not agree")
+    except (KeyError, TypeError, AttributeError) as error:
+        raise Malformed(f"{where}: not a power study: {error!r}") from error
+    return meets
+
+
+# ── the evidence of a protocol (13.6; A.8, 5 and 6) ─────────────────────────────────────────
+EVIDENCE = "maaos-t15-calibration/1"
+
+
+def source() -> str:
+    """The procedure that made the evidence: the sha256 of this file."""
+    return hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()
+
+
+def input_digest(given: Validation) -> str:
+    """The sha256 of the validation input of the power study."""
+    value = [[[str(x) for x in d] for d in given.differences], [str(x) for x in given.floors],
+             str(given.largest)]
+    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Judged:
+    """What the evidence gives: the design of item 4, and the secondary endpoints that are not
+    calibrated, each with its reason."""
+    selection: Selection
+    uncalibrated: Mapping[str, str]
+
+
+def judged(evidence: Any, starts: int, designs: Mapping[str, Design], given: str) -> Judged:
+    """The order of 13.6 applied again to the stored evidence. `starts` is S_rel, `designs` the
+    secondary endpoints' own and `given` the digest of the validation input: they are of the screen,
+    of the units and of the validation run, and not of the evidence. It holds the candidates that
+    were tried, in ascending order: the nine cells of each, the power study of each that met the
+    standard, and none after the one that is selected."""
+    try:
+        whole(set(evidence) == {"format", "source", "input", "starts", "candidates", "designs",
+                                "secondary"} and evidence["format"] == EVIDENCE,
+              f"not {EVIDENCE}")
+        whole(evidence["source"] == source(), "evidence of another procedure than this one")
+        whole(evidence["input"] == given, "a power study of other validation data")
+        whole(type(evidence["starts"]) is int and evidence["starts"] == starts,
+              f"evidence for {evidence['starts']!r} starts, and the screen gives {starts}")
+        whole(same(evidence["designs"], {item: list(d) for item, d in designs.items()}),
+              "the secondary endpoints at other designs than their units give")
+        tried = {c["units"]: c for c in evidence["candidates"]}
+        whole(all(set(c) == {"units", "cells", "power"} and type(c["units"]) is int
+                  for c in evidence["candidates"]), "other fields of a candidate")
+    except (KeyError, TypeError, AttributeError) as error:
+        raise Malformed(f"not {EVIDENCE}: {error!r}") from error
+
+    def of(units: int) -> Json:
+        whole(units in tried, f"no evidence for the candidate of {units} units")
+        return tried[units]
+
+    def calibrated(units: int) -> bool:
+        ok = meets_standard(of(units)["cells"], starts, units)
+        whole(ok or of(units)["power"] is None, f"a power study of {units} units, which failed")
+        return ok
+    chosen = select_design(starts, calibrated, lambda units: stored_power(
+        of(units)["power"], starts, units))
+    whole([c["units"] for c in evidence["candidates"]] == list(chosen.tried),
+          f"evidence for other candidates than {list(chosen.tried)}")
+    return Judged(chosen, uncalibrated(evidence["secondary"], designs))
+
+
 # ── the commands of S7a ─────────────────────────────────────────────────────────────────────
-CEILING_HOURS = 8
+#: Processor-hours of the whole statistical study, of every worker and every run (A.8, 4; first 8).
+CEILING_HOURS = 10
+#: What was used before the account was kept, in processor-hours: the running record for the first
+#: and the third (a run of stage 0 takes 54.3 processor seconds), `regeneration.json` for the second.
+CHARGED = (("stage 0: two runs of the timing", 0.030),
+           ("stage 1: the map and its two regenerations", 0.914),
+           ("three runs of stage 1 before a correction of the kernel", 0.863))
+#: What stage 1 took over what was forecast for it, 0.9140 against 0.7971 processor-hours, rounded up:
+#: later work is reserved at its forecast times this.
+EXCESS = 1.147
 #: The largest sizes the populations of decision 15.5 allow, for the forecast only.
 E_LARGEST, B_STRATUM = (40,) * 30, (10,) * 8 + (5,) * 10
 FORECAST_DESIGNS: Dict[str, Design] = {
@@ -1413,6 +1606,59 @@ def processor_seconds() -> float:
     """Of this process and of its workers that have ended."""
     used = [resource.getrusage(who) for who in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)]
     return sum(u.ru_utime + u.ru_stime for u in used)
+
+
+class OverBudget(RuntimeError):
+    """A piece of work that does not fit in what is left of the ceiling. It is not begun, and the
+    phase stops for the owner."""
+
+
+class Account:
+    """The processor time of the study in a file of JSON lines that is only appended to. Work is
+    reserved before it begins, at its forecast with the measured excess, and charged when it is over
+    with what this process and its workers used. Work that was interrupted has no charge line: it
+    stays charged at its reservation."""
+
+    def __init__(self, path: pathlib.Path) -> None:
+        self.path = path
+
+    def lines(self) -> List[Json]:
+        if not self.path.exists():
+            return []
+        out = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()]
+        for i, line in enumerate(out):
+            hours = line.get("processor-hours")
+            whole(set(line) == {"kind", "what", "processor-hours"} and type(hours) is float
+                  and hours >= 0 and (line["kind"] == "reserved" or line["kind"] == "used" and i > 0
+                                      and out[i - 1]["kind"] == "reserved"
+                                      and out[i - 1]["what"] == line["what"]),
+                  f"line {i + 1} of {self.path.name}")
+        return out
+
+    def used(self) -> float:
+        lines, total = self.lines(), sum(hours for _, hours in CHARGED)
+        for line, after in zip(lines, [*lines[1:], None]):
+            if line["kind"] == "used" or after is None or after["kind"] != "used":
+                total += line["processor-hours"]
+        return total
+
+    def _append(self, kind: str, what: str, hours: float) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"kind": kind, "what": what, "processor-hours": float(hours)}) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def run(self, what: str, hours: float, work: Callable[[], Any]) -> Any:
+        used, reserved = self.used(), hours * EXCESS
+        if used + reserved > CEILING_HOURS:
+            raise OverBudget(f"{what}: {reserved:.2f} processor-hours reserved, {used:.2f} of "
+                             f"{CEILING_HOURS} used")
+        self._append("reserved", what, reserved)
+        began = processor_seconds()
+        done = work()
+        self._append("used", what, (processor_seconds() - began) / 3600)
+        return done
 
 
 def machine() -> Json:
@@ -1440,25 +1686,76 @@ def timed(starts: int, units: int, count: int, seconds: float) -> Json:
             "resampled data sets per second": round(done * count / used)}
 
 
-def forecast(rate: Callable[[Design, int], float]) -> Json:
+#: The data sets of a design that are resampled in a second at a number of resamples.
+Rate = Callable[[Design, int], float]
+
+
+def hours_of(rate: Rate, design: Design, samples: int, count: int) -> float:
+    return samples * count / rate(design, count) / 3600
+
+
+def hours_of_cells(rate: Rate, cells: Sequence[Cell]) -> float:
+    """Stage 2 on these cells."""
+    return sum(hours_of(rate, cell.design, STANDARD.replications, B_REGISTERED) for cell in cells)
+
+
+def hours_of_power(rate: Rate, design: Design) -> Tuple[float, float]:
+    """The power study of a design, and its rule computed again at 9,999."""
+    ruled = REGISTERED.draws * REGISTERED.rule_samples
+    rest = REGISTERED.draws * REGISTERED.other_samples * (len(CONSTRUCTIONS) - 1)
+    return (hours_of(rate, design, ruled + rest, B_MAP)
+            + hours_of(rate, design, REGISTERED.agreement, B_REGISTERED),
+            hours_of(rate, design, ruled, B_REGISTERED))
+
+
+def rate_of(rows: Sequence[Json]) -> Rate:
+    """From the rows of stage 0. The rate of a design that is not timed is the rate per resampled
+    unit of the timed design nearest in units, at the same B."""
+    def rate(design: Design, count: int) -> float:
+        near = min((row for row in rows if row["resamples"] == count),
+                   key=lambda row: (row["design"] != design_name(design),
+                                    abs(row["units"] - sum(design))))
+        return float(near["resampled data sets per second"] * near["units"] / sum(design))
+    return rate
+
+
+def study(given: Validation, designs: Mapping[str, Design], account: Account, rate: Rate,
+          workers: int = 1) -> Json:
+    """Stage 2 and the power study, in the order of 13.6, as the evidence that `judged` reads. Every
+    piece is reserved in the account before it begins; one that does not fit stops the study. Not
+    run before the protocol freeze, and never on data that is not the registered validation run."""
+    starts, tried = len(given.differences), []
+    for units in candidates(starts):
+        cells, design = standard_cells(starts, units), (units,) * starts
+        name = design_name(design)
+        rows = as_stored(account.run(f"stage 2, item 4, {name}", hours_of_cells(rate, cells),
+                                     lambda: run_cells(STANDARD, cells, workers)))
+        power = None
+        if meets_standard(rows, starts, units):
+            power = as_stored(account.run(f"power, {name}", sum(hours_of_power(rate, design)),
+                                          lambda: power_study(given, units, workers=workers)))
+        tried.append({"units": units, "cells": rows, "power": power})
+        if power is not None and stored_power(power, starts, units):
+            break
+    others = secondary_cells(designs)
+    return {"format": EVIDENCE, "source": source(), "input": input_digest(given), "starts": starts,
+            "candidates": tried, "designs": {item: list(d) for item, d in designs.items()},
+            "secondary": as_stored(account.run(
+                "stage 2, the secondary endpoints", hours_of_cells(rate, others),
+                lambda: run_cells(STANDARD, others, workers)))}
+
+
+def forecast(rate: Rate) -> Json:
     """Processor-hours of the statistical study from `rate(design, B)`, data sets a second. Stage 2
     and the power study are taken at their largest: 30 starts, both candidates, the largest sizes
     of the secondary endpoints, and the power of the rule computed again at 9,999."""
-    def hours(design: Design, samples: int, count: int) -> float:
-        return samples * count / rate(design, count) / 3600
-
-    one = sum(hours(cell.design, MAP.replications, MAP.resamples)
-              + hours(cell.design, MAP.checked, B_REGISTERED) for cell in map_cells())
+    one = sum(hours_of(rate, cell.design, MAP.replications, MAP.resamples)
+              + hours_of(rate, cell.design, MAP.checked, B_REGISTERED) for cell in map_cells())
     pair = [(n,) * STARTS_OF_E for n in candidates(STARTS_OF_E)]
-    second = sum(hours(design, STANDARD.replications * len(PRIMARY_NULLS), B_REGISTERED)
-                 for design in pair)
-    others = sum(hours(cell.design, STANDARD.replications, B_REGISTERED)
-                 for cell in secondary_cells(FORECAST_DESIGNS))
-    ruled = REGISTERED.draws * REGISTERED.rule_samples
-    rest = REGISTERED.draws * REGISTERED.other_samples * (len(CONSTRUCTIONS) - 1)
-    power = sum(hours(d, ruled + rest, B_MAP) + hours(d, REGISTERED.agreement, B_REGISTERED)
-                for d in pair)
-    again = sum(hours(design, ruled, B_REGISTERED) for design in pair)
+    second = sum(hours_of_cells(rate, standard_cells(STARTS_OF_E, d[0])) for d in pair)
+    others = hours_of_cells(rate, secondary_cells(FORECAST_DESIGNS))
+    parts_of = [hours_of_power(rate, d) for d in pair]
+    power, again = (sum(x) for x in zip(*parts_of))
     parts = {"stage 1, the run and two regenerations": 3 * one,
              "stage 2, item 4, both candidates at 30 starts": second,
              "stage 2, the secondary endpoints at their largest sizes": others,
@@ -1474,18 +1771,11 @@ def benchmark(seconds: float = 1.0) -> Json:
     design nearest in units, at the same B."""
     rows = [{"design": f"{s}x{n}", "units": s * n, **timed(s, n, count, seconds)}
             for s, n in MAP_DESIGNS for count in (B_MAP, B_REGISTERED)]
-
-    def rate(design: Design, count: int) -> float:
-        near = min((row for row in rows if row["resamples"] == count),
-                   key=lambda row: (row["design"] != design_name(design),
-                                    abs(row["units"] - sum(design))))
-        return near["resampled data sets per second"] * near["units"] / sum(design)
-
     return {"what": "stage 0: the integer implementation itself, one process; measured once on "
                     "this machine, not part of the byte-for-byte regeneration",
             "seeds": "PCG64 seeded with the first 16 bytes of sha256('t15|benchmark|design=<starts>"
                      "x<units>|resamples=<B>|use=<use>'); uses: data, resample",
-            "machine": machine(), "rows": rows, "forecast in processor-hours": forecast(rate)}
+            "machine": machine(), "rows": rows, "forecast in processor-hours": forecast(rate_of(rows))}
 
 
 def calibration_map(workers: int) -> Json:

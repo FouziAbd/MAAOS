@@ -1103,17 +1103,19 @@ class Calibration(unittest.TestCase):
         """All nulls of an endpoint, both sides of a two-sided one, at stage 2 and its design."""
         most, designs = T.largest_count(10_000, T.TOLERANCE), {i: (9, 9) for i in T.SECONDARY_NULLS}
 
-        def rows(over: Tuple[str, str, str], stage: T.Stage = T.STANDARD) -> List[Dict]:
+        def rows(over: Tuple[str, str, str], stage: T.Stage = T.STANDARD) -> List[Dict[str, Any]]:
             return [T.cell_row(stage, c, Counter({"replications": stage.replications, "checked": 50,
                     **{f"rejections {side}": most + ((c.item, c.null, side) == over)
                        for side in (T.UPPER, T.LOWER)}})) for c in T.secondary_cells(designs)]
 
-        self.assertEqual(set(T.calibrated_endpoints(rows(("", "", "")), designs).values()), {True})
-        for over in (("8", "P25", T.LOWER), ("11a", "C4", T.UPPER), ("11b", "TIME", T.LOWER)):
-            got = T.calibrated_endpoints(rows(over), designs)
-            self.assertEqual([item for item, ok in got.items() if not ok], [over[0]])
+        self.assertEqual(T.uncalibrated(rows(("", "", "")), designs), {})
+        for over in (("8", "P25", T.LOWER), ("11a", "C4", T.UPPER), ("11b", "TIME", T.LOWER),
+                     ("6", "C1", T.UPPER)):
+            self.assertEqual(T.uncalibrated(rows(over), designs), {
+                over[0]: f"the calibration does not meet the standard ({over[1]} {over[2]}: "
+                         f"{most + 1} of 10000)"})
         for wrong in (rows(("", "", ""))[1:], rows(("", "", ""), T.MAP)):
-            self.assertRaises(ValueError, T.calibrated_endpoints, wrong, designs)
+            self.assertRaises(T.Malformed, T.uncalibrated, wrong, designs)
 
     def test_each_secondary_endpoint_rejects_in_its_own_direction(self) -> None:
         """Its null moved to one side or the other: item 8 rejects below 0, the one-sided items
@@ -1394,6 +1396,313 @@ class Power(unittest.TestCase):
         self.assertRaises(ValueError, T.Validation.of, [[0.1] * 4], [1], 1)
         got = T.Validation.of([[0.1, 0.0, 1e-12, 0.3, 0.2]], [1], 1)
         self.assertEqual(got.differences[0][:3], (F(1, 10), 0, 0))
+
+
+# ── the evidence of a protocol (13.6; A.8, 4 to 6) ──────────────────────────────────────────
+MOST = T.largest_count(10_000, T.TOLERANCE)
+
+
+def stage_two(cells: Any, over: Any = (), **fields: int) -> List[Dict[str, Any]]:
+    """Made-up rows of stage 2 as a file gives them back: nothing is run. `over` are the cells
+    (item, null, side) with one rejection more than the standard allows."""
+    return T.as_stored([T.cell_row(T.STANDARD, c, Counter({"replications": 10_000, **fields, **{
+        f"rejections {side}": MOST + ((c.item, c.null, side) in over)
+        for side in T.ENDPOINTS[c.item].tails}})) for c in cells])
+
+
+def study_of(starts: int, units: int, rejections: int = 400, compared: int = 2_000,
+             differ: int = 0) -> Dict[str, Any]:
+    """A made-up power study at the registered plan, as a file gives it back."""
+    made = {name: T.summary(T.REGISTERED.rule_samples if name == T.RULE else 200, [
+        {"rejections": rejections if name == T.RULE else 100, "kind scale": 1}] * 200)
+        for name in T.CONSTRUCTIONS}
+    return T.as_stored({
+        "design": f"{starts}x{units}", "plan": "registered", "target": T.TARGET,
+        "starts without a loss at L_floor": 0, "constructions": made, "agreement": {
+            "compared": compared, "differ": differ, "computed again at 9,999": differ > 20},
+        "meets the power rule": rejections >= 320})
+
+
+class Evidence(unittest.TestCase):
+    """What a protocol says of its calibration and power is read strictly and judged again."""
+    DESIGNS = {**{item: (30,) * 25 + (10,) * 3 for item in T.SECONDARY_NULLS},
+               "11a": (4,) * 28, "11b": (4,) * 25, "12": (10,) * 3}
+    GIVEN = "7" * 64
+
+    def evidence(self, tried: Any = ((30, (), 400),), over: Any = (), **fields: Any) -> Any:
+        """25 planning-relevant starts, whose candidates are 30 and 40 units. `tried`: the units, the
+        nulls that fail, and the rejections of every draw of the power study."""
+        return {"format": T.EVIDENCE, "source": T.source(), "input": self.GIVEN, "starts": 25,
+                "candidates": [{
+                    "units": units, "cells": stage_two(T.standard_cells(25, units), [
+                        ("4", null, T.UPPER) for null in failed]),
+                    "power": None if failed else study_of(25, units, power)}
+                    for units, failed, power in tried],
+                "designs": {item: list(d) for item, d in self.DESIGNS.items()},
+                "secondary": stage_two(T.secondary_cells(self.DESIGNS), over), **fields}
+
+    def judged(self, evidence: Any) -> T.Judged:
+        return T.judged(evidence, 25, self.DESIGNS, self.GIVEN)
+
+    def refused(self, evidence: Any, reason: str) -> None:
+        with self.assertRaisesRegex(T.Malformed, reason):
+            self.judged(evidence)
+
+    def test_the_first_candidate_that_passes_is_the_design(self) -> None:
+        for tried, units, confirmatory in (
+                (((30, (), 400),), 30, True), (((30, (), 320),), 30, True),
+                (((30, ("C5",), 0), (40, (), 400)), 40, True),
+                (((30, (), 319), (40, (), 400)), 40, True),
+                (((30, ("C5",), 0), (40, ("C2",), 0)), 10, False),
+                (((30, (), 10), (40, (), 10)), 10, False)):
+            got = self.judged(self.evidence(tried)).selection
+            self.assertEqual((got.units, got.confirmatory, got.tried),
+                             (units, confirmatory, tuple(u for u, *_ in tried)))
+        # a later candidate that passes too, a failed one without its successor, another order
+        self.refused(self.evidence(((30, (), 400), (40, (), 400))), r"other candidates than \[30\]")
+        self.refused(self.evidence(((30, ("C5",), 0),)), "no evidence for the candidate of 40")
+        self.refused(self.evidence(((40, (), 400),)), "no evidence for the candidate of 30")
+        self.refused(self.evidence(((40, (), 400), (30, ("C1",), 0))), "other candidates")
+        self.refused(self.evidence(()), "no evidence for the candidate of 30")
+        # membership in the table of candidates selects nothing: no evidence, no design
+        self.assertIn(30, T.candidates(25))
+        self.refused({}, "not maaos-t15-calibration/1")
+        self.refused(None, "not maaos-t15-calibration/1")
+        # starts for which the table has no candidate: the fallback, and nothing may have been tried
+        none = {**self.evidence(()), "starts": 16}
+        got = T.judged(none, 16, self.DESIGNS, self.GIVEN).selection
+        self.assertEqual((got.units, got.confirmatory, got.note), (10, False, T.FALLBACK))
+
+    def test_the_evidence_is_of_this_protocol(self) -> None:
+        good = self.evidence()
+        self.assertEqual(self.judged(good).uncalibrated, {})
+        for reason, fields in (
+                ("another procedure", {"source": "0" * 64}), ("other validation", {"input": "8" * 64}),
+                ("for 24 starts", {"starts": 24}), ("for 25.0 starts", {"starts": 25.0}),
+                ("other designs", {"designs": {**good["designs"], "6": [30] * 28}}),
+                ("other designs", {"designs": {**good["designs"],
+                                               "6": good["designs"]["6"][::-1]}}),
+                ("not maaos", {"format": "x"}), ("not maaos", {"note": 1}),
+                ("other fields", {"candidates": [{**good["candidates"][0], "x": 1}]}),
+                ("not maaos", {"candidates": [{}]}), ("no rows", {"secondary": None}),
+                ("13 rows for 14", {"secondary": good["secondary"][1:]}),
+                ("which failed", {"candidates": [{**self.evidence(((30, ("C1",), 0),))[
+                    "candidates"][0], "power": study_of(25, 30)}]}),
+                ("not a power study", {"candidates": [{**good["candidates"][0], "power": None}]})):
+            with self.subTest(reason, fields=str(fields)[:60]):
+                self.refused({**good, **fields}, reason)
+
+    def test_every_field_of_a_row(self) -> None:
+        """The counterexamples of the review and the rest of its list, on a primary cell, on a
+        two-sided one and on one that tests on the lower side."""
+        cells = {"primary": T.standard_cells(22, 30), "secondary": T.secondary_cells(self.DESIGNS)}
+        rows = {name: stage_two(x) for name, x in cells.items()}
+        both = next(i for i, c in enumerate(cells["secondary"]) if c.item == "11a")
+        low = next(i for i, c in enumerate(cells["secondary"]) if c.item == "8")
+        for name in cells:
+            self.assertEqual(T.stored_cells(rows[name], cells[name]), rows[name])
+
+        def refused(name: str, at: int, **fields: Any) -> None:
+            wrong = json.loads(json.dumps(rows[name]))
+            wrong[at].update(fields)
+            with self.subTest(name, at=at, fields=fields), self.assertRaises(T.Malformed):
+                T.stored_cells(wrong, cells[name])
+        for name, at, sides in (("primary", 0, ("upper",)), ("secondary", both, ("upper", "lower")),
+                                ("secondary", low, ("lower",))):
+            whole = dict.fromkeys(sides, 0)
+            wrong: List[Any] = [{}, None, [], 0, {**whole, "both": 0}, {"both": 0},
+                                {T.LOWER if sides == ("upper",) else T.UPPER: 0},
+                                *({k: v for k, v in whole.items() if k != side} for side in sides)]
+            for value in (-1, 10_001, True, False, 0.0, "0", None, float("nan")):
+                wrong += [{**whole, side: value} for side in sides]
+            for rejections in wrong:
+                if rejections != whole or type(next(iter(rejections.values()))) is not int:
+                    refused(name, at, rejections=rejections)
+            for fields in (
+                    {"item": "5"}, {"null": "C3"}, {"design": "30x22"}, {"units": 1},
+                    {"stage": "map"}, {"replications": 9_999}, {"replications": True},
+                    {"resamples": 999}, {"rate": dict.fromkeys(sides, 0.5)}, {"rate": {}},
+                    {"upper bound": dict.fromkeys(sides, 0.0)}, {"at most 0.0375": 1},
+                    {"at most 0.0375": False}, {"very conservative": True}, {"more": 1},
+                    {"not evaluable": {T.NO_VARIANCE: -1}}, {"not evaluable": {T.NO_VARIANCE: 0}},
+                    {"not evaluable": {T.NO_VARIANCE: 9_999}}, {"not evaluable": {"another": 1}},
+                    {"not evaluable": None}):
+                refused(name, at, **fields)
+            for key in rows[name][at]:
+                wrong_ = json.loads(json.dumps(rows[name]))
+                del wrong_[at][key]
+                with self.subTest(name, missing=key), self.assertRaises(T.Malformed):
+                    T.stored_cells(wrong_, cells[name])
+        for name, x in rows.items():        # missing, doubled, in another order, of no list
+            for wrong_ in (x[1:], x[:-1], x + x[:1], [x[1], *x[1:]], x[::-1], [], None, {}, [None]):
+                with self.assertRaises(T.Malformed):
+                    T.stored_cells(wrong_, cells[name])
+        self.assertRaises(ValueError, T.meets_standard, rows["primary"], 21, 30)  # excluded
+
+    def test_a_cell_on_which_nothing_was_evaluable_is_not_calibrated(self) -> None:
+        cells = T.standard_cells(22, 30)
+        for idle, meets in ((9_999, True), (10_000, False)):
+            rows = T.as_stored([T.cell_row(T.STANDARD, c, Counter({
+                "replications": 10_000, T.NO_VARIANCE: idle * (c.null == "C2")})) for c in cells])
+            self.assertEqual(T.meets_standard(rows, 22, 30), meets)
+        self.assertIn("no evaluable replication under C2", T.shortcoming(rows) or "")
+
+    def test_a_population_without_a_start(self) -> None:
+        """When the screen puts no start into stratum B, item 12 has no design and no cell: it is not
+        calibrated, for that reason, and keeps its place in the family."""
+        designs = {**self.DESIGNS, "12": ()}
+        cells = T.secondary_cells(designs)
+        self.assertEqual({c.item for c in cells}, set(T.SECONDARY_NULLS) - {"12"})
+        self.assertEqual(T.uncalibrated(stage_two(cells), designs), {"12": T.NO_START})
+        with self.assertRaises(T.Malformed):
+            T.uncalibrated(stage_two(T.secondary_cells(self.DESIGNS)), designs)
+
+    def test_every_figure_of_a_power_study(self) -> None:
+        good = study_of(25, 30)
+        self.assertTrue(T.stored_power(good, 25, 30))
+        self.assertFalse(T.stored_power(study_of(25, 30, 319), 25, 30))
+        self.assertTrue(T.stored_power(study_of(25, 30, 400, 2_000, 21), 25, 30))
+
+        def put(value: Any, *path: Any) -> Any:
+            out = json.loads(json.dumps(good))
+            at = out
+            for key in path[:-1]:
+                at = at[key]
+            at[path[-1]] = value
+            return out
+        rule = ("constructions", T.RULE)
+        wrong = [put(value, *rule, "rejections", 0) for value in (-1, 401, True, 1.0, None)]
+        # 399 in the place of 400 in one draw is another whole study with the same percentiles
+        self.assertTrue(T.stored_power(put(399, *rule, "rejections", 0), 25, 30))
+        wrong += [put([400] * n, *rule, "rejections") for n in (0, 199, 201)]
+        wrong += [put(x, *rule, key) for key, x in (
+            ("median", "9/10"), ("10th percentile", 1), ("samples of a draw", 200),
+            ("draws", {"scale": 199}), ("draws", {"x": 200}), ("draws", {T.INFEASIBLE: 200}),
+            ("not evaluable samples", 1), ("more", 1))]
+        wrong += [put("22x30", "design"), put("small", "plan"), put("1/10", "target"),
+                  put(False, "meets the power rule"), put(1, "meets the power rule"),
+                  put({}, "constructions"), put(1_999, "agreement", "compared"),
+                  put(2_001, "agreement", "differ"), put(21, "agreement", "differ"),
+                  put(True, "agreement", "computed again at 9,999"),
+                  put(26, "starts without a loss at L_floor"), put(1, "more"), None, {}, []]
+        for row in wrong:
+            with self.subTest(str(row)[:80]), self.assertRaises(T.Malformed):
+                T.stored_power(row, 25, 30)
+
+    def test_a_member_without_its_calibration_keeps_its_place(self) -> None:
+        """A.8, 5: it enters with p = 1 whatever its sample says; the thresholds of the others are
+        those of seven members; item 6 is no member and is judged beside them."""
+        sample = T.sample_of([[F(1, 5), F(1, 4), F(3, 10), F(1, 5)] * 5] * 4)
+        outcomes = {item: run(sample if item != "8" else T.sample_of(
+            [[-F(1, 5), -F(1, 4), -F(3, 10), -F(1, 5)] * 5] * 4), T.ENDPOINTS[item])
+            for item in T.FAMILY}
+        plain = {r.item: r for r in T.holm(outcomes)}
+        self.assertTrue(all(r.rejected and r.reason is None for r in plain.values()))
+        for item in T.FAMILY:
+            got = {r.item: r for r in T.holm(outcomes, {item: "why"})}
+            self.assertEqual((got[item].p, got[item].rejected, got[item].reason), (1, False, "why"))
+            self.assertEqual(got[item].threshold, F(1, 20))                 # the last of seven
+            self.assertEqual(sorted(r.threshold for r in got.values()),
+                             [F(1, 20) / k for k in range(7, 0, -1)])
+            self.assertTrue(all(r.rejected for i, r in got.items() if i != item))
+        every = T.holm(outcomes, dict.fromkeys(T.FAMILY, "why"))
+        self.assertFalse(any(r.rejected for r in every))
+        self.assertEqual(len(every), 7)
+
+
+class Budget(unittest.TestCase):
+    """The ceiling of 10 processor-hours (A.8, 4)."""
+
+    def setUp(self) -> None:
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.account = T.Account(pathlib.Path(held.name) / "usage.jsonl")
+
+    def test_the_forecast_is_the_committed_one_and_fits(self) -> None:
+        rate = T.rate_of(stored("benchmark.json")["rows"])
+        got, old = T.forecast(rate), stored("benchmark.json")["forecast in processor-hours"]
+        self.assertEqual((got["parts"], got["total"]), (old["parts"], old["total"]))
+        self.assertEqual(T.CEILING_HOURS, 10)
+        # what is used, what is left to run without a rounding on the way, and the measured excess
+        runs = stored("regeneration.json")["runs"]
+        first = sum(run["processor seconds"] for run in runs) / 3600
+        self.assertAlmostEqual(dict(T.CHARGED)["stage 1: the map and its two regenerations"], first,
+                               places=3)
+        used = self.account.used()
+        self.assertAlmostEqual(used, 0.030 + 0.914 + 0.863)
+        mapped = 3 * sum(T.hours_of(rate, c.design, T.MAP.replications, T.MAP.resamples)
+                         + T.hours_of(rate, c.design, T.MAP.checked, T.B_REGISTERED)
+                         for c in T.map_cells())
+        self.assertTrue(first / mapped <= T.EXCESS < first / mapped + 0.001, first / mapped)
+        pair = [(units,) * 30 for units in T.candidates(30)]
+        later = (sum(T.hours_of_cells(rate, T.standard_cells(30, d[0])) for d in pair)
+                 + T.hours_of_cells(rate, T.secondary_cells(T.FORECAST_DESIGNS))
+                 + sum(sum(T.hours_of_power(rate, d)) for d in pair))
+        self.assertEqual([round(x, 2) for x in (used, later, used + later, used + later * T.EXCESS)],
+                         [1.81, 5.84, 7.64, 8.50])
+
+    def test_work_that_does_not_fit_is_not_begun(self) -> None:
+        begun: List[int] = []
+        left = (T.CEILING_HOURS - self.account.used()) / T.EXCESS
+        with self.assertRaisesRegex(T.OverBudget, "of 10 used"):
+            self.account.run("too much", left + 0.001, lambda: begun.append(1))
+        self.assertEqual((begun, self.account.lines()), ([], []))
+        self.account.run("fits", left - 0.001, lambda: begun.append(1))
+        self.assertEqual(begun, [1])
+        self.assertLess(self.account.used(), 1.81)              # charged with what it used
+
+    def test_interrupted_work_stays_charged(self) -> None:
+        def cut() -> None:
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.account.run("cut", 2.0, cut)
+        self.assertAlmostEqual(self.account.used(), 1.807 + 2.0 * T.EXCESS)
+        again = T.Account(self.account.path)                    # another process reads the same
+        again.run("after it", 0.5, lambda: None)
+        self.assertAlmostEqual(again.used(), 1.807 + 2.0 * T.EXCESS, places=2)
+        with self.assertRaises(T.OverBudget):
+            again.run("more", 6.0, lambda: None)
+
+    def test_the_time_of_the_workers_counts(self) -> None:
+        cells = [T.Cell("4", null, (6,) * 5) for null in T.PRIMARY_NULLS]
+        self.account.run("two workers", 0.1, lambda: T.run_cells(T.Stage("t", 200, 199), cells, 2))
+        line = self.account.lines()[-1]
+        self.assertEqual(line["kind"], "used")
+        self.assertGreater(line["processor-hours"] * 3600, 0.2)
+
+    def test_a_changed_account_is_refused(self) -> None:
+        self.account.run("a", 0.1, lambda: None)
+        good = self.account.path.read_text()
+        for bad in (good + "{", good.replace("used", "free"), good.split("\n", 1)[1],
+                    good.replace("0.", "-0."), good + good.splitlines()[1] + "\n"):
+            self.account.path.write_text(bad)
+            self.assertRaises(ValueError, self.account.used)
+
+    def test_the_study_is_the_evidence_that_is_judged(self) -> None:
+        """The order of the study with its parts replaced: no cell of stage 2 is run."""
+        validation = T.Validation.of([[0.1, 0.0, 0.2, 0.1, 0.05]] * 25, [F(1, 2)] * 25, 1)
+        rate = T.rate_of(stored("benchmark.json")["rows"])
+        asked: List[Any] = []
+
+        def cells_(stage: T.Stage, cells: Any, workers: int) -> Any:
+            asked.append((stage.name, cells[0].item, cells[0].design[0]))
+            return stage_two(cells, {("4", "C5", T.UPPER)} if cells[0].design[0] == 30 else ())
+
+        def power(given: T.Validation, units: int, workers: int) -> Any:
+            asked.append(("power", units))
+            return study_of(25, units)
+        with mock.patch.object(T, "run_cells", cells_), mock.patch.object(T, "power_study", power):
+            got = json.loads(json.dumps(T.study(validation, Evidence.DESIGNS, self.account, rate)))
+            self.assertEqual(asked, [("standard", "4", 30), ("standard", "4", 40), ("power", 40),
+                                     ("standard", "5", 30)])
+            said = T.judged(got, 25, Evidence.DESIGNS, T.input_digest(validation))
+            self.assertEqual((said.selection.units, said.uncalibrated), (40, {}))
+            self.assertEqual([line["kind"] for line in self.account.lines()],
+                             ["reserved", "used"] * 4)
+            tight = T.Account(self.account.path.with_name("tight.jsonl"))
+            tight._append("reserved", "another", T.CEILING_HOURS - 2.0)
+            with self.assertRaises(T.OverBudget):
+                T.study(validation, Evidence.DESIGNS, tight, rate)
 
 
 # ── the committed results ───────────────────────────────────────────────────────────────────
