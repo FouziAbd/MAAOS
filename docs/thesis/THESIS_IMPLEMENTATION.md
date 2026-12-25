@@ -7671,7 +7671,7 @@ counted; that is no evidence for a policy that was not run here.
 | R6 the protocol binds no thresholds yet | not a defect of S7 | none | none | an obligation of the protocol freeze (9c), with the rule for a member of the Holm family that is not calibrated |
 | R7 the verifier refused a right p-value | corrected | `b391caa` | `tests/test_t15_integrity.py`, class `TestAgreement` | nothing |
 | R8 a censored attempt did not say whether it was refused | corrected | `4c35eb5` | `tests/test_t15_store.py`, `tests/test_t15_loop.py` (every attempt is read twice) | an attempt that the harness cannot read counts as not refused |
-| R9 the forecast of the statistical study exceeds its ceiling | open | none | none | an owner decision before stage 2: 7.62 processor-hours forecast, 8.43 at the excess of stage 1, 1.78 used, ceiling 8 |
+| R9 the forecast of the statistical study exceeds its ceiling | open (decided later on 2026-12-25: a ceiling of 10, A.8, 4) | none | none | an owner decision before stage 2: 7.62 processor-hours forecast, 8.43 at the excess of stage 1, 1.78 used, ceiling 8 |
 
 Of the points that the check of that review added: N2 (the digest of the evidence at a look) and
 N3 (ties) were corrected in `b391caa`; N4 (the changes of the open loop in the raw files) in
@@ -7687,6 +7687,9 @@ S0 to S8 and stage 9a are done. The work stops here for an independent review an
 the project owner. Not run: validation (9b), the protocol freeze (9c), live requests and the final
 run (9d), the evaluation (9e). No gate item of T15 has a verdict. The file `approved.json` does
 not exist.
+
+*Added later on 2026-12-25: the review followed. Its findings and the decisions on the nine points
+below are in the next section and in A.8 and A.9 of the ADR.*
 
 | Subtask | Commit | Closing read | Tests in the suite |
 |---|---|---|---|
