@@ -393,6 +393,36 @@ class TestFaults(Case):
             self.assertEqual(hidden.witnessed, ((whole.witnessed[0][0], False, False),))
         self.assertEqual(set(seen), {(True, False), (False, False), (False, True)})
 
+    def test_a_harness_that_loses_a_record(self) -> None:
+        """The records of an episode and what the trace was seen to attempt are read apart. When one
+        of the two has an attempt less, the episode is refused where it is made."""
+        read, seen = L._read, L._witnessed
+
+        def shorter(*args: Any) -> Any:
+            steps, censored = read(*args)
+            return steps[:-1], censored
+        for name, change, reason in (
+                ("_read", shorter, "results on the trace"),
+                ("_witnessed", lambda *args: seen(*args)[:-1], "attempts on the trace")):
+            for loop_class in (ExecutiveLoopManager, backend_fails("observe", 2)):
+                with self.subTest(name), mock.patch.object(L, name, change):
+                    with self.assertRaisesRegex(L.HarnessError, reason):
+                        self.one(loop_class)
+
+    def test_a_tally_from_another_place(self) -> None:
+        """The episodes of a tally follow each other, from wherever its first one is."""
+        here, tally = self.deployed("wedge"), L.Tally()
+
+        def at(position: int) -> L.Ran:
+            return L.run_episode(SETUPS["wedge"], here, position=position, kind=S.EXPLORATION,
+                                 seed=SEED + position)
+        for position in (7, 8):
+            tally.add(at(position))
+        self.assertEqual((tally.first, tally.episodes), (7, 2))
+        for position in (7, 8, 10):
+            with self.assertRaisesRegex(L.HarnessError, f"episode {position} after 2 from 7"):
+                tally.add(at(position))
+
     def test_the_line_of_every_kind_of_episode(self) -> None:
         """A.11, 1 to 4, on episodes of the executive with a fault at every place where one can
         come: the reset, the first and the later reads of the state, the call, the observation, and

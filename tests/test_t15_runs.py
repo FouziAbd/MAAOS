@@ -2190,6 +2190,39 @@ class TestUnits(Case):
         self.assertEqual(look["decided"], {"head": digests(head), "events": [], "documents": []})
         self.assertEqual([e["sequence"] for e in row["evaluations"]], [1])
 
+    def test_episodes_that_are_not_what_was_counted(self) -> None:
+        """A.11, 1 to 4, in the runner: a unit whose episodes are told in two ways is not stored. An
+        attempt of an evaluation is lost where it is written down; a held-out set loses a record; its
+        tally has another count than its lines."""
+        encode, records, explore = V.encode, V.records_of, D.explore
+
+        def shorter(rules: Any, attempts: Any) -> str:
+            return encode(rules, attempts[1:])
+
+        def lost(document: Json, episodes: Any) -> Any:
+            found = records(document, episodes)
+            if len(episodes) == 3:                        # the held-out ones
+                found[next(r for r in found if r[0] == "step")] -= 1
+            return +found
+
+        def more(*given: Any) -> D.Explored:
+            found = explore(*given)
+            found.ends.most += 1
+            return found
+        for name, where, change, problem in (
+                ("traces", (V, "encode"), shorter, "unit 0, the evaluation from 1000: episode"),
+                ("record", (V, "records_of"), lost, "unit 0, held out: other steps than"),
+                ("tally", (D, "explore"), more, "unit 0, held out: another greatest number")):
+            with self.subTest(name):
+                run = self.run_(name, ("P", "S1"), held_out=3)
+                with mock.patch.object(*where, change), self.assertRaisesRegex(
+                        L.HarnessError, problem):
+                    run.run()
+                self.assertIsNone(run.part(run.units[0]))
+        run = self.run_("sound", ("P", "S1"), held_out=3)
+        run.run()
+        self.assertIsNotNone(run.part(run.units[0]))
+
     def test_a_change_whose_solve_fails_is_counted(self) -> None:
         """S1 on a start that a record contradicts: whenever its look holds a structural change the
         solver gives no policy. One document is deployed, and the row says what was decided."""
@@ -2633,6 +2666,11 @@ class TestAWholeRun(unittest.TestCase):
             {**part, "of": self.one._bound(unit)}))
         with self.assertRaisesRegex(R.Refused, "of another unit"):
             moved.part(unit)
+        for of in ({}, {"of": None}, {"of": {}}):         # a part that does not say what it is of
+            (self.root / "moved" / "parts" / "unit_0.json").write_bytes(DP.canonical(
+                {**{k: v for k, v in part.items() if k != "of"}, **of}))
+            with self.assertRaisesRegex(R.Refused, "computed by other code"):
+                moved.part(unit)
         own = R.read_canonical(parts / "unit_0.json")
         (self.root / "moved" / "parts" / "unit_0.json").write_bytes(DP.canonical(
             {**own, "unit": 1}))                          # its arms are those of unit 0
@@ -3008,7 +3046,18 @@ class TestPublication(Case):
                 (place / name).write_bytes(b"x")
                 refused("is not committed as it is")
                 (place / name).write_bytes(self.before[name])
+                (self.raw / name).unlink()
+                refused("is not the one that is committed")
+                (self.raw / name).write_bytes(self.before[name])
             first()
+            # the live pass is read, closed, and what stops its reader stops the evaluation
+            live = mock.Mock()
+            R.committed_first(self.raw, D.FINAL, False, live)
+            live.read.assert_called_once_with(DP.sha256(self.before["protocol.json"]),
+                                              R.running_code(), closed=True)
+            live.read.side_effect = R.Refused("it is not over")
+            with self.assertRaisesRegex(R.Refused, "it is not over"):
+                R.committed_first(self.raw, D.FINAL, False, live)
             evaluated(self.raw)
             for name in set(self.after) - set(self.before):
                 (place / name).write_bytes(self.after[name])
@@ -3052,7 +3101,8 @@ class TestPublication(Case):
                                 ("open_loop_again", 0), ("manifest_of", manifest)):
                 stack.enter_context(mock.patch.object(R, name, note(name, value)))
             stack.enter_context(mock.patch.object(V.RawRun, "load"))
-            stack.enter_context(mock.patch.object(I, "verify", note("verify", {})))
+            verify = stack.enter_context(mock.patch.object(
+                I, "verify", side_effect=note("verify", {})))
 
             def committed_first(folder: Path, name: str, again: bool, pass_: Any) -> None:
                 done.append("committed")
@@ -3071,6 +3121,25 @@ class TestPublication(Case):
             given.fixture, given.open = True, None
             with self.assertRaisesRegex(R.Refused, "of a registered set"):
                 R._evaluate(given, R.qmdp(), watch)
+            # the verifier is told the caller's mode, and the manifest of a registered set
+            how = {"policies": given.out / "blobs"}
+            self.assertEqual(verify.call_args_list, 2 * [
+                mock.call(self.raw, fixture=False, benchmark=Path("b"), **how)])
+            # a set without an arm that asks has no live pass to read
+            protocol["units"] = [{"arms": ["P", "S1"]}, {"arms": ["P"]}]
+            (self.raw / "protocol.json").write_bytes(DP.canonical(protocol) + b"\n")
+            given.fixture, given.open, given.regeneration = False, D.FINAL, False
+            R._evaluate(given, R.qmdp(), watch)
+            self.assertEqual(live[2:], [(D.FINAL, False, None)])
+            # and a development run has neither committed files nor a manifest
+            protocol["set"] = D.DEVELOPMENT
+            (self.raw / "protocol.json").write_bytes(DP.canonical(protocol) + b"\n")
+            given.fixture, given.open = True, None
+            done.clear()
+            R._evaluate(given, R.qmdp(), watch)
+            self.assertEqual(done, ["to_evaluate", "open_loop_again", "verify"])
+            self.assertEqual(verify.call_args, mock.call(
+                self.raw, fixture=True, benchmark=None, **how))
         self.assertEqual(R.REFERENCE, {D.VALIDATION: D.VALIDATION_RUN,
                                        D.FINAL: D.PROTOCOL.parent / "final"})
 
@@ -4588,6 +4657,38 @@ class TestCommands(Case):
             with self.assertRaisesRegex(I.IntegrityError, "other entries than registered"):
                 I.verify(again, fixture=True)
 
+    def test_the_fourth_development_runs(self) -> None:
+        """The same runs on the code after A.11. The metrics of the raw files have the same bytes when
+        they are computed again, and the verifier takes the run as a fixture. What the third runs
+        hold on models, policies, evidence, the open loop and the measures has not changed: those
+        files have the same bytes. The arm T of the benchmark's domain deployed the registered
+        policy. The runs are of the code of the commit that they name, which need not be that of now."""
+        metrics = {*I.MANIFESTS["metrics"], I.manifest_name("metrics")}
+        made = set()
+        for domain in (D.JAM, D.WEDGE):
+            there = files(D.PROTOCOL.parent / "development_v4" / domain)
+            third = files(D.PROTOCOL.parent / "development_v3" / domain)
+            self.assertEqual(set(there) - set(third), {I.IMPLEMENTATION, f"{I.SOURCE}.gz"})
+            for name in ("deployments.jsonl.gz", "held_out_metrics.jsonl", "metrics.jsonl",
+                         "open_loop.jsonl.gz", "policies.jsonl.gz", "records.jsonl.gz",
+                         "requests.jsonl.gz", "texts.jsonl.gz"):
+                self.assertEqual(there[name], third[name], name)
+            again = self.root / domain
+            again.mkdir()
+            for name in set(there) - metrics:
+                (again / name).write_bytes(there[name])
+            V.write_evaluation(again)
+            I.seal(again, "metrics")
+            self.assertEqual(files(again), there)
+            said = I.verify(again, fixture=True)
+            self.assertEqual((said["set"], said["gate"], said["unit arms"], said["review required"]),
+                             (D.DEVELOPMENT, None, 33, []))
+            made.add(said["code"]["commit"])
+        self.assertEqual((len(made), None in made), (1, False))
+        deployed = {x["record"]["policy_sha256"] for x in V.RawRun.load(again).deployments
+                    if x["arm"] == "T"}
+        self.assertEqual(deployed, {json.loads(D.MANIFEST.read_bytes())["reference policy"]["sha256"]})
+
     def test_the_protocol_of_the_command_names_its_solver(self) -> None:
         for name, settings in (("qmdp", DP.QMDP_SETTINGS), ("julia", D.settings())):
             with mock.patch.object(R, "replay") as replay, \
@@ -4676,6 +4777,15 @@ class TestReference(Case):
 
 
 class TestSmallThings(Case):
+
+    def test_a_line_is_in_its_one_form(self) -> None:
+        path = self.root / "x.json"
+        path.write_bytes(b'{"a":1}\n')
+        self.assertEqual(R.read_line(path), {"a": 1})
+        for data in (b'{"a":1}', b'{"a": 1}\n', b'{"a":1}\n\n', b'{"a":1,"a":1}\n'):
+            path.write_bytes(data)
+            with self.assertRaisesRegex(R.Refused, "x.json is not in canonical form"):
+                R.read_line(path)
 
     def test_a_file_is_whole_or_not_there(self) -> None:
         """fsync of the content, then the name, then fsync of the directory."""

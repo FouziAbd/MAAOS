@@ -841,6 +841,15 @@ class TestTheEpisodesThatDoNotEnd(unittest.TestCase):
         for short, long in zip(cut.episodes, whole.episodes):
             self.assertEqual(short.transitions, long.transitions[:len(short.transitions)])
 
+    def test_an_evaluation_that_is_told_in_two_ways(self) -> None:
+        """The attempts by the record and by the trace of an episode are the same, or it is not
+        evaluated."""
+        start, real = D.jam_starts()[0], D.attempts_of
+        with mock.patch.object(D, "attempts_of", lambda *given: real(*given)[1:]):
+            with self.assertRaisesRegex(L.HarnessError, "episode 0: the record and the trace differ"):
+                D.evaluator(SETUPS["jam"], self.SEEDS[:2], solve)(
+                    start.document, DP.prior_values(start.document))
+
     def test_the_explorer_has_no_policy(self) -> None:
         """A.8, 11: no evidence names a policy, and no episode can ask the stand-in for a call."""
         start, seen = D.jam_starts()[0], []

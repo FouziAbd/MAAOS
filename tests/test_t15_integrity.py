@@ -964,6 +964,29 @@ class TestTheGate(Case):
         self.assertEqual((report["gates"], results["gates"]), ({"G-CN": met, "G-CP": met},) * 2)
         self.assertEqual([items[i]["implementation adequacy"]["verdict"] for i in "12"], [V.MET] * 2)
 
+    def test_which_item_qualifies_which_gate(self) -> None:
+        """A.10, 1. Item 2 alone qualifies a pass of G-CN and nothing of G-CP; and a gate that is
+        missed has no qualified pass, though item 1 has one."""
+        folder = synthetic(self.root / "one", null=200, injected=22, streams=30, open_loop=1_000,
+                           confirmatory=True, set_="final",
+                           holds={(12, "H1"): ("true", "!wrong", "true")})
+        evaluated(folder)
+        gates, rest = verify(sealed(folder))["gates"], {"verdict": V.MET, "review_required": []}
+        self.assertEqual(gates, {"G-CN": {**rest, "qualified": True, "unconditional": False},
+                                 "G-CP": {**rest, "qualified": False, "unconditional": True}})
+        folder = synthetic(self.root / "two", null=200, injected=1, streams=2, open_loop=1_000,
+                           set_="final", undeployable=(9,), unanswered=(), holds={
+                               (u, "H1"): ("true", "wrong", "wrong") for u in (1, 2, 3, 4, 5)})
+        results = evaluated(folder)
+        report = verify(sealed(folder))
+        self.assertEqual([(results["items"][i]["verdict"], results["items"][i]["qualified"])
+                          for i in "12"], [(V.MET, True), (V.MISSED, False)])
+        self.assertEqual(report["gates"]["G-CN"], {
+            "verdict": V.MISSED, "qualified": False, "review_required": [], "unconditional": False})
+        V.write_json(folder / "results.json", {**results, "more": 1}, False)
+        with self.assertRaisesRegex(I.IntegrityError, "other results than registered"):
+            verify(sealed(folder))
+
     def test_what_keeps_a_pass_from_being_whole(self) -> None:
         """A null unit of S1 on which nothing was deployed leaves item 1 met and its pass qualified
         (A.8, 7), and so does a look of H1 that had decided a change and failed, for item 2, though the
@@ -1478,6 +1501,10 @@ class TestTheLivePass(Case):
                 (place / "header.json").write_bytes(DP.canonical({**x, **fields}))
             return edit
 
+        def spaced(place: Path) -> None:
+            data = (place / "header.json").read_bytes()
+            (place / "header.json").write_bytes(json.dumps(json.loads(data), indent=1).encode())
+
         def numbered(rows: List[Json]) -> List[Json]:
             return [{**r, "n": i} for i, r in enumerate(rows)]
 
@@ -1510,6 +1537,8 @@ class TestTheLivePass(Case):
                 "other code": (header(code="0" * 64), "of another run, other code or another budget"),
                 "no authorization": (header(authorization=None), "of another run, other code or another budget"),
                 "other ceilings": (header(ceilings={}), "of another run, other code or another budget"),
+                "more in the header": (header(more=1), "of another run, other code or another budget"),
+                "a header in another form": (spaced, "of another run, other code or another budget"),
                 "another model": (header(**{"asked with": {"model": "x"}}), "ledger, line 0"),
                 "a file more": (lambda x: (x / "note").write_bytes(b""), "other files"),
                 "a unit more": (lambda x: (x / "answers/unit_99.jsonl").write_bytes(b""),
@@ -1724,6 +1753,7 @@ class TestRefusals(Case):
                 ({"commit": "b" * 40}, "names another source"), ({"commit": None}, "another source"),
                 ({"tree": "b" * 40}, "names another source"), ({"source": zero}, "another source"),
                 ({"python": ""}, "in another form"), ({"numpy": None}, "in another form"),
+                ({"python": 3}, "in another form"),
                 ({"format": "x"}, "in another form"), ({"more": 1}, "in another form"))):
             folder = self.copy(f"stated {n}")
             V.write_json(folder / I.IMPLEMENTATION, {**stated, **fields}, False)
@@ -2995,6 +3025,43 @@ class TestRefusals(Case):
         self.assertEqual([I.Verifier.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))],
                          [V.faulted(n, k) for n, k in ((200, 2), (200, 3), (0, 0))])
 
+    def test_a_record_that_was_lost_or_counted_wrongly(self) -> None:
+        """A.11, 2, in the files of a run: a step less, a step more and one in the place of another,
+        in the evidence of a look and in a held-out set. The writer kept the line and the sum. The
+        evaluator refuses it before it computes anything, and the verifier too."""
+        steps = [i for i, r in enumerate(V.read_json(self.whole, "records.jsonl", True))
+                 if r[0] == "step"]
+
+        def counts(name: str, rows: List[Any]) -> List[List[int]]:
+            found = rows[0]["records"] if name == "held_out.jsonl" else next(
+                r for r in rows if r["arm"] == "S1" and r["unit"] == 7)["evidence"][1]
+            return [c for c in found if c[0] in steps]
+
+        def less(found: List[List[int]]) -> None:
+            next(c for c in found if c[1] > 1)[1] -= 1
+
+        def more(found: List[List[int]]) -> None:
+            found[0][1] += 1
+
+        def another(found: List[List[int]]) -> None:
+            a = next(c for c in found if c[1] > 1)
+            b = next(c for c in found if c is not a)
+            a[1], b[1] = a[1] - 1, b[1] + 1
+        for name in ("unit_arms.jsonl", "held_out.jsonl"):
+            for how, mine, theirs in (
+                    (less, "other steps than", "its episodes completed"),
+                    (more, "other steps than", "its episodes completed"),
+                    (another, "other records than|no episode was", "other records than|no episode was")):
+                with self.subTest(name=name, how=how.__name__):
+                    def change(rows: List[Any]) -> None:
+                        how(counts(name, rows))
+                    self.changed(name, change, theirs)
+                    folder = max(self.root.glob("c*"), key=lambda p: int(p.name[1:]))
+                    run = V.RawRun.load(folder)
+                    checks = V.Checks(run.texts[run.protocol["true"]], run.protocol["budget"])
+                    with self.assertRaisesRegex(ValueError, mine):
+                        checks.run(run)
+
     def test_changed_records_of_the_episodes(self) -> None:
         """A.10, 3: the records of every episode of an arm that asks are in the order in which they
         came, are the evidence of the looks, and give the triggers."""
@@ -3048,6 +3115,8 @@ class TestRefusals(Case):
         read = I.read_lines(told, "the arm")
         at, here = read[goal], read[moving]
         none, late = f"n{at.made}.{at.whole}.{at.steps}", f"f{at.made}.{at.whole}.{at.steps}"
+        verifier = I.Verifier(self.copy("lines"), stream, True, generator=generator)
+        held = verifier.rows[7, "H1"]
         for name, sequences, tally, problem in (
                 ("as it is", whole, told, None),
                 ("a fault after the goal was seen", whole, said(goal, late, {
@@ -3067,8 +3136,14 @@ class TestRefusals(Case):
                 found = checks.sequences([[run.records[i] for i in e] for e in sequences], tally)
                 if problem is None:
                     self.assertIsNone(found)
-                else:
-                    self.assertTrue(str(found).startswith(problem), found)
+                    verifier.check_sequences("H1", {**held, "sequences": sequences, "tally": tally},
+                                             set(), "here")
+                    continue
+                self.assertTrue(str(found).startswith(problem), found)
+                with self.assertRaisesRegex(I.IntegrityError, "tell two episodes|the records of|"
+                                                              "does not follow"):
+                    verifier.check_sequences("H1", {**held, "sequences": sequences, "tally": tally},
+                                             set(), "here")
 
         # an arm that asks nothing states none, and one that asks cannot be silent
         def swapped(rows: List[Any]) -> None:
@@ -3088,6 +3163,69 @@ class TestRefusals(Case):
         verifier.protocol["budget"] = most - 1
         with self.assertRaisesRegex(I.IntegrityError, "its records"):
             verifier.check_sequences("H1", row, set(), "here")
+
+    def test_what_the_evaluator_refuses_in_a_run(self) -> None:
+        """A.11, 1 to 4, where the evaluator reads the rows of a run, and where the runner reads the
+        rows of a unit before it writes them: everything that `Checks` can say of a row stops both."""
+        run = V.RawRun.load(self.whole)
+        checks = V.Checks(run.texts[run.protocol["true"]], run.protocol["budget"])
+        checks.run(run)
+
+        def written(row: Json) -> Json:
+            """The row of one unit alone, with its records written out (`V.unit_part`)."""
+            return {**row, "evidence": [[[V.record_json(run.records[i]), n] for i, n in look]
+                                        for look in row["evidence"]],
+                    "sequences": None if row["sequences"] is None else [
+                        [V.record_json(run.records[i]) for i in e] for e in row["sequences"]]}
+
+        def shorter(x: Json) -> None:
+            next(e for e in x["sequences"] if len(e) > 2).pop()
+
+        def held(x: Json) -> None:
+            x["tally"]["most"] += 1
+        for arm, change, problem in (
+                ("H1", None, None), ("S1", None, None),
+                ("H1", shorter, "the records of another episode than its line"),
+                ("H1", lambda x: x["sequences"].pop(), "the records of other episodes"),
+                *((arm, lambda x: x["sums"].pop(), "the evidence of other looks")
+                  for arm in ("H1", "S1")),
+                ("S1", lambda x: x["evidence"].pop(), "the evidence of other looks"),
+                ("S1", lambda x: (x["sums"].pop(), x["evidence"].pop()), "the evidence of other"),
+                ("S1", lambda x: x["sums"].reverse(), "the look at 10: other records than"),
+                ("S1", held, "another greatest number"),
+                ("S1", lambda x: held(x["evaluations"][0]), "the evaluation at 10: another greatest"),
+                ("S1", lambda x: x["evaluations"][0]["traces"].__setitem__(0, ""),
+                 "the evaluation at 10: episode")):
+            rows = json.loads(json.dumps(run.unit_arms))
+            row = next(r for r in rows if (r["unit"], r["arm"]) == (7, arm))
+            if change is not None:
+                change(row)
+            for name, read in (
+                    ("run", lambda: checks.run(dataclasses.replace(run, unit_arms=rows))),
+                    ("part", lambda: checks.part({"row": written(row)}))):
+                with self.subTest(arm=arm, problem=problem, name=name):
+                    if problem is None:
+                        read()
+                        continue
+                    with self.assertRaisesRegex(ValueError, f"^unit 7, {arm}.*{problem}"):
+                        read()
+        unit = min(run.held_out)
+        for change, problem in ((held, "another greatest number"),
+                                (lambda x: x["records"].pop(), "the records of|other steps than")):
+            x = json.loads(json.dumps({"tally": run.held_tallies[unit],
+                                       "records": run.held_out[unit]}))
+            change(x)
+            with self.assertRaisesRegex(ValueError, f"^unit {unit}, held out: ({problem})"):
+                checks.run(dataclasses.replace(
+                    run, held_out={**run.held_out, unit: x["records"]},
+                    held_tallies={**run.held_tallies, unit: x["tally"]}))
+
+        # the verifier too, where a row has the evidence of fewer looks
+        for change in (lambda x: x["sums"].pop(), lambda x: x["evidence"].pop(),
+                       lambda x: (x["sums"].pop(), x["evidence"].pop())):
+            def fewer(rows: List[Any]) -> None:
+                change(next(r for r in rows if (r["unit"], r["arm"]) == (7, "S1")))
+            self.changed("unit_arms.jsonl", fewer, "the evidence of other looks")
 
     def test_what_gives_a_trigger(self) -> None:
         """16.4, from the records alone and against the belief of the runtime: a greedy episode that
@@ -3842,6 +3980,152 @@ class TestAgreement(unittest.TestCase):
                     self.assertIn(x, can)
         self.assertGreater(len(can), 300)
 
+    def test_what_no_tally_is(self) -> None:
+        """A.11, 1. A tally of three episodes from episode 5, with one thing wrong at a time: the
+        runner's reader says what, and the verifier refuses it too."""
+        def stop(**more: Any) -> Json:
+            return {"episode": 6, "end": "faulted", "reason": "x", "primitive": 5, "limit": False,
+                    "hidden": False, "began": True, "class": "A", **more}
+        whole = {"episodes": 3, "most": 7, "stops": [stop()], "lines": "g3.3.7 f2.2.5 n1.1.0"}
+        none = {"episodes": 0, "most": 0, "stops": [], "lines": ""}
+        for said, n in ((whole, 3), (none, 0)):
+            self.assertIsNone(L.tally_problem(said, n, 50, 5))
+            I.check_tally(said, n, "a tally", 5)
+        fields, form = "other fields", "a line that is not in its form"
+        many, most = "lines for 3 episodes", "primitive steps"
+        greatest, place = "another greatest number", "a stop of no episode"
+        shape = "a stop that is not in its form"
+        for said, reason in (
+                *((x, fields) for x in (None, 3, [], list(whole), "x", {**whole, "more": 1},
+                                        {k: v for k, v in whole.items() if k != "most"})),
+                *(({**whole, "episodes": x}, "other episodes") for x in (2, 4, 3.0, "3", None)),
+                *(({**whole, "most": x}, most) for x in (7.0, -1, 201, "7", None)),
+                *(({**whole, "most": x}, greatest) for x in (6, 8)),
+                *(({**whole, "lines": x}, form) for x in (
+                    None, 5, whole["lines"].split(" "), "g3.3.7  f2.2.5 n1.1.0",
+                    " g3.3.7 f2.2.5 n1.1.0", "g3.3.7 f2.2.5 n1.1.0 ", "g3.3.7\tf2.2.5 n1.1.0",
+                    "g3.3.7 f2.2.5 n1.1.0\n", "g3.3.7 f2.2.5 n01.1.0", "g3.3.7 f2.2.5 x1.1.0",
+                    "g3.3.7 f2.2.5 n1.1", "g3.3.7 f2.2.5 n1.1.0.0", "g3.3.7 f2.2.5 n1.1.-0",
+                    "g3.3.7 f2.2.5 n1.1.\u0660", "g3.3.7 f2.2.5 n1.1.\u00b2", "g3.3.7 f2.2.5 N1.1.0")),
+                *(({**whole, "lines": x}, many) for x in (
+                    "", "g3.3.7 f2.2.5", "g3.3.7 f2.2.5 n1.1.0 n1.1.0")),
+                *(({**whole, "stops": x}, shape) for x in (
+                    None, {}, [None], [list(stop())], [stop(more=1)], [stop(reason=None)],
+                    [stop(primitive=5.0)], [stop(episode="6")], [stop(limit=0)],
+                    [stop(began=1)], [stop(hidden=None)])),
+                *(({**whole, "stops": x}, place) for x in (
+                    [stop(), stop()], [stop(episode=4)], [stop(episode=8)],
+                    [stop(episode=7), stop()])),
+                *(({**whole, "stops": [stop(**x)]}, "the stop of episode 6") for x in (
+                    {"class": "C"}, {"class": None}, {"end": "goal_reached"}, {"end": "other"},
+                    {"hidden": True}, {"class": "B"}, {"primitive": 8}, {"primitive": -1},
+                    {"limit": True}, {"began": False},
+                    {"class": "B", "hidden": True, "began": False})),
+                ({**whole, "most": 200, "lines": "g12.12.200 f2.2.5 n1.1.0"}, "at the limit")):
+            with self.subTest(said=said):
+                self.assertRegex(L.tally_problem(said, 3, 50, 5) or "", reason)
+                with self.assertRaises(I.IntegrityError), I.well_formed():
+                    I.check_tally(said, 3, "a tally", 5)
+        # a tally of no episode has a text of no line, and not no text
+        for lines in (None, 0, [], False):
+            self.assertEqual(L.tally_problem({**none, "lines": lines}, 0, 50), form)
+            with self.assertRaises(I.IntegrityError), I.well_formed():
+                I.check_tally({**none, "lines": lines}, 0, "a tally")
+
+        # the verifier's reader of the lines says it by itself, before anything else reads them
+        for lines in (None, 5, ["n1.1.0"], "n1.1", "n1.1.0.0", "n1.1.-1", "n-1.1.0", "n1.1.0 ",
+                      "n1.1.\u00b2"):
+            with self.subTest(lines=lines), self.assertRaisesRegex(I.IntegrityError, "a tally"):
+                I.read_lines({"lines": lines}, "a tally")
+
+    def test_the_least_that_attempts_make(self) -> None:
+        """A.11, 4. An accepted attempt of a short skill is one primitive step, and a walk is none or
+        more; the walk that arrived is at least one; of an attempt whose result is missing nothing is
+        known. Both readers, with the legitimate case beside the one that is not."""
+        true = C.base_document("wedge")
+        checks, reward = V.Checks(true, 50), I.Reward(I.Model(true), 50)
+        short, walk = (next(chr(97 + i) for i, s in enumerate(reward.skills) if (s in I.SHORT) is x)
+                       for x in (True, False))
+        after = {"episode": 0, "class": "B"}
+        for told, stops, text, fine in (
+                ("g2.2.1", [], f"{walk}{walk}*", True),       # the first walk was of no step
+                ("g2.2.1", [], f"{short}{walk}*", False), ("g2.2.2", [], f"{short}{walk}*", True),
+                ("g2.2.23", [], f"{short}{walk}*", False), ("g2.2.22", [], f"{short}{walk}*", True),
+                ("f1.0.0", [after], short, True), ("f1.0.1", [after], short, True),
+                ("f1.0.2", [after], short, False), ("f1.1.0", [after], short, False),
+                ("f1.1.0", [after], f"{walk}*", False), ("f1.1.1", [after], f"{walk}*", True),
+                ("f1.1.0", [after], walk, True), ("f1.1.1", [{**after, "class": "A"}], f"{walk}*",
+                                                  False),
+                ("n1.1.0", [], short.upper(), True), ("n1.1.1", [], short.upper(), False)):
+            said = {"episodes": 1, "lines": told, "stops": stops}
+            with self.subTest(line=told, text=text):
+                self.assertEqual(checks.attempts([text], said) is None, fine)
+                if fine:
+                    I.check_attempts(reward, [text], said, "an episode")
+                else:
+                    with self.assertRaises(I.IntegrityError):
+                        I.check_attempts(reward, [text], said, "an episode")
+
+    def test_what_no_record_is(self) -> None:
+        """A.11, 3. A step of the fixed problem with one word of it changed, and what a start model
+        would contradict, which stays a record."""
+        true = C.base_document("wedge")
+        checks, words = V.Checks(true, 50), I.Words(I.Model(true))
+        start = next(iter(words.starts))
+        at = next(f for f in sorted(words.facts) if f[1])
+        call = sorted(words.calls)[0]
+        good = tuple(sorted(some)[0] for some in words.symbols)
+        self.assertGreater(len(good), 0)
+        self.assertEqual(checks._initial, words.starts)
+        self.assertEqual((checks._facts, checks._calls), (words.facts, words.calls))
+        self.assertEqual(checks._symbols, [set(s) for s in words.symbols])
+
+        def both(record: E.Record) -> bool:
+            mine = checks.known(record)
+            try:
+                words.read(I.fixed(V.record_json(record)), "a record")
+            except I.IntegrityError:
+                self.assertFalse(mine, record)
+            else:
+                self.assertTrue(mine, record)
+            return mine
+        other = frozenset({(at[0], ("nobody", *at[1][1:]))})
+        named = frozenset({("nothing", at[1])})
+        self.assertTrue(both(("initial", start)))
+        self.assertFalse(both(("initial", frozenset(words.facts))))
+        self.assertTrue(both(("step", start, call, start, good)))
+        self.assertTrue(both(("step", start, call, frozenset(words.facts), good)))   # no model's rule
+        for pre, name, post, symbols in (
+                (start | other, call, start, good), (start, call, start | other, good),
+                (start | named, call, start, good), (start, call, start | named, good),
+                (start, "Nothing()", start, good), (start, call, start, ()),
+                (start, call, start, good[:-1]), (start, call, start, (*good, good[-1])),
+                (start, call, start, (*good[:-1], "nothing"))):
+            self.assertFalse(both(("step", pre, name, post, symbols)), (pre, name, post, symbols))
+        # as the files have them, a record of another kind and one with more in it
+        step = V.record_json(("step", start, call, start, good))
+        words.read(I.fixed(step), "a record")
+        for wrong in (["move", *step[1:]], [*V.record_json(("initial", start)), "x"]):
+            with self.assertRaisesRegex(I.IntegrityError, "cannot have"):
+                words.read(I.fixed(wrong), "a record")
+
+    def test_episodes_without_a_step(self) -> None:
+        """The records in their order, of an episode that had no plan and of one that a fault ended
+        at the reset: neither has a step, and a step in one of them is another episode's."""
+        checks = V.Checks(C.base_document("wedge"), 50)
+        words = I.Words(I.Model(C.base_document("wedge")))
+        start = next(iter(words.starts))
+        step = ("step", start, sorted(words.calls)[0], start,
+                tuple(sorted(some)[0] for some in words.symbols))
+        said = {"episodes": 2, "most": 0, "lines": "n0.0.0 f0.0.0", "stops": [{
+            "episode": 1, "end": "faulted", "reason": "x", "primitive": 0, "limit": False,
+            "hidden": True, "began": False, "class": "B"}]}
+        self.assertIsNone(checks.tally(said, 2))
+        self.assertIsNone(checks.sequences([[("initial", start)], []], said))
+        for bad in ([[("initial", start), step], []], [[("initial", start)], [step]]):
+            self.assertIn("another episode than its line", checks.sequences(bad, said) or "")
+        self.assertIn("other episodes", checks.sequences([[("initial", start)]], said) or "")
+
     @staticmethod
     def shown(target: str) -> str:
         import ast
@@ -4215,6 +4499,25 @@ class TestThePowerEvidence(unittest.TestCase):
         x = evidence["candidates"][0]["power"]["constructions"]["a*"]
         x["rejections"][self.kinds().index("scale")] = 0
         self.both(evidence)
+
+    def test_what_the_evidence_was_made_with(self) -> None:
+        """The procedure, by the digest of its source, and the versions of Python and of numpy."""
+        whole = self.evidence()
+        self.both(whole)
+        now = whole["environment"]
+        for fields, theirs in (
+                ({"format": "maaos-t15-calibration/2"}, "of another procedure"),
+                ({"source": "0" * 64}, "of another procedure"), ({"source": None}, "of another"),
+                *(({"environment": x}, "names no version") for x in (
+                    None, [], ["numpy", "python"], {}, {"python": now["python"]},
+                    {**now, "more": "1.0"}, {**now, "python": 3}, {**now, "python": 3.12},
+                    {**now, "python": "3"}, {**now, "numpy": ""}, {**now, "numpy": "2.4.0 "},
+                    {**now, "numpy": None}))):
+            with self.subTest(fields=fields):
+                with self.assertRaises(T.Malformed):
+                    T.judged({**whole, **fields}, 24, self.designs)
+                with self.assertRaisesRegex(I.IntegrityError, theirs):
+                    I.selected({**whole, **fields}, 24)
 
     def test_the_rule_at_its_ranks(self) -> None:
         """The 100th and the 20th smallest of 200 draws, one draw to each side of the rule, for the

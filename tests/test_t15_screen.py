@@ -987,9 +987,16 @@ class TestEvidence(unittest.TestCase):
                 ("settings", zero, "another solver", "header"),
                 ("format", "maaos-t15-screen/1", "header", "header"),
                 ("code", {**header["code"], "pomdp/*.py": zero}, "another code", "not that of its source"),
-                ("more", 1, "header", "header")):
+                ("source", zero, "", "another source"), ("commit", "b" * 40, "", "another source"),
+                ("commit", None, "", "another source"), ("more", 1, "header", "header")):
             with self.subTest(field):
                 changed({**header, field: value}, mine, theirs)
+        packed_source = self.root / D.SCREEN_SOURCE
+        source_ = packed_source.read_bytes()                        # the same value in another form
+        packed_source.write_bytes(gzip.compress(json.dumps(json.loads(
+            gzip.decompress(source_)), indent=1).encode() + b"\n", mtime=0))
+        changed(header, "", "another source")
+        packed_source.write_bytes(source_)
         for field in header:
             with self.subTest(less=field):
                 changed({k: v for k, v in header.items() if k != field}, "", "")
@@ -1862,7 +1869,8 @@ class TestHandoff(unittest.TestCase):
         both = {D.VALIDATION: two, "study": one}
 
         def approval(**entries: Any) -> Json:
-            path.write_bytes(DP.canonical({"format": R.APPROVED_FORMAT, **entries}) + b"\n")
+            stated = {"format": R.APPROVED_FORMAT, **entries}
+            path.write_bytes(DP.canonical(stated) + b"\n")
             return R.check_approved(path, "study", one)
         self.assertEqual(I.REGENERATIONS_APPROVED, "study regenerations")
         self.assertNotIn("study regenerations", approval(**both))
@@ -1885,6 +1893,7 @@ class TestHandoff(unittest.TestCase):
                 ({**entry, "passes": ["original", "regeneration 1"]}, order),
                 ({**entry, "passes": ["regeneration 3"]}, order),
                 ({**entry, "passes": "regeneration 1"}, order), ({**entry, "passes": [1]}, order),
+                ({**entry, "passes": 1}, order), ({**entry, "passes": None}, order),
                 ({**entry, "passes": {"regeneration 1": 1}}, order),
                 ({**entry, "input": two}, "whose input is not the approved one"),
                 ({**entry, "input": None}, "whose input is not the approved one")):
@@ -1895,6 +1904,9 @@ class TestHandoff(unittest.TestCase):
         for name in ("study regeneration", "regeneration 1"):
             with self.assertRaisesRegex(R.Refused, f"not {R.APPROVED_FORMAT}"):
                 approval(**both, **{name: entry})
+        for form in ("maaos-t15-approved/0", None):
+            with self.assertRaisesRegex(R.Refused, f"not {R.APPROVED_FORMAT}"):
+                approval(**both, **{"format": form})
 
     @contextlib.contextmanager
     def commands(self, study: Optional[Callable[..., Json]], said: List[Json]) -> Iterator[None]:
@@ -2321,6 +2333,18 @@ class TestTheSource(unittest.TestCase):
                 "more": lambda s: s.update(more=1)}.items():
             with self.subTest(name):
                 self.refused(changed(change), patterns)
+        # of code that is not committed: the files alone, which are all of the code and no more
+        loose = snapshot(files, None, patterns=patterns)
+        self.assertEqual(self.both(loose), code())
+        for name, fields in {
+                "a file of no pattern": {"files": {**files, "README.md": "x"}},
+                "a tree of no commit": {"tree": good["tree"]},
+                "trees of no commit": {"trees": good["trees"]},
+                "one tree of no commit": {"trees": {"docs": docs}}}.items():
+            with self.subTest(loose=name):
+                self.refused({**loose, **fields}, patterns)
+        for path in ("pomdp", "shared", "tests", ""):          # the name of a folder is no file
+            self.assertFalse(D.in_code(path, patterns), path)
         # a commit that has a file which its snapshot leaves out, with trees that are right
         for path in ("pomdp/more.py", "shared/deep/er/x.py", "domains/cooperative_grid_new_po/x.py",
                      "tests/t15_runs.py"):
