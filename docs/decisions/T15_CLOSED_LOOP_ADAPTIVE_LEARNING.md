@@ -6,6 +6,8 @@
   evaluation, any expenditure
 - Amended 2026-12-25 (project owner), before any validation data, live request or final seed was
   used: Part A, A.7
+- Amended a second time 2026-12-25 (project owner), after an independent review of S0 to S9a and
+  under the same condition: Part A, A.8
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -175,6 +177,41 @@ named in the column "Reason". The passages of Part B that change are marked "A.7
 The benchmark manifest (15.6) also holds what every run is computed with: the step budget of the
 executive, the values of the true model for arm T, and the solver settings with their digest. The
 verifier compares a run with them. Until then a run could state its own budget.
+
+### A.8 Amendments after the independent review of S0 to S9a (project owner, 2026-12-25)
+
+No validation data had been generated, no live request sent, no final seed used and stage 2 of the
+calibration not run. No threshold, sample size, seed, population, estimator or gate item changes.
+The passages of Part B that change are marked "A.8" there.
+
+| # | Decision | Where | What it means |
+|---|---|---|---|
+| 1 | **Four readings of S8 are accepted**: the labels `E` and `mixed` in the text of the draw, with sorted identifiers and one draw without replacement; the big-endian reading of a seed; one draw of the parameter values for a generated model, held over its ten sampler streams; and the validity check of a generated model, with row 2 | 15.1, 15.5, 15.6 | as implemented |
+| 2 | **What removes a generated model.** Only a deterministic, documented violation of the validity rules of the generator does: a problem that `pomdp.generation.rule_problems` or `generation_problems` names, or a refusal that the typed representation itself raises when the document is loaded. Any other exception stops the run | 15.6 | A refused model is reported with its identifier and the exact reason. All ten of its streams leave the denominator, nothing is drawn in its place, and the count allowed is taken again at the units left |
+| 3 | **The backend's limit of 200 primitive steps** is kept. Reaching the 200-primitive-step backend limit is recorded separately. If execution halts before a draw and the record is complete, classify a resulting fault as class A. If a draw could be missing, classify it as class B and close statistical testing for the unit. Retain the complete prefix, apply the registered return rule, report counts by collection phase and arm, and do not rerun the episode | decision 4 | The limit is not the executive's budget of 50 attempts. It holds for learning, screening, evaluation and held-out episodes. An episode that ends normally with a complete record keeps its status. The largest count in 86,360 development episodes is 112, which does not show that the limit cannot be met |
+| 4 | **The ceiling of the statistical study** is 10 processor-hours in total, in the place of 8 | 13.5, S7 | The registered calibration and power procedures stay as they are. The processor time of every worker counts, over all runs of the study. Work that does not fit in what is left is not begun. The forecast is 7.62 processor-hours, and 8.43 at the excess that stage 1 showed; 1.78 are used |
+| 5 | **A member of the Holm family that fails its calibration or is not evaluable** keeps its place and enters with p = 1. The family has seven members whatever happens. There is no confirmatory claim on such a member; its reason is reported and its estimates are given as exploratory. Item 6 needs its own calibration. When item 4 has no selected design, or when item 6 fails its calibration, G-CP is not passed | 14.3, Gate | Two cases are kept apart. A calibration that was run as registered and fails the standard is a scientific result and is reported. Evidence of a calibration that is missing, malformed, incomplete, inconsistent or cannot be verified is a failure of integrity: the verifier refuses the confirmatory result |
+| 6 | **The selected design is bound to its evidence.** The protocol of the final run holds the rows of the calibration and of the power study, and the design is the first candidate in the order of 13.6 that they pass. A design that a run states and its evidence does not give is refused | 13.6 | the order and the rule of 13.6 are unchanged |
+| 7 | **Implementation adequacy** is a verdict of its own beside items 1 and 2. It is met when every one of the 200 registered units has, under the arm of the item, at least one scheduled look whose deployment was published. A pass of item 1 or 2 without it is reported as qualified: it is not evidence that adaptive operation worked | 16.2, Gate | Measure, denominator and threshold of items 1 and 2 stay. A unit in which no scheduled deployment succeeded stays in the denominator, is listed, and is neither replaced nor run again. Successful and failed looks are counted apart. Item 3 deploys nothing; its units have to show the whole registered evidence instead (row 8) |
+| 8 | **The evidence of an open-loop unit** is recorded and checked: the model, its values, the sampler, the seed, the number of episodes and, at every scheduled look, a digest of the evidence that the rule was given. A run without it cannot be judged | 15.6 | the verifier draws the evidence again and compares |
+| 9 | **The screen has one identity**: the benchmark, the set, the starts with the digests of their documents, the streams, the seeds, the sizes of the collection and of the evaluation, the solver settings and the code of the procedure. A stored row is used again only under the same identity | 15.3 | a screen of another benchmark is not continued |
+| 10 | **The reference policy of arm T** is named by its sha256 in the benchmark manifest, with the sha256 of its comparison with the frozen policy. Every deployment of T is compared with it | decision 8, 15.6 | T deploys the file of the protocol and not a new solve |
+| 11 | **An explorer episode has no policy.** Collection for the screen and for the held-out sets carries no policy at all and refuses a question for one | decision 8 | the explorer did not ask its policy before either: a test policy stood in its place |
+| 12 | **An empty or cut completion** gives no operation in any arm. The stored line keeps what the provider returned, the request is not sent again as a transport failure, and the replay reads it the same way | 16.4 | the text of a cut completion is not read, also when it happens to hold a complete object |
+| 13 | **What makes a live pass complete.** The ledger and the stored answers are compared with the requests that the registered triggers and rounds require when the pass is replayed, and with the rows that the evaluation reads. A ledger that agrees with itself does not show that every required request was made | 16.4, 16.5 | a failed request that is left out of the rows is found, and item 2 counts its unit |
+| 14 | **One approval of the live budget**, complete and costed, after validation. Its ceilings are at most 5,376 logical requests, 16,137 provider attempts and three pauses, and it states a limit in money with the prices behind it. An interruption resumes under the same authorization with its counters. A ceiling that is reached stops the run: there is no raise, no reset and no evaluation of an unfinished pass, and the answers and the ledger are kept | 16.4 | the sample of at most 60 requests on Jam keeps its own approval |
+| 15 | **The authorization has an identity and one account.** The identity is the digest of the approval, the set, the benchmark, the protocol, the canonical live folder and the ceilings. The account is kept outside the live folder, under a lock, and is the authority on what was spent. A request, an attempt and the most it can cost are reserved before it is sent; an attempt that an interruption left open keeps its reservation. A live folder that does not agree with the account is not continued | 16.4 | the canonical live folder is named in the manifest |
+
+*Trust assumptions of row 15.* On one machine and for one user, the account protects against
+accidents and against a second budget by a second folder, checkout or process, a copied or older
+ledger, or a deleted folder. It does not protect against somebody who removes or sets back the
+account and the live folder together. The provider's own statement of what it billed is the
+outside check and is compared after the run.
+
+*Row 7 against the accepted text.* The rule changes no item: what items 1 and 2 count, the 200
+units and the 4 events stay, and a unit without a successful look is still no event by itself. It
+adds a second statement that the first cannot make, because a unit that deploys nothing cannot
+depart. It is therefore recorded as an addition and not as a change of a gate item.
 
 ## Part B. The decisions
 
@@ -425,6 +462,13 @@ After a class-B fault:
   continue;
 - the unit is marked fault-affected, analysed as it ran and reported apart. If more than
   1 percent of the units of an item are fault-affected, the item needs the owner's review.
+
+*The backend's limit of 200 primitive steps* (A.8, 3) is not the executive's budget of 50
+attempts. When it is met between two calls, the next call is refused before a draw: class A. When
+it is met inside a call, a draw could be missing: class B. An episode that meets it is counted
+apart by collection phase and arm, with its primitive steps, its end, whether an outcome could be
+hidden and the class of its fault. Its complete prefix is kept, it is scored by decision 11 and it
+is not run again.
 
 *Why the bound survives.* Every look at which a test is evaluated lies before the faulted
 episode, where the stored evidence is the full sequence of what the backend drew. The process
@@ -811,7 +855,8 @@ where the predecessor is not. A false one can stay deployed and provisional to t
   final data, and `tests/t15_integrity.py`, refuse a deployment whose policy kind is not
   `julia-bound`: a QMDP fixture does not satisfy the provenance requirement. *Amended (A.7,
   4):* the verifier admits `test-qmdp` in fixture mode, which the caller names, on development
-  and synthetic data alone and without a verdict of the gate.
+  and synthetic data alone and without a verdict of the gate. An explorer episode outside a unit
+  has no deployment and no policy (A.8, 11).
 - **The reference policy of arm T.** The frozen Wedge policy
   (`domains/cooperative_grid_wedge_po/artifacts/pomdp_policy.json`) has no solver-written
   binding and stays unchanged. A bound reference policy is solved from the true document by
@@ -819,6 +864,8 @@ where the predecessor is not. A false one can stay deployed and provisional to t
   `docs/thesis/results/t15/protocol/`, and compared with the frozen one: the solver block, the
   number of alpha vectors, the value at the initial belief and the greedy action on a
   registered set of beliefs. The differences are recorded. Arm T deploys the bound policy.
+  *Amended (A.8, 10):* the manifest names the policy and the comparison by their sha256, and
+  every deployment of T is compared with that name.
 - **Atomic replacement.** A candidate deployment is built in full in a staging area. The
   pointer moves only when `check_deployment` passes. A failure at any stage is a typed record
   and aborts the look's transaction (7.7).
@@ -1025,13 +1072,14 @@ starts the screen actually gives.
 | 2 standard | at the protocol freeze, when S_rel is known | each candidate design of 13.6 at S_rel, in the order of 13.6: 9 nulls, 10,000 replications, with the registered B = 9,999, the registered rule itself; then the secondary endpoints (14.3) | 9.0 × 10^8 for a candidate, at most two |
 
 The standard is judged on stage 2. Stage 1 is a diagnostic map and selects nothing. A single
-in-memory timing during the design gave about 390,000 resampled data sets a second for 30 × 10
-at B = 999 on one core; it is not a registered figure. The whole statistical study (stages 1
-and 2 and the power procedure: about 2.7 × 10^9 resampled data sets with one candidate and
-3.6 × 10^9 with two, before the secondary endpoints, against 1.08 × 10^10 for the literal
-proposal) has a ceiling of 8 processor-hours. If the benchmark predicts more, or the ceiling
-cannot be met, the phase stops for the owner. Larger designs resample more slowly than the one
-timed, which is why the benchmark comes first.
+in-memory timing during the design gave about 390,000 resampled data sets a second for 30 × 10 at B
+= 999 on one core; it is not a registered figure. The whole statistical study (stages 1 and 2 and
+the power procedure: about 2.7 × 10^9 resampled data sets with one candidate and 3.6 × 10^9 with
+two, before the secondary endpoints, against 1.08 × 10^10 for the literal proposal) has a ceiling of
+10 processor-hours in total (A.8, 4; first 8). The processor time of every worker and every run
+counts, and work that does not fit in what is left is not begun. If the benchmark predicts more, or
+the ceiling cannot be met, the phase stops for the owner. Larger designs resample more slowly than
+the one timed, which is why the benchmark comes first.
 
 **13.6 Rare losses, eligible designs and the registered response.** A sample with no loss unit
 looks like a clear gain to a procedure that reads the sample alone (A.4), so under a null with
@@ -1077,7 +1125,8 @@ calibration may leave no candidate.
 2. The candidates for S_rel are taken in ascending units per start.
 3. A candidate is selected when the final calibration (13.5, stage 2), run at S_rel itself and
    at that number of units, meets the standard for every null, and the power rule of 13.7
-   holds. The first candidate selected is the design.
+   holds. The first candidate selected is the design. The protocol of the final run holds the
+   evidence of every candidate tried, and the verifier selects again from it (A.8, 6).
 4. If none is selected, item 4 has no confirmatory design, and the planning-relevant starts
    keep 10 units each. The owner is then given two options: planning reported as exploratory,
    with G-CP recorded as not evaluable as a confirmatory gate; or a conservative bounded-mean
@@ -1199,8 +1248,8 @@ fault-affected unit is analysed as it ran.
 - *Holm family.* Seven hypotheses (5, 7, 8, 9, 11a, 11b, 12) at family level 0.05. A one-sided
   item enters with min(1, 2p). The p-values are ordered; the k-th smallest is compared with
   0.05/(8 − k), stopping at the first that is larger. Equal p-values are taken in item order,
-  which does not change the outcome. A member that is not evaluable stays in the family with
-  p = 1; the family is not made smaller.
+  which does not change the outcome. A member that is not evaluable, or whose calibration failed,
+  stays in the family with p = 1; the family is not made smaller (A.8, 5).
 - *Intervals.* Each estimate has its unadjusted 95 percent interval and a Bonferroni interval
   at level 1 − 0.05/7. The Bonferroni intervals are simultaneous; they need not agree with the
   Holm decisions, which can reject where a Bonferroni interval still holds the null value.
@@ -1216,7 +1265,9 @@ fault-affected unit is analysed as it ran.
   restricted time: 0 with probability 0.6, otherwise ten times an integer uniform on −32 to
   32. A lower-tail or two-sided endpoint follows the directional rule of 13.3. An endpoint
   whose null fails the standard is reported as not calibrated and is not counted as
-  confirmatory.
+  confirmatory; its estimates are given as exploratory. Evidence of a calibration that is missing,
+  malformed, incomplete or inconsistent is not such a failure: the verifier refuses the run
+  (A.8, 5).
 
 ### Decision 15. The benchmark: populations, strata, arms, data
 
@@ -1277,7 +1328,8 @@ sequence of at most two, whatever the order in which stage F would choose them (
 Planning relevance, per stream: the evaluation return of the true document fitted on that
 stream's explorer evidence minus that of the start's structure fitted on the same evidence. A
 start is planning-relevant when the mean of the five gaps is at least 0.05; the five values
-are stored. All strata and the regression rows stay in the reported results.
+are stored. All strata and the regression rows stay in the reported results. A stored row is used
+again only under the identity of the whole screen (A.8, 9).
 
 **15.4 Arms.** All deploy through the same checked deployment; "historical" refers to the rule
 that decides a structural change.
@@ -1343,17 +1395,18 @@ against it. D7 is conditional on it. It holds:
 - the exact starts and streams of the contrast without exploration;
 - every seed range, with the screen's collection and evaluation ranges apart;
 - the held-out collection procedure and its seeds;
-- for Final B: the procedure that generates the models, the sampler's version (the sha256 of
-  its module), how an invalid generated model is handled, and what a structural event is in
-  an open-loop unit. An index whose model the generator's own validity check refuses is not
-  replaced: it is reported and leaves the denominator, and the gate's count is then the
-  largest count whose exact one-sided 95 percent upper bound is below 0.05 at the actual
-  number of units, the rule that gives 38 at 1,000. A structural event in an open-loop unit is
-  any structural change the look transaction would deploy, forced or tested, provisional or
-  rolled back included, with no deployment into a loop;
+- for Final B: the procedure that generates the models, the sampler's version (the sha256 of its
+  module), how an invalid generated model is handled, and what a structural event is in an open-loop
+  unit. An index whose model the generator's own validity check refuses is not replaced: it is
+  reported and leaves the denominator, and the gate's count is then the largest count whose exact
+  one-sided 95 percent upper bound is below 0.05 at the actual number of units, the rule that gives
+  38 at 1,000. What is such a refusal, and that any other exception stops the run: A.8, 2. What a
+  unit has to show of its evidence: A.8, 8. A structural event in an open-loop unit is any
+  structural change the look transaction would deploy, forced or tested, provisional or rolled back
+  included, with no deployment into a loop;
 - the denominator of every operating characteristic;
 - what a run is computed with: the step budget, the values of the true model, the solver settings
-  (A.7);
+  (A.7); the reference policy of arm T and the canonical live folder (A.8, 10 and 15);
 - a seed-overlap check that is independent of the code that lays the seeds out, and the list
   of intentional pairings (the arms of a unit share its learning, exploration, evaluation and
   held-out seeds);
@@ -1375,13 +1428,13 @@ independence, and by Markov's inequality five or more have probability at most 0
 says nothing about operational failures.
 
 **16.2 Item 2.** One event per registered unit: a structural departure of H1 or a unit that is
-incomplete under H1 (A.7, 3).
-The gate is at most 4 events in 200. Reported: all 200 units; the departures, the incomplete
-units and their overlap; and the range for the departures, from the number observed to that
-number plus the incomplete units with none observed. No interval computed on the complete
-units alone is presented as exact. Pass probabilities under independent failure rates are
-scenarios: with a structural rate of 0.01 the gate passes with probability 0.948, 0.893, 0.818
-and 0.633 at incomplete rates of 0, 0.25, 0.5 and 1 percent.
+incomplete under H1 (A.7, 3). The gate is at most 4 events in 200. Reported: all 200 units; the
+departures, the incomplete units and their overlap; and the range for the departures, from the
+number observed to that number plus the incomplete units with none observed. No interval computed on
+the complete units alone is presented as exact. Whether every unit had a successful scheduled
+deployment is a verdict of its own beside items 1 and 2 (A.8, 7). Pass probabilities under
+independent failure rates are scenarios: with a structural rate of 0.01 the gate passes with
+probability 0.948, 0.893, 0.818 and 0.633 at incomplete rates of 0, 0.25, 0.5 and 1 percent.
 
 **16.3 When an inferential interval is given.** Only when no unit is incomplete and answers
 were stored per unit and not reused across units; it is then stated as resting on the
@@ -1391,19 +1444,18 @@ prompts were asked depends on the trajectories. A stored answer is reused only i
 (another arm of the same unit, or a replay). That a run completed, or that stored answers were
 available, is not evidence of independence and is not presented as such.
 
-**16.4 Retry policy** (approved by the owner on 2026-12-24; registered before any
-expenditure). Dispatch is serial: at most one logical request is in flight in the whole run. A
-logical request gets one cycle of three provider attempts (the binding's own,
-`tests/t9_live.py` unchanged). An attempt fails by transport only: no response, a timeout, a
-provider error or a rate limit. An empty or truncated completion that the provider returned is
-an answer: it is stored, it is not retried, and the proposer treats it as an alternative with
-no valid content. If a cycle fails, the live run pauses for every live arm. After at least 30
-minutes the run resumes and that request gets one second cycle; if that fails too, its unit is
-incomplete under the arm that asked (A.7, 3). A run has at most three pauses; a first cycle that
-fails after the third pause makes its unit incomplete under that arm at once. A pause is a function of the past (P3). During a pause,
-offline collection and infrastructure work that do not depend on live results may continue.
-Evaluation or inspection that depends on live results waits until the raw answers are
-committed and replayed.
+**16.4 Retry policy** (approved by the owner on 2026-12-24; registered before any expenditure).
+Dispatch is serial: at most one logical request is in flight in the whole run. A logical request
+gets one cycle of three provider attempts (the binding's own, `tests/t9_live.py` unchanged). An
+attempt fails by transport only: no response, a timeout, a provider error or a rate limit. An empty
+or truncated completion that the provider returned is an answer: it is stored, it is not retried,
+and the proposer treats it as an alternative with no valid content (A.8, 12). If a cycle fails, the
+live run pauses for every live arm. After at least 30 minutes the run resumes and that request gets
+one second cycle; if that fails too, its unit is incomplete under the arm that asked (A.7, 3). A run
+has at most three pauses; a first cycle that fails after the third pause makes its unit incomplete
+under that arm at once. A pause is a function of the past (P3). During a pause, offline collection
+and infrastructure work that do not depend on live results may continue. Evaluation or inspection
+that depends on live results waits until the raw answers are committed and replayed.
 
 *Rounds and triggers.* The round counter is kept per unit and arm and is durable: it persists
 across looks, heads and failed transactions, and a round that was asked is spent whatever
@@ -1426,9 +1478,16 @@ logical ceiling, and USD 35.50 if every attempt of the ceiling were billed. Both
 estimates. No expenditure is authorised: the final live budget is a separate owner approval
 after validation.
 
-**16.5 Order.** Raw answers are committed before any evaluation reads them; a review replays
-the stored answers and does not ask again; the prompt with its hash, the model and the
-library versions are recorded with the protocol.
+*One authorization, one account* (A.8, 14 and 15). The approval is one, complete and costed. What
+was spent under it is kept in one durable account outside the live folder, which reserves a
+request, an attempt and its largest cost before it is sent. Logical requests, attempts, attempts
+known to be billed, attempts whose billing an interruption left uncertain, and what is left are
+counted apart.
+
+**16.5 Order.** Raw answers are committed before any evaluation reads them; a review replays the
+stored answers and does not ask again; the requests that the replay requires are compared with the
+ledger, the answers and the rows (A.8, 13); the prompt with its hash, the model and the library
+versions are recorded with the protocol.
 
 **16.6 Offline null gates (items 1 and 3).** Units have their own seeds and no shared mutable
 state; a test requires a unit to give the same result alone and in a batch. For independent
@@ -1494,6 +1553,10 @@ items 6 and 10. Reported without a test: stratum O, S1h − S1, L, H0, the contr
 exploration, the measures of 14.1 not in an item, replacements and restorations, permanent
 against provisional changes, rollbacks, classes, refuted-unresolved and fault-affected units,
 costs, and the operating characteristics on validation.
+
+**Verdicts beside the items** (A.8, 5 and 7). Implementation adequacy qualifies a pass of items 1
+and 2. G-CP is passed when items 4 and 6 are met; item 4 needs a selected design and item 6 its
+own calibration.
 
 **Incomplete runs.** A failed solve or compile is an outcome. A live unit with a logical
 request unanswered after the policy of 16.4 is incomplete: an event in item 2, out of both
@@ -1983,8 +2046,8 @@ S7a is the same whichever way those are decided.
      reported; the expected values of A.3 and A.4 are compared with what was measured.
   8. The power machinery runs on synthetic validation-shaped inputs, with one test for each
      edge rule of 13.7.
-  9. The statistical study stays under its ceiling of 8 processor-hours, or the phase stops
-     for the owner. The benchmark is taken with the integer implementation itself at 30
+  9. The statistical study stays under its ceiling of 10 processor-hours (A.8, 4; first 8), or
+     the phase stops for the owner. The benchmark is taken with the integer implementation itself at 30
      starts of 40 units.
   10. The analytical lower bounds of 13.6 under C5 are reproduced by a calculation of this
       subtask's own. The selection code refuses the excluded designs whatever a Monte Carlo
@@ -2207,7 +2270,7 @@ Decided by the owner on 2026-12-24:
 | F2 | The retry policy (16.4) | two cycles of three attempts, serial dispatch, at most three run-wide pauses; ceiling 16,137 attempts |
 | F3 | Stage 9a | approved: offline development, opt-in Julia solves on development data included |
 
-Decided by the owner on 2026-12-25: the six amendments of A.7.
+Decided by the owner on 2026-12-25: the six amendments of A.7 and the fifteen of A.8.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
