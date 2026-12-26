@@ -14,6 +14,10 @@
   same condition: Part A, A.11
 - Amended a fifth time 2026-12-26 (project owner), after an independent review of the corrections of
   A.11 and under the same condition: Part A, A.12
+- Amended a sixth time 2026-12-26, after a fifth independent review and under the same condition:
+  Part A, A.13. A.11, A.12 and A.13 are accepted by the project owner (2026-12-26), who authorised
+  stage 9b, the validation, with that: Part A, A.14. Not authorised since then either: stage 2 and
+  its regenerations, live requests, the freeze, the final run, any expenditure and the merge
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -393,6 +397,28 @@ the account show who computed what: it protects against accidents (A.10, 10).
 things apart, with three exceptions: the form of `approved.json`, the seals of the raw files, and the
 names and formats of the files. These are code of the verifier, and the runner uses it. An error
 there would be in both.
+
+### A.14 Acceptance of the implementation and authorization of stage 9b (project owner, 2026-12-26)
+
+A sixth independent review read `753685a780a93e0495a83ddaf0d1d73092005c44` and approved it for the
+validation, with comments that do not block. No validation data existed at that time.
+
+| # | Decision | What it means |
+|---|---|---|
+| 1 | **The implementation is accepted** for the checkpoint of stage 9b, on the condition that CI succeeds on exactly that revision. A.11, A.12 and A.13 are accepted with the limits that they state | No further general round of corrections. Acceptance of the implementation is no scientific result |
+| 2 | **Recovery before the first complete record** (A.13, 1). After an accidental interruption of the process, the same assigned episode may be run again from its seed when no complete record of it exists | No retry by choice, no other seed, no selection between outcomes, and no recorded failure deleted or replaced. Recorded faults, failed decisions, evaluations and finished parts of a worker are kept. Where what is left shows that a fault or an execution limit had ended the episode, a clean run does not take its place. What is known of the interruption and the recovery is kept. When interruptions seem to go with the outcomes of the experiment, the run stops and the owner decides |
+| 3 | **The benchmark manifest `benchmark_v2.json` is approved for validation**, sha256 `031d08febba4e24a2e6241ff65c9688e4d555ca4eb4e8486a115eaa5251ccd65` | The earlier manifests and the development results stay as they are |
+| 4 | **Stage 9b is authorised**: the registered validation and the screen, their evaluation and verification, and the input of the study. Then the phase stops | No hypothesis, population, seed, estimand, sample size, arm, threshold, calibration rule or criterion changes. No method is tuned on what the validation shows, beyond the decisions that the protocol gives to it |
+| 5 | **The ceiling of the study stays at 10 processor-hours.** The rule that refuses "no variance" under C8 (A.13, 5 (a)) is decided separately, before stage 2 | Nothing is sampled again to avoid a result. Stage 2, its regenerations, live requests, expenditure, the freeze, the final run and the merge are not authorised |
+
+*What row 2 does not give.* To run an episode again from its seed cannot bring back every failure of
+the infrastructure that does not repeat itself. Commands that were given to the backend before the
+first complete record of an episode are not necessarily accounted for. No stronger guarantee of
+reproduction or of the accounting of faults is claimed.
+
+*Registered paths and single functions.* What A.8 to A.13 establish holds for the commands of the
+harness on a registered set, which take the locks, ask for the approvals and check the files. A
+function below them that is called by itself does not give the same guarantees.
 
 ## Part B. The decisions
 
