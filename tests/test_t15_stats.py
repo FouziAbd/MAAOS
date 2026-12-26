@@ -3042,14 +3042,15 @@ class Accounting(unittest.TestCase):
             time.sleep(0.05)
 
     def test_a_result_above_the_ceiling_is_refused_by_both_readers(self) -> None:
-        """`judged` and the verifier, each by its own code; what a study within it states passes."""
+        """`judged` and the verifier, each by its own code; what a study within it states passes. The
+        account gives a sum of decimal numbers, so a whole one is not its total (A.13, 6)."""
         self.assertEqual((I.STUDY_USED, I.STUDY_CEILING), (T.before_the_account(), T.CEILING_HOURS))
         good = Evidence().evidence()
-        for hours in (1.807, 7, 7.64, 10, 10.0):
+        for hours in (1.807, 7.0, 7.64, 10.0):
             stated = {**good, "processor-hours": hours}
             self.assertEqual(Evidence().judged(stated).selection.units, 30)
             self.assertEqual(I.selected(stated, 25), (30, True))
-        for hours in (math.nextafter(10, 11), 10.807, 11, math.inf, -math.inf, math.nan, 0, 1.8069,
+        for hours in (math.nextafter(10, 11), 10.807, 11, 7, 10, math.inf, -math.inf, math.nan, 0, 1.8069,
                       -5.0, True, "7.64", None, [7.64]):
             stated = {**good, "processor-hours": hours}
             with self.subTest(hours=hours):

@@ -2295,10 +2295,11 @@ class TestHandoff(unittest.TestCase):
         for hours, what in ((HOURS[0], "no later pass of the same account"),
                             (T.before_the_account(), "no later pass of the same account"),
                             (HOURS[2], "two regenerations with the same processor-hours"),
-                            (10.01, "and the ceiling is 10"), (True, "a study of True")):
+                            (10.01, "and the ceiling is 10"), (True, "a study of True"),
+                            (10, "a study of 10 processor-hours")):
             again, record = as_(1, hours)
             refused(f"a total of {hours}", what, first=again, one=record)
-        for hours in (HOURS[0] + 1e-6, HOURS[1] + 0.1, 10, 10.0):             # in either order
+        for hours in (HOURS[0] + 1e-6, HOURS[1] + 0.1, 10.0):                 # in either order
             first.write_bytes(good[0])
             again, record = as_(1, hours)
             for path, data in zip(paths, (again, record, *good[2:])):
