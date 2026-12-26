@@ -318,10 +318,27 @@ class RecordedStep:
     failure: Optional[str] = None
     messages: Tuple[str, ...] = ()
 
+    def to_json(self) -> Dict[str, Any]:
+        return {"offered": list(self.offered), "call": self.call, "pre": _literals(self.pre),
+                "post": _literals(self.post), "visible": _literals(self.visible),
+                "symbols": [list(s) for s in self.symbols], "status": self.status,
+                "discrepancies": list(self.discrepancies), "failure": self.failure,
+                "messages": list(self.messages)}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "RecordedStep":
+        _keys(data, ("offered", "call", "pre", "post", "visible", "symbols", "status",
+                     "discrepancies", "failure", "messages"), "a recorded step")
+        return cls(tuple(data["offered"]), data["call"], _read_literals(data["pre"]),
+                   _read_literals(data["post"]), _read_literals(data["visible"]),
+                   tuple((channel, value) for channel, value in data["symbols"]), data["status"],
+                   tuple(data["discrepancies"]), data["failure"], tuple(data["messages"]))
+
 
 @dataclass(frozen=True)
 class RecordedEpisode:
-    """An episode as the harness read it, before it is separated."""
+    """An episode as the harness read it, before it is separated. Its JSON holds what each of the
+    stores gets, so it is the harness's: a unit that goes on after a cut has it from there."""
     position: int
     kind: str
     model: int
@@ -339,6 +356,31 @@ class RecordedEpisode:
     returned: Optional[Fraction]
     seconds: float
     censored: Optional[Censored] = None
+
+    def to_json(self) -> Dict[str, Any]:
+        return {"position": self.position, "kind": self.kind, "model": self.model,
+                "initial": None if self.initial is None else _literals(self.initial),
+                "steps": [s.to_json() for s in self.steps], "end": self.end, "unit": self.unit,
+                "stream": self.stream, "start": self.start, "backend_seed": self.backend_seed,
+                "exploration_seed": self.exploration_seed, "deployment": self.deployment,
+                "path": self.path, "reason": self.reason,
+                "returned": None if self.returned is None else str(self.returned),
+                "seconds": self.seconds,
+                "censored": None if self.censored is None else self.censored.to_json()}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "RecordedEpisode":
+        _keys(data, ("position", "kind", "model", "initial", "steps", "end", "unit", "stream",
+                     "start", "backend_seed", "exploration_seed", "deployment", "path", "reason",
+                     "returned", "seconds", "censored"), "a recorded episode")
+        initial, returned, censored = data["initial"], data["returned"], data["censored"]
+        return cls(data["position"], data["kind"], data["model"],
+                   None if initial is None else _read_literals(initial),
+                   tuple(RecordedStep.from_json(s) for s in data["steps"]), data["end"],
+                   data["unit"], data["stream"], data["start"], data["backend_seed"],
+                   data["exploration_seed"], data["deployment"], data["path"], data["reason"],
+                   None if returned is None else Fraction(returned), data["seconds"],
+                   None if censored is None else Censored.from_json(censored))
 
 
 def separate(e: RecordedEpisode) -> Tuple[ObservedEpisode, PrivilegedEpisode, ReplayRecord]:
@@ -390,8 +432,10 @@ def missing_attempts(states: Sequence[PrivilegedEpisode]) -> Tuple[Tuple[int, St
 # ── 5. on disk ──────────────────────────────────────────────────────────────────────────────
 class Journal:
     """A file of canonical JSON lines that is only appended to. Every append is on the disk when
-    it returns. A tail without its line end is an interrupted write: reading leaves it out, and
-    the next append takes its place."""
+    it returns, except one that is not `durable`: that one is with the system, so the loss of the
+    process does not take it, and is on the disk with the next durable one or with `settle`. A tail
+    without its line end is an interrupted write: reading leaves it out, and the next append takes
+    its place."""
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
@@ -426,7 +470,7 @@ class Journal:
             out.append(data)
         return tuple(out)
 
-    def append(self, record: Any) -> None:
+    def append(self, record: Any, durable: bool = True) -> None:
         line = (canonical_key(record) + "\n").encode("utf-8")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         whole, count = self._whole()
@@ -435,8 +479,15 @@ class Journal:
             f.seek(whole)
             f.write(line)
             f.flush()
-            os.fsync(f.fileno())
+            if durable:
+                os.fsync(f.fileno())
         self._end = whole + len(line), count + 1
+
+    def settle(self) -> None:
+        """What was appended is on the disk when this returns."""
+        if self.path.is_file():
+            with open(self.path, "rb") as f:
+                os.fsync(f.fileno())
 
     def digest(self, count: int) -> str:
         """The sha256 of the first `count` lines."""
@@ -525,6 +576,9 @@ class ReplayStore:
 
     def append(self, record: ReplayRecord) -> None:
         self._journal.append(record.to_json())
+
+    def __len__(self) -> int:
+        return len(self._journal)
 
     def records(self) -> Tuple[ReplayRecord, ...]:
         return tuple(ReplayRecord.from_json(r) for r in self._journal.read())

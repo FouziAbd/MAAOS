@@ -30,7 +30,8 @@ What survives an interruption, and in which order it is written:
 The log, the statuses, the boundary and the closures are read from the committed transactions
 alone, and the ledgers, the registrations, the rounds and the failures from the journal. A new
 session on the same stores continues from both: a look that was not published is decided again
-from the same evidence. A round that was asked for it stays spent and is not asked again.
+from the same evidence. A round that was asked for it stays spent and is not asked again, unless
+the answers are stored: then the look has the same round again (`stored_answers`).
 
 A session continues its own unit or none. On stores that are not empty it raises, before an
 episode, a policy or a round is asked for, when they are not what an interruption leaves
@@ -285,22 +286,26 @@ class Session:
     """One unit under one arm. The stores are given empty, or as an earlier session of the same
     unit and arm left them. `final` is passed to `check_deployment`: a run on validation or final
     data takes no policy but one the pinned solver bound. `propose` answers a round of an arm
-    with an LLM reserve. `plan_classes`: whether an adoption records the planning digest of each
-    document that the evidence does not separate from the adopted one."""
+    with an LLM reserve. `stored_answers`: whether it gives the answer of a request that was made
+    before again and does not ask anew. Then a look that an interruption took before it was over is
+    decided again as the same look, with the round that it had asked, and what the journal has of
+    it has to come again (A.13, 3); without it that round is spent. `plan_classes`: whether an
+    adoption records the planning digest of each document that the evidence does not separate from
+    the adopted one."""
 
     def __init__(self, document: Mapping[str, Any], arm: Arm, evidence: EvidenceStore,
                  deployments: DeploymentStore, journal: Journal, settings: SolverSettings, *,
                  final: bool, first: Optional[Values] = None,
                  true_document: Optional[bytes] = None,
-                 propose: Optional[H.Proposer] = None, horizon: int = HORIZON,
-                 plan_classes: bool = True) -> None:
+                 propose: Optional[H.Proposer] = None, stored_answers: bool = False,
+                 horizon: int = HORIZON, plan_classes: bool = True) -> None:
         self.document = written_form(document)
         self.arm, self.horizon = arm, horizon
         self.evidence, self.deployments, self.journal = evidence, deployments, journal
         self.settings, self.final = settings, final
         self._first = prior_values(self.document) if first is None else first
         self._true_document, self._propose = true_document, propose
-        self._plan_classes = plan_classes
+        self._stored_answers, self._plan_classes = stored_answers, plan_classes
         self.bench = H.Bench(self.document)
         self._pending: Optional[_Pending] = None
         self._in_force: Optional[InForce] = None
@@ -318,12 +323,21 @@ class Session:
             "first": sha256(canonical(self._first.to_json())),
             "true_document": None if self._true_document is None else sha256(self._true_document),
             "settings": sha256(self.settings.dumps()), "final": self.final,
-            "proposals": self._propose is not None, "plan_classes": self._plan_classes}
+            "proposals": self._propose is not None, "stored_answers": self._stored_answers,
+            "plan_classes": self._plan_classes}
 
     def _write(self, record: Dict[str, Any]) -> Dict[str, Any]:
         """A record of the journal, with its place in it. Returns what a recovery reads of it."""
         self.journal.append({"n": len(self.journal), **record})
         return json.loads(canonical(record))
+
+    def _decided(self, record: Dict[str, Any]) -> None:
+        """Write what a look decided. Of a look that is decided again it is there, and is the same."""
+        if not self._again:
+            self._write(record)
+        elif canonical(self._again.pop(0)) != canonical(record):
+            raise SessionError(f"the look {record['look']} is decided again, and what it "
+                               f"{record['kind']} is not the same")
 
     def _opened(self) -> Tuple[Dict[str, Any], ...]:
         """The journal after its first record, which says whose it is."""
@@ -360,6 +374,15 @@ class Session:
         self._asked: List[Dict[str, Any]] = []
         self._faults: Dict[int, str] = {}
         self._registered: Set[int] = set()
+        self._again: List[Dict[str, Any]] = []            # of a look that is to be decided again
+        if self._stored_answers:
+            over = {b["number"] for b in self._looks} | {
+                r["look"] for r in records if r["kind"] == "failed"}
+            self._again = [r for r in records if r["kind"] in ("asked", "registered")
+                           and r["look"] not in over]
+            before = len(records) - len(self._again)
+            _agree(list(records[before:]) == self._again, "something follows a look that is not over")
+            records = records[:before]
         for r in records:
             if r["kind"] == "registered":
                 self._registered.add(r["look"])
@@ -390,7 +413,8 @@ class Session:
         _agree(set(over) <= set(marks) and all(b["mark"] == marks[b["number"]].to_json()
                                                for b in self._looks), "a mark is another one")
         asked = [a["look"] for a in self._asked]
-        _agree({*asked, *self._registered} <= set(marks), "a look of the journal has no mark")
+        again = {r["look"] for r in self._again}
+        _agree({*asked, *again, *self._registered} <= set(marks), "a look of the journal has no mark")
         _agree(all(m.episodes == n for look, m in marks.items() if look not in over),
                "episodes follow a look whose end is not recorded")
         _agree(self.arm.rule is None or {end for end in SCHEDULED if end < n} <= {*self._taken()},
@@ -442,6 +466,17 @@ class Session:
     @property
     def fault_affected(self) -> bool:
         return self.unit.closed
+
+    @property
+    def faults(self) -> Dict[int, str]:
+        """The class of every recorded fault, by the place of its episode."""
+        return dict(self._faults)
+
+    @property
+    def cut_round(self) -> Optional[int]:
+        """The round of a look that an interruption took before it was over, while it is to be asked
+        again."""
+        return next((int(r["round"]) for r in self._again if r["kind"] == "asked"), None)
 
     def _taken(self) -> List[int]:
         """The numbers of episodes at which a look was taken, published or not."""
@@ -555,9 +590,12 @@ class Session:
         if t.ledgers != self.unit.ledgers or t.registrations != self.unit.registrations \
                 or asked and number not in self._registered:
             self._registered.add(number)
-            self._write({
+            self._decided({
                 "kind": "registered", "look": number, "ledgers": ledgers_to_json(t.ledgers),
                 "registrations": [r.to_json() for r in t.registrations]})
+        if self._again:
+            raise SessionError(f"the look {number} is decided again without the "
+                               f"{self._again[0]['kind']} of before")
         now = H.statuses(t.log)
         rolled = [e.refers for e in t.events if e.status == H.ROLLED_BACK]
         details = {
@@ -582,7 +620,7 @@ class Session:
             record = {"kind": "asked", "look": number, "round": round_,
                       "rounds_left": ROUNDS - round_ - 1,
                       "head": structure_digest(lineage.document())}
-            self._write(record)
+            self._decided(record)
             self._asked.append(record)
             return propose(lineage, evidence, round_)
         return ask

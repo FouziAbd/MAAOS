@@ -84,7 +84,8 @@ import tempfile
 import threading
 import time
 import traceback
-from dataclasses import dataclass
+import zlib
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from multiprocessing.connection import Connection, wait
 from pathlib import Path
@@ -165,13 +166,26 @@ def write_durably(path: Path, data: bytes) -> None:
         os.close(directory)
 
 
+def loaded(data: bytes, name: str) -> Any:
+    """The JSON value of a file. The words that Python takes for a number that is not finite, and a
+    number that is too large to be finite, are refused like what is no JSON (A.13, 6)."""
+    try:
+        value = json.loads(data)
+        DP.canonical(value)
+    except (ValueError, RecursionError) as error:
+        raise Refused(f"{name} does not hold a JSON value") from error
+    return value
+
+
+#: What a reader of a file that has not its form can come to.
+UNREADABLE = (KeyError, TypeError, AttributeError, IndexError, ValueError, ArithmeticError,
+              RecursionError, OSError, EOFError, zlib.error)
+
+
 def read_canonical(path: Path) -> Any:
     """A file of one canonical JSON value."""
     data = path.read_bytes()
-    try:
-        value = json.loads(data)
-    except ValueError as error:
-        raise Refused(f"{path.name} does not hold a JSON value") from error
+    value = loaded(data, path.name)
     require(DP.canonical(value) == data, f"{path.name} is not in canonical form")
     return value
 
@@ -179,7 +193,7 @@ def read_canonical(path: Path) -> Any:
 def read_line(path: Path) -> Any:
     """A file of one canonical JSON value and the end of its line."""
     data = path.read_bytes()
-    value = json.loads(data)
+    value = loaded(data, path.name)
     require(DP.canonical(value) + b"\n" == data, f"{path.name} is not in canonical form")
     return value
 
@@ -1055,12 +1069,25 @@ class Asking:
     has no answer to give. A row is of the occurrence that was sent when the stored line says so,
     and else it reuses the line. An answer that is not `usable` is given as an empty text, live and
     in a replay: the one revision of the round follows as after any answer without a valid
-    content."""
+    content. In a unit a row is in `journal` before its answer is given to anybody (A.13, 1)."""
 
-    def __init__(self, unit: int, arm: str, ask: Callable[[Question], Json]) -> None:
-        self._unit, self._arm, self._ask = unit, arm, ask
+    def __init__(self, unit: int, arm: str, ask: Callable[[Question], Json],
+                 journal: Optional[S.Journal] = None) -> None:
+        self._unit, self._arm, self._ask, self._journal = unit, arm, ask, journal
         self.at = (0, 0)                                  # the end of the look, and the round
         self.rows: List[Json] = []
+        self._again: List[Json] = []                      # of a round that is asked again
+
+    def restore(self, end: int, cut: Optional[int], rounds: int) -> None:
+        """The rows that were written, of the first `rounds` rounds. Those of the round `cut` at
+        `end`, which is asked again after an interruption, have to come again as they are (A.13, 3)."""
+        self.rows = [] if self._journal is None else list(self._journal.read())
+        if any(r["round"] >= rounds for r in self.rows):
+            raise S.StoreError(f"unit {self._unit}, {self._arm}: a request of a round that was not "
+                               f"asked")
+        while self.rows and cut is not None and (self.rows[-1]["end"], self.rows[-1]["round"]) == (
+                end, cut):
+            self._again.insert(0, self.rows.pop())
 
     def complete(self, request: AnyRepairRequest, sample: int, /) -> str:
         if not asks_on(self.rows):
@@ -1070,11 +1097,18 @@ class Asking:
         row, line = question.row(), self._ask(question)
         answer: Optional[str] = line["answer"]
         reused = any(line[k] != row[k] for k in ("arm", "end", "round"))
-        self.rows.append({
+        said = {
             **{k: row[k] for k in ("end", "round", "kind", "request")}, "reused": reused,
             "answer": None if answer is None else DP.sha256(answer.encode("utf-8")),
             "usable": answer is not None and usable(line),
-            "attempts": 0 if reused else spent(line)})
+            "attempts": 0 if reused else spent(line)}
+        if not self._again:
+            if self._journal is not None:
+                self._journal.append(said)
+        elif said != self._again.pop(0):
+            raise S.StoreError(f"unit {self._unit}, {self._arm}: the round at {row['end']} is asked "
+                               f"again after an interruption, and is another one")
+        self.rows.append(said)
         if answer is None:
             no_answer(request, "no answer after the cycles of 16.4")
         return answer if usable(line) else ""
@@ -1150,7 +1184,8 @@ class Solved(NamedTuple):
 class Policies:
     """The policies of a run by the sha256 of the tables file: from the cache, or all the missing
     ones from one batch. A model without a policy, or with one that was solved from other files, is
-    solved once more alone; then it has none, and that is an outcome. The model that `reference` is
+    solved once more alone; then it has none, and that is an outcome. An outcome that a unit is told
+    is written down first, and holds for the whole run (A.13, 4). The model that `reference` is
     of has that policy and is not solved; another one for it in the cache stops the run."""
 
     def __init__(self, solver: Solver, folder: Path, reference: Optional[bytes] = None) -> None:
@@ -1158,12 +1193,22 @@ class Policies:
         self.blobs = DP.BlobStore(folder / "blobs")
         self._cache = DP.PolicyCache(folder / "cache", self.blobs)
         self._settings = solver.settings.digest()
+        self._journal = S.Journal(folder / "unsolved.jsonl")
+        self._none: Dict[str, str] = {}
+        self.read()
         self.solves = self.batches = self.reused = 0
         self.seconds = 0.0
         self.reference: Dict[str, bytes] = {} if reference is None else {
             DP.read_binding(reference, solver.kind).tables_sha256: reference}
 
-    def of(self, wants: Mapping[str, bytes]) -> Dict[str, Solved]:
+    def read(self) -> None:
+        """The outcomes that are written down. A run reads them again when it has its folder: another
+        process can have written one since this object was made."""
+        self._none = {x["tables"]: x["reason"] for x in self._journal.read()
+                      if x["settings"] == self._settings}
+
+    def of(self, wants: Mapping[str, bytes], outcome: bool = False) -> Dict[str, Solved]:
+        """`outcome`: units are told, so that a model without a policy has none from here on."""
         out: Dict[str, Solved] = {}
         for digest in sorted(set(wants) & set(self.reference)):
             policy = self.reference[digest]
@@ -1174,10 +1219,17 @@ class Policies:
             if found is not None:
                 out[digest] = Solved(self.blobs.get(found.policy_sha256))
                 self.reused += 1
+            elif digest in self._none:
+                out[digest] = Solved(None, self._none[digest])
         missing = [digest for digest in sorted(wants) if digest not in out]
         out.update(self._solve(missing, wants) if missing else {})
         for digest in [d for d in missing if out[d].policy is None]:
             out.update(self._solve([digest], wants))
+        for digest in missing if outcome else ():
+            if out[digest].policy is None:
+                self._none[digest] = out[digest].reason
+                self._journal.append({"settings": self._settings, "tables": digest,
+                                      "reason": out[digest].reason})
         return out
 
     def _solve(self, digests: Sequence[str], wants: Mapping[str, bytes]) -> Dict[str, Solved]:
@@ -1218,13 +1270,15 @@ class Job:
     protocol: str
     code: str
     work: Path
+    answers: Mapping[str, Optional[str]] = field(default_factory=dict)   # of a replay, by unit
 
     def work_of(self, unit: int) -> Path:
         return self.work / f"{self.set}-{unit}"
 
     def stamp(self, unit: D.Unit) -> bytes:
         return DP.canonical({"set": self.set, "protocol": self.protocol, "code": self.code,
-                             **unit.to_json()})
+                             "mode": "live" if self.evaluation is None else "replay",
+                             "answers": self.answers.get(str(unit.unit)), **unit.to_json()})
 
     def arms(self, unit: D.Unit) -> Tuple[str, ...]:
         return unit.arms if self.evaluation is not None else tuple(
@@ -1260,37 +1314,120 @@ def _nobody(question: Question) -> Json:
     raise NotStored(f"unit {question.unit}, {question.arm} asks in a run without a live pass")
 
 
-def take(folder: Path, stamp: bytes) -> None:
-    """Make a work directory empty and stamp it. One that is there is what an interrupted run of
-    the same unit left; one with another stamp, which can be of other code, or with files and no
-    stamp, is refused and stays as it is."""
+def locked(folder: Path) -> int:
+    """The lock of a folder, which one process has at a time. It ends with the process, or when what
+    is given back is closed."""
+    folder.mkdir(parents=True, exist_ok=True)
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        os.close(held)
+        raise Refused(f"another process works in {folder.name}") from error
+    return held
+
+
+class WorkerFailed(RuntimeError):
+    """A worker died, or raised."""
+
+
+class NoPolicy(Refused):
+    """The solver gave no policy for a model of the screen, which stops there."""
+
+
+#: What stops a piece of work from outside and says nothing of the work itself (A.13, 2).
+OUTSIDE = (MemoryError, OSError, EOFError, WorkerFailed, NotStored, CeilingReached, NoPolicy)
+
+
+class Checkpoint:
+    """The directory of a piece of work, a unit or a start of the screen, which goes on in it after a
+    cut (A.13, 1 and 2). It is stamped with what the work is of. One with another stamp, one with
+    files and no stamp, and one whose work had stopped with an error are refused and stay as they are.
+    One process at a time has it."""
+
+    def __init__(self, folder: Path, stamp: bytes) -> None:
+        self.folder, self._held = folder, locked(folder)
+        self._log = S.Journal(folder / "openings.jsonl")
+        self.openings: List[Dict[str, int]] = []
+        with self.read("the work"):
+            path = folder / "unit.json"
+            if path.is_file():
+                require(path.read_bytes() == stamp, f"the work directory {folder.name} is of another "
+                                                    f"unit, another run, other answers or other code")
+            else:
+                left = {p.name for p in folder.iterdir()}
+                require(left <= {".tmp-unit.json"}, f"the work directory {folder.name} is of no unit")
+                write_durably(path, stamp)
+            for line in self._log.read():
+                require("stopped" not in line, f"the work in {folder.name} had stopped with an error, "
+                                               f"and the directory stays as it is: {line}")
+                self.openings.append({str(name): int(n) for name, n in line["opened"].items()})
+
+    def opened(self, at: Mapping[str, int]) -> None:
+        """Note how many episodes each part of the work has now. None can have fewer than before."""
+        for before in self.openings[-1:]:
+            require(all(at.get(name, 0) >= n for name, n in before.items()),
+                    f"{self.folder.name} has fewer episodes than when it was opened before")
+        self.openings.append(dict(at))
+        self._log.append({"opened": dict(at)})
+
+    @contextlib.contextmanager
+    def read(self, what: str) -> Iterator[None]:
+        """What is there is read, and nothing of it is changed. When the work cannot go on from it,
+        it is refused."""
+        try:
+            yield
+        except BaseException as error:
+            self.close()
+            if isinstance(error, (Refused, *OUTSIDE)) or not isinstance(error, Exception):
+                raise
+            raise Refused(f"{what} cannot go on from what is in {self.folder.name}, which stays as it "
+                          f"is: {type(error).__name__}: {error}") from error
+
+    @contextlib.contextmanager
+    def noted(self) -> Iterator[None]:
+        """An error of the work is written down here, and the work does not go on after it."""
+        try:
+            yield
+        except OUTSIDE:
+            raise
+        except Exception as error:
+            self._log.append({"stopped": f"{type(error).__name__}: {error}"})
+            raise
+
+    def close(self) -> None:
+        if self._held >= 0:
+            os.close(self._held)
+            self._held = -1
+
+
+def discard(folder: Path, stamp: bytes) -> None:
+    """Remove the work directory of a piece of work whose result is on the disk, its stamp last, so
+    that what is left of it says whose it is. One with another stamp stays."""
     path = folder / "unit.json"
-    if path.is_file():
-        require(path.read_bytes() == stamp, f"the work directory {folder.name} is of another unit, "
-                                            f"another run or other code")
-        discard(folder)
-    left = {p.name for p in folder.iterdir()} if folder.is_dir() else set()
-    require(left <= {".tmp-unit.json"}, f"the work directory {folder.name} is of no unit")
-    write_durably(path, stamp)
-
-
-def discard(folder: Path) -> None:
-    """Remove a work directory, its stamp last, so that what is left of it says whose it is."""
-    for path in folder.iterdir():
-        if path.is_dir():
-            shutil.rmtree(path)
-        elif path.name != "unit.json":
-            path.unlink()
-    shutil.rmtree(folder)
+    if not folder.is_dir() or (path.read_bytes() != stamp if path.is_file() else
+                               any(folder.iterdir())):
+        return
+    with alone(folder):
+        for inner in folder.iterdir():
+            if inner.is_dir():
+                shutil.rmtree(inner)
+            elif inner != path:
+                inner.unlink()
+        shutil.rmtree(folder)
 
 
 class Member:
-    """One arm of a unit: its session, and what the harness keeps beside it."""
+    """One arm of a unit: its session, and what the harness keeps beside it. An episode is written
+    down whole in `harness/` before the stores have it and before the session gets it, and a row of a
+    request before its answer is read. A member that is opened on such files goes on from them."""
 
     def __init__(self, unit: "Working", name: str, ask: Ask, hold: Callable[[], None]) -> None:
         job, how, root = unit.job, ARMS[name], unit.folder / name
         self.unit, self.name, self._hold = unit, name, hold
-        self.writer = Asking(unit.unit.unit, name, ask)
+        self.writer = Asking(unit.unit.unit, name, ask, S.Journal(root / "harness" / "requests.jsonl"))
+        self.episodes = L.Kept(root / "harness" / "episodes.jsonl", durable=True)
+        self._clock = S.Journal(root / "harness" / "clock.jsonl")
         self.ran: List[Tuple[int, str, str]] = []
         self.tally = L.Tally()
         self.deviations: List[int] = []
@@ -1307,8 +1444,53 @@ class Member:
             DP.DeploymentStore(root / "deployments", unit.blobs), S.Journal(root / "unit.jsonl"),
             job.settings, final=job.final, true_document=true,
             first=None if true is None else DP.true_values(true),
-            propose=None if how.asks is None else self._propose,
+            propose=None if how.asks is None else self._propose, stored_answers=True,
             horizon=0 if how.arm.rule is None else job.looks[-1])
+        self._restore()
+
+    def _of(self) -> str:
+        """What the episodes of this member say that they are of."""
+        return f"{self.unit.job.set}-{self.unit.unit.unit}/{self.name}"
+
+    def _restore(self) -> None:
+        """What the harness keeps, as it was when the work was cut. The session has read its own
+        stores. An episode is in `harness/` first and in the evidence last, so one can be missing
+        there; the session asks for it, and gets the one that ran."""
+        view, states = self.session.evidence.view().episodes, self.session.evidence.states()
+        n, told, there = len(view), self._replay.records(), self.episodes.there
+        if not n <= len(told) <= len(there) <= n + 1:
+            raise S.StoreError(f"{self.name}: {len(there)} episodes were kept, {len(told)} can be "
+                               f"replayed and {n} are evidence")
+        unit = self.unit.unit
+        for i, ran in enumerate(there):
+            e = ran.recorded
+            if (e.unit, e.stream, e.start) != (self._of(), unit.stream, unit.start):
+                raise S.StoreError(f"{self.name}: episode {i} is of another unit, {e.unit}")
+            public, hidden, again = S.separate(ran.recorded)
+            if ran.recorded.position != i or i < n and (public, hidden) != (view[i], states[i]) \
+                    or i < len(told) and again != told[i]:
+                raise S.StoreError(f"{self.name}: episode {i} is another one in another store")
+        faults = {i: ran.fault for i, ran in enumerate(there) if ran.fault is not None}
+        told_of = self.session.faults
+        if not {i for i in faults if i < n} <= set(told_of) or any(
+                faults.get(i) != kind for i, kind in told_of.items()):
+            raise S.StoreError(f"{self.name}: the faults {told_of} are recorded, and the episodes "
+                               f"have {faults}")
+        rounds = self.session.unit.ledgers.rounds + (self.session.cut_round is not None)
+        self.writer.restore(n, self.session.cut_round, rounds)
+        looks = self.session.deployments.history() if there else ()
+        for i, ran in enumerate(there):
+            if i in (self.unit.job.evaluation or {}):     # a look that was over before the episode
+                self._evaluate(i, N.deployed(looks[ran.recorded.model - 1], self.unit.blobs))
+            if i < n:
+                self._note(ran)
+        self.episodes.past(n)
+        for last in self._clock.read()[-1:]:
+            self.spent, self.solves, self.evaluated = (
+                last["spent"], last["solves"], last["evaluated"])
+            if len(self.session.journal) < last["records"]:
+                raise S.StoreError(f"{self.name}: the journal of the unit had {last['records']} "
+                                   f"records and has {len(self.session.journal)}")
 
     def _propose(self, lineage: P.Lineage, evidence: Evidence, round_: int
                  ) -> Sequence[Optional[Sequence[P.Operation]]]:
@@ -1351,27 +1533,36 @@ class Member:
         self._hold()
         job, u = self.unit.job, self.unit.unit
         began = time.perf_counter()
-        ran = L.run_episode(
+        ran = self.episodes.run(
             SETUPS[job.domain], here, position=wanted.position, kind=wanted.kind,
             seed=D.learning_seed(job.set, u.unit, wanted.position, job.allow),
-            unit=f"{job.set}-{u.unit}/{self.name}", stream=u.stream, start=u.start)
+            unit=self._of(), stream=u.stream, start=u.start)
         self.spent["learning"] += time.perf_counter() - began
         return ran
 
     def _keep(self, ran: L.Ran) -> None:
-        self._replay.append(ran.replay())
+        if len(self._replay) == ran.recorded.position:     # not when a cut came right after it
+            self._replay.append(ran.replay())
+        self._note(ran)
+        self._clock.append({"spent": self.spent, "solves": self.solves,
+                            "evaluated": self.evaluated, "records": len(self.session.journal)},
+                           durable=False)
+
+    def _note(self, ran: L.Ran) -> None:
         self.ran.append((ran.recorded.model, ran.tables_sha256, ran.policy_sha256))
         self.tally.add(ran)
         if V.deviates(ran.recorded):
             self.deviations.append(ran.recorded.position)
 
-    def _evaluate(self, end: int) -> None:
-        """The evaluation of a scheduled look, of the deployment in force after it."""
+    def _evaluate(self, end: int, past: Optional[N.InForce] = None) -> None:
+        """The evaluation of a scheduled look, of the deployment in force after it. `past`: the one
+        that was, for a look whose evaluation was over before a cut."""
         indices = (self.unit.job.evaluation or {}).get(end)
-        if indices is None:
+        if indices is None or any(e["end"] == end for e in self.evaluations):
             return
-        began, here, before = time.perf_counter(), self.session.in_force(), self.unit.evaluated
-        traces, tally = self.unit.traces(here, indices)
+        began, here, before = (time.perf_counter(), past or self.session.in_force(),
+                               self.unit.evaluated)
+        traces, tally = self.unit.traces(here, indices, past is not None)
         self.evaluations.append({
             "end": end, "sequence": here.sequence, "tables": here.tables_sha256,
             "policy": here.policy_sha256, "first": indices[0], "traces": traces, "tally": tally})
@@ -1400,8 +1591,11 @@ class Member:
         return part
 
     def times(self) -> Json:
-        """Seconds and counts. A look that failed has no record of its trigger."""
+        """Seconds and counts. A look that failed has no record of its trigger. What a cut lost is not
+        in the seconds; `opened at` has the episodes that the arm had at every opening of the unit,
+        so that a unit without a cut has one, at 0."""
         return {"seconds": self.spent, "episodes": len(self.ran), "solves wanted": self.solves,
+                "opened at": [at.get(self.name, 0) for at in self.unit.place.openings],
                 "evaluated looks": len(self.evaluations), "evaluation episodes": self.evaluated,
                 "looks": len(self.session.looks),
                 "failed looks": len(self.session.failures),
@@ -1410,35 +1604,61 @@ class Member:
 
 
 class Working:
-    """A unit under way: its arms side by side, in a work directory of its own."""
+    """A unit under way: its arms side by side, in a work directory of its own, which is its
+    checkpoint. One that a cut left goes on from what is written there: `L.Kept` has the episodes of
+    its evaluations as well, and `part.json` what is kept of the unit once it is over. When what is
+    there does not agree with itself, the unit is refused and nothing of it is changed (A.13)."""
 
     def __init__(self, job: Job, unit: D.Unit, ask: Ask, hold: Callable[[], None]) -> None:
         self.job, self.unit, self.folder = job, unit, job.work_of(unit.unit)
-        take(self.folder, job.stamp(unit))
+        self.place = Checkpoint(self.folder, job.stamp(unit))
         self.blobs = DP.BlobStore(self.folder / "blobs")
         self.checks = V.Checks(job.true, job.budget)
         self.rules = self.checks.rules
         self._traces: Dict[Tuple[str, str, Tuple[int, ...]], Tuple[List[str], Json]] = {}
         self.evaluated = 0                                # evaluation episodes that were run
-        self.members = [Member(self, name, ask, hold) for name in job.arms(unit)]
+        self.members: List[Member] = []
+        self.part: Optional[Json] = None
+        with self.place.read(f"unit {unit.unit}"):
+            if (self.folder / "part.json").exists():
+                self.part = read_canonical(self.folder / "part.json")
+                require(self.part["unit"] == unit.unit, "its part is of another unit")
+                return
+            self.kept = L.Kept(self.folder / "evaluation.jsonl")
+            self.members += [Member(self, name, ask, hold) for name in job.arms(unit)]
+            self.place.opened({m.name: len(m.ran) for m in self.members})
+
+    def close(self) -> None:
+        self.place.close()
 
     def advance(self) -> Dict[str, bytes]:
         """Every arm in turn, until it waits for a policy: the wanted tables files."""
-        found = [m.advance() for m in self.members]
+        with self.place.noted():
+            found = [m.advance() for m in self.members]
         return {DP.sha256(tables): tables for tables in found if tables is not None}
 
-    def traces(self, here: N.InForce, indices: range) -> Tuple[List[str], Json]:
+    def give(self, solved: Mapping[str, Solved], kind: str) -> None:
+        with self.place.noted():
+            for m in self.members:
+                if m.wants is not None:
+                    m.give(solved[m.wants], kind)
+
+    def traces(self, here: N.InForce, indices: range, past: bool = False) -> Tuple[List[str], Json]:
         """The letters and the tally of the greedy episodes of a deployment, cached under the key of decision 8:
         the deployment's digest with the sha256 of its policy file, and the seeds. What was
         attempted is read twice, from the record and from the typed results of the trace, and the
-        two have to agree."""
+        two have to agree. `past`: every episode has to have run before."""
         job, u = self.job, self.unit.unit
         seeds = tuple(D.evaluation_seed(job.set, u, i, job.allow) for i in indices)
         key = (here.digest, here.policy_sha256, seeds)
         if key not in self._traces:
             made, tally = [], L.Tally()
+            there = [self.kept.has(here, i, S.GREEDY, seed) for i, seed in zip(indices, seeds)]
+            if past and not all(there):
+                raise S.StoreError(f"{there.count(False)} episodes of the evaluation from "
+                                   f"{indices[0]} are missing")
             for i, seed in zip(indices, seeds):
-                ran = L.run_episode(SETUPS[job.domain], here, position=i, kind=S.GREEDY, seed=seed)
+                ran = self.kept.run(SETUPS[job.domain], here, position=i, kind=S.GREEDY, seed=seed)
                 tally.add(ran)
                 attempts = V.attempts_of(self.rules, ran.recorded)
                 if tuple((a.skill, a.refused, a.arrived) for a in attempts) != ran.witnessed:
@@ -1450,12 +1670,24 @@ class Working:
                                            len(indices))
             if wrong is not None:
                 raise L.HarnessError(f"unit {u}, the evaluation from {indices[0]}: {wrong}")
+            self.kept.settle()                            # before an episode is learned from
             self._traces[key] = made, said
-            self.evaluated += len(made)
+            self.evaluated += there.count(False)
         return self._traces[key]
 
     def finish(self) -> Json:
-        """What is kept of the unit. Its work directory goes."""
+        """What is kept of the unit. It is on the disk here before anybody is told of it, and the
+        directory stays until the run has it."""
+        if self.part is None:
+            with self.place.noted():
+                self.part = self._made()
+                for kept in (self.kept, *(m.episodes for m in self.members)):
+                    kept.over()
+                write_durably(self.folder / "part.json", DP.canonical(self.part))
+        self.close()
+        return self.part
+
+    def _made(self) -> Json:
         job, u = self.job, self.unit
         out: Json = {
             "unit": u.unit, "arms": None,
@@ -1464,8 +1696,11 @@ class Working:
         if job.evaluation is not None:
             out["arms"] = [m.part() for m in self.members]
             if job.held_out and {"S1", "P"} <= set(u.arms):
+                kept = L.Kept(self.folder / "held_out.jsonl")
                 found = D.explore(SETUPS[job.domain], job.true, [
-                    D.held_out_seed(job.set, u.unit, i, job.allow) for i in range(job.held_out)])
+                    D.held_out_seed(job.set, u.unit, i, job.allow) for i in range(job.held_out)],
+                    kept.run)
+                kept.over()
                 held, said, total = (V.records_of(job.true, found.episodes), found.ends.to_json(),
                                      found.ends.total())
                 wrong = self.checks.tally(said, job.held_out) or self.checks.evidence(
@@ -1475,7 +1710,6 @@ class Working:
                 out["held_out"] = {"tally": said, "sum": total, "records": [
                     [V.record_json(r), n] for r, n in sorted(
                         held.items(), key=lambda x: json.dumps(V.record_json(x[0])))]}
-        discard(self.folder)
         return out
 
 
@@ -1484,10 +1718,6 @@ class Working:
 TEAM = 4
 WORKER_MEMORY = 4 * 1024 ** 3
 LOOK_ROUND = 5.0                                          # seconds between two looks at the machine
-
-
-class WorkerFailed(RuntimeError):
-    """A worker died, or raised."""
 
 
 class Team:
@@ -1516,9 +1746,12 @@ class Team:
 
     def give(self, solved: Mapping[str, Solved], kind: str) -> None:
         for x in self._units:
-            for m in x.members:
-                if m.wants is not None:
-                    m.give(solved[m.wants], kind)
+            x.give(solved, kind)
+
+    def close(self) -> None:
+        """Give the directories of the units back, wherever the work is."""
+        for x in self._units:
+            x.close()
 
 
 def _serve(pipe: Connection, running: Any, job: Job) -> None:
@@ -1655,6 +1888,9 @@ class Crew:
     def close(self, at_once: bool) -> None:
         for worker in self.hired:
             worker.stop(at_once)
+        for team in self._teams:
+            if team is not None:
+                team.close()
 
 
 def execute(crew: Crew, units: Sequence[D.Unit], policies: Policies, keep: Callable[[Json], None],
@@ -1670,7 +1906,7 @@ def execute(crew: Crew, units: Sequence[D.Unit], policies: Policies, keep: Calla
             for _, _, over in told:
                 for part in over:
                     keep(part)
-            solved = policies.of({d: t for _, wants, _ in told for d, t in wants.items()})
+            solved = policies.of({d: t for _, wants, _ in told for d, t in wants.items()}, True)
             for hand, wants, _ in told:
                 if wants:
                     crew.give(hand, {d: solved[d] for d in wants}, policies.solver.kind)
@@ -1844,13 +2080,8 @@ def start_documents(protocol: Json) -> Tuple[str, Json, Dict[str, Json]]:
 def alone(folder: Path) -> Iterator[None]:
     """One process at a time works in a folder. Two live passes would each count to the ceiling,
     and two runs would each take the other's work for what an interrupted one left."""
-    folder.mkdir(parents=True, exist_ok=True)
-    held = os.open(folder, os.O_RDONLY)
+    held = locked(folder)
     try:
-        try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            raise Refused(f"another process works in {folder.name}") from error
         yield
     finally:
         os.close(held)
@@ -1894,7 +2125,23 @@ class Run:
             None if live else evaluated(looks, protocol["evaluation"]), protocol["held_out"],
             solver.settings, name != D.DEVELOPMENT, self.sha256, self.code, folder / "work")
         self.policies = Policies(solver, folder, registered_reference(solver, domain))
-        self.waited = 0.0
+        self.waited, self._mine = 0.0, False
+
+    @contextlib.contextmanager
+    def alone(self) -> Iterator[None]:
+        """The folder of the run in the hands of this object alone. What is decided from the state of
+        the folder and what is written for it are under one lock (A.13, 9); inside it this is no
+        second one."""
+        if self._mine:
+            yield
+            return
+        with alone(self.folder):
+            self._mine = True
+            try:
+                self.policies.read()
+                yield
+            finally:
+                self._mine = False
 
     def begin(self) -> None:
         """Write and seal the protocol and the implementation, or find the same ones."""
@@ -1951,7 +2198,8 @@ class Run:
         return found
 
     def keep(self, part: Json) -> None:
-        """Store a finished unit. It has to have asked for every answer that is stored for it."""
+        """Store a finished unit. It has to have asked for every answer that is stored for it. When
+        its part is on the disk, and not before, its work directory goes."""
         self.check_code()
         unit = next(u for u in self.units if u.unit == part["unit"])
         stored = set(self.answers.of(unit.unit)) if self.answers is not None else set()
@@ -1962,6 +2210,7 @@ class Run:
         write_durably(self.folder / "parts" / f"unit_{unit.unit}.json", DP.canonical({
             "of": self._bound(unit), "unit": unit.unit, "arms": part["arms"],
             "held_out": part["held_out"]}))
+        discard(self.job.work_of(unit.unit), self.job.stamp(unit))
 
     def unfinished(self, units: Optional[Sequence[D.Unit]] = None) -> List[D.Unit]:
         return [u for u in (self.units if units is None else units)
@@ -1971,13 +2220,18 @@ class Run:
             workers: int = 0, team: int = TEAM, watch: Callable[[], object] = lambda: None,
             hired: Callable[[Crew], None] = lambda crew: None) -> None:
         """Run the units that are not finished."""
-        with alone(self.folder):
+        with self.alone():
             self._run(ask, units, workers, team, watch, hired)
 
     def _run(self, ask: Ask, units: Optional[Sequence[D.Unit]], workers: int, team: int,
              watch: Callable[[], object], hired: Callable[[Crew], None]) -> None:
         self.check_code()
+        if self.answers is not None and not self.live:
+            self.job = replace(self.job, answers=self.answers.digests())
         left = {u.unit for u in self.unfinished()}        # which reads every part that is there
+        for u in self.units:
+            if self.job.arms(u) and u.unit not in left:   # what a cut right after its part left
+                discard(self.job.work_of(u.unit), self.job.stamp(u))
         todo = [u for u in (self.units if units is None else units) if u.unit in left]
         self.preflight(todo)
 
@@ -2035,9 +2289,15 @@ class Run:
     # the end
     def assemble(self, rows: Sequence[Tuple[int, int, Dict[str, Json]]]) -> None:
         """Write the raw files from the parts, in the order of the protocol, and seal them. The
-        policies stay in `blobs/`, each under its sha256."""
+        policies stay in `blobs/`, each under its sha256. Files that are sealed are not written
+        again: of a run that was cut between its two last seals the missing one is made."""
         self.check_code()
         same_code(self.raw, self.code)
+        require(not self._sealed("deployments"), "the run is finished")
+        if self._sealed("raw"):
+            I.check_seals(self.raw, ("protocol", "raw"))
+            I.seal(self.raw, "deployments")
+            return
         parts = [(u, self.part(u)) for u in self.units]
         require(all(p is not None for _, p in parts), "a unit is not finished")
         writer = V.RawWriter(self.protocol, [self.job.true, *self.job.starts.values()])
@@ -2059,8 +2319,7 @@ class Run:
                     write_durably(self.raw / path.name, path.read_bytes())
         write_durably(self.raw / "times_raw.json", DP.canonical(self.times()))
         for kind in ("raw", "deployments"):
-            if not self._sealed(kind):
-                I.seal(self.raw, kind)
+            I.seal(self.raw, kind)
 
     def times(self) -> Json:
         """What depends on the machine: the seconds of every phase of work and their counts. Those
@@ -2243,9 +2502,10 @@ def replay(run: Run, live: Optional[Live] = None, **how: Any) -> None:
         run.answers = live.read(run.sha256, run.code, run.protocol["set"] != D.DEVELOPMENT)[1]
     require(run.answers is not None or not any(set(u.arms) & set(LIVE) for u in run.units),
             "an arm of this run asks, and there is no live run")
-    run.begin()
-    run.run(_nobody if run.answers is None else run.answers.stored, **how)
-    run.assemble(run.run_open_loop(how.get("watch", lambda: None)))
+    with run.alone():
+        run.begin()
+        run.run(_nobody if run.answers is None else run.answers.stored, **how)
+        run.assemble(run.run_open_loop(how.get("watch", lambda: None)))
 
 
 #: The manifests of the raw files of a run by their names. With their seals they say what each file is.
@@ -2304,14 +2564,105 @@ def committed_first(folder: Path, name: str, again: bool, live: Optional[Live]) 
         live.read(DP.sha256((folder / "protocol.json").read_bytes()), running_code(), closed=True)
 
 
-def set_aside(folder: Path, what: Path, reason: str) -> Path:
-    """Keep what a failed evaluation of these raw files made, with the reason, in `failed/`."""
+#: What stands beside the folder of a candidate, under its name with this ending, and says whose it is.
+OWNER, OWNER_FORMAT = ".owner.json", "maaos-t15-candidate/1"
+
+
+def owner_of(stage: Path) -> Path:
+    return stage.with_name(stage.name + OWNER)
+
+
+def owned(name: str, folder: Path, checked: Chain) -> bytes:
+    """The record of a candidate with this name: it is of the raw files of this folder that have these
+    manifests (A.13, 8)."""
+    return DP.canonical({"format": OWNER_FORMAT, "candidate": name, "folder": folder.name,
+                         "raw": {n: DP.sha256(data) for n, data in checked.items()}}) + b"\n"
+
+
+def candidate(folder: Path, checked: Chain) -> Path:
+    """A new folder for the candidate of an evaluation, with its record. A cut between the two leaves
+    an empty folder, which nobody can tell from another one and which stays."""
+    stage = Path(tempfile.mkdtemp(dir=folder.parent, prefix=f"evaluation-{folder.name}-"))
+    try:
+        write_durably(owner_of(stage), owned(stage.name, folder, checked))
+    except BaseException:
+        stage.rmdir()
+        raise
+    return stage
+
+
+def _plain(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()
+
+
+def _from(stage: Path, path: Path) -> bool:
+    """Whether a file beside the raw files is one that the publication of this candidate had put
+    there: it has the bytes of the candidate's file, or their beginning while it was being written."""
+    name = path.name.removeprefix(".tmp-")
+    if not _plain(path) or not _plain(stage / name):
+        return False
+    here, whole = path.read_bytes(), (stage / name).read_bytes()
+    return whole.startswith(here) if name != path.name else whole == here
+
+
+def failed_of(folder: Path) -> Path:
+    """Where the evaluations of these raw files are kept that did not end."""
     place = folder.parent / "failed"
-    place.mkdir(exist_ok=True)
-    name = next(x for x in (place / f"evaluation_{n}" for n in itertools.count(1)) if not x.exists())
-    what.rename(name)
-    write_durably(name / "reason.txt", reason.encode() + b"\n")
-    return name
+    require(not os.path.lexists(place) or place.is_dir() and not place.is_symlink(),
+            f"{place.name} beside the raw files is no folder")
+    return place
+
+
+def set_aside(folder: Path, stage: Path, reason: str, sealed: bool = False) -> Path:
+    """Keep the candidate of an evaluation that did not end, with the reason, in `failed/`, and take
+    back what it had put beside the raw files, which it has itself, byte for byte. `sealed`: it had
+    put its manifest there too, which goes first. Beside the manifest of somebody else nothing is
+    taken."""
+    manifest = folder / I.manifest_name("metrics")
+    if sealed and _from(stage, manifest):
+        manifest.unlink()
+    if not manifest.exists():
+        for path in I.cut_off(folder):
+            if _from(stage, path):
+                path.unlink()
+    for n in itertools.count(1):
+        place = failed_of(folder)                         # each time: a link that leads nowhere is
+        try:                                              # "there" for every number
+            (place / f"evaluation_{n}").mkdir(parents=True)        # its own: another run has the next
+            break
+        except FileExistsError:
+            continue
+    stage.rename(place / f"evaluation_{n}")
+    kept = place / f"evaluation_{n}"
+    said, n = kept / "reason.txt", 1
+    while os.path.lexists(said):                          # one that somebody wrote stays
+        n += 1
+        said = kept / f"reason_{n}.txt"
+    write_durably(said, reason.encode() + b"\n")
+    owner_of(stage).unlink(missing_ok=True)
+    return kept
+
+
+def recover(folder: Path, checked: Chain) -> None:
+    """Put away what an evaluation of these raw files left when it was cut off: its candidate, whose
+    record says that it is of them, and the results beside the raw files that this candidate has. A
+    folder without such a record is not touched, whatever its name. Results that no such candidate
+    has are somebody's: then nothing is moved and nothing is evaluated (A.13, 8)."""
+    mine = []
+    for record in sorted(folder.parent.iterdir()):
+        stage = record.with_name(record.name.removesuffix(OWNER))
+        if record.name.endswith(OWNER) and _plain(record) and record.read_bytes() == owned(
+                stage.name, folder, checked):
+            mine.append(stage)
+    there = [stage for stage in mine if stage.is_dir() and not stage.is_symlink()]
+    unknown = [p.name for p in I.cut_off(folder) if not any(_from(stage, p) for stage in there)]
+    require(not unknown, f"results without their manifest beside the raw files, and no candidate of "
+                         f"this run has them: {', '.join(unknown)}")
+    for stage in mine:
+        if stage in there:
+            set_aside(folder, stage, "the evaluation was cut off")
+        elif not os.path.lexists(stage):                  # it was put away, and its record not yet
+            owner_of(stage).unlink()
 
 
 def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.verify(
@@ -2320,24 +2671,18 @@ def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.ver
     """The metrics of the sealed raw files, published whole or not at all (A.11, 6). They are made
     in a folder of their own with a copy of the raw files, sealed there and checked there; then they
     are put beside the raw files, the manifest last. A run is evaluated when it has that manifest. What
-    fails on the way leaves the raw files as they are, and is kept under `failed/`. `reference`: the
-    committed run that a regeneration has to give again, byte for byte. `checked`: the manifests of
-    the raw files that the caller has checked. These, the copy and the files beside which the result
-    is put are the same ones (A.12, 4). A program that writes there without the lock of the folder, in
-    the moment between the last reading and the manifest, is not seen here but by the next reader."""
+    fails on the way leaves the raw files as they are and nothing beside them, and is kept under
+    `failed/`. `reference`: the committed run that a regeneration has to give again, byte for byte.
+    `checked`: the manifests of the raw files that the caller has checked. These, the copy and the
+    files beside which the result is put are the same ones (A.12, 4). A program that writes there
+    without the lock of the folder, in the moment between the last reading and the manifest, is not
+    seen here but by the next reader."""
+    require(folder.is_dir(), "the raw files are not sealed: there is no such folder")
     with alone(folder):
+        failed_of(folder)
         checked = to_evaluate(folder, checked)
-        mine = f"evaluation-{folder.name}-"
-        for stage in sorted(p for p in folder.parent.iterdir()       # with eight characters after it
-                            if p.name.startswith(mine) and len(p.name) == len(mine) + 8):
-            set_aside(folder, stage, "the evaluation was cut off")
-        left = I.cut_off(folder)
-        if left:
-            cut = Path(tempfile.mkdtemp(dir=folder.parent, prefix=mine))
-            for path in left:
-                path.rename(cut / path.name)
-            set_aside(folder, cut, "results without their manifest: a publication was cut off")
-        stage = Path(tempfile.mkdtemp(dir=folder.parent, prefix=mine))
+        recover(folder, checked)
+        stage, last = candidate(folder, checked), False
         try:
             for path in folder.iterdir():
                 shutil.copyfile(path, stage / path.name)
@@ -2355,11 +2700,13 @@ def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.ver
                         f"the regeneration gives another {name} than the committed one")
             for name, data in made.items():
                 to_evaluate(folder, checked)
+                last = name == I.manifest_name("metrics")
                 write_durably(folder / name, data)
         except BaseException as error:
-            set_aside(folder, stage, f"{type(error).__name__}: {error}")
+            set_aside(folder, stage, f"{type(error).__name__}: {error}", last)
             raise
         shutil.rmtree(stage)
+        owner_of(stage).unlink()
     return results
 
 
@@ -2479,14 +2826,15 @@ STREAMS = "streams of a planning-relevant start"
 
 def screen_start(start: D.Start, place: int, policies: Policies, name: str,
                  allow: Optional[str] = None, *, collected: Sequence[int] = D.COLLECTED,
-                 evaluated_on: Sequence[int] = D.SCREENED) -> D.Screened:
+                 evaluated_on: Sequence[int] = D.SCREENED, run: Optional[L.Running] = None
+                 ) -> D.Screened:
     """The stratum and the five gaps of a start, by its place in the list. The ten models of its
-    streams are solved together. No learner is in it."""
+    streams are solved together. No learner is in it. `run`: how an episode is run."""
     setup, true = SETUPS[start.domain], D.true_start(start.domain).document
 
     def seeds(k: int, indices: Sequence[int]) -> List[int]:
         return [D.screen_seed(name, place, k, i, allow) for i in indices]
-    found = [D.collect_screen(setup, start, seeds(k, collected))
+    found = [D.collect_screen(setup, start, seeds(k, collected), run)
              for k in range(D.VALIDATION_STREAMS)]
     evidence = [x.episodes for x in found]
     tallies: List[L.Tally] = []
@@ -2498,10 +2846,10 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
     def solve(tables: Tables) -> Tuple[bytes, str]:
         policy = solved[DP.sha256(DP.solver_input(tables))].policy
         if policy is None:
-            raise Refused(f"{start.id}: a model of the screen has no policy")
+            raise NoPolicy(f"{start.id}: a model of the screen has no policy")
         return policy, policies.solver.kind
     gaps = tuple(D.planning_gap(true, start.document, e, D.evaluator(
-        setup, seeds(k, evaluated_on), solve, tallies, kept)) for k, e in enumerate(evidence))
+        setup, seeds(k, evaluated_on), solve, tallies, kept, run)) for k, e in enumerate(evidence))
     stratum, repairs = start.stratum, None
     if stratum == D.WITH_R2:
         repairs = D.repairs_json(D.screen_repairs(start.document, [x for e in evidence for x in e]))
@@ -2511,6 +2859,20 @@ def screen_start(start: D.Start, place: int, policies: Policies, name: str,
         "evaluation": [t.to_json() for t in tallies]}, [
             {"records": V.ordered(V.records_of(true, e)), "sum": found[k].ends.total(),
              **dict(zip(D.SIDES, kept[2 * k:]))} for k, e in enumerate(evidence)], repairs)
+
+
+def resumable_start(work: Path, of: Json, start: D.Start, place: int, policies: Policies, name: str,
+                    allow: Optional[str] = None, **sizes: Sequence[int]) -> D.Screened:
+    """`screen_start` in a work directory of its identity, which stays until the row is stored."""
+    here = Checkpoint(work, DP.canonical(of))
+    with contextlib.closing(here):
+        with here.read(start.id):
+            kept = L.Kept(work / "episodes.jsonl")
+            here.opened({"episodes": len(kept.there)})
+        with here.noted():
+            row = screen_start(start, place, policies, name, allow, run=kept.run, **sizes)
+            kept.over()
+    return row
 
 
 HANDED_OVER = "handed over"
@@ -2552,7 +2914,9 @@ def run_screen(folder: Path, policies: Policies, allow: Optional[str], data: byt
     """The screen of every start on validation data, a file for each finished one. `data` are the
     bytes of its manifest, which has to be approved and to be the one that this code makes. A file
     is used again when it is a whole row of the same identity (A.8, 9). One of another, one that is
-    not whole and one that belongs to no start are refused, and nothing is written over."""
+    not whole and one that belongs to no start are refused, and nothing is written over. A start that
+    a cut left goes on in its directory in `screen-work/` from the episodes that ran (A.13, 1 and 2).
+    """
     check_approved(approved or APPROVED, D.VALIDATION, DP.sha256(data))
     require(data == D.manifest_bytes(), "the manifest is not the one that this code makes")
     place_of = {f"start_{place}.json": (place, start) for place, start in enumerate(D.starts())}
@@ -2569,10 +2933,12 @@ def run_screen(folder: Path, policies: Policies, allow: Optional[str], data: byt
                 if out[place] is not None or again and not path.is_file():
                     continue
                 of = D.screen_identity(DP.sha256(data), place, start, solver)
+                work = folder / "screen-work" / f"start_{place}"
                 if not path.is_file():
                     watch()
-                    row = screen_start(start, place, policies, D.VALIDATION, allow)
+                    row = resumable_start(work, of, start, place, policies, D.VALIDATION, allow)
                     write_durably(path, DP.canonical({"of": of, **row.to_json()}))
+                discard(work, DP.canonical(of))
                 try:
                     out[place] = D.read_screened(read_canonical(path), of, start)
                 except ValueError as error:
@@ -2626,14 +2992,34 @@ def in_history(source: Json) -> bool:
     return tree is not None
 
 
-def finish_screen(folder: Path, source: Json) -> Dict[str, bytes]:
-    """The files of a screen whose starts are all there, written once."""
-    rows = [read_canonical(folder / "screen" / f"start_{i}.json") for i in range(len(D.starts()))]
-    if (folder / D.SCREEN_HEADER).is_file():                # finished before, at its own commit
-        source = json.loads(gzip.decompress((folder / D.SCREEN_SOURCE).read_bytes()))
-    made = D.screen_files(rows, source)
-    for name in reversed(D.SCREEN_FILES):                   # the header says that it is finished
-        D.write_once(folder / name, made[name])
+def source_in(folder: Path) -> Json:
+    """The snapshot of the code that is beside a screen."""
+    try:
+        source = loaded(gzip.decompress((folder / D.SCREEN_SOURCE).read_bytes()), D.SCREEN_SOURCE)
+    except (OSError, EOFError, zlib.error) as error:
+        raise Refused(f"{D.SCREEN_SOURCE}: {error}") from error
+    require(isinstance(source, dict) and {"commit", "tree"} <= set(source),
+            f"{D.SCREEN_SOURCE} names no commit")
+    return dict(source)
+
+
+def finish_screen(folder: Path, source: Json, check: Callable[[Path], object] = lambda place: None
+                  ) -> Dict[str, bytes]:
+    """The files of a screen whose starts are all there, written once. `check` reads them in a folder
+    of their own, before one of them is at its place (A.13, 9)."""
+    with alone(folder / "screen"), tempfile.TemporaryDirectory(prefix="t15-screen-") as place:
+        rows = [read_canonical(folder / "screen" / f"start_{i}.json")
+                for i in range(len(D.starts()))]
+        if (folder / D.SCREEN_SOURCE).is_file():            # begun or finished before, at its commit
+            source = source_in(folder)
+        require(D.code_of_source(source, D.SCREEN_CODE) == rows[0]["of"]["code"],
+                "the rows of the screen were made with other code than that of its source")
+        made = D.screen_files(rows, source)
+        for name, data in made.items():
+            (Path(place) / name).write_bytes(data)
+        check(Path(place))
+        for name in reversed(D.SCREEN_FILES):               # the header says that it is finished
+            D.write_once(folder / name, made[name])
     return made
 
 
@@ -2642,10 +3028,10 @@ def read_screen(folder: Path, data: bytes) -> List[D.Screened]:
     header names. Nothing is drawn, run or solved."""
     try:
         header, rows = D.read_screen(folder, data)
-    except (KeyError, TypeError, AttributeError, OSError, EOFError, ValueError) as error:
+    except UNREADABLE as error:
         raise Refused(f"the screen: {error!r}" if not isinstance(error, ValueError)
                       else f"the screen: {error}") from error
-    in_history(json.loads(gzip.decompress((folder / D.SCREEN_SOURCE).read_bytes())))
+    in_history(source_in(folder))
     return rows
 
 
@@ -2665,7 +3051,7 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
         I.check_files(run)                                    # the files are the sealed ones
         raw = V.RawRun.load(run)
         D.checks_of(D.WEDGE).run(raw)
-    except (KeyError, ValueError, OSError, I.IntegrityError) as error:
+    except (*UNREADABLE, I.IntegrityError) as error:
         raise Refused(f"the validation run: {error}") from error
     p, rules = raw.protocol, V.Rules.of(D.true_start().document, D.BUDGET)
     require((p["set"], p["benchmark"]) == (D.VALIDATION, DP.sha256(data)),
@@ -2753,7 +3139,8 @@ def record_of(which: str, given: bytes, original: bytes, again: bytes, entry: Js
     ran, and the comparison of its evidence with the original one, made here. Evidence that names
     another pass has none, and none has evidence above the ceiling."""
     try:
-        first, second = json.loads(original), json.loads(again)
+        first, second = loaded(original, "the original evidence"), loaded(
+            again, f"the evidence of {which}")
         require(DP.canonical(second) + b"\n" == again, f"the evidence of {which} is not in its form")
         require(second["pass"] == which,
                 f"the evidence is of the pass {second['pass']!r}, and not of {which!r}")
@@ -2768,7 +3155,7 @@ def record_of(which: str, given: bytes, original: bytes, again: bytes, entry: Js
                 "equal": T.compared(first, second), "left out": list(T.LEFT_OUT)}
     except Refused:
         raise
-    except (KeyError, TypeError, AttributeError, ValueError) as error:
+    except UNREADABLE as error:
         raise Refused(f"the evidence of {which}: {error!r}") from error
 
 
@@ -2796,7 +3183,7 @@ def regenerated(design: Path, given: bytes, original: bytes, approved: Json) -> 
             require(path.is_file(), f"{which} of the study: {path.name} is not there")
         again, told = (path.read_bytes() for path in paths)
         try:
-            ran = json.loads(told)["approval"]["passes"]
+            ran = loaded(told, paths[1].name)["approval"]["passes"]
             require(which in ran and ran == [x for x in T.PASSES[1:] if x in ran],
                     f"{paths[1].name}: {which} ran without its approval")
         except (KeyError, TypeError, ValueError) as error:
@@ -2835,7 +3222,7 @@ def designed(data: bytes, screen: Path, given: bytes, found: bytes, approved: Js
     """The manifest after the screen, from the files of the screen, the bytes of the study input and
     those of the evidence of the study, which has to be of this input, and from both regenerations of
     it beside the screen, which this approval has to allow."""
-    stated, evidence = json.loads(given), json.loads(found)
+    stated, evidence = loaded(given, D.STUDY_INPUT), loaded(found, D.STUDY_EVIDENCE)
     require(DP.canonical(evidence) + b"\n" == found, "the evidence of the design is not in its form")
     require(isinstance(evidence, dict) and (DP.canonical(evidence.get("input")), evidence.get(
         "prepared")) == (DP.canonical(stated["input"]), DP.sha256(given)),
@@ -3006,7 +3393,8 @@ def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Js
     offline = None if given.meanwhile is None else Run(given.meanwhile, protocol, solver,
                                                        allow=allow)
     if offline is not None:
-        offline.begin()
+        with offline.alone():
+            offline.begin()
     return collect(run, live, t9_live.build_repair_writer(MODEL), t9_live.versions(),
                    authorization=authorization,
                    meanwhile=None if offline is None else offline_work(offline),
@@ -3025,10 +3413,10 @@ def _screen(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Jso
     allow, data = _registered(given, solver)
     source = source_of(D.SCREEN_CODE)
     rows = run_screen(given.out, Policies(solver, given.out), allow, data, watch.check)
-    made = finish_screen(given.out, source)
     # The one moment at which the files of the policies are at hand: what is committed names them.
-    I.check_screen(manifest_of(data), DP.sha256(data), given.out, {
-        s.sha256: s.document for s in (D.true_start(), *D.starts())}, given.out / "blobs")
+    made = finish_screen(given.out, source, lambda place: I.check_screen(
+        manifest_of(data), DP.sha256(data), place, {
+            s.sha256: s.document for s in (D.true_start(), *D.starts())}, given.out / "blobs"))
     return {"files": {name: DP.sha256(x) for name, x in made.items()},
             "starts": len(rows), "planning-relevant": [
         r.start for r in rows if D.planning_relevant(r.gaps)], "episodes": D.screen_totals(rows)}
@@ -3049,7 +3437,7 @@ TIMING = T.RESULTS / "benchmark.json"
 
 
 def _rate() -> T.Rate:
-    return T.rate_of(json.loads(TIMING.read_bytes())["rows"])
+    return T.rate_of(loaded(TIMING.read_bytes(), TIMING.name)["rows"])
 
 
 def _study_input(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
@@ -3081,37 +3469,61 @@ def _ready(given: argparse.Namespace, made: Sequence[str], *more: Path) -> Ready
     """What holds before a pass of the study uses any of the ceiling (A.10, 13): the study input is
     approved and is made again from the committed files, the code is the committed one, and no file
     that the pass writes, by the names `made`, is there. `more` has to be committed too."""
+    require(given.workers <= T.MOST_WORKERS, f"{given.workers} workers: at most {T.MOST_WORKERS}")
     data, path = _handed(given), given.design / D.STUDY_INPUT
     committed([path, TIMING, *more, *raw_files(given.run), Path(str(T.__file__)),
                Path(str(I.__file__))])
     source_of(D.RUN_CODE)                                 # and every file that reads the input
     prepared = path.read_bytes()
     approved = check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(prepared))
-    for name in made:
-        require(not (given.out / name).exists() and not (given.design / name).exists(),
-                f"{name} is there: this pass of the study is over")
+    _unmade(given, made)
     require(study_input(data, given.run, given.design) == prepared,
             "the study input is not what the committed run and screen give")
-    I.check_study_input(json.loads(prepared), json.loads(data), given.run, given.design)
     b = manifest_of(data)
+    I.check_study_input(loaded(prepared, D.STUDY_INPUT), b, given.run, given.design)
     return Ready(b, found_by_screen(b, read_screen(given.design, data)), prepared, approved)
 
 
-def _passed(given: argparse.Namespace, ready: Ready, which: str) -> Json:
-    """The evidence of a pass of the study, charged to the one account."""
-    return T.study(T.input_of(json.loads(ready.prepared)["input"]),
-                   designs_at(ready.manifest, ready.after), T.Account(which=which), _rate(),
+def _unmade(given: argparse.Namespace, made: Sequence[str]) -> None:
+    for name in made:
+        require(not (given.out / name).exists() and not (given.design / name).exists(),
+                f"{name} is there: this pass of the study is over")
+
+
+def _passed(given: argparse.Namespace, ready: Ready, account: T.Account) -> Json:
+    """The evidence of a pass of the study, charged to the one account, which the caller has."""
+    return T.study(T.input_of(loaded(ready.prepared, D.STUDY_INPUT)["input"]),
+                   designs_at(ready.manifest, ready.after), account, _rate(),
                    DP.sha256(ready.prepared), max(1, given.workers))
+
+
+def _not_over(account: T.Account) -> None:
+    require(not account.over(), "the study is over: its account is above the ceiling, and it has no "
+                                "result")
+
+
+def _publish(account: T.Account, evidence: Json, path: Path, data: bytes) -> None:
+    """Put a file of a pass on the disk: the study is not over, and the account has the end of this
+    pass at the total that its evidence says. The caller has the account, so that no other pass adds
+    to it or ends the study between this reading and the file (A.13, 7)."""
+    _not_over(account)
+    charged(account.which, evidence)
+    D.write_once(path, data)
 
 
 def _study(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """Stage 2 and the power study on the approved input, and their evidence for the owner's review
-    (A.10, 13): the original pass."""
-    ready, out = _ready(given, [D.STUDY_EVIDENCE]), given.out / D.STUDY_EVIDENCE
-    evidence = _passed(given, ready, T.PASSES[0])
-    said = judged(evidence, ready.manifest, ready.after)
-    D.write_once(out, DP.canonical(evidence) + b"\n")
-    return {"evidence": DP.sha256(out.read_bytes()), "processor-hours": evidence["processor-hours"],
+    (A.10, 13): the original pass. From its first batch until its evidence is on the disk no other
+    launch has the account (A.13, 7)."""
+    names = [D.STUDY_EVIDENCE]
+    ready, account = _ready(given, names), T.Account(
+        which=T.PASSES[0], watch=watch.check)
+    with account.alone():
+        _unmade(given, names)                             # by a launch that has just ended
+        evidence = _passed(given, ready, account)
+        said, data = judged(evidence, ready.manifest, ready.after), DP.canonical(evidence) + b"\n"
+        _publish(account, evidence, given.out / D.STUDY_EVIDENCE, data)
+    return {"evidence": DP.sha256(data), "processor-hours": evidence["processor-hours"],
             "units of a start": said.selection.units, "confirmatory": said.selection.confirmatory,
             "endpoints that did not calibrate": sorted(said.uncalibrated)}
 
@@ -3121,57 +3533,69 @@ def _study_regeneration(given: argparse.Namespace, solver: Solver, watch: L.Watc
     committed one of the original pass (A.11, 10). What is refused before the pass is refused before
     any of the ceiling is used. Both files are written also when the two passes differ, and that is
     no success. A pass that was cut between its two files is not computed again: its record is made
-    from its evidence, which says that it is of this pass (A.12, 6)."""
+    from its evidence, which says that it is of this pass (A.12, 6). Until its last file is on the
+    disk no other launch has the account (A.13, 7)."""
     which, original = T.PASSES[given.which], given.design / D.STUDY_EVIDENCE
     names = [of_pass(what, which) for what in ("evidence", "comparison")]
     ready = _ready(given, names[1:], original)
     found = original.read_bytes()
-    entry, first = allowed(ready.approved, which, found), json.loads(found)
+    entry, first = allowed(ready.approved, which, found), loaded(found, D.STUDY_EVIDENCE)
     judged(first, ready.manifest, ready.after)            # whole, and of the procedure that runs
     require((first["input"], first["prepared"]) == (
-        json.loads(ready.prepared)["input"], DP.sha256(ready.prepared)),
+        loaded(ready.prepared, D.STUDY_INPUT)["input"], DP.sha256(ready.prepared)),
         "the evidence of the original pass is of another input")
     require(first["environment"] == T.environment(), f"the original pass was made with "
             f"{first['environment']}, and this is {T.environment()}")
     charged(T.PASSES[0], first)
-    there = {path.read_bytes() for path in (folder / names[0] for folder in (
-        given.design, given.out)) if path.is_file()}
-    if there:
-        require(len(there) == 1, f"two files of evidence of {which}, which are not the same")
-        made, = there
-        with T.Account(which=which).alone():              # no other launch, and the study is not over
+    account = T.Account(which=which, watch=watch.check)
+    with account.alone():                                 # no other launch, and the study is not over
+        _unmade(given, names[1:])
+        charged(T.PASSES[0], first)
+        there = {path.read_bytes() for path in (folder / names[0] for folder in (
+            given.design, given.out)) if path.is_file()}
+        if there:
+            require(len(there) == 1, f"two files of evidence of {which}, which are not the same")
+            made, = there
             record = record_of(which, ready.prepared, found, made, entry)
             require(all(record["equal"][part] for part in ("prepared", "source", "environment")),
                     f"the evidence of {which} is of another input, procedure or environment")
-            charged(which, json.loads(made))
-    else:
-        made = DP.canonical(_passed(given, ready, which)) + b"\n"
-        D.write_once(given.out / names[0], made)
-        record = record_of(which, ready.prepared, found, made, entry)
-    data = DP.canonical(record) + b"\n"
-    D.write_once(given.out / names[1], data)
+            second = loaded(made, names[0])
+        else:
+            second = _passed(given, ready, account)
+            made = DP.canonical(second) + b"\n"
+            _publish(account, second, given.out / names[0], made)
+            record = record_of(which, ready.prepared, found, made, entry)
+        data = DP.canonical(record) + b"\n"
+        _publish(account, second, given.out / names[1], data)
     in_agreement(which, record)
     return {"evidence": DP.sha256(made), "comparison": DP.sha256(data),
-            "processor-hours": json.loads(made)["processor-hours"], "equal": sorted(record["equal"])}
+            "processor-hours": second["processor-hours"], "equal": sorted(record["equal"])}
 
 
 def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     """The committed run, screen, study input and evidence of stage 2 to the manifest of the final
     run, which is not approved by this. It needs the approval of this study input, as the study, and
     both regenerations of the evidence, committed with their records, approved, and equal to it by
-    both readers (A.11, 10; A.12, 5). A study that broke the ceiling, in whichever pass, has none."""
+    both readers (A.11, 10; A.12, 5). A study that broke the ceiling, in whichever pass, has none: the
+    account is read for the last time, and the manifest written, while no pass can add to it
+    (A.13, 7)."""
     data = _handed(given)
     paths = [given.design / name for name in (D.STUDY_INPUT, D.STUDY_EVIDENCE)]
     committed([*paths, *(given.design / name for name in AGAIN), *raw_files(given.run)])
     approved = check_approved(APPROVED, I.STUDY_APPROVED, DP.sha256(paths[0].read_bytes()))
-    require(not T.Account().over(), "the study is over: its account is above the ceiling, and it has "
-                                    "no result")
+    account = T.Account()
+    _not_over(account)
     made = designed(data, given.design, *(path.read_bytes() for path in paths), approved)
-    for which, path in zip(T.PASSES, [paths[1], *(
-            given.design / of_pass("evidence", which) for which in T.PASSES[1:])]):
-        charged(which, json.loads(path.read_bytes()))
-    I.check_handoff(json.loads(made), given.design, given.run, APPROVED)
-    D.write_once(given.out / "benchmark_screened.json", made)
+    passes = [(which, loaded(path.read_bytes(), path.name)) for which, path in zip(T.PASSES, [
+        paths[1], *(given.design / of_pass("evidence", which) for which in T.PASSES[1:])])]
+    for which, evidence in passes:                        # and without an account none is begun
+        charged(which, evidence)
+    I.check_handoff(loaded(made, "the manifest"), given.design, given.run, APPROVED)
+    with account.alone():
+        _not_over(account)
+        for which, evidence in passes:
+            charged(which, evidence)
+        D.write_once(given.out / "benchmark_screened.json", made)
     return {"manifest": DP.sha256(made), **{k: json.loads(made)["after the screen"][k]
                                             for k in ("planning-relevant", STREAMS)}}
 
@@ -3179,8 +3603,9 @@ def _design(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Jso
 def _open_loop(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     allow, data = _registered(given, solver)
     run = Run(given.out, _protocol(data, given.set), solver, allow=allow)
-    run.begin()
-    return {"open-loop units": len(run.run_open_loop(watch.check))}
+    with run.alone():
+        run.begin()
+        return {"open-loop units": len(run.run_open_loop(watch.check))}
 
 
 def _control(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
@@ -3206,7 +3631,10 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
     if not fixture:
         data = permit(given.open, given.open, given.benchmark, solver)[1]
         _behind(data, given.open)
-    name = json.loads((raw / "protocol.json").read_bytes())["set"]
+    require((raw / "protocol.json").is_file(), "the raw files are not sealed: no protocol.json")
+    stated = loaded((raw / "protocol.json").read_bytes(), "protocol.json")
+    require(isinstance(stated, dict) and "set" in stated, "protocol.json names no set")
+    name = stated["set"]
     require(name not in I.REGISTERED if fixture else name == given.open,
             f"a run on {name} data is not evaluated like this")
     checked = to_evaluate(raw)

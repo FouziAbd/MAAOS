@@ -65,6 +65,7 @@ from typing import (
     Mapping,
     NamedTuple,
     Optional,
+    Protocol,
     Sequence,
     Set,
     Tuple,
@@ -92,9 +93,11 @@ from pomdp.store import (
     EXPLORATION,
     FAULTED,
     Censored,
+    Journal,
     RecordedEpisode,
     RecordedStep,
     ReplayRecord,
+    StoreError,
     separate,
 )
 from pomdp.twin import DerivedTwin, NoRecovery
@@ -296,6 +299,22 @@ class Ran:
 
     def replay(self) -> ReplayRecord:
         return separate(self.recorded)[2]
+
+    def to_json(self) -> Dict[str, Any]:
+        return {"recorded": self.recorded.to_json(), "fault": self.fault,
+                "versions": list(self.versions), "tables": self.tables_sha256,
+                "policy": self.policy_sha256, "witnessed": [list(w) for w in self.witnessed],
+                "primitive": self.primitive}
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> "Ran":
+        if set(data) != {"recorded", "fault", "versions", "tables", "policy", "witnessed",
+                         "primitive"}:
+            raise StoreError(f"an episode that ran, with the entries {sorted(data)}")
+        return cls(RecordedEpisode.from_json(data["recorded"]), data["fault"],
+                   tuple(data["versions"]), data["tables"], data["policy"], tuple(
+                       (skill, refused, arrived) for skill, refused, arrived in data["witnessed"]),
+                   data["primitive"])
 
 
 @functools.lru_cache(maxsize=1 << 16)
@@ -539,6 +558,69 @@ def run_episode(setup: DomainSetup, here: InForce, *, position: int, kind: str, 
         raise HarnessError(f"{len(witnessed)} attempts on the trace, {len(steps)} complete records")
     return Ran(recorded, fault, tuple(str(e.model_version) for e in entries),
                here.tables_sha256, here.policy_sha256, witnessed, env.primitive)
+
+
+class Running(Protocol):
+    """How an episode of a deployment is run: `run_episode`, or `Kept.run`, which writes it down."""
+
+    def __call__(self, setup: DomainSetup, here: InForce, *, position: int, kind: str, seed: int
+                 ) -> Ran: ...
+
+
+class Kept:
+    """The episodes of a piece of work in one file, each written down whole when it has run and before
+    anything reads it (A.13, 1). Work that goes on after a cut gets from here what had run, in the
+    order in which it had, and runs the others. So an episode that a fault ended is not run again.
+
+    An episode is on the disk when `run` returns if a fault or the backend's limit ended it, or if
+    all of them are (`durable`). Of the others the system has it, which the loss of the process does
+    not take; `settle` puts them on the disk."""
+
+    def __init__(self, path: Path, durable: bool = False) -> None:
+        self._journal, self._durable = Journal(path), durable
+        self.there = tuple(Ran.from_json(x) for x in self._journal.read())
+        self._left: Dict[Tuple[Any, ...], List[Ran]] = {}
+        self.past(0)
+
+    def past(self, count: int) -> None:
+        """The first `count` episodes, which the work has already and does not ask for again."""
+        self._left.clear()
+        for ran in self.there[count:]:
+            e = ran.recorded
+            self._left.setdefault((e.deployment, ran.tables_sha256, ran.policy_sha256, e.position,
+                                   e.kind, e.backend_seed), []).append(ran)
+
+    def has(self, here: InForce, position: int, kind: str, seed: int) -> bool:
+        return self._key(here, position, kind, seed) in self._left
+
+    @staticmethod
+    def _key(here: InForce, position: int, kind: str, seed: int) -> Tuple[Any, ...]:
+        return here.digest, here.tables_sha256, here.policy_sha256, position, kind, seed
+
+    def run(self, setup: DomainSetup, here: InForce, *, position: int, kind: str, seed: int,
+            **of: Any) -> Ran:
+        """`of`: the unit, the stream and the start of a learning episode."""
+        key = self._key(here, position, kind, seed)
+        found = self._left.pop(key, [])
+        if found:
+            if found[1:]:
+                self._left[key] = found[1:]
+            e = found[0].recorded
+            if any(getattr(e, name) != value for name, value in of.items()):
+                raise StoreError(f"episode {position} was kept of another unit")
+            return found[0]
+        ran = run_episode(setup, here, position=position, kind=kind, seed=seed, **of)
+        self._journal.append(ran.to_json(), durable=self._durable or ran.stop() is not None)
+        return ran
+
+    def settle(self) -> None:
+        self._journal.settle()
+
+    def over(self) -> None:
+        """Nothing is left that the work did not ask for."""
+        if self._left:
+            raise StoreError(f"{sum(map(len, self._left.values()))} episodes were kept that this work "
+                             f"does not have")
 
 
 def _witnessed(entries: Sequence[Any], at_goal: Callable[[Any], bool], lost: bool

@@ -15,6 +15,7 @@ import dataclasses
 import functools
 import gzip
 import hashlib
+import itertools
 import io
 import json
 import multiprocessing
@@ -2035,7 +2036,8 @@ class TestRounds(Case):
 
     def test_a_round_is_not_asked_twice_after_a_restart(self) -> None:
         """The process dies while the first request of L is in flight. A session opened again on
-        the same stores has spent that round: its look asks nothing, and two rounds are left."""
+        the same stores asks the same request, whose stored answer the sender gives, as the same
+        round: no round is spent twice and none is lost (A.13, 3)."""
         def dying(question: R.Question) -> Json:
             raise Cut
         x = self.working(TWICE, ("L",), dying)
@@ -2046,7 +2048,8 @@ class TestRounds(Case):
         x.members = [R.Member(x, "L", ask, lambda: None)]
         self.go(x)
         self.assertEqual([k["end"] for k in x.members[0].session.looks], [10, 20, 30, 40])
-        self.assertEqual(ask.of("L"), [(20, 1, "request"), (30, 2, "request")])
+        self.assertEqual(ask.of("L"), [(10, 0, "request"), (20, 1, "request"), (30, 2, "request")])
+        self.assertEqual([r["round"] for r in x.members[0].writer.rows], [0, 1, 2])
 
     def test_faults(self) -> None:
         """An episode of class A and one of class B: a unit reports each with its class. After the
@@ -2393,10 +2396,13 @@ class TestUnits(Case):
     def test_a_work_directory_of_another_unit_is_refused(self) -> None:
         run = self.run_("a", names=(WRONG, TWICE))
         one, two = run.units
-        R.Working(run.job, one, R._nobody, lambda: None)
+        first = R.Working(run.job, one, R._nobody, lambda: None)
         folder = run.job.work_of(one.unit)
         self.assertEqual(folder.name, "development-0")
-        R.Working(run.job, one, R._nobody, lambda: None)            # its own: begun again
+        with self.assertRaisesRegex(R.Refused, "another process works in development-0"):
+            R.Working(run.job, one, R._nobody, lambda: None)
+        first.close()
+        R.Working(run.job, one, R._nobody, lambda: None).close()    # its own: it goes on
         folder.rename(run.job.work_of(two.unit))
         with self.assertRaisesRegex(R.Refused, "of another unit"):
             R.Working(run.job, two, R._nobody, lambda: None)
@@ -2851,8 +2857,10 @@ class TestPublication(Case):
         """The next try gives what a run without a failure gives."""
         self.assertEqual(evaluated(self.raw), self.results)
         self.assertEqual(files(self.raw), self.after)
-        self.assertEqual([p.name for p in self.raw.parent.iterdir() if p.name.startswith(
-            "evaluation")], [])
+        self.assertEqual(self.candidates(), [])
+
+    def candidates(self) -> List[str]:
+        return sorted(p.name for p in self.raw.parent.iterdir() if p.name.startswith("evaluation"))
 
     def test_a_published_result(self) -> None:
         self.assertEqual(set(self.after) - set(self.before), {
@@ -2934,33 +2942,33 @@ class TestPublication(Case):
         self.published()
 
     def test_a_publication_that_is_cut_off(self) -> None:
-        """Before each of its files. Without the manifest there is no result: the next try keeps what
-        was there for a diagnosis and publishes the whole."""
+        """Before each of its files, and after the last one, when only the folder is not yet known to
+        be on the disk. It takes back what it had put there, and keeps the candidate, which has it."""
         real, count = R.write_durably, len(self.after) - len(self.before)
         self.assertEqual(count, 4)
-        for n in range(count):
+        for n in range(count + 1):
             left = [n]
 
             def write(path: Path, data: bytes) -> None:
-                if path.parent == self.raw:
-                    if not left[0]:
-                        raise Cut
-                    left[0] -= 1
+                if path.parent == self.raw and not left[0]:
+                    raise Cut
                 real(path, data)
+                if path.parent == self.raw:
+                    left[0] -= 1
+                    if n == count and not left[0]:
+                        raise Cut
             with mock.patch.object(R, "write_durably", write), self.assertRaises(Cut):
                 evaluated(self.raw)
-            there = files(self.raw)
-            self.assertEqual((len(there) - len(self.before), I.manifest_name("metrics") in there),
-                             (n, False))
+            self.assertEqual((files(self.raw), self.candidates()), (self.before, []))
+        self.assertEqual([{n: x for n, x in files(p).items() if n != "reason.txt"}
+                          for p in self.failed()], [self.after] * (count + 1))
         self.published()
-        kept = [set(files(p)) for p in self.failed()]
-        self.assertEqual(sum("protocol.json" in x for x in kept), count)     # each candidate
-        self.assertEqual(sorted(len(x) - 1 for x in kept if "protocol.json" not in x), [1, 2, 3])
 
     def test_a_process_that_is_killed(self) -> None:
         """At every rename that an evaluation makes: what is there then is what the kernel leaves, a
         file that was being written and the folder of the candidate among it. The next try is not
-        stopped by it, keeps it for a diagnosis and publishes the whole."""
+        stopped by it, keeps the candidate for a diagnosis, takes away its files beside the raw ones
+        and publishes the whole."""
         class Killed(BaseException):
             """Nothing of the program runs after it."""
         real, renamed, at = os.replace, [0], [-1]
@@ -2971,10 +2979,6 @@ class TestPublication(Case):
                     raise Killed
                 renamed[0] += 1
             real(a, b)
-        other = self.raw.parent / f"evaluation-{self.raw.name}-2-abcdefgh"        # of another run
-        other.mkdir()
-        foreign = other.with_name("x" * len(f"evaluation-{self.raw.name}-abcdefgh"))       # as long
-        foreign.mkdir()
         with mock.patch.object(os, "replace", replace), mock.patch.object(R, "set_aside") as aside:
             for at[0] in range(len(self.after) - len(self.before)):
                 renamed[0] = 0
@@ -2991,14 +2995,227 @@ class TestPublication(Case):
                         V, "write_evaluation", side_effect=ValueError):
                     with self.assertRaises(ValueError):
                         evaluated(self.raw)               # what is left is put away before anything else
-                self.assertEqual((files(self.raw), len(self.failed()) - kept), (self.before, 3))
-        other.rmdir()
-        foreign.rmdir()
+                self.assertEqual((files(self.raw), len(self.failed()) - kept), (self.before, 2))
         self.published()
         self.assertEqual({(p / "reason.txt").read_text().split(":")[0] for p in self.failed()}, {
-            "the evaluation was cut off\n", "results without their manifest", "ValueError"})
+            "the evaluation was cut off\n", "ValueError"})
+        for p in self.failed():
+            if (p / "reason.txt").read_text() == "the evaluation was cut off\n":
+                self.assertEqual({n: x for n, x in files(p).items() if n != "reason.txt"}, self.after)
 
     aside = staticmethod(R.set_aside)
+
+    def killed(self, at: int, raw: Optional[Path] = None) -> Path:
+        """An evaluation of the raw files whose process is lost before the file `at` of its results
+        is in its place, or, at -1, before there are any. Returns its candidate."""
+        raw = raw or self.raw
+        real, left = R.write_durably, [at]
+
+        def write(path: Path, data: bytes) -> None:
+            if path.parent == raw:
+                if not left[0]:
+                    path.with_name(f".tmp-{path.name}").write_bytes(data[:len(data) // 2])
+                    raise Cut
+                left[0] -= 1
+            real(path, data)
+        there = set(raw.parent.iterdir())
+        with mock.patch.object(R, "write_durably", write), mock.patch.object(R, "set_aside"), \
+                self.assertRaises(Cut), contextlib.ExitStack() as stack:
+            if at == -1:
+                stack.enter_context(mock.patch.object(V, "write_evaluation", side_effect=Cut))
+            evaluated(raw)
+        stage, = (p for p in set(raw.parent.iterdir()) - there if p.is_dir())
+        return stage
+
+    def test_only_what_is_its_own_is_put_away(self) -> None:
+        """A.13, 8. Beside the raw files of a cut evaluation lie folders and files of others, with
+        names like those of a candidate: one that has the very form of its name, one of a run with a
+        longer name, one with the record of another run, of another folder, of other raw files, with a
+        record that is damaged, a link to a folder, a link in the place of a record. Each stays as it
+        is, while the cut one is put away and the run is evaluated."""
+        stage = self.killed(1)
+        record, parent, name = json.loads(R.owner_of(stage).read_bytes()), self.raw.parent, self.raw.name
+        self.assertEqual((record["candidate"], record["folder"], set(record["raw"])), (
+            stage.name, name, {I.manifest_name(k) for k in I.RAW_KINDS}))
+        others: Dict[str, Optional[Callable[[str], bytes]]] = {
+            f"evaluation-{name}-20261225": None, f"evaluation-{name}-2-abcdefgh": None,
+            f"evaluation-{name}-otherrun": lambda n: R.owned(n, self.raw, {
+                **R.raw_chain(self.raw), "manifest_raw.json": b"another"}),
+            f"evaluation-{name}-otherdir": lambda n: R.owned(
+                n, self.raw.with_name("raw-2"), R.raw_chain(self.raw)),
+            f"evaluation-{name}-ofanothe": lambda n: R.owned(
+                stage.name, self.raw, R.raw_chain(self.raw)),
+            f"evaluation-{name}-damaged_": lambda n: R.owned(
+                n, self.raw, R.raw_chain(self.raw))[:-1], "notes": None}
+        for n, made in others.items():
+            (parent / n).mkdir()
+            (parent / n / "reason.txt").write_text(f"kept by hand: {n}")
+            if made is not None:
+                R.owner_of(parent / n).write_bytes(made(n))
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "mine.txt").write_text("x")
+        links = [parent / f"evaluation-{name}-linked__", parent / f"evaluation-{name}-byrecord"]
+        links[0].symlink_to(elsewhere)
+        R.owner_of(links[0]).write_bytes(R.owned(links[0].name, self.raw, R.raw_chain(self.raw)))
+        links[1].mkdir()
+        (elsewhere / "record").write_bytes(R.owned(links[1].name, self.raw, R.raw_chain(self.raw)))
+        R.owner_of(links[1]).symlink_to(elsewhere / "record")
+        (parent / "failed" / "evaluation_1").mkdir(parents=True)           # of another run
+        (parent / "failed" / "evaluation_1" / "reason.txt").write_text("of another run")
+
+        def around() -> Dict[str, object]:
+            return {str(p.relative_to(self.root)): (
+                p.is_symlink(), p.read_bytes() if p.is_file() else None)
+                for p in sorted(self.root.rglob("*")) if self.raw not in (p, *p.parents)}
+        (stage / "reason.txt").write_text("by hand")
+        before = {n: x for n, x in around().items() if stage.name not in n}
+        self.assertEqual(evaluated(self.raw), self.results)
+        self.assertEqual(files(self.raw), self.after)
+        now = around()
+        self.assertEqual({n: now.get(n) for n in before}, before)
+        self.assertEqual({n.split("/")[3] for n in set(now) - set(before) if n.count("/") > 2} | {
+            n.split("/")[-1] for n in set(now) - set(before) if n.count("/") == 2},
+            {"evaluation_2", "reason.txt", "reason_2.txt", "times_raw.json", *self.after})
+        self.assertEqual((parent / "failed" / "evaluation_2" / "reason.txt").read_text(), "by hand")
+
+    def test_no_folder_for_what_failed(self) -> None:
+        """A link or a file in the place of `failed/` stops an evaluation before anything is computed or
+        put away, and a folder that is not there is not made."""
+        place, elsewhere = self.raw.parent / "failed", self.root / "elsewhere"
+        elsewhere.mkdir()
+        for make in (lambda: place.symlink_to(self.root / "nowhere"),
+                     lambda: place.symlink_to(elsewhere), lambda: place.write_text("x")):
+            make()
+            with mock.patch.object(V, "write_evaluation") as computed, \
+                    self.assertRaisesRegex(R.Refused, "failed beside the raw files is no folder"):
+                evaluated(self.raw)
+            computed.assert_not_called()
+            place.unlink()
+
+            def at_the_end(stage: Path) -> None:           # it is there when the evaluation fails
+                if place.is_dir():                        # with the candidate of the case before
+                    shutil.rmtree(place)
+                make()
+                raise MemoryError
+            before = files(self.raw)
+            with self.assertRaisesRegex(R.Refused, "is no folder"):
+                R.evaluate(self.raw, at_the_end)
+            self.assertEqual(files(self.raw), before)
+            place.unlink()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+        for missing in (self.root / "none", self.root / "none" / "raw"):
+            with self.assertRaisesRegex(R.Refused, "not sealed"):
+                evaluated(missing)
+        with self.assertRaisesRegex(R.Refused, "not sealed"):
+            R.main(["evaluate", "--out", str(self.root / "none"), "--fixture"])
+        self.assertFalse((self.root / "none").exists())
+        self.assertEqual(evaluated(self.raw), self.results)
+
+    def test_a_cut_while_it_is_put_away(self) -> None:
+        """At every change of the disk that the recovery makes: the next one goes on from there, and
+        nothing of the candidate is lost."""
+        names = ("unlink", "mkdir", "rename")
+        for at in itertools.count():
+            shutil.rmtree(self.raw.parent)
+            shutil.copytree(self.whole, self.raw.parent)
+            self.killed(3)
+            left = [at]
+            with contextlib.ExitStack() as stack:
+                for n in names:
+                    def one(path: Path, *a: Any, real: Any = getattr(Path, n), **k: Any) -> Any:
+                        if not left[0]:
+                            raise Cut
+                        left[0] -= 1
+                        return real(path, *a, **k)
+                    stack.enter_context(mock.patch.object(Path, n, one))
+                try:
+                    with R.alone(self.raw):
+                        R.recover(self.raw, R.to_evaluate(self.raw))
+                except Cut:
+                    pass
+            if left[0]:
+                break
+            with self.subTest(at=at):
+                self.published()
+                kept = [files(p) for p in self.failed() if files(p)]
+                self.assertEqual([{n: x for n, x in p.items() if n != "reason.txt"} for p in kept],
+                                 [self.after])
+                self.assertEqual([p.name for p in self.raw.parent.iterdir()
+                                  if p.name.endswith(R.OWNER)], [])
+        self.assertGreaterEqual(at, 7)
+
+    def test_results_that_nobody_can_place(self) -> None:
+        """Results beside the raw files without a manifest, and no candidate of this run that has
+        them: of a run that was there before, changed by hand, or a link. The evaluation is refused,
+        and every file stays where it is."""
+        def no_stage(stage: Path) -> None:
+            shutil.rmtree(stage)
+            R.owner_of(stage).unlink()
+
+        def no_record(stage: Path) -> None:
+            R.owner_of(stage).unlink()
+
+        def first() -> Path:
+            return next(self.raw / n for n in I.MANIFESTS["metrics"] if (self.raw / n).exists())
+
+        def changed(stage: Path) -> None:
+            first().write_bytes(first().read_bytes() + b"mine\n")
+
+        def part(stage: Path) -> None:
+            path, = self.raw.glob(".tmp-*")
+            path.write_bytes(path.read_bytes() + b"mine")
+
+        def link(stage: Path) -> None:
+            path = first()
+            path.unlink()
+            path.symlink_to(stage / path.name)
+
+        def other_run(stage: Path) -> None:
+            self.put_there(self.others()["the same protocol"])
+        for change in (no_stage, no_record, changed, part, link, other_run):
+            with self.subTest(change.__name__):
+                shutil.rmtree(self.raw.parent)
+                shutil.copytree(self.whole, self.raw.parent)
+                change(self.killed(2))
+
+                def around() -> Dict[str, Tuple[bool, Optional[bytes]]]:
+                    return {str(p): (p.is_symlink(), p.read_bytes() if p.is_file() else None)
+                            for p in self.raw.parent.rglob("*")}
+                there = around()
+                with mock.patch.object(V, "write_evaluation", side_effect=Fired), \
+                        self.assertRaisesRegex(R.Refused, "no candidate of this run has them"):
+                    evaluated(self.raw)
+                self.assertEqual(around(), there)
+
+    def test_two_runs_in_one_folder(self) -> None:
+        """Two runs whose folders lie side by side, one with the name of the other and more, both cut:
+        the evaluation of one leaves what the other left, and the numbers in `failed/` are of both."""
+        second = self.raw.with_name(f"{self.raw.name}-20261225")
+        shutil.copytree(self.raw, second)
+        first, other = self.killed(2), self.killed(3, second)
+        self.published_but(other)
+        self.assertTrue(other.is_dir() and R.owner_of(other).is_file())
+        self.assertEqual((len(files(second)), len(self.failed())), (len(self.before) + 4, 1))
+        evaluated(second)
+        self.assertEqual((files(second), len(self.failed())), (self.after, 2))
+        self.assertFalse(first.exists() or other.exists() or self.candidates())
+
+    def published_but(self, other: Path) -> None:
+        self.assertEqual(evaluated(self.raw), self.results)
+        self.assertEqual(files(self.raw), self.after)
+        self.assertEqual(self.candidates(), [other.name, R.owner_of(other).name])
+
+    def test_two_evaluations_at_once(self) -> None:
+        """The second one of the same raw files is refused by the lock, and touches nothing."""
+        def second(place: Path) -> None:
+            there = {str(p) for p in self.raw.parent.rglob("*")}
+            with self.assertRaisesRegex(R.Refused, "another"):
+                evaluated(self.raw)
+            self.assertEqual({str(p) for p in self.raw.parent.rglob("*")}, there)
+            I.verify(place, stream, fixture=True)
+        evaluated_by(R.evaluate)(self.raw, second)
+        self.assertEqual((files(self.raw), self.failed()), (self.after, []))
 
     def test_files_that_change_during_an_evaluation(self) -> None:
         def another(place: Path) -> None:
@@ -3040,7 +3257,7 @@ class TestPublication(Case):
     def put_there(self, those: Dict[str, bytes]) -> None:
         """Other raw files in the place of the ones that are there, with what else is there."""
         for name in files(self.raw):
-            if name in I.MANIFESTS["metrics"]:
+            if name.removeprefix(".tmp-") in I.MANIFESTS["metrics"]:
                 continue
             (self.raw / name).unlink()
         for name, data in those.items():
@@ -3049,14 +3266,12 @@ class TestPublication(Case):
     def test_the_raw_files_of_another_run(self) -> None:
         """A.12, 4. Another run, whose own seals hold, in the place of the raw files: while the
         candidate is verified, and before each of the files that are published. The results of the
-        first run get no manifest beside the files of the second one, they are kept with the reason,
-        and the evaluation of either can be made."""
+        first run get no manifest beside the files of the second one: they are taken away again, they
+        are kept with the reason, and the evaluation of either can be made."""
         metrics = [*I.MANIFESTS["metrics"], I.manifest_name("metrics")]
         for name, those in self.others().items():
             for moment in ("the verifier", *metrics):
                 self.put_there(self.before)
-                for n in metrics:                              # of the moment before
-                    (self.raw / n).unlink(missing_ok=True)
                 failed = len(self.failed())
                 real = R.write_durably
 
@@ -3081,10 +3296,7 @@ class TestPublication(Case):
                             before = R.to_evaluate(self.raw)
                             self.put_there(those)
                             evaluated_by(R.evaluate)(self.raw, check, None, before)
-                    there = files(self.raw)
-                    left = 0 if moment == "the verifier" else metrics.index(moment)
-                    self.assertEqual((set(there) - set(those), {n: there[n] for n in those}),
-                                     (set(metrics[:left]), those))
+                    self.assertEqual((files(self.raw), self.candidates()), (those, []))
                     kept = self.failed()[failed:]
                     self.assertEqual(len(kept), moment != metrics[0])
                     for p in kept:
@@ -3379,7 +3591,8 @@ class TestTheCode(unittest.TestCase):
         with the code as it was, it gives the bytes of the run that was not cut."""
         whole = files(self.root / "runs" / "whole" / "raw")
         before = files(self.like("cut", "resumed"))
-        told = self.together(*((name, "whole", "resumed") for name in self.CHANGES))
+        told = [x for name in self.CHANGES                  # one after the other: a run has one owner
+                for x in self.together((name, "whole", "resumed"))]
         for name, x in zip(self.CHANGES, told):
             with self.subTest(name):
                 self.assertRegex(x["said"] or "", "made by other code, in ")
@@ -3516,9 +3729,9 @@ class TestInterruptions(Case):
         self.assertEqual(files(self.root / "live"), {})
 
     def test_an_interrupted_replay_goes_on(self) -> None:
-        """It dies when the second unit is to be stored, and what that unit left in its work
-        directory stays. The next one keeps the first part, starts the second unit from its
-        beginning and gives the files of a run without the interruption."""
+        """It dies when the second unit is to be stored. Its work directory has the whole part, so
+        the next one runs no episode, stores it and gives the files of a run without the
+        interruption. `tests.test_t15_resume` has the other places and what may not go on."""
         protocol = small((("P", "S1"), ("P",)))
 
         def new(name: str) -> R.Run:
@@ -3532,10 +3745,7 @@ class TestInterruptions(Case):
             real(run, part)
         with mock.patch.object(R.Run, "keep", dying), self.assertRaises(Cut):
             R.replay(new("cut"))
-        work = new("cut").job
-        (work.work / "development-1" / "P" / "learner").mkdir(parents=True)
-        (work.work / "development-1" / "P" / "unit.jsonl").write_bytes(b"left")
-        (work.work / "development-1" / "unit.json").write_bytes(work.stamp(new("cut").units[1]))
+        self.assertTrue((self.root / "cut" / "work" / "development-1" / "part.json").is_file())
         episode = L.run_episode
 
         def noted(*given: Any, **named: Any) -> L.Ran:
@@ -3543,8 +3753,8 @@ class TestInterruptions(Case):
             return episode(*given, **named)
         with mock.patch.object(L, "run_episode", noted):
             R.replay(new("cut"))
-        first = D.learning_seed(D.DEVELOPMENT, 1, 0)
-        self.assertEqual(min(seeds), first)                          # nothing of unit 0
+        self.assertEqual(seeds, [])
+        self.assertEqual(list((self.root / "cut" / "work").iterdir()), [])
         for place in ("raw", "parts", "blobs"):
             self.assertEqual(files(self.root / "cut" / place), files(self.root / "whole" / place))
 
@@ -4082,6 +4292,7 @@ class TestProtocols(Case):
                                      collections.Counter(replications=100)))
         idle = T.as_stored(T.cell_row(T.STANDARD, T.standard_cells(24, 30)[0], collections.Counter({
             "replications": 10_000, T.NO_VARIANCE: 10_000})))       # nothing was evaluable
+        OTHER = "C1, 24x30: (other results than its counts|the upper bounds)"
         for value, path, mine, theirs in (
                 ("maaos-t15-calibration/2", ("format",), "calibration/4", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
@@ -4095,18 +4306,18 @@ class TestProtocols(Case):
                 (evidence["candidates"][:1] * 2, ("candidates",), "candidate", "candidate of 40"),
                 (evidence["candidates"] * 2, ("candidates",), "candidate", "after the selected"),
                 (None, (*first, "cells", 8), "cells|rows", "8 rows"),
-                ("5", (*cells, "item"), "C1, 24x30: the row", "another cell"),
-                ("C2", (*cells, "null"), "C1, 24x30: the row", "another cell"),
-                ("24x40", (*cells, "design"), "C1, 24x30: the row", "another cell"),
-                (2_000, (*cells, "replications"), "2000 replications", "another cell or size"),
-                (0, (*cells, "replications"), "0 replications", "another cell or size"),
-                (few, cells, "C1, 24x30: 100 replications", "another cell or size"),
+                ("5", (*cells, "item"), "C1, 24x30: the row", OTHER),
+                ("C2", (*cells, "null"), "C1, 24x30: the row", OTHER),
+                ("24x40", (*cells, "design"), "C1, 24x30: the row", OTHER),
+                (2_000, (*cells, "replications"), "2000 replications", OTHER),
+                (0, (*cells, "replications"), "0 replications", OTHER),
+                (few, cells, "C1, 24x30: 100 replications", OTHER),
                 ([], cells, "not a row of the calibration", "does not have its form"),
                 (idle, cells, "which failed", "which failed"),
                 ([], (*cells, "not evaluable"), "C1, 24x30", "does not have its form"),
-                (999, (*cells, "resamples"), "C1, 24x30: the row", "another cell or size"),
-                ("screening", (*cells, "stage"), "C1, 24x30: the row", "another cell or size"),
-                (0, (*cells, "rejections", "upper"), "cell|counts", "other results"),
+                (999, (*cells, "resamples"), "C1, 24x30: the row", OTHER),
+                ("screening", (*cells, "stage"), "C1, 24x30: the row", OTHER),
+                (0, (*cells, "rejections", "upper"), "cell|counts", OTHER),
                 (10_001, (*cells, "rejections", "upper"), "count|10001", "no count"),
                 (True, (*cells, "rejections", "upper"), "count|True", "no count"),
                 (344.0, (*cells, "rejections", "upper"), "count|344.0", "no count"),
@@ -4269,7 +4480,8 @@ class TestProtocols(Case):
                                        r["streams"], r["repairs"]) for r in whole_rows(2)}
         asked = [""][:0]
 
-        def one(start: D.Start, place: int, policies: Any, name: str, allow: Any) -> D.Screened:
+        def one(start: D.Start, place: int, policies: Any, name: str, allow: Any, run: Any
+                ) -> D.Screened:
             self.assertEqual((D.starts()[place], name, allow), (start, D.VALIDATION, "x"))
             asked.append(start.id)
             if len(asked) == stop:
@@ -4399,8 +4611,10 @@ class TestProtocols(Case):
                 opened.assert_not_called()
                 said = R._screen(given, R.julia(), watch)
                 (b, digest, folder, texts, policies), _ = opened.call_args
-                self.assertEqual((b, digest, folder, policies), (
-                    json.loads(benchmark()), DP.sha256(benchmark()), given.out, given.out / "blobs"))
+                self.assertEqual((b, digest, policies), (
+                    json.loads(benchmark()), DP.sha256(benchmark()), given.out / "blobs"))
+                self.assertNotEqual(folder, given.out)             # before a file is at its place
+                self.assertFalse(folder.exists())
                 self.assertEqual(set(texts), {s.sha256 for s in (D.true_start(), *D.starts())})
                 asked_for.assert_called_with(D.SCREEN_CODE)
                 first = {name: (given.out / name).read_bytes() for name in D.SCREEN_FILES}

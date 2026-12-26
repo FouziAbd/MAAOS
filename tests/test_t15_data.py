@@ -1320,7 +1320,7 @@ class TestTheManifest(unittest.TestCase):
         """Else the half of it would be refused as another content for ever."""
         with tempfile.TemporaryDirectory() as held:
             path = Path(held) / "file.json"
-            with mock.patch.object(os, "replace", side_effect=OSError(28, "no space")), \
+            with mock.patch.object(os, "link", side_effect=OSError(28, "no space")), \
                     self.assertRaises(OSError):
                 D.write_once(path, b"whole")
             self.assertFalse(path.exists())

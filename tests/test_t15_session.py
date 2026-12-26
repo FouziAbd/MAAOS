@@ -649,6 +649,47 @@ class TestInterruption(Case):
                              [("asked", 0), ("registered", 0)], where)
             self.session(WITH_LLM, name=where, propose=propose)
 
+    def test_a_round_whose_answer_is_stored_comes_again(self) -> None:
+        """The same three stops, with answers that are stored (A.13, 3): the same look has the same
+        round, its registrations have to be those of before, and the unit ends as one that was not
+        stopped. When other answers come, the look is refused and the journal stays as it is."""
+        propose = Proposer()
+        whole = self.drive(self.session(WITH_LLM, name="whole", propose=propose, stored_answers=True),
+                           World(), until=19)
+        due, real = (whole.journal.read(), whole.unit), S.Journal.append
+        for where in ("answer", "registered", "staged"):
+            propose = Proposer()
+
+            def on_step(k: int) -> None:
+                if where == "staged" and k == 5 and propose.asked:
+                    raise Crash
+
+            def append(journal: S.Journal, record: Any) -> None:
+                if where == "answer" and record.get("kind") == "registered":
+                    raise Crash
+                real(journal, record)
+                if where == "registered" and record.get("kind") == "registered":
+                    raise Crash
+            x = self.session(WITH_LLM, name=where, propose=propose, on_step=on_step,
+                             stored_answers=True)
+            with mock.patch.object(S.Journal, "append", append), self.assertRaises(Crash):
+                self.drive(x, World())
+            again = self.session(WITH_LLM, name=where, propose=propose, stored_answers=True)
+            self.assertEqual((again.cut_round, again.unit.ledgers.rounds), (0, 0), where)
+            there = x.journal.path.read_bytes()
+            if where != "answer":                          # another answer than the one it had
+                other = self.session(WITH_LLM, name=where, stored_answers=True,
+                                     propose=lambda *_: [None])
+                with self.assertRaisesRegex(N.SessionError, "is not the same|without the registered"):
+                    self.drive(other, World())
+                self.assertEqual(x.journal.path.read_bytes(), there)
+                again = self.session(WITH_LLM, name=where, propose=propose, stored_answers=True)
+            self.drive(again, World(), until=19)
+            self.assertEqual((again.journal.read(), again.unit), due, where)
+            self.assertEqual((propose.asked, again.cut_round), ([0, 0], None), where)
+            with self.assertRaises(N.SessionError):        # it is not continued in the other mode
+                self.session(WITH_LLM, name=where, propose=propose)
+
     def test_a_round_that_was_spent_for_nothing_is_written_down(self) -> None:
         """The look at 10 failed, and the process stops between the request of the next look and
         its registrations. Decided again on the same head it has nothing to register but the

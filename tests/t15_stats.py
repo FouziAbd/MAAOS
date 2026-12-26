@@ -1041,7 +1041,8 @@ def cell_row(stage: Stage, cell: Cell, count: Mapping[str, int]) -> Json:
         "very conservative": all(k <= largest_count(n, VERY_CONSERVATIVE)
                                  for k in rejections.values()),
         "not evaluable": {reason: count[reason] for reason in
-                          (NO_VARIANCE, INFINITE, FEW_DISCORDANT) if count.get(reason)},
+                          (TOO_FEW_PAIRS, NO_VARIANCE, INFINITE, FEW_DISCORDANT)
+                          if count.get(reason)},
     }
     if endpoint.holm:
         for name in ("infinite in its direction", "infinite in its direction, rejected"):
@@ -1105,8 +1106,12 @@ def whole(ok: bool, what: str) -> None:
 
 
 def same(stated: Any, due: Any) -> bool:
-    """As JSON, where 1, 1.0 and true are three values."""
-    return json.dumps(stated, sort_keys=True) == json.dumps(due, sort_keys=True)
+    """As JSON, where 1, 1.0 and true are three values, and a number that is not finite is none."""
+    try:
+        mine, other = (json.dumps(x, sort_keys=True, allow_nan=False) for x in (stated, due))
+    except (ValueError, RecursionError) as error:
+        raise Malformed(f"a number that is not finite, or a value too deep: {error}") from error
+    return mine == other
 
 
 def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
@@ -1117,6 +1122,7 @@ def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
     def number(name: str, value: Any, most: int) -> int:
         whole(type(value) is int and 0 <= value <= most, f"{where}: {name} is {value!r}")
         return int(value)
+    causes = possible_causes(cell)
     out: "Counter[str]" = Counter(replications=number(
         "the number of replications", row["replications"], stage.replications))
     whole(out["replications"] == stage.replications,
@@ -1125,10 +1131,16 @@ def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
           and set(row["rejections"]) == set(tails), f"{where}: not the sides {', '.join(tails)}")
     left = stage.replications
     for reason, value in row["not evaluable"].items():
+        whole(reason in causes, f"{where}: {reason!r} is no cause there")
         out[reason] = number(reason, value, left)
         left -= out[reason]
+    due = every_time(cell)
+    whole(due is None or out[due] == stage.replications, f"{where}: {due}, in every replication")
+    rejecting = 0                                     # a replication rejects on one side at most
     for tail in tails:
-        out[f"rejections {tail}"] = number(f"rejections {tail}", row["rejections"][tail], left)
+        out[f"rejections {tail}"] = number(f"rejections {tail}", row["rejections"][tail],
+                                           left - rejecting)
+        rejecting += out[f"rejections {tail}"]
     for name, there, most in (
             ("infinite in its direction", ENDPOINTS[cell.item].holm, left),
             ("without a loss", lost, stage.replications),
@@ -1136,9 +1148,52 @@ def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
         rest = "checked, differ" if name.startswith("checked") else f"{name}, rejected"
         if there:
             out[name.removesuffix(" at 9,999")] = number(name, row[name], most)
-            total = row[name] if stage.checked else sum(row["rejections"].values())
+            total = row[name] if name.startswith("checked") else rejecting
             out[rest] = number(rest, row[rest], min(row[name], total))
+    fits(cell, out, left, rejecting, where)
     return out
+
+
+def possible_causes(cell: Cell) -> Tuple[str, ...]:
+    """Why a replication of a cell can be not evaluable (A.13, 5): the minimum of an endpoint and the
+    rule of the fixed level belong to those that have them, and a sample has no variance only when
+    every start has a value of positive probability."""
+    if min(cell.design) < 2:
+        return (TOO_FEW_PAIRS,)
+    endpoint = ENDPOINTS[cell.item]
+    atoms = all(law.atoms for law in laws_of(cell.item, cell.null, len(cell.design)))
+    return tuple(cause for cause, there in (
+        (NO_VARIANCE, atoms), (INFINITE, not endpoint.holm),
+        (FEW_DISCORDANT, endpoint.discordant > 0)) if there)
+
+
+def every_time(cell: Cell) -> Optional[str]:
+    """The cause that every replication of a cell has, since its design is too small."""
+    if min(cell.design) < 2:
+        return TOO_FEW_PAIRS
+    return FEW_DISCORDANT if sum(cell.design) < ENDPOINTS[cell.item].discordant else None
+
+
+def fits(cell: Cell, count: Mapping[str, int], evaluable: int, rejecting: int, where: str) -> None:
+    """The replications with and without a condition that is counted apart make up all of them, and
+    the rejections among them fit in each part (A.13, 5)."""
+    apart, name = count["infinite in its direction"], "infinite in its direction, rejected"
+    whole(rejecting - count[name] <= evaluable - apart,
+          f"{where}: more rejections than replications with finite quantiles")
+    whole(len(ENDPOINTS[cell.item].tails) == 2 or not count[name],
+          f"{where}: a one-sided rejection with an infinite quantile")
+    if NULLS[cell.null].loss is None:
+        return
+    without, name = count["without a loss"], "without a loss, rejected"
+    idle = count["replications"] - evaluable
+    # evaluable ones without a loss: those that reject, and all that the idle ones leave
+    whole(rejecting - count[name] <= evaluable - max(count[name], without - idle),
+          f"{where}: more rejections than evaluable replications with a loss")
+    if all(len(law.atoms) == 2 and law.normal is None
+           for law in laws_of(cell.item, cell.null, len(cell.design))):
+        # every start has one value besides the loss, so without a loss nothing varies
+        whole(without <= idle - count[INFINITE] and not count[name],
+              f"{where}: a sample without a loss that has a variance")
 
 
 def stored_cells(rows: Any, cells: Sequence[Cell], stage: Stage = STANDARD) -> List[Json]:
@@ -1491,10 +1546,22 @@ def as_stored(value: Any) -> Any:
 
 
 @functools.lru_cache(maxsize=None)
+def _outer(given: Validation, plan: Plan, name: str) -> Tuple[Tuple[str, bool], ...]:
+    found = [population(name, outer_draw(plan, given, draw), given) for draw in range(plan.draws)]
+    return tuple((x.kind, x.laws is not None and all(
+        law.normal is None and len({round(v * SCALE) for v, w in law.atoms if w}) == 1
+        for law in x.laws)) for x in found)
+
+
 def kinds_of(given: Validation, plan: Plan, name: str) -> Tuple[str, ...]:
     """What the population of every outer draw is under a construction. No sample is drawn."""
-    return tuple(population(name, outer_draw(plan, given, draw), given).kind
-                 for draw in range(plan.draws))
+    return tuple(kind for kind, _ in _outer(given, plan, name))
+
+
+def still_of(given: Validation, plan: Plan, name: str) -> Tuple[bool, ...]:
+    """Which outer draws have a population with one value in every start, on the grid of the samples.
+    None of their samples has a variance (A.13, 5 (f))."""
+    return tuple(still for _, still in _outer(given, plan, name))
 
 
 def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERED) -> bool:
@@ -1514,9 +1581,13 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
                 type(k) is int and 0 <= k <= samples for k in counts), f"{where}: {name}, draws")
             whole(all(k == 0 for k, kind in zip(counts, kinds) if kind in (ALL_ZERO, INFEASIBLE)),
                   f"{where}: {name}, a rejection of a draw without a population")
+            still = still_of(given, plan, name)
+            whole(not any(k for k, one in zip(counts, still) if one),
+                  f"{where}: {name}, a rejection of a draw without a variance")
             idle = x["not evaluable samples"]
             drawn = sum(kind not in (ALL_ZERO, INFEASIBLE) for kind in kinds)
-            whole(type(idle) is int and 0 <= idle <= drawn * samples - sum(counts),
+            whole(type(idle) is int
+                  and sum(still) * samples <= idle <= drawn * samples - sum(counts),
                   f"{where}: {name}, samples that are not evaluable")
             due = summary(samples, [{"rejections": k, f"kind {kind}": 1}
                                     for k, kind in zip(counts, kinds)])
@@ -1527,6 +1598,10 @@ def stored_power(row: Any, given: Validation, units: int, plan: Plan = REGISTERE
         whole(type(seen) is int and type(differ) is int and 0 <= differ <= seen
               and seen == min(plan.agreement, (plan.draws - empty) * plan.rule_samples),
               f"{where}: the comparison with 9,999 resamples")
+        ready = [kind not in (ALL_ZERO, INFEASIBLE) for kind in kinds_of(given, plan, RULE)]
+        whole(differ <= seen - sum(n for n, one in zip(agreement_samples(
+            ready, plan.rule_samples, plan.agreement), still_of(given, plan, RULE)) if one),
+            f"{where}: a sample without a variance that the comparison decided in two ways")
         meets = holds([Fraction(k, plan.rule_samples) for k in made[RULE]["rejections"]])
         whole(same(row, as_stored({
             "design": f"{starts}x{units}", "plan": plan.name, "target": TARGET,
@@ -1594,7 +1669,7 @@ class Judged:
 def hours_of_study(evidence: Json) -> float:
     """What the whole study had used when this pass ended, by its evidence."""
     hours = evidence["processor-hours"]
-    whole(type(hours) in (int, float) and before_the_account() <= hours <= CEILING_HOURS,
+    whole(type(hours) is float and before_the_account() <= hours <= CEILING_HOURS,
           f"a study of {hours!r} processor-hours, and the ceiling is {CEILING_HOURS}")
     return float(hours)
 
@@ -1619,12 +1694,13 @@ def judged(evidence: Any, starts: int, designs: Designs, which: str = PASSES[0])
         given = input_of(evidence["input"])
         whole(len(given.differences) == starts,
               f"evidence for {len(given.differences)} starts, and the screen gives {starts}")
+        whole(type(evidence["candidates"]) is list, "the candidates are no list")
         tried = {c["units"]: c for c in evidence["candidates"]}
         whole(all(set(c) == {"units", "cells", "power"} and type(c["units"]) is int
                   for c in evidence["candidates"]), "other fields of a candidate")
     except Malformed:
         raise
-    except (KeyError, TypeError, AttributeError, ValueError, ZeroDivisionError) as error:
+    except (KeyError, TypeError, AttributeError, ValueError, ArithmeticError) as error:
         raise Malformed(f"not {EVIDENCE}: {error!r}") from error
 
     def of(units: int) -> Json:
@@ -1748,6 +1824,11 @@ def consumed() -> float:
     return processor_seconds() + running_seconds()
 
 
+def counts_digest(gave: Sequence[Mapping[str, int]]) -> str:
+    return hashlib.sha256(json.dumps([dict(each) for each in gave], sort_keys=True).encode()
+                          ).hexdigest()
+
+
 def before_the_account() -> float:
     return sum(hours for _, hours in CHARGED)
 
@@ -1767,10 +1848,17 @@ class AnotherLaunch(RuntimeError):
     """The account is in the hands of another process."""
 
 
+#: Of the study as of every other work of the phase ("Workload and budgets").
+MOST_WORKERS, ADDRESSES = 3, 4_000_000 * 1024
+
+
 def _labour(pipe: Connection, work: Callable[[Any], Any], jobs: Sequence[Any]) -> None:
     """A worker: its jobs one after the other, then what they gave, or the text of what failed. It
-    does not outlive the process that reads its time."""
+    does not outlive the process that reads its time, and has the address space of a worker."""
     main = multiprocessing.parent_process()
+    most = resource.getrlimit(resource.RLIMIT_AS)[1]
+    limit = ADDRESSES if most == resource.RLIM_INFINITY else min(most, ADDRESSES)
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 
     def end() -> None:
         assert main is not None
@@ -1814,11 +1902,12 @@ class Account:
     who removes them, sets them back or writes one."""
 
     def __init__(self, path: Optional[pathlib.Path] = None, prepared: str = "",
-                 which: str = PASSES[0]) -> None:
+                 which: str = PASSES[0], watch: Callable[[], object] = lambda: None) -> None:
         whole(which in PASSES, f"{which!r} is no pass of the study")
         self.path = ACCOUNT if path is None else path
         self.prepared = prepared                          # the input that the batches are of
         self.which = which                                # the pass that they are of
+        self.watch = watch                                # asked at every reading: it raises
         self._since: Optional[float] = None               # of a launch: charged up to here
         self._before = self._seen = 0.0                   # of a batch: the total, its last reading
 
@@ -1827,12 +1916,13 @@ class Account:
         refused, and nothing is begun on such a file until somebody has looked at it."""
         if not self.path.exists():
             return []
-        text = self.path.read_text(encoding="utf-8")
         try:
-            out = [json.loads(line) for line in text.splitlines()]
-        except ValueError as error:
+            text = self.path.read_text(encoding="utf-8")
+            out = [json.loads(line) for line in text.split("\n")[:-1]]
+        except (OSError, ValueError, RecursionError) as error:
             raise Malformed(f"{self.path.name}: {error}") from error
-        whole(not out or text.endswith("\n"), f"{self.path.name}: its last line has no end")
+        whole(not text or text.endswith("\n"), f"{self.path.name}: its last line has no end")
+        whole(all(isinstance(line, dict) for line in out), f"{self.path.name}: a line is no entry")
         last: Json = {"kind": "used", "what": None}
         for i, line in enumerate(out):
             kind, hours = line.get("kind"), line.get("processor-hours")
@@ -1840,9 +1930,10 @@ class Account:
                 line.get("pass"), line.get("what"))
             whole(set(line) == {"kind", "pass", "what", "processor-hours", *(
                 ("margin",) if kind == "reserved" else ())} and line["pass"] in PASSES
-                and type(hours) is float and hours >= 0
+                and type(hours) is float and 0 <= hours < math.inf
                 and last["kind"] != "overrun" and (
-                    kind == "reserved" and type(line["margin"]) is float and line["margin"] >= 0
+                    kind == "reserved" and type(line["margin"]) is float
+                    and 0 <= line["margin"] < math.inf
                     or kind in ("seen", "used") and running and (
                         last["kind"] == "reserved" or hours >= last["processor-hours"])
                     or kind == "overrun"), f"line {i + 1} of {self.path.name}")
@@ -1915,15 +2006,28 @@ class Account:
         lines = self.lines()
         return bool(lines) and lines[-1]["kind"] == "overrun"
 
+    def _stopped(self) -> bool:
+        """Whether a reading of a batch, with the margin that was kept free for it, was above the
+        ceiling. Such a batch is stopped, and the study with it, also when a cut left no line after
+        the reading or none after the charge (A.13, 10)."""
+        last, before, margin = before_the_account(), 0.0, 0.0
+        for line, total in self._totals():
+            if line["kind"] == "reserved":
+                before, margin = last, line["margin"]
+            elif line["kind"] == "seen" and before + line["processor-hours"] > CEILING_HOURS - margin:
+                return True
+            last = total
+        return False
+
     def over(self) -> bool:
         """Whether the study is over without a result, for every pass of it. Nothing is written."""
-        return self._ended() or self.used() > CEILING_HOURS
+        return self._ended() or self.used() > CEILING_HOURS or self._stopped()
 
     def _settle(self, stopped: bool = False) -> None:
         """Refuse to go on once the total is above the ceiling, or a batch was stopped before it. It
         is written down once, and holds for every later launch."""
         used = self.used()
-        if (stopped or used > CEILING_HOURS) and not self._ended():
+        if (stopped or used > CEILING_HOURS or self._stopped()) and not self._ended():
             self._append("overrun", "the study", used)
         if self.over():
             raise OverBudget(f"the study is over: {used:.3f} of {CEILING_HOURS} processor-hours "
@@ -1975,23 +2079,47 @@ class Account:
         """The forecast of a piece of the study less that of its batches that are finished. What it
         needs `perhaps` counts before it begins, and not after a cut, when it may be known already
         that it is not needed; its batches are admitted one by one in any case."""
-        batches = [json.loads(path.read_text(encoding="utf-8"))
-                   for path in sorted(self._kept().glob("*.json"))]
-        done = [batch["forecast"] for batch in batches if batch["what"] == what]
+        batches = [self._batch(path) for path in sorted(self._kept().glob("*.json"))]
+        done = [batch["forecast"] for batch in batches if batch["of"]["what"] == what]
         return max(hours - sum(done), 0.0) if done else hours + perhaps
+
+    def _of(self, name: str, what: str, said: str) -> Json:
+        """Of what a batch is that is kept (A.13, 12)."""
+        return {"pass": self.which, "source": source(), "environment": environment(),
+                "input": self.prepared, "batch": name, "what": what,
+                "work": hashlib.sha256(said.encode()).hexdigest()}
+
+    def _batch(self, path: pathlib.Path) -> Json:
+        """A batch that is kept, whole, of this pass and paid for: the account has a reservation of
+        this pass for it."""
+        try:
+            batch: Json = json.loads(path.read_text(encoding="utf-8"))
+            of, gave = batch["of"], batch["gave"]
+            whole(set(batch) == {"of", "forecast", "gave", "sha256"} and all(
+                type(n) is int and n >= 0 for each in gave for n in each.values())
+                and type(batch["forecast"]) is float and 0 <= batch["forecast"] < math.inf
+                and batch["sha256"] == counts_digest(gave) and path.stem == of["work"],
+                f"{path.name}: a batch that is kept, and is not whole")
+            due = self._of(of["batch"], of["what"], "")
+        except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as error:
+            raise Malformed(f"{path.name}: what is kept of a batch: {error!r}") from error
+        whole(of == {**due, "work": of["work"]}, f"{path.name}: a batch of another pass, procedure "
+                                                 f"or input")
+        whole(any((line["kind"], line["pass"], line["what"]) == ("reserved", self.which, of["batch"])
+                  for line in self.lines()), f"{path.name}: the account has no reservation of the "
+                                             f"pass {self.which!r} for this batch")
+        return batch
 
     def _once(self, name: str, what: str, hours: float, work: Callable[[Any], "Counter[str]"],
               jobs: Sequence[Any], workers: int) -> List["Counter[str]"]:
         """A batch, computed now or finished before, while the study is not over."""
         self._settle()
         said = f"{work.__module__}.{work.__qualname__}|{list(jobs)!r}"
-        path = self._kept() / f"{hashlib.sha256(said.encode()).hexdigest()}.json"
+        of = self._of(name, what, said)
+        path = self._kept() / f"{of['work']}.json"
         if path.is_file():
-            batch = json.loads(path.read_text(encoding="utf-8"))
-            whole(set(batch) == {"what", "forecast", "gave"} and batch["what"] == what
-                  and len(batch["gave"]) == len(jobs) and all(
-                      type(n) is int and n >= 0 for each in batch["gave"] for n in each.values()),
-                  f"{name}: what is kept of it")
+            batch = self._batch(path)
+            whole(batch["of"] == of and len(batch["gave"]) == len(jobs), f"{name}: what is kept of it")
             return [Counter(each) for each in batch["gave"]]
 
         def kept() -> List["Counter[str]"]:
@@ -2001,7 +2129,8 @@ class Account:
             path.parent.mkdir(parents=True, exist_ok=True)
             part = path.with_suffix(".part")
             with open(part, "w", encoding="utf-8") as f:
-                f.write(json.dumps({"what": what, "forecast": hours, "gave": done}))
+                f.write(json.dumps({"of": of, "forecast": float(hours), "gave": done,
+                                    "sha256": counts_digest(done)}))
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(part, path)                        # whole, or not there
@@ -2013,8 +2142,8 @@ class Account:
         """How a study does its jobs: in batches of at most `BATCH_HOURS` by the forecast of each
         job, one after the other, each in its own worker processes. What a job gives does not depend
         on the batch or the worker."""
-        if workers < 1:
-            raise ValueError("a batch runs in at least one worker process")
+        if not 1 <= workers <= MOST_WORKERS:
+            raise ValueError(f"a batch runs in one to {MOST_WORKERS} worker processes")
 
         def do(work: Callable[[Any], "Counter[str]"], jobs: Sequence[Any]) -> List["Counter[str]"]:
             cut: List[List[Any]] = []
@@ -2069,12 +2198,14 @@ class Account:
                 pipe.close()
 
     def _read(self, what: str, workers: int) -> None:
-        """Write down what the batch used until now, and stop it before the ceiling."""
+        """Write down what the batch used until now, and stop it before the ceiling, or when the
+        memory of the machine is short."""
         assert self._since is not None
         self._seen = max((consumed() - self._since) / 3600, self._seen)
         self._append("seen", what, self._seen)
         if self._before + self._seen > CEILING_HOURS - unseen(workers):
             raise OverBudget(f"{what}: stopped")
+        self.watch()
 
 
 def machine() -> Json:
@@ -2349,7 +2480,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                       help="compare the map with the maps of these folders")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--out", type=pathlib.Path, default=RESULTS)
+    parser.add_argument("--outside-the-account", action="store_true",
+                        help="stage 0 or 1 again: its time is in no account, and the owner knows")
     given = parser.parse_args(argv)
+    if (given.benchmark or given.map) and not given.outside_the_account:
+        parser.error("stages 0 and 1 are finished, and what they used is charged: a further run uses "
+                     "time that the account of the study does not hold (--outside-the-account)")
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")            # for the workers
     if given.benchmark:
         written(given.out / "benchmark.json", benchmark())

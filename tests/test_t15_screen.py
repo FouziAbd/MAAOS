@@ -41,7 +41,7 @@ from tests import t15_integrity as I
 from tests import t15_loop as L
 from tests import t15_runs as R
 from tests import t15_stats as T
-from tests.test_t15_stats import evidence_with, validation
+from tests.test_t15_stats import evidence_with, in_another_process, validation
 
 Json = Dict[str, Any]
 #: The attempts of an episode of the first model and of the second on one seed, and how often.
@@ -1916,6 +1916,7 @@ class TestHandoff(unittest.TestCase):
                   prepared: str, workers: int) -> Json:
             asked.append((T.input_json(given), designs(40), account.path, rate((30,) * 17, 9_999),
                           prepared, workers))
+            self.ended(0)
             return self.evidence
 
         def approve(**entries: str) -> None:
@@ -2185,6 +2186,46 @@ class TestHandoff(unittest.TestCase):
             raise
         self.assertEqual(digests(), mine)
 
+    def test_files_that_are_not_in_any_form(self) -> None:
+        """A.13, 6. Each file of the screen, the study input and the evidence, damaged so that it is
+        no value or a value of another kind: the commands and the verifier refuse it by their own
+        errors. Nothing is written, charged or called."""
+        design = self.screen()
+        original = DP.canonical(self.evidence) + b"\n"
+        (design / D.STUDY_EVIDENCE).write_bytes(original)
+        self.regenerated(design)
+        self.approve(original)
+        self.ended(0, 1, 2)
+        ledger, final = self.account.read_bytes(), json.loads(self.final)
+        for name in (*D.SCREEN_FILES, D.STUDY_INPUT, D.STUDY_EVIDENCE):
+            path = design / name
+            good, packed = path.read_bytes(), name.endswith(".gz")
+            plain = gzip.decompress(good) if packed else good
+            wrong = [b"", b"[]\n", b"1\n", b"null\n", b'"x"\n', b"{}\n", b"[" * 100_000, b"\xff\xfe",
+                     b"NaN\n", b"1e999\n", plain[:-9], plain + b"[]\n"]
+            damaged = [*(gzip.compress(x, mtime=0) for x in wrong), good[:-9], b"", good[:9],
+                       good[:40] + b"\0\0\0" + good[43:]] if packed else wrong
+            for data in (*damaged, None):
+                path.unlink(missing_ok=True)
+                if data is not None:
+                    path.write_bytes(data)
+                there = files_in(design)
+                with self.subTest(name, data=None if data is None else data[:20]):
+                    for command in (["study"], ["study-regeneration", "--pass", "1"], ["design"]):
+                        if name == D.STUDY_EVIDENCE and command == ["study"]:
+                            continue                          # it is there: this pass is over
+                        with self.commands(lambda *_: self.fail("the study was called"), []), \
+                                self.assertRaises((R.Refused, FileNotFoundError) if data is None
+                                                  else R.Refused):    # `committed` asks before that
+                            R.main([*command, "--design", str(design), "--run", str(self.run_),
+                                    "--out", str(self.here / "out")])
+                    with self.assertRaises(I.IntegrityError):
+                        self.checked(final, design)
+                self.assertEqual((files_in(design), self.account.read_bytes(),
+                                  (self.here / "out").exists()), (there, ledger, False))
+            path.write_bytes(good)
+        self.checked(final, design)
+
     def test_the_files_of_the_regenerations(self) -> None:
         """A.12, 5. Two passes whose evidence is of the pass that its place says, with records of it,
         approved, beside the original. Whatever is in the place of one of the four files, or is
@@ -2268,7 +2309,7 @@ class TestHandoff(unittest.TestCase):
             refused(f"no {path.name}", f"{path.name} is not there", **{name: None})
             for data in (b"", b"{}\n", b"[]\n", b"null\n", whole[:-1],
                          json.dumps(json.loads(whole), indent=1).encode()):
-                refused(f"{path.name}: {data[:9]!r}", "form|evidence of|is not the record|KeyErr", **{
+                refused(f"{path.name}: {data[:9]!r}", "form|evidence of|is not the record|KeyErr|JSON", **{
                     name: data})
         refused("the records change places", "ran without its approval|is not the record", one=good[3],
                 two=good[1])
@@ -2439,6 +2480,123 @@ class TestHandoff(unittest.TestCase):
                 with self.assertRaisesRegex(R.Refused, "this pass of the study is over"):
                     again(place)
         self.assertEqual((done, self.account.read_bytes()), (["regeneration 1"], ledger))
+
+    def test_a_study_that_is_stopped_while_a_result_is_made(self) -> None:
+        """A.13, 7. A real process of another pass wants to stop the study: before the command has the
+        account, and in the moment before each file. In the first case the command publishes nothing.
+        In the other one the process does not get the account, and stops the study after the command.
+        The original pass, a regeneration, one from its evidence alone, and the design."""
+        original = DP.canonical(self.evidence) + b"\n"
+
+        def stop() -> None:
+            other = T.Account(which=T.PASSES[2])
+            with other.alone():
+                try:
+                    other._settle(stopped=True)
+                except T.OverBudget:
+                    pass
+
+        def study(given: T.Validation, designs: T.Designs, account: T.Account, *_: Any) -> Json:
+            computed.append(account.which)
+            self.ended(T.PASSES.index(account.which))
+            return {**self.evidence, "pass": account.which, "processor-hours": account.used()}
+        first, second = (list(R.AGAIN[k:k + 2]) for k in (0, 2))
+        cases: Sequence[Tuple[str, List[str], Tuple[int, ...], List[str], List[str], List[str]]] = (
+            ("study", [], (), [], [D.STUDY_EVIDENCE], ["original"]),
+            ("study-regeneration", ["--pass", "2"], (0, 1), [D.STUDY_EVIDENCE], second,
+             ["regeneration 2"]),
+            ("study-regeneration", ["--pass", "1"], (0, 1), [D.STUDY_EVIDENCE, first[0]], first[1:],
+             []),
+            ("design", [], (0, 1, 2), [D.STUDY_EVIDENCE, *R.AGAIN], ["benchmark_screened.json"], []))
+        for i, (name, more, ended, there, makes, runs) in enumerate(cases):
+            for moment in ("before the account", "at a file"):
+                self.account.unlink(missing_ok=True)
+                self.ended(*ended)
+                design, out = self.screen(name=f"{i}-{moment}"), self.here / f"out-{i}-{moment}"
+                for path in self.regenerated(design):
+                    if path.name not in there:
+                        path.unlink()
+                if there:
+                    (design / D.STUDY_EVIDENCE).write_bytes(original)
+                self.approve(original if there else None)
+                computed: List[str] = []
+                met: List[str] = []
+                put, take = D.write_once, T.Account.alone
+
+                def at_a_file(path: Path, data: bytes) -> None:
+                    met.append(in_another_process(stop))
+                    self.assertFalse(T.Account().over())
+                    put(path, data)
+
+                @contextlib.contextmanager
+                def before(account: T.Account) -> Iterator[None]:
+                    if not met:
+                        with mock.patch.object(T.Account, "alone", take):
+                            met.append(in_another_process(stop))
+                    with take(account):
+                        yield
+
+                def command() -> None:
+                    R.main([name, "--design", str(design), "--run", str(self.run_), "--out",
+                            str(out), *more])
+                with self.subTest(name, more=more, moment=moment), self.commands(study, []):
+                    if moment == "at a file":
+                        with mock.patch.object(D, "write_once", at_a_file):
+                            command()
+                        self.assertEqual({x.split(":")[0] for x in met}, {"AnotherLaunch"})
+                        self.assertEqual((len(met), sorted(files_in(out)), computed),
+                                         (len(makes), sorted(makes), runs))
+                        self.assertEqual(in_another_process(stop), "")       # and after it, it does
+                        self.assertTrue(T.Account().over())
+                        continue
+                    with mock.patch.object(T.Account, "alone", before), self.assertRaisesRegex(
+                            T.OverBudget, "the study is over"):
+                        command()
+                    self.assertEqual((met, out.exists(), computed), ([""], False, []))
+                    ledger = self.account.read_bytes()
+                    with self.assertRaisesRegex((T.OverBudget, R.Refused), "the study is over"):  # type: ignore[arg-type]
+                        command()
+                    self.assertEqual((self.account.read_bytes(), out.exists()), (ledger, False))
+
+    def test_two_launches_of_one_pass(self) -> None:
+        """The other one ends between the first look of this one and its lock: this one looks again,
+        computes nothing and writes nothing."""
+        original = DP.canonical(self.evidence) + b"\n"
+        computed: List[str] = []
+
+        def study(given: T.Validation, designs: T.Designs, account: T.Account, *_: Any) -> Json:
+            computed.append(account.which)
+            self.ended(T.PASSES.index(account.which))
+            return {**self.evidence, "pass": account.which, "processor-hours": account.used()}
+        for name, more, ended in (("study", [], ()), ("study-regeneration", ["--pass", "1"], (0,))):
+            self.account.unlink(missing_ok=True)
+            self.ended(*ended)
+            computed.clear()
+            design, out = self.screen(name=f"two-{name}"), self.here / f"two-{name}-out"
+            if ended:
+                (design / D.STUDY_EVIDENCE).write_bytes(original)
+            self.approve(original if ended else None)
+            first, take = [True], T.Account.alone
+
+            def command() -> None:
+                R.main([name, "--design", str(design), "--run", str(self.run_), "--out", str(out),
+                        *more])
+
+            @contextlib.contextmanager
+            def between(account: T.Account) -> Iterator[None]:
+                if first:
+                    first.clear()
+                    command()
+                    first_files.update(files_in(out))
+                with take(account):
+                    yield
+            first_files: Dict[str, bytes] = {}
+            with self.subTest(name), self.commands(study, []), mock.patch.object(
+                    T.Account, "alone", between), self.assertRaisesRegex(
+                        R.Refused, "is there: this pass of the study is over"):
+                command()
+            self.assertEqual((len(computed), files_in(out)), (1, first_files))
+            self.assertTrue(first_files)
 
     def test_the_account_behind_a_manifest(self) -> None:
         """The manifest is made where the one account has the end of all three passes, at the totals
@@ -2673,6 +2831,54 @@ class TestTheSource(unittest.TestCase):
         with I.well_formed(), self.assertRaisesRegex(I.IntegrityError, theirs):
             with I.well_formed():
                 I.check_source(source, patterns, digests)
+
+    def test_a_screen_that_was_cut_between_its_files(self) -> None:
+        """It is finished with the source that is there, also at another commit with the same code. A
+        source of other code stops it before a file is written (A.13, 9)."""
+        class Cut(BaseException):
+            pass
+        here, other = source_now(), snapshot(files_of(D.SCREEN_CODE), "b" * 40,
+                                             patterns=D.SCREEN_CODE)
+        texts = files_of(D.SCREEN_CODE)
+        changed = snapshot({**texts, "pomdp/store.py": texts["pomdp/store.py"] + "#"}, "c" * 40,
+                           patterns=D.SCREEN_CODE)
+        with tempfile.TemporaryDirectory() as root:
+            folder, real = Path(root), D.write_once
+            (folder / "screen").mkdir()
+            for i, row in enumerate(whole_rows(2)):
+                (folder / "screen" / f"start_{i}.json").write_bytes(DP.canonical(row))
+            met: List[str] = []
+
+            def wrong(place: Path) -> None:
+                self.assertEqual({p.name for p in place.iterdir()}, set(D.SCREEN_FILES))
+                met.append(in_another_process(lambda: R.finish_screen(folder, here) and None))
+                raise I.IntegrityError("a wrong row")
+            with self.assertRaisesRegex(I.IntegrityError, "a wrong row"):    # before a file is there
+                R.finish_screen(folder, here, wrong)
+            self.assertIn("another process works in screen", met[0])
+            self.assertEqual([p.name for p in folder.iterdir()], ["screen"])
+            for n in (1, 2):
+                left = [n]
+
+                def write(path: Path, data: bytes) -> None:
+                    if not left[0]:
+                        raise Cut
+                    left[0] -= 1
+                    real(path, data)
+                with mock.patch.object(D, "write_once", write), self.assertRaises(Cut):
+                    R.finish_screen(folder, here if n == 1 else other)
+                self.assertEqual({p.name for p in folder.iterdir()} - {"screen"},
+                                 {*D.SCREEN_FILES[::-1][:n]})
+            source = folder / D.SCREEN_SOURCE
+            whole_source = source.read_bytes()
+            source.write_bytes(gzip.compress(DP.canonical(changed) + b"\n", mtime=0))
+            with self.assertRaisesRegex(R.Refused, "made with other code"):
+                R.finish_screen(folder, here)
+            self.assertFalse((folder / D.SCREEN_HEADER).exists())
+            source.write_bytes(whole_source)
+            made = R.finish_screen(folder, other)
+            self.assertEqual(made, D.screen_files(whole_rows(2), here))
+            self.assertEqual({n: (folder / n).read_bytes() for n in made}, made)
 
     def test_the_lists_and_the_digests_of_the_files(self) -> None:
         self.assertEqual((D.SCREEN_CODE, D.RUN_CODE), (I.SCREEN_CODE, I.RUN_CODE))

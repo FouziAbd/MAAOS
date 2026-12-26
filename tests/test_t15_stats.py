@@ -1329,7 +1329,7 @@ class Boundaries(unittest.TestCase):
         sizes, limit = tuple(map(F, floors or [1] * len(rows))), F(limit)
         found = T.population(name, starts, T.Validation(starts, sizes, limit))
         with self.subTest(name, rows=rows, limit=limit, floors=sizes):
-            self.assertEqual((found.kind, I.kind_of(name, starts, sizes, limit)), (kind, kind))
+            self.assertEqual((found.kind, I.kind_of(name, starts, sizes, limit)[0]), (kind, kind))
             if values is not None:
                 due = tuple(tuple(map(F, d)) for d in values)
                 self.assertEqual(found.values, due)
@@ -1559,10 +1559,12 @@ MOST = T.largest_count(10_000, T.TOLERANCE)
 
 def stage_two(cells: Any, over: Any = (), **fields: int) -> List[Dict[str, Any]]:
     """Made-up rows of stage 2 as a file gives them back: nothing is run. `over` are the cells
-    (item, null, side) with one rejection more than the standard allows."""
-    return T.as_stored([T.cell_row(T.STANDARD, c, Counter({"replications": 10_000, **fields, **{
-        f"rejections {side}": MOST + ((c.item, c.null, side) in over)
-        for side in T.ENDPOINTS[c.item].tails}})) for c in cells])
+    (item, null, side) with one rejection more than the standard allows. A design that is too small
+    for its endpoint has no evaluable replication."""
+    return T.as_stored([T.cell_row(T.STANDARD, c, Counter({"replications": 10_000, **fields, **(
+        {f"rejections {side}": MOST + ((c.item, c.null, side) in over)
+         for side in T.ENDPOINTS[c.item].tails} if T.every_time(c) is None else
+        {T.every_time(c): 10_000})})) for c in cells])
 
 
 def validation(starts: int = 25) -> T.Validation:
@@ -1578,15 +1580,42 @@ def study_of(starts: int, units: int, rejections: int = 400, compared: int = 2_0
     it back."""
     given = given or validation(starts)
     made = {name: T.summary(T.REGISTERED.rule_samples if name == T.RULE else 200, [
-        {"rejections": 0 if kind in (T.ALL_ZERO, T.INFEASIBLE) else
-         rejections if name == T.RULE else 100, f"kind {kind}": 1}
-        for kind in T.kinds_of(given, T.REGISTERED, name)]) for name in T.CONSTRUCTIONS}
+        {"rejections": 0 if still or kind in (T.ALL_ZERO, T.INFEASIBLE) else
+         rejections if name == T.RULE else 100, f"kind {kind}": 1,
+         "not evaluable": still * (T.REGISTERED.rule_samples if name == T.RULE else 200)}
+        for kind, still in zip(T.kinds_of(given, T.REGISTERED, name),
+                               T.still_of(given, T.REGISTERED, name))]) for name in T.CONSTRUCTIONS}
     return T.as_stored({
         "design": f"{starts}x{units}", "plan": "registered", "target": T.TARGET, "resamples": 999,
         "starts without a loss at L_floor": sum(size <= 0 for size in given.floors),
         "constructions": made, "agreement": {
             "compared": compared, "differ": differ, "computed again at 9,999": differ > 20},
         "meets the power rule": rejections >= 320})
+
+
+FORK = multiprocessing.get_context("fork")
+
+
+def in_another_process(work: Callable[[], object]) -> str:
+    """What `work` came to in a process of its own: nothing, or the name of what it raised."""
+    mine, theirs = FORK.Pipe(duplex=False)
+
+    def run() -> None:
+        said = ""
+        try:
+            work()
+        except BaseException as error:
+            said = f"{type(error).__name__}: {error}"
+        theirs.send(said)
+        theirs.close()
+        os._exit(0)
+    process = FORK.Process(target=run)
+    process.start()
+    said: str = mine.recv() if mine.poll(60) else "it hangs"
+    process.join(5)
+    if process.is_alive():
+        process.kill()
+    return said
 
 
 def evidence_with(starts: int, tried: Any, designs: T.Designs, over: Any = (), **fields: Any
@@ -2860,13 +2889,21 @@ class Accounting(unittest.TestCase):
         path = next(p for p in self.kept() if json.loads(p.read_bytes())["gave"] == [
             {"job": 3, "none": 0}])
         whole_ = json.loads(path.read_bytes())
-        for name, wrong in (("a result less", {**whole_, "gave": []}),
-                            ("a count that is none", {**whole_, "gave": [{"job": -3}]}),
-                            ("a fraction", {**whole_, "gave": [{"job": 0.5}]}),
-                            ("another piece", {**whole_, "what": "b"}),
-                            ("a field more", {**whole_, "more": 1})):
+
+        def gave(*counts: Any) -> Dict[str, Any]:             # with the digest of these counts
+            return {**whole_, "gave": list(counts), "sha256": T.counts_digest(counts)}
+        for name, wrong, why in (
+                ("a result less", gave(), "what is kept of it"),
+                ("a result more", gave({"job": 3}, {"job": 3}), "what is kept of it"),
+                ("a count that is none", gave({"job": -3}), "is not whole"),
+                ("a fraction", gave({"job": 0.5}), "is not whole"),
+                ("a truth value", gave({"job": True}), "is not whole"),
+                ("other counts", {**whole_, "gave": [{"job": 3, "none": 1}]}, "is not whole"),
+                ("another piece", {**whole_, "of": {**whole_["of"], "what": "b"}},
+                 "what is kept of it"),
+                ("a field more", {**whole_, "more": 1}, "is not whole")):
             path.write_text(json.dumps(wrong))
-            with self.subTest(name), self.assertRaisesRegex(T.Malformed, "what is kept of it"):
+            with self.subTest(name), self.assertRaisesRegex(T.Malformed, why):
                 do([1, 2, 3])
         path.write_text(json.dumps(whole_)[:-9])
         with self.assertRaises(ValueError):

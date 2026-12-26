@@ -62,6 +62,7 @@ import hashlib
 import itertools
 import json
 import os
+import uuid
 import random
 import re
 import time
@@ -173,6 +174,7 @@ from tests.t15_loop import (
     EXPLORATION_OFFSET,
     HarnessError,
     NoPolicy,
+    Running,
     Tally,
     run_episode,
     tally_problem,
@@ -695,29 +697,32 @@ class Explored(NamedTuple):
     ends: Tally
 
 
-def explore(setup: DomainSetup, document: Json, seeds: Sequence[int]) -> Explored:
+def explore(setup: DomainSetup, document: Json, seeds: Sequence[int],
+            run: Optional[Running] = None) -> Explored:
     """One explorer episode per seed, uniform over what the derived gate of the document offers, at
     its prior means. There is no policy (A.8, 11). Which episodes it gives does not depend on the
     values: the belief only ends an episode, at an observation that has probability 0 at every value
-    between 0 and 1. The complete prefix of an episode that a fault ended is evidence."""
+    between 0 and 1. The complete prefix of an episode that a fault ended is evidence. `run`: how an
+    episode is run, when it is written down as it ran (`Kept.run`)."""
     values = prior_values(document)
     tables = deployment_tables(document, values)
     here = InForce(1, "", document, values, tables, cast(Policy, NoPolicy(tables)), VERSION,
                    sha256(solver_input(tables)), "")
     ends, parts = Tally(), []
     for i, seed in enumerate(seeds):
-        ran = run_episode(setup, here, position=i, kind=EXPLORATION, seed=seed)
+        ran = (run or run_episode)(setup, here, position=i, kind=EXPLORATION, seed=seed)
         ends.add(ran)
         parts.append(separate(ran.recorded))
     return Explored(learning_episodes(ObservationView(tuple(view for view, _, _ in parts)),
                                       [states for _, states, _ in parts]), ends)
 
 
-def collect_screen(setup: DomainSetup, start: Start, seeds: Sequence[int]) -> Explored:
+def collect_screen(setup: DomainSetup, start: Start, seeds: Sequence[int],
+                   run: Optional[Running] = None) -> Explored:
     """The screening evidence of a start on one stream, under the start's own derived gate."""
     if SETUPS[start.domain] is not setup:
         raise ValueError(f"{start.id} is a start of {start.domain}, not of {setup.name}")
-    return explore(setup, start.document, seeds)
+    return explore(setup, start.document, seeds, run)
 
 
 def screen_repairs(start_document: Json, evidence: Sequence[Episode]) -> Optional[List[Patch]]:
@@ -1158,16 +1163,17 @@ def screen_totals(rows: Sequence[Screened]) -> Json:
 
 
 def evaluator(setup: DomainSetup, seeds: Sequence[int], solve: Solve,
-              ends: Optional[List[Tally]] = None, kept: Optional[List[Json]] = None) -> Evaluate:
+              ends: Optional[List[Tally]] = None, kept: Optional[List[Json]] = None,
+              run: Optional[Running] = None) -> Evaluate:
     """The mean return over one greedy episode per seed, by the return rule of decision 11. What is
     reported of the episodes of every call goes to `ends`, and what the return follows from to
     `kept`: the values, the digests of the tables file and of the policy, and the attempts of every
-    episode in the order of the seeds."""
+    episode in the order of the seeds. `run`: as in `explore`."""
     def evaluate(document: Json, values: Values) -> Fraction:
         here, rules = in_force(document, values, solve), Rules.of(document, BUDGET)
         total, tally, traces = Fraction(0), Tally(), []
         for i, seed in enumerate(seeds):
-            ran = run_episode(setup, here, position=i, kind=GREEDY, seed=seed)
+            ran = (run or run_episode)(setup, here, position=i, kind=GREEDY, seed=seed)
             tally.add(ran)
             attempts = attempts_of(rules, ran.recorded)
             if tuple((a.skill, a.refused, a.arrived) for a in attempts) != ran.witnessed:
@@ -1664,7 +1670,10 @@ def manifest_bytes() -> bytes:
 
 def read_manifest(data: bytes) -> Json:
     """A manifest of the format of this code. An earlier one is refused, not read as this one."""
-    b: Json = json.loads(data)
+    try:
+        b: Json = json.loads(data)
+    except RecursionError as error:
+        raise ValueError(f"no manifest: {error}") from error
     if not isinstance(b, dict) or b.get("format") != FORMAT:
         raise ValueError(f"a manifest in the format {FORMAT} is needed ({MANIFEST.name})")
     return b
@@ -1672,18 +1681,29 @@ def read_manifest(data: bytes) -> Json:
 
 def write_once(path: Path, data: bytes) -> None:
     """Write a file, whole or not at all, or leave the one that already has these bytes. Another
-    content is refused."""
-    if path.exists():
-        if path.read_bytes() != data:
-            raise FileExistsError(f"{path} is there with other bytes")
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".tmp-{path.name}")
-    with open(temporary, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(temporary, path)
+    content is refused, also that of a writer who came in between: the last step fails when the place
+    is taken (A.13, 11). The temporary file has a name of its own."""
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".tmp-{path.name}-{uuid.uuid4().hex}")
+        try:
+            with open(temporary, "xb") as f:
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                pass                                      # and then it is read like any other
+        finally:
+            temporary.unlink(missing_ok=True)
+        place = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(place)
+        finally:
+            os.close(place)
+    if path.read_bytes() != data:
+        raise FileExistsError(f"{path} is there with other bytes")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:

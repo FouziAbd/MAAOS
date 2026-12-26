@@ -15,6 +15,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, List, Set, Tuple
+from unittest import mock
 
 from pomdp import store as S
 from pomdp.binding import TableBinding
@@ -240,6 +241,20 @@ class TestRecords(unittest.TestCase):
                 again = type(x).from_json(json.loads(json.dumps(x.to_json())))
                 self.assertEqual(again, x)
 
+    def test_the_episode_of_the_harness_is_read_back(self) -> None:
+        """Through the bytes of a file (A.13, 1): the same episode, so the same three records. A field
+        that is missing or too many is refused, in the episode and in a step."""
+        for e in (episode(), episode(HIDDEN), faulted(), episode(returned=None, initial=None, steps=())):
+            data = json.loads(json.dumps(e.to_json()))
+            again = S.RecordedEpisode.from_json(data)
+            self.assertEqual((again, S.separate(again)), (e, S.separate(e)))
+            self.assertEqual(again.to_json(), e.to_json())
+            for part, read in ((data, S.RecordedEpisode), *((s, S.RecordedStep) for s in data["steps"])):
+                for wrong in (*({k: v for k, v in part.items() if k != name} for name in part),
+                              {**part, "more": 1}):
+                    with self.assertRaises(S.StoreError):
+                        read.from_json(wrong)
+
     def test_the_evidence_of_the_learner(self) -> None:
         """The complete records, with the observation names of the view; the incomplete attempt
         apart; an episode whose reset was not read is no evidence and shifts the places."""
@@ -341,6 +356,23 @@ class TestOnDisk(unittest.TestCase):
                 self.assertEqual(len(store.states()), 1)
                 store.append(*S.separate(episode(HIDDEN, 1))[:2])
                 self.assertEqual({p.name: p.read_bytes() for p in folder.iterdir()}, after)
+
+    def test_an_append_that_is_not_durable(self) -> None:
+        """Another reader sees it at once. It is on the disk with the next durable one, or with
+        `settle`; a journal without a file has nothing to settle."""
+        journal, synced = S.Journal(self.root / "j.jsonl"), []
+        journal.settle()
+        self.assertFalse(journal.path.exists())
+        journal.append({"n": 0})
+        with mock.patch("os.fsync", synced.append):
+            journal.append({"n": 1}, durable=False)
+            self.assertEqual((len(synced), S.Journal(journal.path).read()),
+                             (0, ({"n": 0}, {"n": 1})))
+            journal.settle()
+            self.assertEqual(len(synced), 1)
+            journal.append({"n": 2})
+            self.assertEqual(len(synced), 2)
+        self.assertEqual(len(S.Journal(journal.path)), 3)
 
     def test_an_interrupted_append_is_not_completed_by_another_episode(self) -> None:
         folder = self.root / "learner"

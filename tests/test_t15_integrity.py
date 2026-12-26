@@ -763,6 +763,12 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
     protocol["uncalibrated"] = {item: "the calibration does not meet the standard ("
                                 f"{T.SECONDARY_NULLS[item][0]} {T.ENDPOINTS[item].tails[0]}: 344 of "
                                 f"10000)" for item in uncalibrated}
+    small: Dict[str, List[str]] = {}                        # too small a design for its endpoint
+    for cell in () if set_ == "validation" else T.secondary_cells(V.designs(protocol)):
+        if T.every_time(cell) is not None:
+            small.setdefault(cell.item, []).append(cell.null)
+    protocol["uncalibrated"].update(
+        {item: f"no evaluable replication under {', '.join(nulls)}" for item, nulls in small.items()})
     folder.mkdir(parents=True, exist_ok=True)
     data = DP.canonical(benchmark_of(protocol)) + b"\n"
     protocol["benchmark"] = DP.sha256(data) if set_ in I.REGISTERED else None
@@ -1197,7 +1203,7 @@ class TestARunThatProvesNothing(Case):
                     # a key written twice: the first value is what a reader sees
                     (f'{{"{set_}":"{"0" * 64}","format":"{I.APPROVED_FORMAT}","{set_}":"{mine}"}}\n'
                      .encode(), "canonical form"),
-                    (b"[]\n", "not maaos|canonical"), (b"", "form")):
+                    (b"[]\n", "not maaos|canonical"), (b"", "is no JSON")):
                 beside(folder, "approved").write_bytes(data)
                 refused(folder, reason)
             write_approval(folder, **{set_: mine})
@@ -4975,7 +4981,10 @@ class TestThePowerEvidence(unittest.TestCase):
                 counts = x["candidates"][0]["power"]["constructions"][name]["rejections"]
                 self.assertEqual(counts[at], 0)
                 before = sorted(counts)
-                j = next(i for i, k in enumerate(counts) if k)
+                j = next((i for i, k in enumerate(counts) if k), None)
+                if j is None:                              # no draw of it has a variance
+                    counts[at] = 100
+                    return
                 counts[at], counts[j] = counts[j], counts[at]
                 self.assertEqual(sorted(counts), before)
             return change
@@ -5087,8 +5096,10 @@ class TestThePowerEvidence(unittest.TestCase):
                                     rng.choice((F(1, 10), F(1, 2), F(1), F(1_477, 200))))
             mine = I.kinds_of(I.canonical(T.input_json(given)))
             for name in T.CONSTRUCTIONS:
-                self.assertEqual(mine[name], T.kinds_of(given, T.REGISTERED, name), (i, name))
-                seen.update({(name.split(" q")[0], kind) for kind in mine[name]})
+                self.assertEqual(mine[name], tuple(zip(
+                    T.kinds_of(given, T.REGISTERED, name), T.still_of(given, T.REGISTERED, name))),
+                    (i, name))
+                seen.update({(name.split(" q")[0], kind) for kind, _ in mine[name]})
         self.assertEqual(set(seen), {
             *((name, kind) for name in ("a*", "sparse", "null check", "rare loss")
               for kind in ("only zeros", "infeasible")), ("a*", "scale"), ("a*", "shift"),

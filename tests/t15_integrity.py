@@ -64,6 +64,11 @@ no verdict. A run says
 nothing of the mode; one that names another set than its own is refused in production, because no
 benchmark is approved for that set.
 
+What it does share with the runner (ADR T15, A.13): `tests.t15_runs` calls three things of this
+module. They are the reader of `approved.json`, the seals of the raw files (`seal`, `check_files` and
+`check_raw`), and the names and formats of the files. An error in one of them is in both programs, and
+neither shows it. Tests of their own hold them; a second copy would not make them right.
+
 Four manifests are sealed one after the other, each with the digests of its files and of the
 manifests before it: the protocol, the raw collection, the deployments, the evaluated metrics. Times
 and paths are in `times_<name>.json` beside them, which no manifest holds and nothing compares.
@@ -87,6 +92,7 @@ import math
 import random
 import re
 import subprocess
+import zlib
 from fractions import Fraction
 from pathlib import Path
 from typing import (
@@ -213,15 +219,36 @@ def require(ok: bool, message: str) -> None:
 
 @contextlib.contextmanager
 def well_formed() -> Iterator[None]:
-    """A file without the form it should have is refused like one with another content."""
+    """A file without the form it should have is refused like one with another content, and so is one
+    that is not there or cannot be unpacked."""
     try:
         yield
-    except (AttributeError, KeyError, IndexError, TypeError, ValueError, ZeroDivisionError) as e:
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, ArithmeticError,
+            RecursionError, OSError, EOFError, zlib.error) as e:
         raise IntegrityError(f"a file does not have its form: {e!r}") from e
 
 
 def canonical(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    """The one text of a JSON value, in which 1, 1.0, true and "1" are four. No file of a run has a
+    number that is not finite: an end of an interval that is not is `null`."""
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                          allow_nan=False).encode()
+    except ValueError as error:
+        raise IntegrityError(f"no value of a file: {error}") from error
+
+
+def loaded(data: Union[bytes, str]) -> Any:
+    """A JSON value of a file. `NaN` and `Infinity` are no JSON, and a number that is too large to be
+    one is refused with them (A.13, 6)."""
+    def number(text: str) -> float:
+        if not math.isfinite(float(text)):
+            raise IntegrityError(f"the number {text} is not finite")
+        return float(text)
+    try:
+        return json.loads(data, parse_float=number, parse_constant=number)
+    except (ValueError, RecursionError) as error:
+        raise IntegrityError(f"a file is no JSON: {error}") from error
 
 
 def sha(data: bytes) -> str:
@@ -276,7 +303,7 @@ def approval_of(path: Path) -> Json:
     budgets by set, and nothing unknown."""
     require(path.is_file(), f"no benchmark was approved: {path.name} is not there")
     data = path.read_bytes()
-    stated: Json = json.loads(data)
+    stated: Json = loaded(data)
     require(isinstance(stated, dict) and canonical(stated) + b"\n" == data,
             f"{path.name} is not in canonical form")
     named = (*REGISTERED, STUDY_APPROVED)
@@ -320,7 +347,7 @@ def manifest_name(kind: str) -> str:
 def lines_of(path: Path) -> List[Json]:
     """The lines of a file that is only appended to, each whole and in canonical form."""
     data = path.read_bytes()
-    rows = [json.loads(line) for line in data.splitlines()]
+    rows = [loaded(line) for line in data.splitlines()]
     require(b"".join(canonical(r) + b"\n" for r in rows) == data, f"{path.name}: a line that is torn "
                                                                   f"or not in canonical form")
     return rows
@@ -379,7 +406,7 @@ def check_seals(folder: Path, kinds: Sequence[str]) -> None:
     for kind in kinds:
         stated, now = (folder / manifest_name(kind)).read_bytes(), _sealed(folder, kind)
         if stated != now:
-            files, mine = json.loads(stated)["files"], json.loads(now)["files"]
+            files, mine = loaded(stated)["files"], loaded(now)["files"]
             name = next((n for n in sorted(mine) if files.get(n) != mine[n]), None)
             require(False, f"{name} is not the file of the manifest" if name else
                     f"the manifest of {kind} does not follow from the ones before it")
@@ -390,7 +417,7 @@ def rows_of(folder: Path, name: str) -> List[Any]:
     data = path.read_bytes()
     lines = (gzip.decompress(data) if path.suffix == ".gz" else data).split(b"\n")
     require(lines.pop() == b"", f"{name} ends in the middle of a line")
-    return [json.loads(line) for line in lines]
+    return [loaded(line) for line in lines]
 
 
 # ── the meaning of a document ───────────────────────────────────────────────────────────────
@@ -499,7 +526,7 @@ def compiled(document: bytes, values: bytes) -> Tuple[str, str]:
     from pomdp.bundle import planning_digest
     from pomdp.compile import compile_tables
     from pomdp.deployment import solver_input
-    model = Model(json.loads(document), {n: Fraction(v) for n, v in json.loads(values).items()})
+    model = Model(loaded(document), {n: Fraction(v) for n, v in loaded(values).items()})
     tables = compile_tables(model.domain, model.problem)
     return sha(solver_input(tables)), planning_digest(tables)
 
@@ -1086,24 +1113,93 @@ def whole_number(x: Any, most: int, where: str) -> int:
     return int(x)
 
 
+#: Why a sample of the calibration can be not evaluable, as its rows say it.
+FEW_NONZERO, CONSTANT, UNBOUNDED = ("fewer than 10 discordant units", "the variance is zero",
+                                    "the quantile of the test is infinite")
+#: By null the values of a unit, of which a sample can be made up entirely: the nulls with a rare
+#: large loss, the one with a single value besides it, and the one without a value of its own.
+WITH_LOSS, ONE_OTHER, NORMAL = ("C2", "C3", "C4", "C5", "C6"), ("C2",), ("C8",)
+#: Decided at the fixed level, and so not evaluable with an infinite quantile.
+FIXED_LEVEL = ("4", "6")
+
+
+def bounded(stated: Any, k: int, n: int) -> bool:
+    """Whether this is, to six decimals, the exact one-sided 95 percent upper bound of a probability
+    after k events in n trials: the p at which so few or fewer have the probability 0.05."""
+    if type(stated) is not float or not 0 < stated <= 1 or round(stated, 6) != stated:
+        return False
+    if k == n:
+        return stated == 1
+
+    def as_few(p: float) -> float:
+        if not 0 < p < 1:
+            return float(p <= 0)
+        a, b, whole = math.log(p), math.log1p(-p), math.lgamma(n + 1)
+        return math.fsum(math.exp(whole - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+                                  + i * a + (n - i) * b) for i in range(k + 1))
+    half = 0.5e-6                                         # of the last decimal; no root is so near
+    return as_few(stated - half) >= 0.05 >= as_few(stated + half)
+
+
+@well_formed()
 def cell_counts(row: Json, item: str, null: str, design: Sequence[int]) -> Dict[str, int]:
     """The rejections of a cell of stage 2 by side, and under "idle" the replications that were not
-    evaluable. The row has to be of this cell at the registered size, with a count for each side of
-    the test of its item."""
-    sides = {"upper": ["upper"], "lower": ["lower"], "two-sided": ["lower", "upper"]}[
-        ITEMS[item][6]]
+    evaluable. The row has to be of this cell at the registered size, and every value of it the one
+    that its counts give (A.13, 6). The counts have to be such that a run can give them (A.13, 5):
+    of the causes, those of this item, null and design; for each side of the test the replications
+    that reject on it, on one side each; and the rejections with and without an infinite quantile, and
+    with and without a loss, each among the evaluable replications of their kind."""
+    test, member = ITEMS[item][6], item in FAMILY
+    sides = {"upper": ["upper"], "lower": ["lower"], "two-sided": ["lower", "upper"]}[test]
     name = "+".join(f"{len(list(g))}x{n}" for n, g in itertools.groupby(design))
     where = f"the calibration, item {item}, {null}, {name}"
-    stated = {"item": item, "null": null, "design": name, "units": sum(design), **STAGE_2}
-    require(canonical({k: row.get(k) for k in stated}) == canonical(stated),
-            f"{where}: a row of another cell or size")
+
+    def count(x: Any, most: int, what: str) -> int:
+        return whole_number(x, most, f"{where}: {what}")
+    causes = {str(k): count(x, REPLICATIONS, str(k)) for k, x in row["not evaluable"].items()}
+    idle = sum(causes.values())
+    require(idle <= REPLICATIONS and 0 not in causes.values(), f"{where}: the causes {causes}")
+    small = min(design) < 2
+    require(set(causes) <= ({FEW_PAIRS} if small else {
+        *([CONSTANT] if null not in NORMAL else []), *([UNBOUNDED] if item in FIXED_LEVEL else []),
+        *([FEW_NONZERO] if ITEMS[item][7] else [])}), f"{where}: the causes {sorted(causes)}")
+    for cause, always in ((FEW_PAIRS, small), (FEW_NONZERO, not small
+                                               and sum(design) < ITEMS[item][7])):
+        require(not always or causes.get(cause) == REPLICATIONS, f"{where}: {cause}, always")
+    left = REPLICATIONS - idle
     require(sorted(row["rejections"]) == sides, f"{where}: the sides {sorted(row['rejections'])}")
-    idle = sum([whole_number(x, REPLICATIONS, where) for x in row["not evaluable"].values()])
-    counts: Dict[str, int] = {s: whole_number(row["rejections"][s], REPLICATIONS - idle, where)
-                              for s in sides}
-    require(row["at most 0.0375"] is all(k <= most_rejections() for k in counts.values())
-            and row["rate"] == {s: k / REPLICATIONS for s, k in counts.items()},
-            f"{where}: other results than its counts give")
+    counts = {s: count(row["rejections"][s], left, f"rejections on the {s} side") for s in sides}
+    rejected = sum(counts.values())
+    require(rejected <= left, f"{where}: a replication that rejects on both sides")
+    due: Json = {
+        "item": item, "null": null, "design": name, "units": sum(design), **STAGE_2,
+        "rejections": counts, "rate": {s: k / REPLICATIONS for s, k in counts.items()},
+        "at most 0.0375": all(k <= most_rejections() for k in counts.values()),
+        "very conservative": all(k <= most_rejections(rate=0.0125) for k in counts.values()),
+        "not evaluable": causes}
+    if member:
+        what, both = "infinite in its direction", "infinite in its direction, rejected"
+        there = due[what] = count(row[what], left, what)
+        of_these = due[both] = count(row[both], min(there, rejected), both)
+        require(rejected - of_these <= left - there and (test == "two-sided" or not of_these),
+                f"{where}: {of_these} of {rejected} rejections with an infinite quantile")
+    if null in WITH_LOSS:
+        what, both = "without a loss", "without a loss, rejected"
+        there = due[what] = count(row[what], REPLICATIONS, what)
+        of_these = due[both] = count(row[both], min(there, rejected), both)
+        evaluable = max(of_these, there - idle)           # at least so many of them
+        require(rejected - of_these <= left - evaluable,
+                f"{where}: {of_these} of {rejected} rejections without a loss")
+        require(null not in ONE_OTHER or of_these == 0
+                and there <= idle - causes.get(UNBOUNDED, 0),
+                f"{where}: a sample of one value that varies")
+    bounds = row["upper bound"]
+    require(isinstance(bounds, dict) and sorted(bounds) == sides and all(
+        bounded(bounds[s], k, REPLICATIONS) for s, k in counts.items()),
+        f"{where}: the upper bounds {bounds!r}")
+    other = sorted(k for k in {*row, *due} if k != "upper bound" and (
+        k not in row or k not in due or canonical(row[k]) != canonical(due[k])))
+    require(not other, f"{where}: other results than its counts give, in {', '.join(other)}")
     return {**counts, "idle": idle}
 
 
@@ -1111,7 +1207,8 @@ def failures(rows: Sequence[Json], cells: Sequence[Tuple[str, str, Sequence[int]
              ) -> Dict[str, str]:
     """By item why its cells do not meet the standard, from one row for each cell in their order:
     a side that rejects too often, or a null under which nothing was evaluable."""
-    require(len(rows) == len(cells), f"{len(rows)} rows of the calibration, and {len(cells)} cells")
+    require(type(rows) is list and len(rows) == len(cells),
+            f"{len(rows)} rows of the calibration, and {len(cells)} cells")
     over: Dict[str, List[str]] = collections.defaultdict(list)
     idle: Dict[str, List[str]] = collections.defaultdict(list)
     for row, (item, null, design) in zip(rows, cells):
@@ -1152,23 +1249,32 @@ def adjusted(drawn: Fives, target: Fraction, limit: Fraction, least: Optional[Fr
     return ("infeasible", ()) if found is None else ("shift", found)
 
 
-def kind_of(name: str, drawn: Fives, floors: Sequence[Fraction], limit: Fraction) -> str:
-    """What an outer draw is under a construction of 13.7. The `least` of 0.005 is that of the rule
+def one_value(starts: Iterable[Iterable[Fraction]]) -> bool:
+    """Whether every start can give one value alone, as the samples hold it, in units of 10^-9: then
+    no sample of the draw has a variance, so none is evaluable (A.13, 5 (f))."""
+    return all(len({round(x * 10 ** 9) for x in d}) == 1 for d in starts)
+
+
+def kind_of(name: str, drawn: Fives, floors: Sequence[Fraction], limit: Fraction
+            ) -> Tuple[str, bool]:
+    """What an outer draw is under a construction of 13.7, and whether it has `one_value`. The `least` of 0.005 is that of the rule
     alone: the sparse one is scaled from every positive mean. Under rare losses the values are those
     of the rule, so one that it moved to 0 is a zero, and a start takes a loss when it has a nonzero
     value left and the size of its loss is positive (A.11)."""
     target = Fraction(1, 20)
     if name == "null check":                     # a mean of 0 is reached by a shift alone
-        return adjusted(drawn, Fraction(0), limit, None)[0]
+        kind, values = adjusted(drawn, Fraction(0), limit, None)
+        return kind, bool(values) and one_value(values)
     if name == "sparse":
         some = [i for i, d in enumerate(drawn) if any(d)]
         some.sort(key=lambda i: sum(drawn[i]), reverse=True)            # equal ones stay in order
         kept = set(some[:math.ceil(len(some) / 4)])
-        return adjusted(tuple(d if i in kept else (Fraction(0),) * len(d)
-                              for i, d in enumerate(drawn)), target, limit, Fraction(0))[0]
+        kind, values = adjusted(tuple(d if i in kept else (Fraction(0),) * len(d) for i, d in
+                                      enumerate(drawn)), target, limit, Fraction(0))
+        return kind, bool(values) and one_value(values)
     kind, values = adjusted(drawn, target, limit, Fraction(1, 200))
     if name == "a*" or not values:
-        return kind
+        return kind, bool(values) and one_value(values)
     said = re.fullmatch(r"rare loss q=(0\.\d+) L=(L_floor|L_max)", name)
     assert said is not None
     rate, gain, loss = Fraction(said[1]), Fraction(0), Fraction(0)
@@ -1179,18 +1285,20 @@ def kind_of(name: str, drawn: Fives, floors: Sequence[Fraction], limit: Fraction
         loss += taken * size
         gain += (Fraction(len(some_), len(d)) - taken) * sum(some_) / len(some_) if some_ else 0
         if taken and size > limit:
-            return "infeasible"
+            return "infeasible", False
     need = target * len(drawn) + loss
-    return "mixture" if gain > 0 and need > 0 and all(
-        abs(x) * need <= limit * gain for d in values for x in d) else "infeasible"
+    if gain <= 0 or need <= 0 or any(abs(x) * need > limit * gain for d in values for x in d):
+        return "infeasible", False
+    return "mixture", one_value([x * need / gain for x in d] + (
+        [-size] if any(d) and size > 0 else []) for d, size in zip(values, sizes))
 
 
 @functools.lru_cache(maxsize=None)
-def kinds_of(given: bytes) -> Dict[str, Tuple[str, ...]]:
-    """Under every construction the kind of each of the 200 outer draws of an input of the study
+def kinds_of(given: bytes) -> Dict[str, Tuple[Tuple[str, bool], ...]]:
+    """Under every construction what `kind_of` says of each of the 200 outer draws of an input of the study
     (A.10, 7). The draws are made again from their registered seeds: five of the five values of each
     start with replacement. The samples of a draw are not."""
-    stated = json.loads(given)
+    stated = loaded(given)
     values = [[Fraction(x) for x in d] for d in stated["differences"]]
     floors, limit = [Fraction(x) for x in stated["floors"]], Fraction(stated["largest"])
     drawn: List[Fives] = []
@@ -1202,6 +1310,7 @@ def kinds_of(given: bytes) -> Dict[str, Tuple[str, ...]]:
     return {name: tuple(kind_of(name, d, floors, limit) for d in drawn) for name in STUDY}
 
 
+@well_formed()
 def powered(row: Json, starts: int, units: int, given: Json) -> bool:
     """The rule of 13.7 on the rejections of the 200 outer draws of a stored power study of the input
     `given`. It has to be whole: every construction with every draw, a draw without a population with
@@ -1214,9 +1323,9 @@ def powered(row: Json, starts: int, units: int, given: Json) -> bool:
                 set(x) == {"samples of a draw", "10th percentile", "median", "90th percentile",
                            "draws", "not evaluable samples", "rejections"} for x in made.values()),
             f"{where}: other fields")
-    require((row["design"], row["plan"], row["target"], row["resamples"], {
-        name: x["samples of a draw"] for name, x in made.items()}) == (
-            f"{starts}x{units}", "registered", "1/20", STUDY_RESAMPLES, STUDY),
+    require(canonical([row["design"], row["plan"], row["target"], row["resamples"], {
+        name: x["samples of a draw"] for name, x in made.items()}]) == canonical([
+            f"{starts}x{units}", "registered", "1/20", STUDY_RESAMPLES, STUDY]),
             f"{where}: another study")
     require(whole_number(row["starts without a loss at L_floor"], starts, where)
             == sum(Fraction(x) <= 0 for x in given["floors"]), f"{where}: other loss sizes")
@@ -1224,19 +1333,29 @@ def powered(row: Json, starts: int, units: int, given: Json) -> bool:
     for name, x in made.items():
         listed = [whole_number(k, STUDY[name], where) for k in x["rejections"]]
         require(len(listed) == DRAWS, f"{where}: {len(listed)} draws")
-        kinds = kinds_of(canonical(given))[name]
+        kinds, still = zip(*kinds_of(canonical(given))[name])
+        require(not any(k for k, one in zip(listed, still) if one),
+                f"{where}: {name}, a rejection of a draw without a variance")
         require(not any(k for k, kind in zip(listed, kinds) if kind in NO_POPULATION),
                 f"{where}: {name}, a rejection of a draw without a population")
         require(canonical(x["draws"]) == canonical(collections.Counter(kinds)),
                 f"{where}: {name}, other kinds of its draws")
         counts, empty = sorted(listed), sum(kind in NO_POPULATION for kind in kinds)
-        whole_number(x["not evaluable samples"], (DRAWS - empty) * STUDY[name] - sum(counts), where)
+        idle = whole_number(x["not evaluable samples"],
+                            (DRAWS - empty) * STUDY[name] - sum(counts), where)
+        require(idle >= STUDY[name] * sum(still), f"{where}: {name}, too few samples that are not "
+                                                  f"evaluable for its draws without a variance")
         if name == "a*":
             seen, differ = (whole_number(row["agreement"][k], COMPARED, where)
                             for k in ("compared", "differ"))
             require(seen == min(COMPARED, (DRAWS - empty) * SAMPLES) and differ <= seen
                     and row["agreement"]["computed again at 9,999"] is (100 * differ > seen),
                     f"{where}: the comparison with 9,999 resamples")
+            # one sample of every draw with a population in turn, until there are enough of them
+            turn = [one for kind, one in zip(kinds, still) if kind not in NO_POPULATION]
+            sure = sum(turn[i % len(turn)] for i in range(seen))
+            require(differ <= seen - sure, f"{where}: a sample without a variance that the comparison "
+                                           f"decided in two ways")
         require([x[of] for of in ("10th percentile", "median", "90th percentile")]
                 == [str(Fraction(counts[DRAWS * at // 10 - 1], STUDY[name])) for at in (1, 5, 9)],
                 f"{where}: another result than its draws give")
@@ -1250,17 +1369,19 @@ def powered(row: Json, starts: int, units: int, given: Json) -> bool:
 def hours_of(evidence: Json) -> float:
     """What the account of the study said at the end of a pass."""
     hours = evidence["processor-hours"]
-    require(type(hours) in (int, float) and STUDY_USED <= hours <= STUDY_CEILING,
+    require(type(hours) is float and STUDY_USED <= hours <= STUDY_CEILING,
             f"the study used {hours!r} processor-hours, of {STUDY_USED} to {STUDY_CEILING}")
     return float(hours)
 
 
+@well_formed()
 def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     """The first candidate, in ascending units, whose nine cells meet the standard and whose power
     study meets its rule, from the evidence of every candidate tried and of no other; 0 units and
     False when none does."""
     require(set(evidence) == {"format", "pass", "source", "environment", "input", "prepared",
-                              "candidates", "designs", "secondary", "processor-hours"} and all(
+                              "candidates", "designs", "secondary", "processor-hours"}
+            and type(evidence["candidates"]) is list and all(
         set(c) == {"units", "cells", "power"} for c in evidence["candidates"]),
         "the evidence of the design has other fields")
     require(evidence["format"] == "maaos-t15-calibration/4" and evidence["source"] == sha(
@@ -1278,8 +1399,11 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     require(type(prepared) is str and re.fullmatch("[0-9a-f]{64}", prepared) is not None,
             "the evidence does not name the file of its input")
     given = evidence["input"]
-    require(len(given["differences"]) == len(given["floors"]) == starts
-            and all(len(x) == 5 for x in given["differences"]),
+    require(set(given) == {"differences", "floors", "largest"},
+            "the validation input of the evidence has other fields")
+    require(type(given["differences"]) is type(given["floors"]) is list
+            and len(given["differences"]) == len(given["floors"]) == starts
+            and all(type(x) is list and len(x) == 5 for x in given["differences"]),
             f"the evidence of the design is not of {starts} starts")
     require(all(type(x) is str and str(Fraction(x)) == x for x in itertools.chain(
         *given["differences"], given["floors"], [given["largest"]]))
@@ -1299,6 +1423,7 @@ def selected(evidence: Json, starts: int) -> Tuple[int, bool]:
     return 0, False
 
 
+@well_formed()
 def exploratory(evidence: Json, units: Sequence[Json], starts: Mapping[str, Json]
                 ) -> Dict[str, str]:
     """Every secondary endpoint without a calibration that met the standard, with the reason, at the
@@ -1345,7 +1470,7 @@ def check_regeneration(original: Path, again: Path, which: str) -> float:
         stated = []
         for path in (original, again):
             data = path.read_bytes()
-            stated.append(json.loads(data))
+            stated.append(loaded(data))
             require(canonical(stated[-1]) + b"\n" == data, f"{path.name} is not in its form")
         for path, evidence, named in zip((original, again), stated, (ORIGINAL, which)):
             require(evidence["pass"] == named, f"{path.name} is of the pass {evidence['pass']!r}, "
@@ -1366,6 +1491,7 @@ def regeneration_files(which: str) -> Tuple[str, str]:
     return f"study_evidence_regeneration_{k}.json", f"study_comparison_regeneration_{k}.json"
 
 
+@well_formed()
 def check_passes(design: Path, approved: Path) -> Json:
     """Both regenerations of the study beside the study input and the original evidence (A.12, 5):
     the owner approved each of them for this input and this evidence; its evidence names it and
@@ -1377,7 +1503,7 @@ def check_passes(design: Path, approved: Path) -> Json:
     named = {"input": sha(first.read_bytes()), "evidence": sha(original.read_bytes())}
     require({k: entry[k] for k in named} == named,
             "the regenerations are approved for another input or for other evidence of the study")
-    out, hours, of = {}, [], json.loads(original.read_bytes())
+    out, hours, of = {}, [], loaded(original.read_bytes())
     for which in REGENERATIONS:
         require(which in entry["passes"], f"{which} of the study is not approved")
         evidence, record = (design / name for name in regeneration_files(which))
@@ -1385,7 +1511,7 @@ def check_passes(design: Path, approved: Path) -> Json:
             require(path.is_file(), f"{which} of the study: {path.name} is not there")
         hours.append(check_regeneration(original, evidence, which))
         data = record.read_bytes()
-        told = json.loads(data)
+        told = loaded(data)
         require(canonical(told) + b"\n" == data, f"{record.name} is not in its form")
         ran = told["approval"]["passes"]
         require(ran == [x for x in REGENERATIONS if x in ran] and which in ran,
@@ -1614,7 +1740,7 @@ def active(log: Sequence[Json]) -> Dict[int, str]:
 
 def told(text: str) -> List[Any]:
     """A record as the raw files have it, from the text that a rollback gives of it."""
-    x = json.loads(text)
+    x = loaded(text)
 
     def state(said: str) -> List[Any]:
         return [[name, args.split(",") if args else []]
@@ -2172,7 +2298,7 @@ def no_two_repairs(document: bytes, records: Tuple[Any, ...]) -> bool:
     def after(lineage: Any, left: int) -> bool:
         found = repaired(lineage, records)
         return found is not None and (not left or all(after(x, left - 1) for _, x in found))
-    return after(open_lineage(json.loads(document)), REPAIRS)
+    return after(open_lineage(loaded(document)), REPAIRS)
 
 
 def check_repairs(document: Json, stratum: str, repairs: Any, records: Sequence[Any], who: str
@@ -2204,14 +2330,14 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
     their digest. `policies`: the directory of the policy files, which are then opened. Returns the
     rows."""
     data = [(design / name).read_bytes() for name in SCREEN_FILES]
-    header, lines = json.loads(data[0]), gzip.decompress(data[1]).split(b"\n")
+    header, lines = loaded(data[0]), gzip.decompress(data[1]).split(b"\n")
     require(lines.pop() == b"" and canonical(header) + b"\n" == data[0], "the form of the screen")
-    rows: List[Json] = [json.loads(line) for line in lines]
+    rows: List[Json] = [loaded(line) for line in lines]
     require(all(canonical(r) == line for r, line in zip(rows, lines)), "the form of the screen")
     listed, used = benchmark["populations"]["starts"], benchmark["what a run is computed with"]
     require([r["start"] for r in rows] == [s["id"] for s in listed],
             "the screen is not of the starts of the benchmark in their order")
-    source = json.loads(gzip.decompress(data[2]))
+    source = loaded(gzip.decompress(data[2]))
     code = canonical(source) + b"\n"
     require(code == gzip.decompress(data[2]) and header["source"] == sha(code)
             and source["commit"] is not None and header["commit"] == source["commit"],
@@ -2302,7 +2428,7 @@ def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[
     for tables, (policy, planning) in solved.items() if policies is not None else ():
         assert policies is not None
         content = (policies / policy).read_bytes()
-        require(sha(content) == policy and json.loads(content).get("bound") == {
+        require(sha(content) == policy and loaded(content).get("bound") == {
             "tables_sha256": tables, "planning_digest": planning,
             "settings_sha256": used["settings sha256"]}, f"the policy {policy[:8]} of the screen: its "
                                                          f"file says something else")
@@ -2422,7 +2548,7 @@ def check_handoff(benchmark: Json, design: Path, run: Path, approved: Path = APP
     manifest that was approved for validation, which is this one without them."""
     with well_formed():
         data, evidence = ((design / name).read_bytes() for name in (STUDY_INPUT, STUDY_EVIDENCE))
-        stated, after = json.loads(data), benchmark[FILLED]
+        stated, after = loaded(data), benchmark[FILLED]
         handed = {"screen": sha((design / SCREEN_FILES[0]).read_bytes()), "study input": sha(data),
                   "study evidence": sha(evidence)}
         require({k: v for k, v in benchmark[HANDED_OVER].items() if k != HANDED_PASSES} == handed
@@ -2432,7 +2558,7 @@ def check_handoff(benchmark: Json, design: Path, run: Path, approved: Path = APP
                 "the manifest names other regenerations of the study than the files")
         require(canonical(after["calibration"]) + b"\n" == evidence,
                 "the manifest has other evidence of the design than the file")
-        require(set(after) == set(json.loads(before_the_screen(benchmark))[FILLED]),
+        require(set(after) == set(loaded(before_the_screen(benchmark))[FILLED]),
                 "the manifest has other entries after the screen")
         rows = check_study_input(stated, benchmark, run, design)
         require(canonical(after["calibration"]["input"]) == canonical(stated["input"])
@@ -2497,7 +2623,7 @@ class Verifier:
                     f"the benchmark is not the one approved for {name!r} data")
             committed(approved)
             committed(benchmark)
-            self.benchmark = json.loads(data)
+            self.benchmark = loaded(data)
             require(self.benchmark["format"] == BENCHMARK_FORMAT,
                     f"the benchmark is not in the format {BENCHMARK_FORMAT}")
             if name in allowed.get("live", {}):
@@ -2793,7 +2919,7 @@ class Verifier:
         for path in sorted(p for p in folder.rglob("*") if p.is_file()):
             self.committed(path)
         data = (folder / "header.json").read_bytes()
-        header = json.loads(data)
+        header = loaded(data)
         require(canonical(header) == data and set(header) == {"protocol", "code", "asked with",
                                                               "ceilings", "authorization"}
                 and (header["protocol"], header["authorization"]) == (protocol, budget)
@@ -2864,7 +2990,7 @@ class Verifier:
                 f"{where}: it was solved from other files than its deployment names")
             if self.files is not None:
                 data = (self.files / digest).read_bytes()
-                require(sha(data) == digest and json.loads(data).get("bound") == bound,
+                require(sha(data) == digest and loaded(data).get("bound") == bound,
                         f"{where}: its file says something else")
 
     def closed_at(self, row: Json) -> int:
