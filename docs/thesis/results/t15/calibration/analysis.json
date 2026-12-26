@@ -1,0 +1,709 @@
+{
+ "what": "calculations of ADR T15, decision 13.6 and part A.3 to A.4; the map is diagnostic",
+ "seeds": "no random stream is drawn here; those of the map are in map.json",
+ "exposure floor": {
+  "0.01": 368,
+  "0.005": 736
+ },
+ "lower bounds under C5": {
+  "note": "the ADR gives its bounds without their derivation; those here are derived in `loss_free_bound`, another calculation with other figures; both are lower bounds of one probability",
+  "rows": [
+   {
+    "units per start": 15,
+    "starts": "25 to 30",
+    "lower bound in the ADR": 0.098,
+    "lower bound here, by starts": {
+     "25": 0.1454,
+     "26": 0.1349,
+     "27": 0.125,
+     "28": 0.1162,
+     "29": 0.1088,
+     "30": 0.1021
+    },
+    "smallest here": 0.1021,
+    "no smaller than the ADR's": true,
+    "above 0.0375": true,
+    "measured on the map, B = 999": {
+     "30x15": 0.1035
+    }
+   },
+   {
+    "units per start": 20,
+    "starts": "19 to 30",
+    "lower bound in the ADR": 0.0436,
+    "lower bound here, by starts": {
+     "19": 0.1479,
+     "20": 0.134,
+     "21": 0.1215,
+     "22": 0.11,
+     "23": 0.0995,
+     "24": 0.0901,
+     "25": 0.0815,
+     "26": 0.0737,
+     "27": 0.0667,
+     "28": 0.0604,
+     "29": 0.0546,
+     "30": 0.0494
+    },
+    "smallest here": 0.0494,
+    "no smaller than the ADR's": true,
+    "above 0.0375": true,
+    "measured on the map, B = 999": {
+     "20x20": 0.135,
+     "30x20": 0.049
+    }
+   },
+   {
+    "units per start": 30,
+    "starts": "13 to 21",
+    "lower bound in the ADR": 0.0422,
+    "lower bound here, by starts": {
+     "13": 0.1416,
+     "14": 0.1218,
+     "15": 0.1048,
+     "16": 0.0902,
+     "17": 0.0776,
+     "18": 0.0668,
+     "19": 0.0574,
+     "20": 0.0494,
+     "21": 0.0425
+    },
+    "smallest here": 0.0425,
+    "no smaller than the ADR's": true,
+    "above 0.0375": true,
+    "measured on the map, B = 999": {
+     "15x30": 0.108,
+     "20x30": 0.0485
+    }
+   },
+   {
+    "units per start": 40,
+    "starts": "10 to 16",
+    "lower bound in the ADR": 0.0403,
+    "lower bound here, by starts": {
+     "10": 0.1347,
+     "11": 0.1102,
+     "12": 0.0902,
+     "13": 0.0738,
+     "14": 0.0604,
+     "15": 0.0494,
+     "16": 0.0404
+    },
+    "smallest here": 0.0404,
+    "no smaller than the ADR's": true,
+    "above 0.0375": true,
+    "measured on the map, B = 999": {
+     "10x40": 0.143,
+     "15x40": 0.0485
+    }
+   }
+  ]
+ },
+ "loss-free probability of the smallest candidates": {
+  "22x30": 0.0366,
+  "17x40": 0.0331
+ },
+ "candidates by planning-relevant starts": {
+  "1": [],
+  "2": [],
+  "3": [],
+  "4": [],
+  "5": [],
+  "6": [],
+  "7": [],
+  "8": [],
+  "9": [],
+  "10": [],
+  "11": [],
+  "12": [],
+  "13": [],
+  "14": [],
+  "15": [],
+  "16": [],
+  "17": [
+   40
+  ],
+  "18": [
+   40
+  ],
+  "19": [
+   40
+  ],
+  "20": [
+   40
+  ],
+  "21": [
+   40
+  ],
+  "22": [
+   30,
+   40
+  ],
+  "23": [
+   30,
+   40
+  ],
+  "24": [
+   30,
+   40
+  ],
+  "25": [
+   30,
+   40
+  ],
+  "26": [
+   30,
+   40
+  ],
+  "27": [
+   30,
+   40
+  ],
+  "28": [
+   30,
+   40
+  ],
+  "29": [
+   30,
+   40
+  ],
+  "30": [
+   30,
+   40
+  ]
+ },
+ "A.3, null C2 at 30 x 10": {
+  "expected": "no sample is rejected (analysis)",
+  "rejections": 0,
+  "replications": 2000,
+  "without a loss": 93,
+  "expected share without a loss": 0.049,
+  "not evaluable": {
+   "the variance is zero": 93,
+   "the quantile of the test is infinite": 1175
+  }
+ },
+ "A.4": {
+  "note": "the row at 0.01 is null C3 itself; the row at 0.005 is read against C5, which has that loss rate and other gains; 368 and 736 units are no design of the map",
+  "rows": [
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 100,
+    "design": "5x20",
+    "expected in A.4": 0.366,
+    "exact (1 - q)^N": 0.366,
+    "share without a loss": 0.361,
+    "rejected among those": 722,
+    "rejected with a loss": 0,
+    "rejections": 722,
+    "rate": 0.361
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 100,
+    "design": "10x10",
+    "expected in A.4": 0.366,
+    "exact (1 - q)^N": 0.366,
+    "share without a loss": 0.3745,
+    "rejected among those": 749,
+    "rejected with a loss": 0,
+    "rejections": 749,
+    "rate": 0.3745
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 300,
+    "design": "10x30",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.049,
+    "share without a loss": 0.047,
+    "rejected among those": 94,
+    "rejected with a loss": 0,
+    "rejections": 94,
+    "rate": 0.047
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 300,
+    "design": "15x20",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.049,
+    "share without a loss": 0.0505,
+    "rejected among those": 101,
+    "rejected with a loss": 0,
+    "rejections": 101,
+    "rate": 0.0505
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 300,
+    "design": "20x15",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.049,
+    "share without a loss": 0.0495,
+    "rejected among those": 99,
+    "rejected with a loss": 0,
+    "rejections": 99,
+    "rate": 0.0495
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 300,
+    "design": "30x10",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.049,
+    "share without a loss": 0.0565,
+    "rejected among those": 113,
+    "rejected with a loss": 0,
+    "rejections": 113,
+    "rate": 0.0565
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 450,
+    "design": "15x30",
+    "expected in A.4": 0.011,
+    "exact (1 - q)^N": 0.0109,
+    "share without a loss": 0.0105,
+    "rejected among those": 21,
+    "rejected with a loss": 0,
+    "rejections": 21,
+    "rate": 0.0105
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 450,
+    "design": "30x15",
+    "expected in A.4": 0.011,
+    "exact (1 - q)^N": 0.0109,
+    "share without a loss": 0.011,
+    "rejected among those": 22,
+    "rejected with a loss": 0,
+    "rejections": 22,
+    "rate": 0.011
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 600,
+    "design": "15x40",
+    "expected in A.4": 0.0024,
+    "exact (1 - q)^N": 0.0024,
+    "share without a loss": 0.002,
+    "rejected among those": 4,
+    "rejected with a loss": 0,
+    "rejections": 4,
+    "rate": 0.002
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 600,
+    "design": "20x30",
+    "expected in A.4": 0.0024,
+    "exact (1 - q)^N": 0.0024,
+    "share without a loss": 0.0025,
+    "rejected among those": 5,
+    "rejected with a loss": 0,
+    "rejections": 5,
+    "rate": 0.0025
+   },
+   {
+    "null": "C3",
+    "loss rate": 0.01,
+    "units": 600,
+    "design": "30x20",
+    "expected in A.4": 0.0024,
+    "exact (1 - q)^N": 0.0024,
+    "share without a loss": 0.0015,
+    "rejected among those": 3,
+    "rejected with a loss": 0,
+    "rejections": 3,
+    "rate": 0.0015
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 100,
+    "design": "5x20",
+    "expected in A.4": 0.606,
+    "exact (1 - q)^N": 0.6058,
+    "share without a loss": 0.6065,
+    "rejected among those": 1208,
+    "rejected with a loss": 0,
+    "rejections": 1208,
+    "rate": 0.604
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 100,
+    "design": "10x10",
+    "expected in A.4": 0.606,
+    "exact (1 - q)^N": 0.6058,
+    "share without a loss": 0.6155,
+    "rejected among those": 1224,
+    "rejected with a loss": 0,
+    "rejections": 1224,
+    "rate": 0.612
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 300,
+    "design": "10x30",
+    "expected in A.4": 0.222,
+    "exact (1 - q)^N": 0.2223,
+    "share without a loss": 0.23,
+    "rejected among those": 460,
+    "rejected with a loss": 0,
+    "rejections": 460,
+    "rate": 0.23
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 300,
+    "design": "15x20",
+    "expected in A.4": 0.222,
+    "exact (1 - q)^N": 0.2223,
+    "share without a loss": 0.214,
+    "rejected among those": 428,
+    "rejected with a loss": 0,
+    "rejections": 428,
+    "rate": 0.214
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 300,
+    "design": "20x15",
+    "expected in A.4": 0.222,
+    "exact (1 - q)^N": 0.2223,
+    "share without a loss": 0.204,
+    "rejected among those": 408,
+    "rejected with a loss": 0,
+    "rejections": 408,
+    "rate": 0.204
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 300,
+    "design": "30x10",
+    "expected in A.4": 0.222,
+    "exact (1 - q)^N": 0.2223,
+    "share without a loss": 0.2245,
+    "rejected among those": 449,
+    "rejected with a loss": 0,
+    "rejections": 449,
+    "rate": 0.2245
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 450,
+    "design": "15x30",
+    "expected in A.4": 0.105,
+    "exact (1 - q)^N": 0.1048,
+    "share without a loss": 0.108,
+    "rejected among those": 216,
+    "rejected with a loss": 0,
+    "rejections": 216,
+    "rate": 0.108
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 450,
+    "design": "30x15",
+    "expected in A.4": 0.105,
+    "exact (1 - q)^N": 0.1048,
+    "share without a loss": 0.1035,
+    "rejected among those": 207,
+    "rejected with a loss": 0,
+    "rejections": 207,
+    "rate": 0.1035
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 600,
+    "design": "15x40",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.0494,
+    "share without a loss": 0.0485,
+    "rejected among those": 97,
+    "rejected with a loss": 0,
+    "rejections": 97,
+    "rate": 0.0485
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 600,
+    "design": "20x30",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.0494,
+    "share without a loss": 0.0485,
+    "rejected among those": 97,
+    "rejected with a loss": 0,
+    "rejections": 97,
+    "rate": 0.0485
+   },
+   {
+    "null": "C5",
+    "loss rate": 0.005,
+    "units": 600,
+    "design": "30x20",
+    "expected in A.4": 0.049,
+    "exact (1 - q)^N": 0.0494,
+    "share without a loss": 0.049,
+    "rejected among those": 98,
+    "rejected with a loss": 0,
+    "rejections": 98,
+    "rate": 0.049
+   }
+  ]
+ },
+ "above 0.0375 on the map, by null": {
+  "C1": [
+   "5x20",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "15x30",
+   "20x10",
+   "20x30"
+  ],
+  "C2": [],
+  "C3": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "10x30",
+   "15x10",
+   "15x15",
+   "15x20",
+   "20x10",
+   "20x15",
+   "30x10"
+  ],
+  "C4": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "10x30",
+   "10x40",
+   "15x10",
+   "15x15",
+   "15x20",
+   "15x30",
+   "20x10",
+   "20x15",
+   "20x20",
+   "30x10",
+   "30x15"
+  ],
+  "C5": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "10x30",
+   "10x40",
+   "15x10",
+   "15x15",
+   "15x20",
+   "15x30",
+   "15x40",
+   "20x10",
+   "20x15",
+   "20x20",
+   "20x30",
+   "30x10",
+   "30x15",
+   "30x20"
+  ],
+  "C6": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "10x40",
+   "15x10",
+   "15x15",
+   "15x20",
+   "15x30",
+   "15x40",
+   "20x10",
+   "20x15",
+   "20x20",
+   "30x10"
+  ],
+  "C7": [],
+  "C8": [
+   "5x30",
+   "30x20"
+  ],
+  "C9": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "15x10",
+   "15x15",
+   "15x20",
+   "15x30",
+   "15x40",
+   "20x10",
+   "20x15",
+   "30x10",
+   "30x15"
+  ]
+ },
+ "very conservative on the map, by null": {
+  "C1": [],
+  "C2": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "10x30",
+   "10x40",
+   "15x10",
+   "15x15",
+   "15x20",
+   "15x30",
+   "15x40",
+   "20x10",
+   "20x15",
+   "20x20",
+   "20x30",
+   "20x40",
+   "30x10",
+   "30x15",
+   "30x20",
+   "30x30",
+   "30x40"
+  ],
+  "C3": [
+   "15x40",
+   "20x30",
+   "20x40",
+   "30x20",
+   "30x30"
+  ],
+  "C4": [],
+  "C5": [],
+  "C6": [],
+  "C7": [
+   "5x20",
+   "5x30",
+   "5x40",
+   "7x15",
+   "7x20",
+   "7x30",
+   "7x40",
+   "10x10",
+   "10x15",
+   "10x20",
+   "10x30",
+   "10x40",
+   "15x10",
+   "15x15",
+   "15x20",
+   "15x30",
+   "15x40",
+   "20x10",
+   "20x15",
+   "20x30",
+   "30x10",
+   "30x15"
+  ],
+  "C8": [],
+  "C9": []
+ },
+ "decisions at 999 against 9,999": {
+  "compared": 12150,
+  "differ": 28,
+  "share": 0.0023,
+  "cells with a difference": [
+   "C8 5x30: 1",
+   "C6 5x40: 1",
+   "C9 5x40: 1",
+   "C1 7x20: 1",
+   "C1 10x10: 1",
+   "C8 10x15: 1",
+   "C8 10x20: 1",
+   "C6 10x30: 1",
+   "C9 10x30: 1",
+   "C4 10x40: 1",
+   "C6 10x40: 1",
+   "C6 15x20: 1",
+   "C1 15x40: 1",
+   "C6 15x40: 2",
+   "C1 20x15: 1",
+   "C8 20x15: 2",
+   "C6 20x20: 1",
+   "C8 20x20: 1",
+   "C1 20x30: 1",
+   "C6 30x20: 1",
+   "C9 30x20: 1",
+   "C6 30x30: 1",
+   "C4 30x40: 1",
+   "C6 30x40: 1",
+   "C8 30x40: 1",
+   "C9 30x40: 1"
+  ]
+ }
+}
