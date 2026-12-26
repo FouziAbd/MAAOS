@@ -57,6 +57,13 @@ ABOVE: Pairs = ((LATE, 349), (DEAR, 28))
 
 # ── a made-up screen ────────────────────────────────────────────────────────────────────────
 @lru_cache(maxsize=None)
+def real_approval() -> Optional[bytes]:
+    """The approval file of the repository, or None. No command makes or changes it: the owner's
+    decision does, so a test compares it before and after and does not ask whether it is there."""
+    path = D.PROTOCOL / "approved.json"
+    return path.read_bytes() if path.exists() else None
+
+
 def true_model() -> ReferenceModel:
     return ReferenceModel(Grounding(*accept(D.true_start().document, D.LOAD_STAMP)))
 
@@ -1905,6 +1912,7 @@ class TestHandoff(unittest.TestCase):
         """`study` on made-up files, with a study that does nothing in the place of the real one. It
         begins only under the approval that names this input, from committed files that give this
         input, with committed code; it uses the one account; and it writes the evidence once."""
+        before = real_approval()
         design, out, approval = self.screen(), self.here / "out", self.here / "approved.json"
         argv = ["study", "--design", str(design), "--run", str(self.run_), "--out", str(out),
                 "--workers", "2"]
@@ -1985,7 +1993,7 @@ class TestHandoff(unittest.TestCase):
             self.assertEqual(list(out.iterdir()), [])
         self.assertEqual((said[0]["units of a start"], said[0]["confirmatory"],
                           said[0]["processor-hours"]), (40, True, self.evidence["processor-hours"]))
-        self.assertFalse(D.PROTOCOL.joinpath("approved.json").exists())
+        self.assertEqual(real_approval(), before)
 
     def test_the_approval_of_a_regeneration(self) -> None:
         """An entry beside that of the study: its input, the digest of the original evidence and
@@ -2052,6 +2060,7 @@ class TestHandoff(unittest.TestCase):
         real one. What is missing or changed is refused before the study is called, and the account
         is not touched. Then each pass runs once, for itself, and writes two files of its own. Their
         order is free, which `test_the_three_passes_by_their_commands` shows."""
+        before = real_approval()
         design, out = self.screen(), self.here / "out"
         evidence = DP.canonical(self.evidence) + b"\n"
         original = design / D.STUDY_EVIDENCE
@@ -2169,7 +2178,7 @@ class TestHandoff(unittest.TestCase):
         for more in (["--open", "validation"], ["--set", "validation"]):          # it opens no set
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 R.parsed(["study-regeneration", "--out", "x", "--pass", "1", *more])
-        self.assertFalse(D.PROTOCOL.joinpath("approved.json").exists())
+        self.assertEqual(real_approval(), before)
 
     def readers(self, folder: Path, original: bytes) -> None:
         """What both readers say of the regenerations in a folder, each under the approval that is
