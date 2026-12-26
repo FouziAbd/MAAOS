@@ -347,6 +347,40 @@ tested with made-up jobs.
 with the code that it names, and both readers accept it under the rules above. No study was run, so
 that no evidence in an earlier format exists.
 
+### A.13 Amendments after the fifth independent review (2026-12-26)
+
+The fifth independent review read the head `191d215` and asked for changes. No validation or final data
+had been generated, no live request sent, stage 2 of the calibration, the power study and its
+regenerations not run, and nothing approved for a run. No threshold, hypothesis, estimand, sample
+size, seed, population, stratum rule, arm, family, ceiling or gate item changes, and no decision of
+A.8 to A.12 is taken back. The rows are put to the owner with the pull request.
+
+| # | Decision | Where | What it means |
+|---|---|---|---|
+| 1 | **A unit goes on after a cut from what it recorded**, and is not begun again. Its work directory is its checkpoint. It is kept until the part of the unit is on the disk of the run, and removed only then | 4, 7.7, 9.2, S8 | An episode of any phase of a unit (learning, evaluation, held-out) and of the screen is written down whole when it has run and before anything reads it. After a cut it is read and not run again, whatever it was: an episode that a fault ended keeps its fault, a unit that it closed stays closed, and a look that failed stays failed. What was recorded is restored together: the evidence, the replay store, the transactions, the registrations, the rounds, the failures, the faults, the tallies, the requests with their answers, and the finished evaluations. A finished part is on the disk of the unit before it is handed over |
+| 2 | **When a unit cannot go on it is refused, and its directory stays as it is.** That is so when its stores do not agree with each other, when they are of another unit, protocol, code or other stored answers, and when its work had stopped with an error of the program and not with the loss of a process | 9.2, S8 | The error is written down in the directory. Nothing is computed for the unit, no part of it is made and the run does not end without it. What happens then the owner decides. Work that was stopped from outside is no such error: a kill, no memory, no space, the end of another process of the run, a live pass that was stopped. One process at a time works in a directory of a unit, by a lock of its own, so that a worker that outlives its run is not written over |
+| 3 | **A round that a cut took between its request and its registrations is asked again as the same round, of a store that has the answers** (16.4). The counter does not go up. The request has to be, byte for byte, the one that is recorded | 9.1, 16.4 | The live pass and a replay have such a store. The provider is not asked for an answer that is stored. A session without one spends the round as before. So a live pass with a cut and one without ask for the same, which the replay then requires |
+| 4 | **A model without a policy has none in the whole run.** The outcome of the second solve is written down before a unit is told of it | 8 | The reason is a function of the tables file. A cut between the solver and the unit, or another arm that comes to the same tables later, does not give it another try. A model without a policy before the first episode still stops the run there, and that is not written down |
+| 5 | **What the counts of a calibration cell can be** (A.8, 5; 13.3). Evidence with counts that no run of the registered procedure gives is malformed; it is refused before anything is selected and is no failed calibration | 13.3, 13.5, 14.3 | Each reader applies these rules with its own code. (a) A cause belongs to its endpoint: too few discordant units to items 7 and 8 alone; an infinite quantile, as a cause, to items 4 and 6, which are decided at the fixed level; no variance to a null of which every start has a value with positive probability, so not to C8. For those two a design with fewer than ten units has too few discordant ones in every sample, and for every item a design with a start of fewer than two units has a start without two pairs in every sample. (b) A replication rejects on one side at most, and not when it is not evaluable. (c) A one-sided test with an infinite quantile in its direction does not reject. (d) Rejections with and without the condition that is counted apart (a loss, an infinite quantile) fit in the replications with and without it. (e) A sample of C2 without a loss has one value and no variance |
+| 6 | **The evidence of the study has exactly its form.** Each reader checks the fields of every row, the type of every value, and every figure that follows from the counts, the upper bounds, the rates and the flags among them, with its own code. A number that is not finite is refused before anything is compared | 13.5, A.11, 10; A.12, 5 | 0, 0.0 and false are three values. The infinite values of the bootstrap and an interval without an end stay what they are: they are statistics, and in a file such an end is `null` |
+| 7 | **The end of a pass is checked, and its result published, in one step under the lock of the account.** It holds for the evidence of each pass, for the record of a regeneration, made now or from evidence that a cut left, and for the manifest after the screen | 13.5; A.11, 10; A.12, 5 and 6 | Between the last reading of the account and the last of these files no other pass can add to the account or end the study. A command that finds the account in other hands refuses and writes nothing |
+| 8 | **The publisher puts away only what it can show to be its own** (A.11, 6). Beside the folder of a candidate it writes whose it is: the name of that folder, the folder of the run and the digests of its raw manifests | S9d, S9e | A folder without this record, or with that of another run, is not touched, whatever its name. Results that are beside the raw files without their manifest are put away when a candidate of this run that a cut left has the same bytes, and else the evaluation refuses and leaves them. An evaluation that fails takes back what it had put there |
+
+*What rows 1 and 2 do not give.* An episode that was running when its process was lost, and one that
+had ended and was not yet written, left nothing. It is run from its seed. If a fault that does not
+come again had ended it, nobody can know. The times of a run say for each unit at how many episodes
+it was opened, so that a cut can be seen. No reader of an archive can tell from the files that every
+episode took place, and a regeneration cannot show a fault that did not come again.
+
+*What rows 5 and 6 do not give.* A count that is possible and very improbable is not refused. That a
+stated count is the one that the registered seeds give is shown by the regenerations and not by a
+reader.
+
+*What the two readers share.* The runner and the verifier are two programs that compute the same
+things apart, with three exceptions: the form of `approved.json`, the seals of the raw files, and the
+names and formats of the files. These are code of the verifier, and the runner uses it. An error
+there would be in both.
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
@@ -589,7 +623,8 @@ After a class-B fault:
   list and is not evidence;
 - state continuity is lost for the rest of that episode: the episode ends there, no later
   record of it enters the evidence, and collection resumes with the next episode, whose fresh
-  environment is a clean reset with a recorded initial state;
+  environment is a clean reset with a recorded initial state. The episode is not run again, also not
+  after a cut (A.13, 1);
 - the unit is fault-closed: stage T, forward confirmation, the reverse test and replacement
   are not evaluated again in the unit (P5);
 - R1 and forced repair continue, on trustworthy complete records only; refits and deployments
@@ -917,7 +952,7 @@ theorem already bounds.
 A transaction is staged and then published by one pointer (decision 8). After an interruption,
 recovery ignores a staged transaction that the pointer does not name and keeps the durable
 state: evidence, LLM registrations and consumed budgets. The round counter of a unit and arm
-is durable state.
+is durable state. The unit goes on from that state and is not begun again (A.13, 1 and 2).
 
 **7.8 Status of the head and of the unit.**
 
@@ -1028,7 +1063,8 @@ that the policy's digests match the deployed tables.
 
 **9.2 Three stores**, append-only per unit, with a sha256 over the canonical content at each
 look. What the harness counts at the boundary of an episode, and what is compared with it, is in
-A.11, 1 to 4, and A.12, 1 to 3.
+A.11, 1 to 4, and A.12, 1 to 3. The harness keeps every episode whole beside these stores until the
+unit is over, and a unit that was cut goes on from there (A.13, 1).
 
 | Store | Holds | Read by |
 |---|---|---|
@@ -1602,7 +1638,8 @@ that depends on live results waits until the raw answers are committed and repla
 
 *Rounds and triggers.* The round counter is kept per unit and arm and is durable: it persists
 across looks, heads and failed transactions, and a round that was asked is spent whatever
-became of its transaction. H1 and the historical arms L and H0 have the same trigger: a look
+became of its transaction. After a cut in a round the same round is asked again of the stored answers
+(A.13, 3). H1 and the historical arms L and H0 have the same trigger: a look
 that follows a deviating episode or a greedy episode that ended without the goal, on the arm's
 current head, while the arm has a round left. Each has three rounds in a unit; a round is one
 request and at most one revision. The remaining budget of a unit and arm is three less the
