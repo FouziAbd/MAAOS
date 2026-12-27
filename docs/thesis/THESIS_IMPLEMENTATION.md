@@ -9439,3 +9439,77 @@ An audit computed the numbers of this section, of the note in A.18 and of the re
 owner again with its own code. Every digest, count, rate, bound, percentile and hour was right. Three
 small inaccuracies in the report and six sentences that were not exact enough, some of them here too,
 are corrected.
+
+### T15, A.19: the implementation, and the design of the benchmark before its first run (2026-12-27)
+
+This entry and the code that it names are committed before any run of the benchmark. Nothing in it was
+measured by the benchmark.
+
+**What is implemented.** P1 to P9 and P12 to P15 of A.19 and the diagnostic file of A.20.
+
+| Part | Where | What changed |
+|---|---|---|
+| Runner | `tests/t15_loop.py`, `tests/t15_runs.py` | the watchdog looks once a second, whatever the main program does; workers have 4,000,000 KiB of address space, the solver has no such limit and 4 GiB resident; the solver can work beside the workers in a replay; the rule of a failed solve |
+| Evaluator | `tests/t15_eval.py`, `tests/t15_runs.py` | raw files are written and read unit by unit; the descriptive second line of item 10 |
+| Verifier | `tests/t15_integrity.py` | the same with a reader of its own; every reading of a file finds its sealed sha256 again |
+| Diagnostic file | `tests/t15_diagnostics.py` | A.20; no program of the evaluation reads it |
+| Benchmark | `tests/t15_benchmark.py` | the units, the order of the runs, the rule of choice and the calculation of B6 |
+
+**The benchmark.** Development data alone: 24 units with 264 unit-arms on the 11 development starts,
+the first 8 with all 14 arms. Answers come from a stand-in inside the program; no request is sent.
+Order of the runs: arrangements 1, 2, 3, 4 and then 4, 3, 2, 1. After every run its results are compared
+with those before it, and a difference stops the benchmark. The rule of choice is the one of A.19.
+
+**Predictions made before the first run**, from the committed validation run alone. They are compared
+with the measured times later and have no part in the forecast of the final run.
+
+| Arrangement | Workers, units of each, order | Seconds of each of its two runs |
+|---|---|---|
+| 1 | 2, 4, present | 3,486.8 |
+| 2 | 2, 4, new | 2,658.9 |
+| 3 | 2, 2, new | 2,949.9 |
+| 4 | 3, 2, new | 2,000.8 |
+
+**Readings, where A.19 leaves a choice.** They were fixed before the first run.
+
+1. "Differ by more than 10 percent" is said of the longer run against the shorter one.
+2. The predicted part of a run goes from its first solver process to its last finished unit. The largest
+   underestimate that is found there raises the whole forecast of a pass, with the assembly, the
+   evaluation and the open loop.
+3. The validation has five streams of each start. A unit of the final run with a stream above 4 takes
+   the content of the streams 0 to 4 in turn, and shares no model with another unit but the first one
+   of its start.
+4. A limit that is passed outside of the eight runs stops the benchmark.
+5. The correction is the largest error of eight runs. When one of the eight has none, the forecast says
+   how many are missing and gives no go-ahead: the project owner decides.
+6. The live pass is made once. Its time is part of H and not of P.
+7. An arrangement that a limit has ended is not run again, as A.19 says. So it has no check of its
+   recovery, and only its finished units are compared. The record names it if that happens.
+
+**The review of the code before the benchmark.** One independent closing review was made of the changes
+of this section, with fixed questions and with cases that it built and ran: 300,000 of the rule of
+choice, 20,000 of the rule of a failed solve, 13 broken batches in the changed and the unchanged code,
+77 damaged runs, 18 kills at 9 moments that the tests do not have, 71 injected errors. No damaged run
+was accepted that was refused before, and every restart gave the same bytes. One finding was blocking:
+the benchmark read the diagnostic file and could stop on what it said, against decision 4 of A.20. The
+benchmark has nothing of that file any more. Three smaller findings are corrected too: the guard of the
+verifier command ended silently when it could not look at the memory once; the calendar gave a go-ahead
+with fewer than eight errors; a repeated step was always said to be cut by the machine. What is recorded
+and not changed:
+
+- inside one run an estimate of the workers that is too high can hide one of the solver that is too low,
+  because A.19 defines the error on the time of the whole run. The errors of both parts are reported
+  apart;
+- a policy file that the solver did not finish has the outcome "no policy", as before A.19, with another
+  reason in its text: "the solver gave no policy" in the place of "the policy was refused";
+- without the program `setpriv` a solver would not end with a run that is killed. It is there on the
+  machine of this phase;
+- the order of the requests among units depends on the number of workers, as before A.19. The answers and
+  the evidence do not.
+
+Not covered by that review: the real solver, which the benchmark runs, and real memory pressure.
+
+**Tests before this commit.** All test modules of T15 ran on the joined code before the
+corrections. After them the modules of the benchmark and of the diagnostic file ran again with their long
+tests, and of the verifier the tests of its command: 80 tests. The full offline suite, of 4,011
+tests, and CI run on the final commit and have not run yet.
