@@ -456,8 +456,9 @@ configuration of the run, and no part of the learning method.
 
 The project owner accepts the validation of stage 9b with the deviation of A.15 and with the two operations outside
 of the words of the decision of that day (A.15). The acceptance covers no later operation. The rows below are
-written before their code. Rows 1 to 3 were open before the validation (A.14, 5; 13.5; 13.7). **Row 4 is informed
-by the validation**: the project owner decided it after the results of stage 9b were known, and because of them.
+written before their code. Rows 1 to 3 were open before the validation: the allowance for the three passes (A.10
+and A.11, "allowance"), the approval of the input (13.7) and C8 (A.14, 5). **Row 4 is informed by the validation**:
+the project owner decided it after the results of stage 9b were known, and because of them.
 
 | # | Decision | Where | What it means |
 |---|---|---|---|
@@ -511,7 +512,14 @@ its own code. The study does not change: its input is of S1 and P, its nulls are
 are the units of a start, not their arms. So neither the study nor its regenerations depend on row 4. An added arm
 needs no calibration of its own, because nothing of it is confirmatory.
 
-*What row 4 costs*, from the times of the validation run (an estimate):
+**One registered item sees the added arms: item 10**, the check of the provenance of every episode. It is registered
+for every run, so it counts their episodes too, and a wrong digest in an added arm alone misses it. It makes the item
+stricter and never easier. The values of all the other items are the same with and without the added arms. Whether
+item 10 is to be reported for the registered arms alone as well is for the owner at the freeze.
+
+*What row 4 costs*, an estimate. The hours of a pass are those of the validation run for each unit, which had seven
+arms, as a final unit has on average without the added ones. The hours of the three arms are their stored times and
+their share of the solves:
 
 | Units of a planning-relevant start | Units | Unit-arms without and with the three | One pass, hours | The three arms, hours | Three passes, hours |
 |---|---|---|---|---|---|
@@ -1962,6 +1970,11 @@ resampling benchmark; peak memory of each.
   parameter, from which no admissible operation reaches semantic equivalence (a restriction is
   T16's). This follows from the rules as written and has not been run; recovery is therefore
   reported together with partial progress and written extra parameters.
+  *Note of 2026-12-27, after the validation:* it happened, in 23 of 150 units of stratum E. In 22
+  of them one admissible operation does reach semantic equivalence. The rule does not take it: as
+  long as no record of the old label falls on that case, the log evidence for it cannot rise above
+  zero. The sentence above is too strong in this point; the limit it names is there (running
+  record, 2026-12-27).
 - The primary test is valid approximately. By the argument of 13.6, which is not a proof, a
   procedure that takes its scale from the sample alone does not control losses rarer than the
   design can show.
