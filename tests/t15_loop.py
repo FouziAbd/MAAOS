@@ -43,24 +43,29 @@ here, before anything is pooled or written as a text, so that what is stored bes
 against it: a line for every episode, and the sum of the digests of its records.
 
 Watchdog. `Watchdog` ends a run that takes more than its share of the machine: more than 8 GiB
-resident in this process and its children, or less than 4 GiB available. The number of workers is
-a constant.
+resident in this process and its children, or less than 4 GiB available; and, since A.19, more than
+9 GiB in use on the whole machine or more than 256 MiB of swap. The number of workers is a constant.
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
 import os
 import re
+import signal
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import (
+    IO,
     Any,
     Callable,
     Collection,
     Dict,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -709,65 +714,250 @@ def advance(session: Session, run: Callable[[EpisodeWanted, InForce], Ran],
 WORKERS = 3
 MOST_RESIDENT = 8 * 1024 ** 3
 LEAST_AVAILABLE = 4 * 1024 ** 3
+#: Of the machine as a whole, whoever uses it (A.19).
+MOST_IN_USE = 9 * 1024 ** 3
+MOST_SWAP = 256 * 1024 ** 2
+#: Seconds between two looks of the watchdog.
+EVERY = 1.0
+#: With this signal the thread of the watchdog stops the main thread. Nothing else here uses it.
+HALT = signal.SIGUSR1
+#: What a process of a run is. Any other one has the name of its command. The helper is the process
+#: that `multiprocessing` keeps beside its workers to remove what they leave.
+MAIN, WORKER, SOLVER, HELPER = "main", "worker", "solver", "helper"
+SOLVER_SCRIPT = "solve_bound.jl"
 
 
 class OutOfMemoryBudget(RuntimeError):
     """The run is stopped before the machine stops it."""
 
 
+class Stopped(BaseException):
+    """What the watchdog raises in the main thread, wherever that is. It is no `Exception`: what types
+    an error of the work, or writes it down, does not see it. `Watchdog.looking` makes an
+    `OutOfMemoryBudget` of it."""
+
+
+class Process(NamedTuple):
+    """A process of a run: what it is, and its bytes: resident, and of address space."""
+    role: str
+    resident: int
+    space: int
+
+
 @dataclass(frozen=True)
 class Use:
-    """Bytes: resident in a process and its descendants, and available on the machine."""
+    """Bytes: resident in a process and its descendants, and available on the machine; in use on the
+    whole machine, which is the total less the available; of its swap, and of its file cache. And the
+    processes, by their ids."""
     resident: int
     available: int
+    in_use: int = 0
+    swap: int = 0
+    cache: int = 0
+    processes: Mapping[int, Process] = field(default_factory=dict)
+
+    @property
+    def solver(self) -> int:
+        return sum(p.resident for p in self.processes.values() if p.role == SOLVER)
+
+    @property
+    def others(self) -> int:
+        """Resident in all processes of the run but the solver."""
+        return self.resident - self.solver
+
+    def to_json(self) -> Dict[str, Any]:
+        return {"resident": self.resident, "available": self.available, "in use": self.in_use,
+                "swap": self.swap, "cache": self.cache,
+                "processes": {str(pid): list(p) for pid, p in sorted(self.processes.items())}}
+
+
+def role_of(words: Sequence[str], name: str) -> str:
+    """What a process that a run has started is, by the words of its command."""
+    if any(word.rpartition("/")[2] == SOLVER_SCRIPT for word in words):
+        return SOLVER
+    if "--multiprocessing-fork" in words:
+        return WORKER
+    return HELPER if any("multiprocessing.resource_tracker" in word for word in words) else name
 
 
 def memory_use(root: Optional[int] = None, proc: Path = Path("/proc")) -> Use:
-    """Read from /proc: the resident memory of a process tree and the available memory."""
+    """Read from /proc: the memory of a process tree and of the machine. What a solver has started
+    is the solver's. A process that has ended and is not yet waited for has none."""
     root = os.getpid() if root is None else root
     parents: Dict[int, int] = {}
-    pages: Dict[int, int] = {}
+    names: Dict[int, str] = {}
+    pages: Dict[int, Tuple[int, int]] = {}
     for entry in proc.iterdir():
         if not entry.name.isdigit():
             continue
         try:
-            stat = (entry / "stat").read_text()
-            rss = int((entry / "statm").read_text().split()[1])
-        except (OSError, IndexError):                # it ended while it was read
+            before, _, after = (entry / "stat").read_text().rpartition(")")
+            space, rss = map(int, (entry / "statm").read_text().split()[:2])
+            state, parent = after.split()[:2]
+        except (OSError, ValueError):                # it ended while it was read
             continue
-        parents[int(entry.name)] = int(stat.rpartition(")")[2].split()[1])
-        pages[int(entry.name)] = rss
-    tree = {root}
+        pid = int(entry.name)
+        parents[pid], names[pid] = int(parent), before.partition("(")[2]
+        if state not in "ZX":
+            pages[pid] = rss, space
+    tree, roles = {root}, {root: MAIN}
     while more := {p for p, up in parents.items() if up in tree and p not in tree}:
+        for pid in more:
+            try:
+                words = (proc / str(pid) / "cmdline").read_bytes().decode("utf-8", "replace")
+            except OSError:
+                words = ""
+            roles[pid] = SOLVER if roles[parents[pid]] == SOLVER else role_of(
+                words.split("\0"), names[pid])
         tree |= more
     size = os.sysconf("SC_PAGE_SIZE")
-    line = next(x for x in (proc / "meminfo").read_text().splitlines()
-                if x.startswith("MemAvailable:"))
-    return Use(sum(pages.get(p, 0) for p in tree) * size, int(line.split()[1]) * 1024)
+    of = {name: int(said.split()[0]) * 1024 for name, _, said in (
+        x.partition(":") for x in (proc / "meminfo").read_text().splitlines())}
+    found = {p: Process(roles[p], *(n * size for n in pages[p])) for p in sorted(tree & set(pages))}
+    return Use(sum(p.resident for p in found.values()), of["MemAvailable"],
+               of["MemTotal"] - of["MemAvailable"], of["SwapTotal"] - of["SwapFree"],
+               of["Buffers"] + of["Cached"], found)
+
+
+def stop_started() -> List[int]:
+    """Kill what this process has started and is still there: the workers and the solver. No other
+    process is touched. The helper of `multiprocessing` stays."""
+    there = [pid for pid, p in memory_use().processes.items() if p.role not in (MAIN, HELPER)]
+    for pid in there:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    return there
+
+
+@contextlib.contextmanager
+def unbroken() -> Iterator[None]:
+    """The watchdog does not stop the main thread inside of this: its stop is raised at the end. For
+    a request, whose answer is stored first, and for the end of the workers and of the solver."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, {HALT})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
 
 
 class Watchdog:
-    """Asked between pieces of work. It raises; the caller stops the programs it started."""
+    """The limits of a run, and the most that it took. `check` is asked between pieces of work and
+    raises; the caller stops the programs it started. In `looking` a thread looks once a second as
+    well, whatever the main thread does or waits for (A.19). When a limit is passed, the thread kills
+    what this process has started, so that nothing goes on growing, and then stops the main thread. A
+    limit that was passed stays passed. `log`: a file that gets a line for every look of the thread."""
 
     def __init__(self, measure: Callable[[], Use] = memory_use,
-                 most: int = MOST_RESIDENT, least: int = LEAST_AVAILABLE) -> None:
+                 most: int = MOST_RESIDENT, least: int = LEAST_AVAILABLE,
+                 in_use: int = MOST_IN_USE, swap: int = MOST_SWAP,
+                 log: Optional[Path] = None) -> None:
         self._measure, self._most, self._least = measure, most, least
+        self._in_use, self._swap, self._log = in_use, swap, log
+        self._lock = threading.Lock()
         self.peak = Use(0, 1 << 62)
+        self.solver = self.others = 0                # the most of each at one moment
+        self._each: Dict[str, Process] = {}
+        self.passed: Optional[str] = None            # which limit, in words
+
+    def _look(self) -> Use:
+        with self._lock:
+            now, peak = self._measure(), self.peak
+            self.peak = Use(max(peak.resident, now.resident), min(peak.available, now.available),
+                            max(peak.in_use, now.in_use), max(peak.swap, now.swap),
+                            max(peak.cache, now.cache))
+            self.solver, self.others = max(self.solver, now.solver), max(self.others, now.others)
+            for pid, p in now.processes.items():
+                name = f"{WORKER} {pid}" if p.role == WORKER else p.role
+                last = self._each.get(name, p)
+                self._each[name] = Process(p.role, max(last.resident, p.resident),
+                                           max(last.space, p.space))
+            if self.passed is None and (
+                    now.resident > self._most or now.available < self._least
+                    or now.in_use > self._in_use or now.swap > self._swap):
+                self.passed = (
+                    f"{now.resident / 1024 ** 3:.1f} GiB resident (at most "
+                    f"{self._most / 1024 ** 3:.0f}), {now.available / 1024 ** 3:.1f} GiB available "
+                    f"(at least {self._least / 1024 ** 3:.0f}), {now.in_use / 1024 ** 3:.1f} GiB of "
+                    f"the machine in use (at most {self._in_use / 1024 ** 3:.0f}), "
+                    f"{now.swap / 1024 ** 2:.0f} MiB of swap (at most {self._swap / 1024 ** 2:.0f})")
+        return now
 
     def check(self) -> Use:
-        now = self._measure()
-        self.peak = Use(max(self.peak.resident, now.resident),
-                        min(self.peak.available, now.available))
-        if now.resident > self._most or now.available < self._least:
-            raise OutOfMemoryBudget(
-                f"{now.resident / 1024 ** 3:.1f} GiB resident (at most "
-                f"{self._most / 1024 ** 3:.0f}), {now.available / 1024 ** 3:.1f} GiB available "
-                f"(at least {self._least / 1024 ** 3:.0f})")
+        now = self._look()
+        if self.passed is not None:
+            raise OutOfMemoryBudget(self.passed)
         return now
+
+    def peaks(self) -> Dict[str, Any]:
+        """The most of everything, and the least that was available. The resident memory and the address
+        space of every worker by its process id; of the solver over all of its processes."""
+        return {**{k: v for k, v in self.peak.to_json().items() if k != "processes"},
+                "solver": self.solver, "all but the solver": self.others,
+                "processes": {name: [p.resident, p.space] for name, p in sorted(self._each.items())}}
+
+    @contextlib.contextmanager
+    def looking(self, every: float = EVERY) -> Iterator["Watchdog"]:
+        """The thread looks as long as this is open. The main thread opens it. What it raises after a
+        limit was passed is `OutOfMemoryBudget` with the limit, whatever else came of the stop: a
+        worker that ended, or a solver. When the work ends with an error, nothing that this process
+        has started is left running."""
+        over, main = threading.Event(), threading.main_thread()
+        if threading.current_thread() is not main:
+            raise RuntimeError("the watchdog stops the main thread, which has to open it")
+
+        def stopped(number: int, frame: Any) -> None:
+            if not over.is_set():
+                raise Stopped(self.passed)
+        log = None if self._log is None else open(self._log, "a", encoding="utf-8")
+        thread = threading.Thread(target=self._thread, args=(over, every, log), daemon=True,
+                                  name="watchdog")
+        before = signal.signal(HALT, stopped)
+        try:
+            thread.start()
+            yield self
+            over.set()                               # from here on nothing is raised by the thread
+        except BaseException as error:
+            over.set()
+            deadline = time.monotonic() + 10
+            with contextlib.suppress(Exception):
+                while stop_started() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+            if self.passed is None or isinstance(error, OutOfMemoryBudget):
+                raise
+            raise OutOfMemoryBudget(self.passed) from error
+        finally:
+            over.set()
+            if thread.ident is not None:
+                thread.join()
+            signal.signal(HALT, before)
+            if log is not None:
+                log.close()
+        if self.passed is not None:                  # in the last moment of the work
+            raise OutOfMemoryBudget(self.passed)
+
+    def _thread(self, over: threading.Event, every: float, log: Optional[IO[str]]) -> None:
+        while not over.is_set() and self.passed is None:
+            try:
+                now = self._look()
+                if log is not None:
+                    log.write(json.dumps({"at": time.time(), **now.to_json()}) + "\n")
+                    log.flush()
+            except Exception as error:               # a machine that is not seen is not watched
+                self.passed = f"the watchdog cannot look: {type(error).__name__}: {error}"
+            if self.passed is None:
+                over.wait(every)
+        told, main = False, threading.main_thread().ident
+        while not over.is_set():
+            with contextlib.suppress(Exception):
+                stop_started()                       # again, for what was just being started
+            if not told and main is not None:
+                signal.pthread_kill(main, HALT)
+                told = True
+            over.wait(0.1)
 
 
 __all__ = ["AFTER_THE_RECORD", "BACKEND_STEPS", "Boundary", "EXPLORATION_OFFSET", "HarnessError",
-           "Listening", "NoPolicy", "Offers", "OutOfMemoryBudget", "Ran", "SETUPS", "Tally", "Use",
-           "WORKERS", "Watchdog", "advance", "channels_of", "derived_twin", "fault_class",
-           "memory_use", "observation_names", "refused_before_a_draw", "run_episode",
-           "symbolic_literals"]
+           "Listening", "NoPolicy", "Offers", "OutOfMemoryBudget", "Process", "Ran", "SETUPS",
+           "Stopped", "Tally", "Use", "WORKERS", "Watchdog", "advance", "channels_of", "derived_twin",
+           "fault_class", "memory_use", "observation_names", "refused_before_a_draw", "run_episode",
+           "stop_started", "symbolic_literals", "unbroken"]

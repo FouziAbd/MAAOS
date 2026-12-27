@@ -125,6 +125,10 @@ def setUpModule() -> None:
     known = mock.patch.object(R, "_qmdp_batch", lambda tables, _: [one(t) for t in tables])
     known.start()
     unittest.addModuleCleanup(known.stop)
+    # the tests can run under a limit on the address space, which the pinned solver may not have
+    free = mock.patch.object(R, "address_limit", lambda: None)
+    free.start()
+    unittest.addModuleCleanup(free.stop)
 
 
 class Case(unittest.TestCase):
@@ -3685,7 +3689,7 @@ class TestTheCode(unittest.TestCase):
                         R.replay(run)
                     there = {x.split("/")[0] for x in files(run.folder)}
                     self.assertLessEqual(after, there | {"work"})
-                    self.assertLessEqual(there, after | {"cache", "blobs", "work"})
+                    self.assertLessEqual(there, after | {"cache", "blobs", "work", "batches.jsonl"})
                     self.assertFalse((run.raw / I.manifest_name("raw")).exists())
         changed[0] = False
         R.replay(new("under way"))

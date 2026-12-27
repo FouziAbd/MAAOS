@@ -8,8 +8,10 @@ subtask S8. The order of the file:
     Ledger, Account, Answers, Sender   16.4 and A.8: what was sent and what it can cost at most, the
                             one account of an approved budget, the stored answers, one file for a
                             unit, and the one place that sends
-    Policies, solve_batch   decision 8: the wanted policies, from the cache or from one process
-    Team, Hired, execute    the units: their sessions, their evaluation episodes, their workers
+    Policies, solve_batch   decision 8: the wanted policies, from the cache or from one process;
+                            `Attempts` decides which models a process is asked for (A.19)
+    Team, Hired, execute    the units: their sessions, their evaluation episodes, their workers; the
+                            two orders of the work (A.19)
     open_loop               the generated models: the look transaction without a deployment
     Run, Live               the folders of a run and of a live run, and what binds them
     collect, replay         16.3, 16.5: the live pass, and the pass that computes from its answers
@@ -34,6 +36,8 @@ What is on the disk, and in which order:
                  outside of the live folder; the ledger is what it says, or one event behind
     a pause      `pause`, at least 30 minutes, `resumed`. An interrupted pause is waited again
     a unit       its part, whole or not at all. A unit without one starts from the beginning
+    a solve      its policies, each with its entry, or the outcome that there is none, before a unit
+                 is told. Of a solver that was stopped from outside nothing (A.19)
 
 Every count of 16.4 is read from the ledger, which refuses an event that its own past does not
 allow. Files that do not agree are refused; none is corrected.
@@ -79,7 +83,9 @@ import pwd
 import re
 import resource
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -934,7 +940,15 @@ class Sender:
             raise CeilingReached(f"a ceiling of 16.4 is reached: {', '.join(what)}")
 
     def _cycle(self, question: Question) -> None:
-        """One cycle, and what 16.4 makes of its end."""
+        """One cycle, and what 16.4 makes of its end. The watchdog does not break off a request: an
+        answer that arrives is stored and counted before the run stops (A.19)."""
+        with L.unbroken():
+            key = self._sent(question)
+        if key is not None:
+            self._after(key)
+
+    def _sent(self, question: Question) -> Optional[Key]:
+        """The request, its answer and its cycle. The key of one without an answer."""
         x, row, size = self.ledger, question.row(), question.bytes
         key: Key = (question.unit, row["request"])
         left = x.left(key, question.round)
@@ -965,11 +979,11 @@ class Sender:
         log = self._log(record, key)
         if answer is None:
             self._ended(x.sent[key], log, False, False)
-            self._after(key)
-        else:
-            self._store(row, answer, record, log)
-            self._ended(x.sent[key], log, True, record.raw_completion is not None,
-                        tokens=(record.prompt_tokens, record.completion_tokens))
+            return key
+        self._store(row, answer, record, log)
+        self._ended(x.sent[key], log, True, record.raw_completion is not None,
+                    tokens=(record.prompt_tokens, record.completion_tokens))
+        return None
 
     def _last(self, before: int) -> Any:
         records = self._binding.records
@@ -1118,52 +1132,117 @@ class Asking:
 JULIA = os.environ.get("MAAOS_JULIA_BIN",
                        str(Path.home() / ".local/opt/julia-1.10.13/bin/julia"))
 JULIA_MEMORY = 4 * 1024 ** 3
+#: In front of the command of the solver: the kernel ends the solver together with the thread that waits
+#: for it. One whose run was killed would go on beside the solver of the next run.
+WITH_ITS_RUN = ("setpriv", "--pdeathsig", "KILL") if shutil.which("setpriv") else ()
+#: The signals by which something outside of a run stops its solver, when the run did not send them.
+FROM_OUTSIDE = (signal.SIGKILL, signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
 @dataclass(frozen=True)
 class Solver:
     """What gives policies: their kind, the settings a session names, and the solve of a batch of
-    tables files, a policy file or None for each."""
+    tables files, a policy file or None for each. The run sets `stop` to end a batch that another
+    thread waits for; the batch then raises `SolverStopped`."""
     kind: str
     settings: DP.SolverSettings
     batch: Callable[[Sequence[bytes], bytes], Sequence[Optional[bytes]]]
+    stop: threading.Event = field(default_factory=threading.Event, compare=False, repr=False)
 
 
-def _resident(pid: int) -> int:
+class SolverStopped(RuntimeError):
+    """The solver was stopped from outside. Nothing is known of its models: it was no attempt, and
+    nothing of it is an outcome (A.19)."""
+
+
+class Made(List[Optional[bytes]]):
+    """The policies of a batch, and what is known of the process that made them: how it ended, its peak
+    of resident memory, and when each policy was there. A stand-in gives a plain list."""
+
+    def __init__(self, policies: Iterable[Optional[bytes]], how: str, peak: int,
+                 at: Sequence[Optional[float]]) -> None:
+        super().__init__(policies)
+        self.how, self.peak, self.at = how, peak, at
+
+
+def _resident(pid: int, what: str = "VmRSS:") -> int:
     try:
         lines = Path(f"/proc/{pid}/status").read_text().splitlines()
     except OSError:
         return 0
-    return sum(int(x.split()[1]) * 1024 for x in lines if x.startswith("VmRSS:"))
+    return sum(int(x.split()[1]) * 1024 for x in lines if x.startswith(what))
 
 
-def solve_batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
+def address_limit() -> Optional[int]:
+    """The least limit on the address space of this process, soft or hard. None when it has none."""
+    limits = [x for x in resource.getrlimit(resource.RLIMIT_AS) if x != resource.RLIM_INFINITY]
+    return min(limits, default=None)
+
+
+def no_address_limit() -> None:
+    """The solver takes the limits of the process that starts it, and it has none on its address space
+    (A.19, P4): it reserves more than it uses, and would end where its registered limit does not."""
+    limit = address_limit()
+    require(limit is None, f"the pinned solver is not started from a process whose address space has a "
+                           f"limit: this one has {limit} bytes (ulimit -v)")
+
+
+def solve_batch(tables: Sequence[bytes], settings: bytes, stop: Optional[threading.Event] = None
+                ) -> List[Optional[bytes]]:
     """Every tables file in one process of `julia/solve_bound.jl`, from the repository root. The
-    process is stopped above `JULIA_MEMORY`; what it had solved by then is kept."""
+    process is stopped above `JULIA_MEMORY`; what it had solved by then is kept. A policy file that it
+    did not finish has no end of its line and is none. `stop`: see `Solver`."""
     require(os.environ.get("MAAOS_JULIA") == "1", "opt-in: set MAAOS_JULIA=1")
+    no_address_limit()
+    stop = stop or threading.Event()
     with tempfile.TemporaryDirectory(prefix="t15-solve-") as folder:
         place = Path(folder)
         (place / "settings.json").write_bytes(settings)
         for i, data in enumerate(tables):
             (place / f"{i:05d}.tables.json").write_bytes(data)
         process = subprocess.Popen(
-            [JULIA, "--project=julia", "julia/solve_bound.jl", str(place / "settings.json"),
-             folder],
+            [*WITH_ITS_RUN, JULIA, "--project=julia", "julia/solve_bound.jl",
+             str(place / "settings.json"), folder],
             cwd=D.ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        peak, above = 0, False
         try:
-            while process.poll() is None and _resident(process.pid) <= JULIA_MEMORY:
-                time.sleep(0.2)
+            while process.poll() is None and not above and not stop.is_set():
+                now = _resident(process.pid)
+                peak, above = max(peak, now, _resident(process.pid, "VmHWM:")), now > JULIA_MEMORY
+                if not above:
+                    stop.wait(0.2)
         finally:
             if process.poll() is None:
                 process.kill()
             process.wait()
+        how = how_it_ended(process.returncode, above, stop.is_set())
         made = [place / f"{i:05d}.policy.json" for i in range(len(tables))]
-        return [p.read_bytes() if p.is_file() else None for p in made]
+        found = [p.read_bytes() if p.is_file() else b"" for p in made]
+        return Made([x if x.endswith(b"\n") else None for x in found], how, peak,
+                    [p.stat().st_mtime if x.endswith(b"\n") else None for p, x in zip(made, found)])
+
+
+def how_it_ended(code: int, above: bool, stopped: bool) -> str:
+    """How a process of the solver ended, by its exit code. `above`: it was found above its own limit,
+    which the run then ends with a KILL. `stopped`: by the run, which itself ends. What is no attempt
+    is raised (A.19): a stop from outside, also one that the solver answers with the exit code of the
+    signal, and a solver that did not start."""
+    number = -code if code < 0 else code - 128
+    if stopped:
+        raise SolverStopped("the solver was stopped with its run")
+    if above and code == -signal.SIGKILL:
+        return f"stopped at its limit of {JULIA_MEMORY} bytes"
+    if number in FROM_OUTSIDE:
+        raise SolverStopped(f"the solver was stopped from outside ({signal.Signals(number).name})")
+    if WITH_ITS_RUN and code in (126, 127):
+        raise OSError(f"the solver did not start (exit code {code})")
+    return f"signal {-code}" if code < 0 else f"exit code {code}"
 
 
 def julia() -> Solver:
     """The pinned solver."""
-    return Solver(DP.JULIA_BOUND, D.settings(), solve_batch)
+    stop = threading.Event()
+    return Solver(DP.JULIA_BOUND, D.settings(), functools.partial(solve_batch, stop=stop), stop)
 
 
 def _qmdp_batch(tables: Sequence[bytes], settings: bytes) -> List[Optional[bytes]]:
@@ -1181,12 +1260,79 @@ class Solved(NamedTuple):
     reason: str = ""
 
 
+#: Why a process of the solver is started.
+BATCH, AFTER_BREAK, AFTER_REFUSAL = "batch", "alone after a break", "alone after a refusal"
+NO_POLICY = "the solver gave no policy"
+
+
+class Asked(NamedTuple):
+    """The models that one process of the solver gets, by the sha256 of their files, and why."""
+    digests: Tuple[str, ...]
+    why: str
+
+
+class Attempts:
+    """Which models a process of the solver is asked for next, and about which nothing more is asked
+    (A.19, "What a failed solve is"). The solver works through a batch in order and ends at the first
+    model that fails. The first one without a policy was tried, and is tried once more, alone. The ones
+    after it were not tried; they go into the next batch, before newer ones. A model whose policy was
+    refused was tried. So "no policy" follows from a failed attempt alone and from nothing else.
+
+    Nothing is read or written here, and a process that was stopped from outside is not told: it was no
+    attempt. The two orders of the work and the screen have this one rule."""
+
+    def __init__(self) -> None:
+        self._alone: List[Asked] = []
+        self._untried: Tuple[str, ...] = ()
+        self._newer: Set[str] = set()
+        self._under_way: Tuple[str, ...] = ()
+
+    def want(self, digests: Iterable[str]) -> None:
+        """Models whose policies are missing. One that is asked for already keeps its place."""
+        there = {*self._under_way, *self._untried, *(a.digests[0] for a in self._alone)}
+        self._newer |= set(digests) - there
+
+    def next(self) -> Optional[Asked]:
+        """A model that is to be tried alone, else all the others; None when there are none."""
+        if self._alone:
+            asked = self._alone.pop(0)
+        else:
+            asked = Asked((*self._untried, *sorted(self._newer)), BATCH)
+            self._untried, self._newer = (), set()
+        self._under_way = asked.digests
+        return asked if asked.digests else None
+
+    def over(self, asked: Asked, found: Mapping[str, Solved]) -> List[str]:
+        """What the process gave for each of its models. The ones about which nothing more is asked:
+        each with a policy, and one without it after its attempt alone."""
+        self._under_way = ()
+        if asked.why != BATCH:
+            return list(asked.digests)
+        lost = [d for d in asked.digests if found[d].policy is None]
+        none = [d for d in lost if found[d].reason == NO_POLICY]
+        self._untried = tuple(none[1:])
+        self._alone += [Asked((d,), AFTER_BREAK if d in none else AFTER_REFUSAL)
+                        for d in lost if d not in self._untried]
+        return [d for d in asked.digests if d not in lost]
+
+
+class Ended(NamedTuple):
+    """What came of one process of the solver: the policies, or the error; when it began and ended, by
+    the clock of the machine; and its seconds."""
+    made: Sequence[Optional[bytes]]
+    error: Optional[BaseException]
+    begin: float
+    end: float
+    seconds: float
+
+
 class Policies:
     """The policies of a run by the sha256 of the tables file: from the cache, or all the missing
-    ones from one batch. A model without a policy, or with one that was solved from other files, is
-    solved once more alone; then it has none, and that is an outcome. An outcome that a unit is told
-    is written down first, and holds for the whole run (A.13, 4). The model that `reference` is
-    of has that policy and is not solved; another one for it in the cache stops the run."""
+    ones from one batch. `Attempts` says what is tried once more, alone; a model that then has no
+    policy has none, and that is an outcome. An outcome that a unit is told is written down first, and
+    holds for the whole run (A.13, 4). The model that `reference` is of has that policy and is not
+    solved; another one for it in the cache stops the run. `batches.jsonl` says of every process of the
+    solver what it was asked for and how it ended; nothing is read from it."""
 
     def __init__(self, solver: Solver, folder: Path, reference: Optional[bytes] = None) -> None:
         self.solver = solver
@@ -1194,6 +1340,7 @@ class Policies:
         self._cache = DP.PolicyCache(folder / "cache", self.blobs)
         self._settings = solver.settings.digest()
         self._journal = S.Journal(folder / "unsolved.jsonl")
+        self._log = S.Journal(folder / "batches.jsonl")
         self._none: Dict[str, str] = {}
         self.read()
         self.solves = self.batches = self.reused = 0
@@ -1207,8 +1354,8 @@ class Policies:
         self._none = {x["tables"]: x["reason"] for x in self._journal.read()
                       if x["settings"] == self._settings}
 
-    def of(self, wants: Mapping[str, bytes], outcome: bool = False) -> Dict[str, Solved]:
-        """`outcome`: units are told, so that a model without a policy has none from here on."""
+    def known(self, wants: Mapping[str, bytes]) -> Dict[str, Solved]:
+        """Those that have a policy or an outcome already."""
         out: Dict[str, Solved] = {}
         for digest in sorted(set(wants) & set(self.reference)):
             policy = self.reference[digest]
@@ -1221,28 +1368,70 @@ class Policies:
                 self.reused += 1
             elif digest in self._none:
                 out[digest] = Solved(None, self._none[digest])
-        missing = [digest for digest in sorted(wants) if digest not in out]
-        out.update(self._solve(missing, wants) if missing else {})
-        for digest in [d for d in missing if out[d].policy is None]:
-            out.update(self._solve([digest], wants))
-        for digest in missing if outcome else ():
-            if out[digest].policy is None:
-                self._none[digest] = out[digest].reason
-                self._journal.append({"settings": self._settings, "tables": digest,
-                                      "reason": out[digest].reason})
         return out
 
-    def _solve(self, digests: Sequence[str], wants: Mapping[str, bytes]) -> Dict[str, Solved]:
-        began = time.perf_counter()
-        made = self.solver.batch([wants[d] for d in digests], self.solver.settings.dumps())
-        self.seconds += time.perf_counter() - began
+    def of(self, wants: Mapping[str, bytes], outcome: bool = False) -> Dict[str, Solved]:
+        """`outcome`: units are told, so that a model without a policy has none from here on."""
+        out, rule = self.known(wants), Attempts()
+        rule.want(set(wants) - set(out))
+        while (asked := rule.next()) is not None:
+            out.update(self.over(rule, asked, self.solve(asked, wants), outcome))
+        return out
+
+    def solve(self, asked: Asked, tables: Mapping[str, bytes]) -> Ended:
+        """One process of the solver, to its end. Nothing of the run is read or written, so that
+        another thread than the main one can wait for it."""
+        begin, began = time.time(), time.perf_counter()
+        made: Sequence[Optional[bytes]] = ()
+        error: Optional[BaseException] = None
+        try:
+            made = self.solver.batch([tables[d] for d in asked.digests], self.solver.settings.dumps())
+        except BaseException as raised:                   # `over` raises it
+            error = raised
+        return Ended(made, error, begin, time.time(), time.perf_counter() - began)
+
+    def over(self, rule: Attempts, asked: Asked, ended: Ended, outcome: bool) -> Dict[str, Solved]:
+        """After the end of a process: its policies are checked and stored, an outcome is on the disk,
+        and the models that have the one or the other are given back. The error of a process that is no
+        attempt is raised, and nothing of it is kept."""
+        self._note(asked, ended)
+        if ended.error is not None:
+            raise ended.error
+        made, digests = ended.made, asked.digests
+        self.seconds += ended.seconds
         self.solves, self.batches = self.solves + len(digests), self.batches + 1
         require(len(made) == len(digests), f"{len(made)} policies for {len(digests)} models")
-        return {d: self._checked(d, policy) for d, policy in zip(digests, made)}
+        found = {d: self._checked(d, policy) for d, policy in zip(digests, made)}
+        out = {d: found[d] for d in rule.over(asked, found)}
+        for digest, solved in out.items():
+            if outcome and solved.policy is None:
+                self._none[digest] = solved.reason
+                self._journal.append({"settings": self._settings, "tables": digest,
+                                      "reason": solved.reason})
+        return out
+
+    def _note(self, asked: Asked, ended: Ended) -> None:
+        """The line of a process. The seconds of a model are those since the policy before it, of the
+        first one since the begin."""
+        made, error = ended.made, ended.error
+        known = made if isinstance(made, Made) else None
+        seconds: List[Optional[float]] = []
+        last = ended.begin
+        for at in () if known is None else known.at:
+            seconds.append(None if at is None else at - last)
+            last = last if at is None else at
+        self._log.append({
+            "begin": ended.begin, "end": ended.end, "models": len(asked.digests),
+            "digests": list(asked.digests), "why": asked.why, "seconds": seconds,
+            "first policy": next((x for x in seconds if x is not None), None),
+            "policies": sum(x is not None for x in made),
+            "ended": f"{type(error).__name__}: {error}" if error is not None else
+            None if known is None else known.how,
+            "peak": None if known is None else known.peak}, durable=False)
 
     def _checked(self, digest: str, policy: Optional[bytes]) -> Solved:
         if policy is None:
-            return Solved(None, "the solver gave no policy")
+            return Solved(None, NO_POLICY)
         try:
             self._cache.store(self._settings, digest, policy, self.solver.kind, "a solve")
         except DP.DeploymentRefused as error:
@@ -1336,7 +1525,8 @@ class NoPolicy(Refused):
 
 
 #: What stops a piece of work from outside and says nothing of the work itself (A.13, 2).
-OUTSIDE = (MemoryError, OSError, EOFError, WorkerFailed, NotStored, CeilingReached, NoPolicy)
+OUTSIDE = (MemoryError, OSError, EOFError, WorkerFailed, NotStored, CeilingReached, NoPolicy,
+           SolverStopped, L.OutOfMemoryBudget)
 
 
 class Checkpoint:
@@ -1716,7 +1906,10 @@ class Working:
 # ── 8. teams and workers ────────────────────────────────────────────────────────────────────
 #: The units a worker holds at a time: their wanted policies are solved together.
 TEAM = 4
-WORKER_MEMORY = 4 * 1024 ** 3
+#: The address space of a worker, and of a command that starts no solver: 4,000,000 KiB (A.19, P5).
+WORKER_MEMORY = 4_000_000 * 1024
+#: What all other processes of a run may have resident when a solver starts beside working hands.
+BESIDE_A_SOLVER = 4 * 1024 ** 3
 LOOK_ROUND = 5.0                                          # seconds between two looks at the machine
 
 
@@ -1817,12 +2010,18 @@ class Hired:
                             f"{self.process.exitcode})")
 
     def stop(self, at_once: bool) -> None:
-        if at_once:
-            self.process.terminate()
-        else:
-            self.tell(None)
-        self.process.join()
-        self.pipe.close()
+        """The process is over when this returns. One that does not hear that it is to end is ended."""
+        try:
+            if not at_once:
+                self.tell(None)
+        except WorkerFailed:
+            at_once = True
+            raise
+        finally:
+            if at_once:
+                self.process.terminate()
+            self.process.join()
+            self.pipe.close()
 
 
 class Crew:
@@ -1834,8 +2033,14 @@ class Crew:
         self._running = multiprocessing.get_context("spawn").Event()
         self._running.set()
         self._teams: List[Optional[Team]] = [None] * max(workers, 1)
-        self.hired = [Hired(job, self._running) for _ in range(workers)]
         self.busy: Set[int] = set()
+        self.hired: List[Hired] = []
+        try:
+            for _ in range(workers):
+                self.hired.append(Hired(job, self._running))
+        except BaseException:
+            self.close(True)
+            raise
 
     def hold(self, held: bool) -> None:
         """In a pause no worker begins an episode."""
@@ -1863,19 +2068,31 @@ class Crew:
             return
         heard: Dict[int, Tuple[Dict[str, bytes], List[Json]]] = {}
         while set(heard) != self.busy:
-            pipes = {self.hired[i].pipe: i for i in sorted(self.busy - set(heard))}
-            for pipe in wait(list(pipes), LOOK_ROUND):
-                worker = self.hired[pipes[pipe]]          # type: ignore[index]
-                kind, said = worker.hear()
-                if kind == "at":
-                    worker.unit = said
-                elif kind == "ask":
-                    worker.tell(self._ask(said))
-                else:
-                    heard[pipes[pipe]] = said             # type: ignore[index]
-            self._watch()
+            for hand, wants, over in self.hear(self.busy - set(heard)):
+                heard[hand] = wants, over
         for hand in sorted(heard):
             yield (hand, *heard[hand])
+
+    def hear(self, hands: Iterable[int], *more: Connection
+             ) -> List[Tuple[int, Dict[str, bytes], List[Json]]]:
+        """Listen once to these hands, and to `more`, which only ends the waiting: those that wait now or
+        are over, with what they want and have finished. Requests are answered on the way."""
+        pipes = {self.hired[i].pipe: i for i in sorted(hands)}
+        out: List[Tuple[int, Dict[str, bytes], List[Json]]] = []
+        for pipe in wait([*pipes, *more], LOOK_ROUND):
+            if pipe in more:
+                continue
+            hand = pipes[pipe]                            # type: ignore[index]
+            worker = self.hired[hand]
+            kind, said = worker.hear()
+            if kind == "at":
+                worker.unit = said
+            elif kind == "ask":
+                worker.tell(self._ask(said))
+            else:
+                out.append((hand, *said))
+        self._watch()
+        return out
 
     def give(self, hand: int, solved: Mapping[str, Solved], kind: str) -> None:
         if self.hired:
@@ -1886,35 +2103,141 @@ class Crew:
             team.give(solved, kind)
 
     def close(self, at_once: bool) -> None:
-        for worker in self.hired:
-            worker.stop(at_once)
-        for team in self._teams:
-            if team is not None:
-                team.close()
+        """No worker is left when this returns, whichever of them had ended by itself."""
+        failed: Optional[WorkerFailed] = None
+        with L.unbroken():
+            for worker in self.hired:
+                try:
+                    worker.stop(at_once or failed is not None)
+                except WorkerFailed as error:
+                    failed = error
+            for team in self._teams:
+                if team is not None:
+                    team.close()
+        if failed is not None:
+            raise failed
+
+
+class Solving:
+    """The solver beside the workers: one process at a time, for which a thread waits. `over` can be
+    read when it has ended. The thread touches nothing of the run; what the process gave is checked and
+    stored by the main one."""
+
+    def __init__(self, policies: Policies) -> None:
+        self._policies = policies
+        self.over, self._tell = multiprocessing.Pipe(duplex=False)
+        self._thread: Optional[threading.Thread] = None
+        self._found: Optional[Tuple[Asked, Ended]] = None
+
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None
+
+    def start(self, asked: Asked, tables: Mapping[str, bytes]) -> None:
+        require(not self.busy, "a second solver beside the first")
+
+        def work() -> None:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {L.HALT})     # which the solver would inherit
+            self._found = asked, self._policies.solve(asked, tables)
+            self._tell.send(None)
+        with L.unbroken():
+            self._thread = threading.Thread(target=work, daemon=True, name="solver")
+            self._thread.start()
+
+    def ended(self) -> Optional[Tuple[Asked, Ended]]:
+        """What came of the process, once, when it has ended."""
+        if self._thread is None or not self.over.poll():
+            return None
+        self.over.recv()
+        self._thread.join()
+        found, self._thread, self._found = self._found, None, None
+        return found
+
+    def close(self) -> None:
+        """No solver and no thread is left when this returns."""
+        with L.unbroken():
+            if self._thread is not None:
+                stop = self._policies.solver.stop
+                stop.set()
+                self._thread.join()
+                stop.clear()
+                self._thread = None
+            self.over.close()
+            self._tell.close()
 
 
 def execute(crew: Crew, units: Sequence[D.Unit], policies: Policies, keep: Callable[[Json], None],
-            team: int = TEAM) -> None:
-    """Run units to their end. All hands go on until they wait; then every missing policy is solved
-    in one process. `keep` stores a finished unit."""
+            team: int = TEAM, beside: bool = False) -> None:
+    """Run units to their end. `keep` stores a finished unit. All hands go on until they wait; then
+    every missing policy is solved in one process. Or, with `beside` and hired workers, the solver works
+    while they do (A.19, "The order of work"). What a unit gives is the same in both orders: it is a
+    function of the unit, of the stored answers, and of the policies, each a function of its model."""
     todo, done = [list(units[i:i + team]) for i in range(0, len(units), team)], False
+    try:
+        (_beside if beside and crew.hired else _in_turn)(crew, todo, policies, keep)
+        done = True
+    finally:
+        crew.close(not done)
+
+
+def _in_turn(crew: Crew, todo: List[List[D.Unit]], policies: Policies, keep: Callable[[Json], None]
+             ) -> None:
+    while todo or crew.busy:
+        for hand in crew.idle()[:len(todo)]:
+            crew.begin(hand, todo.pop(0))
+        told = list(crew.advanced())
+        for _, _, over in told:
+            for part in over:
+                keep(part)
+        solved = policies.of({d: t for _, wants, _ in told for d, t in wants.items()}, True)
+        for hand, wants, _ in told:
+            if wants:
+                crew.give(hand, {d: solved[d] for d in wants}, policies.solver.kind)
+            else:
+                crew.busy.remove(hand)
+
+
+def _beside(crew: Crew, todo: List[List[D.Unit]], policies: Policies, keep: Callable[[Json], None]
+            ) -> None:
+    """The main process listens to the hands and to the solver at once. A hand whose policies are there
+    or have an outcome goes on. When some are missing and no solver runs, one starts with all that are
+    missing at that moment; beside a hand that works only when the rest of the run leaves it room, and
+    otherwise when every hand waits. Policies and outcomes are on the disk before a hand is told."""
+    rule, solving = Attempts(), Solving(policies)
+    tables: Dict[str, bytes] = {}                         # of the models whose policies are missing
+    told: Dict[int, Dict[str, Solved]] = {}               # of a hand that waits: what it gets,
+    missing: Dict[int, Set[str]] = {}                     # and what is not there yet
     try:
         while todo or crew.busy:
             for hand in crew.idle()[:len(todo)]:
                 crew.begin(hand, todo.pop(0))
-            told = list(crew.advanced())
-            for _, _, over in told:
+            if missing and not solving.busy and (
+                    set(missing) == crew.busy or L.memory_use().others <= BESIDE_A_SOLVER):
+                asked = rule.next()
+                assert asked is not None                  # what a hand waits for is asked for
+                solving.start(asked, {d: tables[d] for d in asked.digests})
+            for hand, wants, over in crew.hear(crew.busy, solving.over):
                 for part in over:
                     keep(part)
-            solved = policies.of({d: t for _, wants, _ in told for d, t in wants.items()}, True)
-            for hand, wants, _ in told:
-                if wants:
-                    crew.give(hand, {d: solved[d] for d in wants}, policies.solver.kind)
-                else:
+                if not wants:
                     crew.busy.remove(hand)
-        done = True
+                    continue
+                told[hand] = policies.known(wants)
+                missing[hand] = set(wants) - set(told[hand])
+                tables.update({d: wants[d] for d in missing[hand]})
+                rule.want(missing[hand])
+            if (found := solving.ended()) is not None:
+                for digest, solved in policies.over(rule, *found, True).items():
+                    del tables[digest]
+                    for hand in missing:
+                        if digest in missing[hand]:
+                            told[hand][digest] = solved
+                            missing[hand].remove(digest)
+            for hand in [h for h, left in missing.items() if not left]:
+                del missing[hand]
+                crew.give(hand, told.pop(hand), policies.solver.kind)
     finally:
-        crew.close(not done)
+        solving.close()
 
 
 # ── 9. the open loop (15.4, 15.5) ───────────────────────────────────────────────────────────
@@ -2087,6 +2410,11 @@ def alone(folder: Path) -> Iterator[None]:
         os.close(held)
 
 
+#: The two orders of the work (A.19).
+PRESENT, BESIDE = "present", "beside"
+IN_TURN = "in the live pass the solver and the workers take turns, and no request is open beside a solver"
+
+
 class Run:
     """The folder of a run and what is finished in it.
 
@@ -2126,6 +2454,7 @@ class Run:
             solver.settings, name != D.DEVELOPMENT, self.sha256, self.code, folder / "work")
         self.policies = Policies(solver, folder, registered_reference(solver, domain))
         self.waited, self._mine = 0.0, False
+        self._arranged: Json = {"order": None, "workers": None, "team": None}
 
     @contextlib.contextmanager
     def alone(self) -> Iterator[None]:
@@ -2218,14 +2547,17 @@ class Run:
 
     def run(self, ask: Ask = _nobody, units: Optional[Sequence[D.Unit]] = None, *,
             workers: int = 0, team: int = TEAM, watch: Callable[[], object] = lambda: None,
-            hired: Callable[[Crew], None] = lambda crew: None) -> None:
-        """Run the units that are not finished."""
+            hired: Callable[[Crew], None] = lambda crew: None, beside: bool = False) -> None:
+        """Run the units that are not finished. `beside`: see `execute`."""
+        require(not (self.live and beside), IN_TURN)
         with self.alone():
-            self._run(ask, units, workers, team, watch, hired)
+            self._run(ask, units, workers, team, watch, hired, beside)
 
     def _run(self, ask: Ask, units: Optional[Sequence[D.Unit]], workers: int, team: int,
-             watch: Callable[[], object], hired: Callable[[Crew], None]) -> None:
+             watch: Callable[[], object], hired: Callable[[Crew], None], beside: bool) -> None:
         self.check_code()
+        self._arranged = {"order": BESIDE if beside and workers else PRESENT, "workers": workers,
+                          "team": team}
         if self.answers is not None and not self.live:
             self.job = replace(self.job, answers=self.answers.digests())
         left = {u.unit for u in self.unfinished()}        # which reads every part that is there
@@ -2242,9 +2574,13 @@ class Run:
             finally:
                 self.waited += time.perf_counter() - began
         crew = Crew(self.job, timed, workers if todo else 0, watch)
-        hired(crew)
-        share = -(-len(todo) // max(workers, 1))          # no hand is left without a team
-        execute(crew, todo, self.policies, self.keep, max(1, min(team, share)))
+        try:
+            hired(crew)
+            share = -(-len(todo) // max(workers, 1))      # no hand is left without a team
+            execute(crew, todo, self.policies, self.keep, max(1, min(team, share)), beside)
+        except BaseException:
+            crew.close(True)
+            raise
 
     def preflight(self, units: Sequence[D.Unit]) -> None:
         """Solve the first deployment of every arm before an episode is made or a request is sent.
@@ -2333,7 +2669,7 @@ class Run:
             "machine": platform.platform(), "processors": os.cpu_count(),
             "folder": str(self.folder.resolve().relative_to(D.ROOT)) if inside
             else self.folder.name,
-            "python": platform.python_version(), "ended": time.time(),
+            "python": platform.python_version(), "ended": time.time(), **self._arranged,
             "solver": {"seconds": x.seconds, "solves": x.solves, "batches": x.batches,
                        "reused": x.reused}, "waiting seconds": self.waited,
             "units": {str(u.unit): read_canonical(found / f"unit_{u.unit}.json")
@@ -2453,8 +2789,9 @@ def collect(run: Run, live: Live, binding: Binding, versions: Mapping[str, str],
     """The live pass: the arms that ask, their learning episodes, no evaluation episode. It leaves
     the answers and the ledger in `live`, and gives the counts and nothing of an answer. A
     registered set needs its `authorization` (`permit_live`): it gives the ceilings, the one folder
-    and the one account."""
+    and the one account. It keeps the order of work in which no solver runs beside a request."""
     require(run.live and any(set(u.arms) & set(LIVE) for u in run.units), "no arm of the run asks")
+    require(not how.get("beside"), IN_TURN)
     name = run.protocol["set"]
     if authorization is None:
         require(name == D.DEVELOPMENT, f"a live pass on {name} data needs its authorization")
@@ -2496,7 +2833,8 @@ def _collect_alone(run: Run, live: Live, binding: Binding, versions: Mapping[str
 
 def replay(run: Run, live: Optional[Live] = None, **how: Any) -> None:
     """Every arm of every unit from the stored answers, the open loop, and the raw files, sealed.
-    Nothing is sent."""
+    Nothing is sent. `how`: of `Run.run`, the workers, the units for each and the order of the work
+    among them; the raw files do not depend on it."""
     require(not run.live, "the live pass is not a replay")
     if live is not None:
         run.answers = live.read(run.sha256, run.code, run.protocol["set"] != D.DEVELOPMENT)[1]
@@ -3351,6 +3689,25 @@ def live_of(run: Run, data: bytes) -> Optional[Live]:
 
 
 # ── 15. the commands ────────────────────────────────────────────────────────────────────────
+def _can_solve(solver: Solver) -> None:
+    """Before the first unit of a command, and not at its first solve."""
+    if solver.kind == DP.JULIA_BOUND:
+        no_address_limit()
+
+
+@contextlib.contextmanager
+def limited(space: int = WORKER_MEMORY) -> Iterator[None]:
+    """At most so many bytes of address space for what this process does in here. A lower limit stays,
+    and no limit is raised."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+    least = min(x for x in (space, soft, hard) if x != resource.RLIM_INFINITY)
+    resource.setrlimit(resource.RLIMIT_AS, (least, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+
+
 def _registered(given: argparse.Namespace, solver: Solver) -> Tuple[str, bytes]:
     return permit(given.set, given.open, given.benchmark, solver)
 
@@ -3367,6 +3724,7 @@ def _development(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -
         open_loop_arms(manifest_of(given.benchmark.read_bytes()), D.VALIDATION),
         settings=solver.settings)
     run = Run(given.out, protocol, solver)
+    _can_solve(solver)
     replay(run, workers=given.workers, watch=watch.check)
     return {"folder": str(run.raw), "units": len(run.units)}
 
@@ -3393,6 +3751,7 @@ def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Js
     live = live_of(run, data)
     if live is None:
         raise Refused(f"no arm of {given.set} data asks")
+    _can_solve(solver)
     offline = None if given.meanwhile is None else Run(given.meanwhile, protocol, solver,
                                                        allow=allow)
     if offline is not None:
@@ -3401,19 +3760,22 @@ def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Js
     return collect(run, live, t9_live.build_repair_writer(MODEL), t9_live.versions(),
                    authorization=authorization,
                    meanwhile=None if offline is None else offline_work(offline),
-                   workers=given.workers, watch=watch.check)
+                   workers=given.workers, team=given.team, watch=watch.check)
 
 
 def _replay(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     allow, data = _registered(given, solver)
     run = Run(given.out, _protocol(data, given.set), solver, allow=allow)
-    replay(run, live_of(run, data), workers=given.workers, watch=watch.check)
+    _can_solve(solver)
+    replay(run, live_of(run, data), workers=given.workers, team=given.team,
+           beside=given.order == BESIDE, watch=watch.check)
     return {"folder": str(run.raw), "units": len(run.units)}
 
 
 def _screen(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     require(given.set == D.VALIDATION, "the screen runs on validation data")
     allow, data = _registered(given, solver)
+    _can_solve(solver)
     source = source_of(D.SCREEN_CODE)
     rows = run_screen(given.out, Policies(solver, given.out), allow, data, watch.check)
     # The one moment at which the files of the policies are at hand: what is committed names them.
@@ -3612,6 +3974,7 @@ def _open_loop(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> 
 
 
 def _control(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
+    _can_solve(solver)
     cases = []
     for index in D.GENERATED[D.DEVELOPMENT].models:
         watch.check()
@@ -3657,6 +4020,7 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
 
 def _reference(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
     require(solver.kind == DP.JULIA_BOUND, "the reference policy is one of the pinned solver")
+    _can_solve(solver)
     policy, compared = reference(solver)
     D.write_once(given.out / "reference_policy.json", policy)
     D.write_once(given.out / "reference_comparison.json", DP.canonical(compared) + b"\n")
@@ -3679,6 +4043,8 @@ COMMANDS: Mapping[str, Tuple[Callable[[argparse.Namespace, Solver, L.Watchdog], 
     "open-loop-control": (_control, "A.10, 15: the open loop with known errors, on development "
                                     "models"),
     "evaluate": (_evaluate, "the metrics of a finished run, and the verifier")}
+#: Those that start no solver and work under the limit of a worker (A.19).
+LIMITED = ("study-input", "evaluate")
 
 
 def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
@@ -3719,6 +4085,11 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
                            help="a registered run made again: its committed results are the reference")
         else:
             p.add_argument("--set", choices=I.REGISTERED, required=True)
+        if name in ("collect", "replay"):
+            p.add_argument("--team", type=int, default=TEAM, help="the units that a worker holds")
+        if name == "replay":
+            p.add_argument("--order", choices=(PRESENT, BESIDE), default=PRESENT,
+                           help="whether the solver works beside the workers (A.19)")
         if name == "collect":
             p.add_argument("--approval", help="the name of the approved live budget")
             p.add_argument("--meanwhile", type=Path, metavar="DIR",
@@ -3728,9 +4099,11 @@ def parsed(argv: Optional[Sequence[str]]) -> argparse.Namespace:
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     given = parsed(argv)
-    solver = julia() if given.solver == "julia" else qmdp()
-    said = COMMANDS[given.command][0](given, solver, L.Watchdog())
+    solver, watch = julia() if given.solver == "julia" else qmdp(), L.Watchdog()
+    with limited() if given.command in LIMITED else contextlib.nullcontext(), watch.looking():
+        said = COMMANDS[given.command][0](given, solver, watch)
     print(json.dumps(said, indent=1))
+    sys.stderr.write(json.dumps({"memory": watch.peaks()}) + "\n")
 
 
 if __name__ == "__main__":
