@@ -1,0 +1,139 @@
+{
+ "what": "diagnostics of stage 9b; nothing here is read by the evaluator, the verifier or the study",
+ "commands": [
+  {
+   "step": "replay",
+   "attempt": 1,
+   "code": "8dc3e2b",
+   "begins": "2026-12-26T15:19:53+02:00",
+   "ends": "2026-12-27T01:44:38+02:00",
+   "exit": 1,
+   "address space, KiB": 4000000,
+   "workers": 2,
+   "end": "MemoryError in the assembly of the raw files; 320 units and 200 units of the open loop finished, every unit and arm opened once",
+   "largest resident size of one process, KiB": 2947528
+  },
+  {
+   "step": "replay",
+   "attempt": 2,
+   "code": "8dc3e2b",
+   "begins": "2026-12-27T04:09:00+02:00",
+   "ends": "2026-12-27T04:09:48+02:00",
+   "exit": 0,
+   "address space, KiB": 8000000,
+   "end": "the assembly alone; the 14,087 files of the first attempt have the same sha256 before and after"
+  },
+  {
+   "step": "screen",
+   "attempt": 1,
+   "code": "8dc3e2b",
+   "begins": "2026-12-27T04:09:57+02:00",
+   "ends": "2026-12-27T05:15:50+02:00",
+   "exit": 0,
+   "address space, KiB": 8000000,
+   "end": "64 starts, no interruption"
+  },
+  {
+   "step": "evaluate",
+   "attempt": 1,
+   "code": "4e004b5",
+   "begins": "2026-12-27T05:16:03+02:00",
+   "ends": "2026-12-27T05:23:44+02:00",
+   "exit": 0,
+   "address space, KiB": 8000000
+  },
+  {
+   "step": "study-input",
+   "attempt": 1,
+   "code": "8284cb8",
+   "begins": "2026-12-27T05:23:52+02:00",
+   "exit": null,
+   "end": "stopped by a time limit of the calling command; nothing was written"
+  },
+  {
+   "step": "study-input",
+   "attempt": 2,
+   "code": "8284cb8",
+   "begins": "2026-12-27T05:25:57+02:00",
+   "ends": "2026-12-27T05:30:16+02:00",
+   "exit": 0,
+   "address space, KiB": 8000000,
+   "number in the log of the run": 3
+  },
+  {
+   "step": "evaluate, regeneration 1",
+   "code": "8284cb8",
+   "begins": "2026-12-27T05:30:34+02:00",
+   "ends": "2026-12-27T05:38:10+02:00",
+   "exit": 0,
+   "address space, KiB": 8000000,
+   "end": "four files identical to the committed ones"
+  },
+  {
+   "step": "evaluate, regeneration 2",
+   "code": "8284cb8",
+   "begins": "2026-12-27T05:38:10+02:00",
+   "ends": "2026-12-27T05:45:42+02:00",
+   "exit": 0,
+   "address space, KiB": 8000000,
+   "end": "four files identical to the committed ones"
+  }
+ ],
+ "memory": {
+  "assembly": {
+   "seconds": 47,
+   "peak resident of all, MiB": 3745,
+   "peak resident of the solver, MiB": 0,
+   "least available, MiB": 10999
+  },
+  "screen": {
+   "seconds": 3952,
+   "peak resident of all, MiB": 2869,
+   "peak resident of the solver, MiB": 2606,
+   "least available, MiB": 12137
+  },
+  "evaluation": {
+   "seconds": 460,
+   "peak resident of all, MiB": 996,
+   "peak resident of the solver, MiB": 0,
+   "least available, MiB": 13755
+  },
+  "study input": {
+   "seconds": 257,
+   "peak resident of all, MiB": 1040,
+   "peak resident of the solver, MiB": 0,
+   "least available, MiB": 13706
+  }
+ },
+ "solver process aborted": {
+  "at": "2026-12-26T16:59:29+02:00",
+  "signal": 6,
+  "cause": "not established",
+  "models of its batch": "each has a policy from the second attempt"
+ },
+ "unit 257": {
+  "arms": [
+   "S1",
+   "S1h"
+  ],
+  "look": 0,
+  "episodes": 10,
+  "tables_sha256": "ba187651b1a9986901f19785e18c6c4d10da482281acb10ade7008de2e2b9328",
+  "settings_sha256": "4e9b690858e8a2a3815239a6acdf5d365c54bf5ba3b294d053b00b3e9725134c",
+  "solved again at 4,000,000 KiB": {
+   "policy": false,
+   "error": "OutOfMemoryError",
+   "seconds": 17.8,
+   "peak resident seen, MiB": 2140,
+   "peak address space seen, MiB": 3871
+  },
+  "solved again at 8,000,000 KiB": {
+   "policy": true,
+   "seconds": 15.0,
+   "peak resident, MiB": 2205,
+   "peak address space seen, MiB": 4154,
+   "used in the evidence": false
+  }
+ },
+ "not kept": "the solves, batches and seconds of the solver in the first attempt of the replay: times_raw.json has those of the second, which are 0"
+}

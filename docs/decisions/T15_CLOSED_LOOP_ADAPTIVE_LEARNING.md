@@ -420,6 +420,35 @@ reproduction or of the accounting of faults is claimed.
 harness on a registered set, which take the locks, ask for the approvals and check the files. A
 function below them that is called by itself does not give the same guarantees.
 
+### A.15 Deviation from the protocol in stage 9b (2026-12-27)
+
+The validation run was started by a script that put a limit of 4,000,000 KiB on the address space of every process,
+the solver among them. The protocol limits the workers in that way. For the solver it has another limit: it is
+stopped above 4 GiB of resident memory ("Workload and budgets"). The limit of the script was an error of the
+configuration of the run, and no part of the learning method.
+
+- *What it did.* The solver gave no policy for one model, and that model has none in the run after the two attempts
+  of A.13, 4. The failure was brought about again in a separate folder under the same limit: out of memory at 2.1
+  GiB resident. So the update of unit 257 after 10 episodes failed under S1 and under S1h, 2 of 16,688 updates. The
+  last step of the run, which puts the raw files together, stopped at the same limit after all units were finished.
+- *What was found out.* The same model, by the sha256 of its tables and of the solver settings, was solved once in
+  a separate folder at 8,000,000 KiB: 15 seconds, 2.2 GiB resident at most. This is below the registered limit, so
+  the registered configuration would very likely have given a policy. It was not run itself. The policy is used
+  nowhere.
+- *Decision of the project owner (2026-12-27).* The limit is 8,000,000 KiB for the assembly, the screen, the
+  evaluation and this one solve, one at a time; the registered limits stay. Unit 257 stays as recorded, with both
+  failed updates and what followed from them. No finished unit is repeated, replaced or left out.
+- *Outside of the words of that decision.* The input of the study was derived at 8,000,000 KiB as well, by the same
+  script. The decision does not name this step. It had at most 1.02 GiB resident and starts no solver. The two
+  regenerations of the evaluation ran at that limit too. The failing solve was made again at 4,000,000 KiB before
+  the decision, to find the cause.
+- *What can follow from it.* The failure is not a random one: it came again for the same model under the same
+  limit. Which property of a model makes its solve need more address space was not measured. In unit 257 both arms
+  kept the start model for the next ten episodes, and the run cannot say what they would have done. The raw files
+  of this unit in S1 and S1h, and what is computed from them, cannot be expected to come out the same under the
+  registered limits. The unit is of stratum B. It is not in the input of the study, which takes stratum E. It is in
+  the descriptive comparisons on the injected units and on stratum B.
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
