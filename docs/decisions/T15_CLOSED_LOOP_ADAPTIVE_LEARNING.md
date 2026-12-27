@@ -518,9 +518,28 @@ needs no calibration of its own, because nothing of it is confirmatory.
 | 30 | 1,103 | 7,754 and 11,063 | 36 | 9 | 133 |
 | 40 | 1,323 | 9,074 and 13,043 | 43 | 10 | 160 |
 
-The final run is made three times, the run and two regenerations from empty caches ("Workload and budgets"). The
-memory limits stay: more units take more time and not more memory for each process. A pass needs about 3 to 5 GB of
-disk. No request is added. These hours are not of the statistical study and not under its ceiling.
+The final run is made three times, the run and two regenerations from empty caches ("Workload and budgets"). A pass
+needs about 3 to 5 GB of disk. No request is added. These hours are not of the statistical study and not under its
+ceiling.
+
+**The memory limits stay, and the final run does not fit in them as the harness is.** The step that puts the raw
+files together holds all units at once. It took 3.7 GiB resident for the 2,240 unit-arms of the validation. If it
+grows with their number, the final set needs about 13 to 15 GiB without the added arms and 18 to 21 GiB with them,
+where 8 GiB are allowed and the machine has 16. The evaluation, 1.0 GiB there, would need about 5. This holds
+without row 4 as well. It has to be solved before the freeze (the files written unit by unit), and is no matter of
+stage 2, which reads none of them.
+
+By the counting of "Workload and budgets" the added arms bring, for one pass:
+
+| Units of a planning-relevant start | Scheduled solves without and with the three | Solves at most, with twelve looks |
+|---|---|---|
+| 30 | 38,901 and 62,064 | 66,641 and 106,349 |
+| 40 | 45,061 and 72,844 | 77,201 and 124,829 |
+
+Most of them are not made, because arms with the same model share a solve: in the validation run the three arms
+alone asked for 875 of the 6,621 policies. The most is still above 88,721, the largest number of that section.
+**The added solves and hours of the final run are not approved by this amendment.** They are for the owner at the
+freeze, with the other budgets of the final run. Nothing of stage 2 waits for it.
 
 ## Part B. The decisions
 
