@@ -420,6 +420,8 @@ class Start:
         known = {s.id: s for s in D.starts()}.get(name)
         if known is not None and known.group in (D.SINGLE, D.DOUBLE) and not known.with_r2:
             self.repair = [step for step in D.direct_witness(known)[0]]
+        #: The same for an arm that tests: an added effect is a forced repair and no tested change.
+        self.tested_repair = [step for step in self.repair if A.tested_refusal(step) is None]
 
     def judged(self, text: str) -> Judged:
         if text not in self._judged:
@@ -434,7 +436,8 @@ class Start:
             new = [op.name for op in operations if isinstance(op, P.AddParameter)]
             names = dict(zip(new, A.fresh_names(set(self.judged(head.text).names), len(new))))
             operations = tuple(H._with_parameters(op, names) for op in operations)
-            applied = A.admit(head.lineage, operations)
+            applied = (A.tested_refusal(operations) if category == H.TESTED else None) or A.admit(
+                head.lineage, operations)
             self._admitted[key] = None if isinstance(applied, A.Refusal) else {
                 **H.stated(head, category, operations, applied), "text": applied.text}
         return self._admitted[key]
@@ -520,13 +523,14 @@ class Learner:
 
     def __init__(self, arm: str, start: Start, story: int) -> None:
         self.arm, self.start, self.log = arm, start, Log(start)
+        self.witness = start.repair if arm in I.HISTORICAL else start.tested_repair
         self.rng = random.Random(seed(start.name, arm in I.HISTORICAL, story))
         self.status, self.rolled = H.CONSISTENT, False
         self.bent = {0: "rests", 1: "relaxes", 2: "fails", 3: "fails" if arm in I.HISTORICAL else None}[
             story % 4]
         # An arm that asks when nothing refutes its model finds a repair; most of the others stay refuted.
         self.repairs = self.rng.random() < 0.05 or self.bent == "relaxes" or arm == "H1"
-        self.first = {"rests": [*start.firm[:1], *start.resting[:1]], "relaxes": list(start.repair),
+        self.first = {"rests": [*start.firm[:1], *start.resting[:1]], "relaxes": list(self.witness),
                       "fails": start.frail[:1]}.get(self.bent or "", [])
 
     def between(self) -> bool:
@@ -546,7 +550,7 @@ class Learner:
         if self.first:
             return self.first.pop(0)
         s, x = self.start, self.rng.random()
-        listed = (s.frail if x < 0.15 else s.resting if x < 0.25 else s.repair if x < 0.5 else s.firm
+        listed = (s.frail if x < 0.15 else s.resting if x < 0.25 else self.witness if x < 0.5 else s.firm
                   ) or s.firm or s.frail
         # the first ones often, so that two units of a start can have one model
         return listed[min(int(self.rng.expovariate(4 / len(listed))), len(listed) - 1)]

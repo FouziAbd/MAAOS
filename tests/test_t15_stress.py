@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from unittest import mock
 
+from pomdp import changes as H
 from pomdp import deployment as DP
+from pomdp import patch as P
 from tests import t15_data as D
 from tests import t15_eval as V
 from tests import t15_integrity as I
@@ -176,6 +178,23 @@ class TestTheSmallSet(unittest.TestCase):
         for lacks in ("deployments: ", "texts: ", "deployed models: ", "policies: ", "units: 5, not 1103",
                       "bytes of the largest unit: ", "units that are not registered: 110"):
             self.assertIn(lacks, str(refused.exception))
+
+
+class TestTheChoices(unittest.TestCase):
+    def test_an_added_effect_is_no_tested_change(self) -> None:
+        """What undoes the removal of most starts is an added effect. An arm that tests takes it when a
+        record forces it, and never as a tested change; a historical arm may choose it."""
+        start = next(s for s in D.starts() if s.id == STARTS["e0"][1])
+        effect, = D.direct_witness(start)[0]
+        self.assertEqual({type(op) for op in effect}, {P.AddEffect})
+        made = S.Start(S.World(S.SMALL), start.id, start.document, 4)
+        head = made.bench.project(())
+        self.assertEqual((made.repair, made.tested_repair), ([effect], []))
+        self.assertIsNone(made.admitted(head, H.TESTED, effect))
+        self.assertIsNotNone(made.admitted(head, "historical", effect))
+        self.assertIsNotNone(made.admitted(head, H.TESTED, made.firm[0]))
+        for arm, due in (("S0", [effect]), ("S1", [])):
+            self.assertEqual(S.Learner(arm, made, 1).first, due)
 
 
 class TestTheFullSet(unittest.TestCase):
