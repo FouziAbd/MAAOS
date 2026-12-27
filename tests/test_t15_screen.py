@@ -56,14 +56,15 @@ ABOVE: Pairs = ((LATE, 349), (DEAR, 28))
 
 
 # ── a made-up screen ────────────────────────────────────────────────────────────────────────
-@lru_cache(maxsize=None)
 def real_approval() -> Optional[bytes]:
     """The approval file of the repository, or None. No command makes or changes it: the owner's
-    decision does, so a test compares it before and after and does not ask whether it is there."""
+    decision does, so a test compares it before and after and does not ask whether it is there.
+    It reads the file each time: a cached answer could not show a change."""
     path = D.PROTOCOL / "approved.json"
     return path.read_bytes() if path.exists() else None
 
 
+@lru_cache(maxsize=None)
 def true_model() -> ReferenceModel:
     return ReferenceModel(Grounding(*accept(D.true_start().document, D.LOAD_STAMP)))
 
