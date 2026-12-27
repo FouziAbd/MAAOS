@@ -3757,10 +3757,12 @@ def _collect(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Js
     if offline is not None:
         with offline.alone():
             offline.begin()
-    return collect(run, live, t9_live.build_repair_writer(MODEL), t9_live.versions(),
-                   authorization=authorization,
-                   meanwhile=None if offline is None else offline_work(offline),
-                   workers=given.workers, team=given.team, watch=watch.check)
+    from tests import t15_diagnostics                     # A.20: beside the evidence, and read by nobody
+    with t15_diagnostics.Observed(t9_live.build_repair_writer(MODEL), t15_diagnostics.Diary(
+            run.folder / "diagnostics" / "requests.jsonl", CYCLE)) as writer:
+        return collect(run, live, writer, t9_live.versions(), authorization=authorization,
+                       meanwhile=None if offline is None else offline_work(offline),
+                       workers=given.workers, team=given.team, watch=watch.check)
 
 
 def _replay(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> Json:
