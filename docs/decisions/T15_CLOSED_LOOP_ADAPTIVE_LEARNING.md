@@ -22,6 +22,8 @@
   after the validation and before stage 2: Part A, A.16. One of its rows, the additional comparisons
   with S0, is informed by the validation results. The list of what is not authorised is unchanged
 - Stage 2, the original pass alone, authorised 2026-12-27 (project owner): Part A, A.17
+- Both regenerations of stage 2 authorised 2026-12-27 (project owner), and the registered protocol kept
+  unchanged after the original pass: Part A, A.18
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -579,6 +581,25 @@ processor-hours; 3.683 of 20 are used. The first candidate, 30 units a start, is
 11a and 12 miss the standard under C4 and are not confirmatory (14.3). **G-CP needs item 6, so on the final data it can
 only be missed or not evaluable.** No gate, item, threshold or design is changed for it. What is done with it is for
 the owner before the freeze. The study is not finished until both regenerations agree with this evidence.
+
+### A.18 Authorization of both regenerations of the study, and the protocol kept as registered (project owner, 2026-12-27)
+
+The project owner accepts the original pass of stage 2 as verified evidence of that pass, subject to both regenerations.
+An independent assessment found no blocking defect in the pass, the selection, the statistics or the account. The text
+below is committed before the first batch of a regeneration.
+
+| # | Decision | What it means |
+|---|---|---|
+| 1 | **`regeneration 1` and `regeneration 2` are authorised**, for the input `039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6` and the original evidence `229b5d4ed60255f18503fcf5649341d673fffd4e8c260bf33b82a5946ba8a2d4` | The entry `study regenerations` is written in `approved.json` with this section. The entries that were there stay |
+| 2 | **One after the other.** The first is complete and verified before the second begins | Each computes the whole registered procedure again, with its own batches, and takes no result of another pass. When a result, the identity of the evidence or a required comparison differs, everything is kept, the work stops and the owner decides |
+| 3 | **The ceiling stays at 20 processor-hours**, on the same account with all its charges, 3.683 before the first regeneration | The limit of 5.98 for one pass (A.17) stays for each of the two. After a cut a pass goes on by the recovery of A.10, 14 |
+| 4 | **The registered protocol is kept unchanged after the result of the original pass** | When both regenerations agree: 30 units a planning-relevant start stay the design of item 4, fixed at the freeze; the items 5, 6, 11a and 12 stay not calibrated and exploratory; the family of seven keeps its members, and the uncalibrated ones enter with p = 1; G-CP keeps its definition by the items 4 and 6, so it is not evaluable when item 4 is met and missed when item 4 is missed; the comparisons with S0 at stricter factors stay secondary and informed by the validation. No item, method of calibration, gate or criterion of success takes the place of one that did not calibrate, and the candidate of 40 units is not run |
+| 5 | **What is said of C5 is made more exact** | Four figures are kept apart: the observed rejection rate, its registered upper bound, the probability of a sample without a loss, and the analytical lower bound of the rejection probability. The registered calibration is judged by the first two alone |
+| 6 | **A regeneration with the same seeds shows that the result can be reproduced.** It adds no independent replication | The counts of the three passes are not added up, and no bound gets narrower by them |
+
+Not authorised, as before: a change of a learning algorithm or of a scientific requirement, a replacement of a confirmatory
+test, new or repeated validation, the correction of the memory of the final run, a higher ceiling, live requests,
+expenditure, the freeze, the final run, a push, the merge, T16 and T17.
 
 ## Part B. The decisions
 
@@ -2666,9 +2687,7 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- now, after the original pass of stage 2 (A.17): the authorisation of its two regenerations;
-- before the protocol freeze: what is done with G-CP, whose item 6 did not calibrate, and with the
-  items 5, 11a and 12 (note at the end of A.17);
+- after both regenerations of stage 2, which are authorised (A.18): their evidence and what follows;
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
