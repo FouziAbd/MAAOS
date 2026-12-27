@@ -18,6 +18,9 @@
   Part A, A.13. A.11, A.12 and A.13 are accepted by the project owner (2026-12-26), who authorised
   stage 9b, the validation, with that: Part A, A.14. Not authorised since then either: stage 2 and
   its regenerations, live requests, the freeze, the final run, any expenditure and the merge
+- Deviation of stage 9b, 2026-12-27: Part A, A.15. Amended a seventh time 2026-12-27 (project owner),
+  after the validation and before stage 2: Part A, A.16. One of its rows, the additional comparisons
+  with S0, is informed by the validation results. The list of what is not authorised is unchanged
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -448,6 +451,76 @@ configuration of the run, and no part of the learning method.
   of this unit in S1 and S1h, and what is computed from them, cannot be expected to come out the same under the
   registered limits. The unit is of stratum B. It is not in the input of the study, which takes stratum E. It is in
   the descriptive comparisons on the injected units and on stratum B.
+
+### A.16 Amendments after the validation, before stage 2 (project owner, 2026-12-27)
+
+The project owner accepts the validation of stage 9b with the deviation of A.15 and with the two operations outside
+of the words of the decision of that day (A.15). The acceptance covers no later operation. The rows below are
+written before their code. Rows 1 to 3 were open before the validation (A.14, 5; 13.5; 13.7). **Row 4 is informed
+by the validation**: the project owner decided it after the results of stage 9b were known, and because of them.
+
+| # | Decision | Where | What it means |
+|---|---|---|---|
+| 1 | **The ceiling of the statistical study is 20 processor-hours** in total, in the place of 10. It is the same account. What was used before, 1.807, stays charged | 13.5, S7 | It holds for the statistical study alone. Nothing of the procedure is made smaller for it. It does not reach back: a line of the account keeps the ceiling under which its batch was admitted, so a stop that the account recorded under a lower ceiling stays a stop, with or without the line that closes the study. The account has no line at the time of this amendment. When the forecast with the measured excess of the three passes is above 20, the phase stops for the owner |
+| 2 | **The input of the study is approved**, sha256 `039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6` | 13.7 | The approval does not allow stage 2 to run. In the harness an entry `study` in `approved.json` is what lets the command of the study begin, so that entry is not written with this amendment. It is written when the owner authorises stage 2 |
+| 3 | **No variance is a possible outcome under every null, C8 among them.** Both readers accept a row that states it, each by its own rule. It takes the place of the last part of A.13, 5 (a) | 13.3, 13.5 | See below. Such a replication stays what 13.3 makes of it: not evaluable, and a failure to reject. Nothing is drawn again. The other rules of A.13, 5 and 6 stay |
+| 4 | **S0 at the factors 100, 1,000 and 10,000 is added to the final set**, on every unit of Final A that has S0. S0 at 19 stays what it is in the items 5, 7 and 8 | 15.4, 15.5, 14.3 | Nine secondary comparisons with rules of their own, below. They enter no gate, no item and not the Holm family of seven. No hypothesis, estimand, population, threshold or criterion of success changes. All three factors are reported, and none is chosen from the results |
+| 5 | **S1 stays as it is registered.** What the validation showed of its temporary relaxations is described and not repaired in T15 | 6, 7 | Ideas for a better rule are hypotheses for later work (T16) |
+
+**Row 3: why no variance is possible under C8.** Under C8 the units of a start are independent normal values that
+are rounded to 10^-9. A rounded value g has a positive probability p_g, so the n values of a start are all equal
+with probability Σ_g p_g^n > 0, and with independent starts all of them are without variance at once with a
+positive probability. The largest p_g is about 1.6 × 10^-9, so at 22 starts of 30 units that probability is below
+10^-5600. The outcome is therefore possible and never to be expected. A reader that calls the row malformed states
+something false of the distribution. A reader that accepts it says nothing of whether the count is the one that the
+seeds give, which the regenerations show. No other null changes: every one of them already had a value of positive
+probability in every start.
+
+**Row 4: the additional comparisons.** For f in {100, 1,000, 10,000}, on the same units, streams and seeds:
+
+| Question | Difference of a unit, S1 − S0 at f | Population | Sign that is good for S1 | Margin |
+|---|---|---|---|---|
+| Does S1 recover the structure as often as a stricter historical rule? | semantic recovery at the horizon, as item 7 | stratum E | + | −0.10, that of item 7 |
+| Does planning with S1 return as much? | horizon return, as item 5 | strata E and B | + | −0.05, that of item 5 |
+| Does S1 bring in fewer incorrect additions? | the unit ever deploys an introduced incorrect edge, as item 8 | all gated injected units | − | none |
+
+- *Pairing.* An added arm runs on the unit of S0, with the learning, explorer and evaluation seeds of that unit. It
+  makes no request. The seeds, the units and the results of the arms that are there do not depend on it.
+- *Procedure.* The estimate, the variance and the bootstrap-t reference are those of 13.2 at B = 9,999, each from a
+  stream of its own with the label of the outcome and of the arm. 13.3 holds for units, pairs and variance, and the
+  two binary outcomes need ten discordant units.
+- *Multiplicity.* The nine form a family of their own at level 0.05. Each has the unadjusted 95 percent interval
+  and the Bonferroni interval at level 1 − 0.05/9. No p-value is given. The family of seven keeps its members and
+  its level. The two families are not controlled together: the chance of at least one false statement over both can
+  reach 0.10.
+- *Reading, from the Bonferroni interval.* **Better**: all of it is on the side that is good for S1. **Worse**: all
+  of it is on the other side. **Not decided**: it holds 0, it has no end on the side of 0 that the reading needs,
+  or the comparison is not evaluable. Where there is a margin, "not worse than the margin" is said beside it when
+  the end that is bad for S1 is inside of the margin. Not decided is no evidence that two rules are equal.
+- *Limits.* The calibration of stage 2 covers the items 5, 7 and 8 on one side at 0.025. It does not cover these
+  intervals, which look at both sides and further out. Their coverage is approximate and not shown. When an item is
+  not calibrated, the three comparisons with its outcome say so as well. They are secondary statements and no
+  confirmatory ones, and the text that reports them says that they were added after the validation.
+- *Beside them*, without an interval over starts: for every factor the null units with a structural change,
+  relapses, incorrect edges that are left, and the time to recovery, as the recovery table has them for every arm.
+  Final B has no arm S0 and gets none.
+
+*What row 4 touches.* The manifest `benchmark_v2.json` stays as it is, byte for byte: the study input holds its
+digest. The arms are named in a part of their own of the manifest after the screen, which the verifier derives with
+its own code. The study does not change: its input is of S1 and P, its nulls are of the nine items, and its designs
+are the units of a start, not their arms. So neither the study nor its regenerations depend on row 4. An added arm
+needs no calibration of its own, because nothing of it is confirmatory.
+
+*What row 4 costs*, from the times of the validation run (an estimate):
+
+| Units of a planning-relevant start | Units | Unit-arms without and with the three | One pass, hours | The three arms, hours | Three passes, hours |
+|---|---|---|---|---|---|
+| 30 | 1,103 | 7,754 and 11,063 | 36 | 9 | 133 |
+| 40 | 1,323 | 9,074 and 13,043 | 43 | 10 | 160 |
+
+The final run is made three times, the run and two regenerations from empty caches ("Workload and budgets"). The
+memory limits stay: more units take more time and not more memory for each process. A pass needs about 3 to 5 GB of
+disk. No request is added. These hours are not of the statistical study and not under its ceiling.
 
 ## Part B. The decisions
 
@@ -1316,7 +1389,7 @@ in-memory timing during the design gave about 390,000 resampled data sets a seco
 = 999 on one core; it is not a registered figure. The whole statistical study (stages 1 and 2 and
 the power procedure: about 2.7 × 10^9 resampled data sets with one candidate and 3.6 × 10^9 with
 two, before the secondary endpoints, against 1.08 × 10^10 for the literal proposal) has a ceiling of
-10 processor-hours in total (A.8, 4; first 8), enforced while the work runs (A.10, 10). The processor
+20 processor-hours in total (A.16, 1; first 8, then 10), enforced while the work runs (A.10, 10). The processor
 time of every worker and every run
 counts, that of the three passes of the study as well (A.11, 10), and work that does not fit in what is left is not begun. If the benchmark predicts more, or
 the ceiling cannot be met, the phase stops for the owner. Larger designs resample more slowly than
@@ -1493,7 +1566,8 @@ fault-affected unit is analysed as it ran.
   item enters with min(1, 2p). The p-values are ordered; the k-th smallest is compared with
   0.05/(8 − k), stopping at the first that is larger. Equal p-values are taken in item order,
   which does not change the outcome. A member that is not evaluable, or whose calibration failed,
-  stays in the family with p = 1; the family is not made smaller (A.8, 5).
+  stays in the family with p = 1; the family is not made smaller (A.8, 5). The nine comparisons with
+  S0 at stricter factors are no members of it and have a treatment of their own (A.16, 4).
 - *Intervals.* Each estimate has its unadjusted 95 percent interval and a Bonferroni interval
   at level 1 − 0.05/7. The Bonferroni intervals are simultaneous; they need not agree with the
   Holm decisions, which can reject where a Bonferroni interval still holds the null value.
@@ -1604,7 +1678,8 @@ A contrast row without exploration is run for P and S1 on streams 0 to 3 of the 
 stratum E (120 units at 30 starts); the exact starts and streams are in the manifest (15.6).
 On validation the historical order is
 also run at factors 19, 100, 10^3 and 10^4 (`pomdp/order_c.py`) for its operating
-characteristics beside R-AV's, in the units and in the open loop (A.7, 5).
+characteristics beside R-AV's, in the units and in the open loop (A.7, 5). On Final A the arms S0-100,
+S0-1000 and S0-10000 run on every unit that has S0, for the secondary comparisons of A.16, 4.
 
 **15.5 Data sets and seeds.** u is the position of a unit in the registered unit list, e the
 episode, i an index. The blocks are laid out so that no two uses share a seed, with a test
@@ -2296,7 +2371,7 @@ S7a is the same whichever way those are decided.
      reported; the expected values of A.3 and A.4 are compared with what was measured.
   8. The power machinery runs on synthetic validation-shaped inputs, with one test for each
      edge rule of 13.7.
-  9. The statistical study stays under its ceiling of 10 processor-hours (A.8, 4; first 8), or
+  9. The statistical study stays under its ceiling of 20 processor-hours (A.16, 1; first 8, then 10), or
      the phase stops for the owner. The benchmark is taken with the integer implementation itself at 30
      starts of 40 units.
   10. The analytical lower bounds of 13.6 under C5 are reproduced by a calculation of this
@@ -2528,7 +2603,8 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- after the checkpoint: the approval of the validation run;
+- after the validation (A.16): the authorisation of the original pass of stage 2 and, after its
+  evidence is read, of its two regenerations;
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
