@@ -1192,7 +1192,7 @@ def write_run(folder: Path, benchmark: Json, digest: str, change: Callable[[Json
     for u in (x["unit"] for x in units):
         pairs = [p for p, n in differing(u) for _ in range(n)]
         pairs += [("Ac*", "Ac*")] * (500 - len(pairs))
-        for i, arm in enumerate(("S1", "P")):
+        for i, arm in ((1, "P"), (0, "S1")):              # the order of the protocol
             last = 5 - i
             for n in range(1, last + 1):
                 named = [hashlib.sha256(f"{u}/{arm}/{n}/{x}".encode()).hexdigest()
@@ -1422,8 +1422,8 @@ class TestHandoff(unittest.TestCase):
                     made["deployments.jsonl"].index(old) + (not last), new)
             return change
         def three(*episodes: Tuple[str, str]) -> Callable[[Json], None]:
-            """Three evaluations of the unit with one key, in the order of the file: that of S1 at 320,
-            one more of S1 and that of P. The episode at 7 of each."""
+            """Three evaluations of the unit with one key: that of S1 at 320, one more of S1 and that
+            of P. The episode at 7 of each."""
             def change(made: Json) -> None:
                 s1, p = row(made, "S1")["evaluations"], row(made, "P")["evaluations"]
                 s1.insert(1, {**json.loads(DP.canonical(s1[0])), "end": 480})

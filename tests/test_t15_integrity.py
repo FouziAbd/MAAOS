@@ -3472,6 +3472,16 @@ class TestRefusals(Case):
                   for key, chain in verifier.chains.items()}
         rows = [x for x in run.unit_arms if x["unit"] == 252 and x["arm"] in ("P", "S1", "S1h")]
         self.assertEqual([x["arm"] for x in rows], ["P", "S1", "S1h"])
+        deployed = [d for d in run.deployments if d["unit"] == 252]
+        of_unit = {252: dict(run.held_out.items())[252]}
+
+        def alone(order: Sequence[Json]) -> V.RawRun:
+            """The run of these rows alone, whose protocol has their arms in this order (A.19)."""
+            arms = [x["arm"] for x in order]
+            return dataclasses.replace(
+                run, unit_arms=list(order), held_out=of_unit, protocol={
+                    **run.protocol, "units": [{"unit": 252, "arms": arms}]},
+                deployments=[d for arm in arms for d in deployed if d["arm"] == arm])
         reset = {"end": "faulted", "reason": "reset", "primitive": 0, "limit": False,
                  "hidden": True, "began": False, "class": "B"}
 
@@ -3489,8 +3499,7 @@ class TestRefusals(Case):
             for order in itertools.permutations(made):
                 with self.subTest(changed=changed, order=[x["arm"] for x in order]):
                     for read, error, what in (
-                            (lambda: checks.run(dataclasses.replace(run, unit_arms=list(order))),
-                             ValueError, "differs from"),
+                            (lambda: checks.run(alone(order)), ValueError, "differs from"),
                             (lambda: I.check_evaluations(list(order), chains, verifier.reward),
                              I.IntegrityError, "two outcomes")):
                         if fine:
@@ -3790,7 +3799,7 @@ class TestRefusals(Case):
                 ("S1", lambda x: held(x["evaluations"][0]), "the evaluation at 10: another greatest"),
                 ("S1", lambda x: x["evaluations"][0]["traces"].__setitem__(0, ""),
                  "the evaluation at 10: episode")):
-            rows = json.loads(json.dumps(run.unit_arms))
+            rows = json.loads(json.dumps(list(run.unit_arms)))
             row = next(r for r in rows if (r["unit"], r["arm"]) == (7, arm))
             if change is not None:
                 change(row)
@@ -3803,15 +3812,16 @@ class TestRefusals(Case):
                         continue
                     with self.assertRaisesRegex(ValueError, f"^unit 7, {arm}.*{problem}"):
                         read()
-        unit = min(run.held_out)
+        held_out = dict(run.held_out.items())
+        unit = min(held_out)
         for change, problem in ((held, "another greatest number"),
                                 (lambda x: x["records"].pop(), "the records of|other steps than")):
             x = json.loads(json.dumps({"tally": run.held_tallies[unit],
-                                       "records": run.held_out[unit]}))
+                                       "records": held_out[unit]}))
             change(x)
             with self.assertRaisesRegex(ValueError, f"^unit {unit}, held out: ({problem})"):
                 checks.run(dataclasses.replace(
-                    run, held_out={**run.held_out, unit: x["records"]},
+                    run, held_out={**held_out, unit: x["records"]},
                     held_tallies={**run.held_tallies, unit: x["tally"]}))
 
         # the verifier too, where a row has the evidence of fewer looks
@@ -4048,15 +4058,16 @@ class TestTheBenchmark(Case):
         return folder, json.loads(path.read_bytes())
 
     def changed(self, name: str, change: Callable[[List[Any]], Any], reason: str,
-                set_: str = "final") -> None:
-        """A file of a registered run changed, and the evaluation and the manifests written again
-        after it: the files agree with each other."""
+                set_: str = "final", more: Callable[[Path], None] = lambda folder: None) -> None:
+        """A file of a registered run changed, with `more` that has to follow it, and the evaluation and
+        the manifests written again after it: the files agree with each other."""
         folder, _ = self.run_of(set_)
         lines = name.endswith("l")
         rows = V.read_json(folder, name, lines)
         rows = rows if lines else [rows]
         change(rows)
         V.write_json(folder / name, rows if lines else rows[0], lines)
+        more(folder)
         evaluated(folder)
         with self.assertRaisesRegex(I.IntegrityError, reason):
             verify(sealed(folder))
@@ -4515,9 +4526,19 @@ class TestTheBenchmark(Case):
         def in_front(rows: List[Any]) -> None:
             for u in rows[0]["units"]:
                 u["arms"].sort(key=lambda a: a not in D.FACTORS)
+
+        def as_the_protocol(folder: Path) -> None:
+            """The rows of the run too are those of these arms, in their order (A.19)."""
+            place = {(u["unit"], arm): (n, i) for n, u in enumerate(V.read_json(
+                folder, "protocol.json", False)["units"]) for i, arm in enumerate(u["arms"])}
+            for name in ("unit_arms.jsonl", "deployments.jsonl"):
+                rows = [r for r in V.read_json(folder, name, True) if (r["unit"], r["arm"]) in place]
+                V.write_json(folder / name, sorted(
+                    rows, key=lambda r: place[r["unit"], r["arm"]]), True)
         for change in (one_less, none, in_front):
             with self.subTest(change.__name__):
-                self.changed("protocol.json", change, "the units of the protocol are not those")
+                self.changed("protocol.json", change, "the units of the protocol are not those",
+                             more=as_the_protocol)
 
     def test_the_seeds(self) -> None:
         """Every range moved by one seed or onto another block is found, and a shared one between

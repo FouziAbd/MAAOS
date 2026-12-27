@@ -851,7 +851,7 @@ class TestRawFiles(unittest.TestCase):
                         writer.open_loop("G3", 0, "S0", wrong)
                 writer.write(Path(folder), packed)
                 run = V.RawRun.load(Path(folder))
-                self.assertEqual(run.counts(run.held_out[3]), {pressed(True): 2, pressed(False): 1})
+                self.assertEqual(run.counts(dict(run.held_out.items())[3]), {pressed(True): 2, pressed(False): 1})
                 self.assertEqual((run.held_tallies, run.held_sums), ({3: tally}, {3: "the sum"}))
                 self.assertEqual(list(run.texts.values()), [C.base_document("wedge")])
                 start, = run.texts
@@ -909,7 +909,7 @@ class TestRawFiles(unittest.TestCase):
             writer.write(Path(folder))
             run = V.RawRun.load(Path(folder))
             self.assertEqual(run.policies, [row])
-            self.assertEqual([run.evidence(r) for r in run.unit_arms[:2]], [{pressed(True): 3}] * 2)
+            self.assertEqual([run.evidence(r) for r in list(run.unit_arms)[:2]], [{pressed(True): 3}] * 2)
 
 
 if __name__ == "__main__":

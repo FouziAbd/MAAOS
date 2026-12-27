@@ -2626,7 +2626,11 @@ class Run:
     def assemble(self, rows: Sequence[Tuple[int, int, Dict[str, Json]]]) -> None:
         """Write the raw files from the parts, in the order of the protocol, and seal them. The
         policies stay in `blobs/`, each under its sha256. Files that are sealed are not written
-        again: of a run that was cut between its two last seals the missing one is made."""
+        again: of a run that was cut between its two last seals the missing one is made.
+
+        Memory holds one part (A.19): each is read once to know that it is there and of this run,
+        before any file is written, and once more for its rows. The files are made in a folder of
+        their own and are put into `raw/` when all of them are whole."""
         self.check_code()
         same_code(self.raw, self.code)
         require(not self._sealed("deployments"), "the run is finished")
@@ -2634,22 +2638,24 @@ class Run:
             I.check_seals(self.raw, ("protocol", "raw"))
             I.seal(self.raw, "deployments")
             return
-        parts = [(u, self.part(u)) for u in self.units]
-        require(all(p is not None for _, p in parts), "a unit is not finished")
-        writer = V.RawWriter(self.protocol, [self.job.true, *self.job.starts.values()])
-        for u, part in parts:
-            assert part is not None
-            for arm in part["arms"]:
-                writer.add(arm)
-            if part["held_out"] is not None:
-                writer.held_out(u.unit, {V.record_from_json(r): n for r, n in
-                                         part["held_out"]["records"]}, part["held_out"]["tally"],
-                                part["held_out"]["sum"])
-        for index, k, found in rows:
-            for name in self.protocol["open_loop_arms"]:
-                writer.open_loop(f"G{index}", k, name, found[name])
-        with tempfile.TemporaryDirectory(dir=self.folder, prefix="raw-") as place:
-            writer.write(Path(place), packed=True)
+
+        def finished(unit: D.Unit) -> Json:
+            part = self.part(unit)
+            if part is None:
+                raise Refused("a unit is not finished")
+            return part
+        for u in self.units:
+            finished(u)
+        with tempfile.TemporaryDirectory(dir=self.folder, prefix="raw-") as place, \
+                contextlib.closing(V.RawWriter(
+                    self.protocol, [self.job.true, *self.job.starts.values()], Path(place),
+                    packed=True)) as writer:
+            for u in self.units:
+                writer.whole_unit(finished(u))
+            for index, k, found in rows:
+                for name in self.protocol["open_loop_arms"]:
+                    writer.open_loop(f"G{index}", k, name, found[name])
+            writer.finish()
             for path in sorted(Path(place).iterdir()):
                 if path.name != "protocol.json":          # sealed before the first episode
                     write_durably(self.raw / path.name, path.read_bytes())
@@ -2854,6 +2860,12 @@ def raw_chain(folder: Path) -> Chain:
     return {name: (folder / name).read_bytes() for name in map(I.manifest_name, I.RAW_KINDS)}
 
 
+def stated_by(chain: Chain) -> Dict[str, str]:
+    """The sha256 of every file that these manifests name, by its name as stored."""
+    return {name: digest for data in chain.values()
+            for name, digest in json.loads(data)["files"].items()}
+
+
 def to_evaluate(folder: Path, checked: Optional[Chain] = None) -> Chain:
     """Refuse raw files whose evaluation is not to be made: nothing is computed or written here. The
     whole chain of the seals of the raw files holds, no result is published beside them, and the code
@@ -3021,14 +3033,18 @@ def evaluate(folder: Path, check: Callable[[Path], object] = lambda place: I.ver
         checked = to_evaluate(folder, checked)
         recover(folder, checked)
         stage, last = candidate(folder, checked), False
+
+        def of_the_checked() -> None:
+            require(raw_chain(stage) == checked,
+                    "the raw files changed while they were copied: these results are of others")
         try:
             for path in folder.iterdir():
                 shutil.copyfile(path, stage / path.name)
-            results = V.write_evaluation(stage)
+            of_the_checked()
+            results = V.write_evaluation(stage, stated_by(checked))
             I.seal(stage, "metrics")
             check(stage)
-            require(raw_chain(stage) == checked,
-                    "the raw files changed while they were copied: these results are of others")
+            of_the_checked()
             made = {name: (stage / name).read_bytes() for name in (
                 *(I.stored(stage, n).name for n in I.MANIFESTS["metrics"]),
                 I.manifest_name("metrics"))}
@@ -3381,6 +3397,23 @@ STUDY_FORMAT = "maaos-t15-study-input/1"
 PAIR = ("S1", "P")
 
 
+class End(NamedTuple):
+    """What a unit has under an arm at the end: its last look, its evaluations at the horizon and its
+    last deployment."""
+    look: Json
+    evaluations: List[Json]
+    deployment: Json
+
+
+def at_the_horizon(raw: V.RawRun, units: Set[int]) -> Dict[Tuple[int, str], End]:
+    """The ends of these units under the arms of `PAIR`, from one pass over the run."""
+    return {(unit, x["arm"]): End(
+        x["looks"][-1], [e for e in x["evaluations"] if e["end"] == D.HORIZON],
+        [d for d in deployments if d["arm"] == x["arm"]][-1])
+        for unit, rows, deployments in V.units_in(raw) if unit in units
+        for x in rows if x["arm"] in PAIR}
+
+
 def study_input(data: bytes, run: Path, screen: Path) -> bytes:
     """What stage 2 and the power study take from the validation run and the screen, computed from
     their files: for every planning-relevant start of E in order, on each of its five streams, the
@@ -3388,22 +3421,21 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
     L_floor, the mean of P's five returns less the return of an episode without the goal; and L_max,
     the range of a return. It runs nothing of the study."""
     rows = read_screen(screen, data)
+    relevant = primary([r.start for r in rows if D.planning_relevant(r.gaps)])
     try:
         I.check_files(run)                                    # the files are the sealed ones
-        raw = V.RawRun.load(run)
+        sealed = {I.manifest_name(kind): (run / I.manifest_name(kind)).read_bytes()
+                  for kind in I.MANIFESTS}
+        raw = V.RawRun.load(run, stated_by(sealed))
+        p, rules = raw.protocol, V.Rules.of(D.true_start().document, D.BUDGET)
+        require((p["set"], p["benchmark"]) == (D.VALIDATION, DP.sha256(data)),
+                "the run is not the validation run of this manifest")
+        require(p["units"] == [u.to_json() for u in D.validation_units()],
+                "the run has other units than registered")
         D.checks_of(D.WEDGE).run(raw)
+        ends = at_the_horizon(raw, {u["unit"] for u in p["units"] if u["start"] in relevant})
     except (*UNREADABLE, I.IntegrityError) as error:
         raise Refused(f"the validation run: {error}") from error
-    p, rules = raw.protocol, V.Rules.of(D.true_start().document, D.BUDGET)
-    require((p["set"], p["benchmark"]) == (D.VALIDATION, DP.sha256(data)),
-            "the run is not the validation run of this manifest")
-    require(p["units"] == [u.to_json() for u in D.validation_units()],
-            "the run has other units than registered")
-    arms = {(r["unit"], r["arm"]): r for r in raw.unit_arms}
-    records = {(d["unit"], d["arm"], d["receipt"]["sequence"]): d["record"] for d in raw.deployments}
-    require(len(arms) == len(raw.unit_arms), "a unit and arm of the run is there twice")
-    require(len(records) == len(raw.deployments), "a deployment of the run is there twice")
-    relevant = primary([r.start for r in rows if D.planning_relevant(r.gaps)])
     least, most = V.return_range(rules)
     nothing = V.episode_return(rules, ())
     starts, differences, floors = [], [], []
@@ -3413,15 +3445,14 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
                 f"{name}: not the five streams")
         found: Dict[str, List[Json]] = {arm: [] for arm in PAIR}
         for u, arm in ((u["unit"], arm) for u in mine for arm in PAIR):
-            row, where = arms.get((u, arm)), f"unit {u}, {arm}"
-            if row is None:
+            there, where = ends.get((u, arm)), f"unit {u}, {arm}"
+            if there is None:
                 raise Refused(f"{where}: it is not in the run")
-            at = [e for e in row["evaluations"] if e["end"] == D.HORIZON]
-            require(len(at) == 1 and row["looks"][-1]["end"] == D.HORIZON,
+            require(len(there.evaluations) == 1 and there.look["end"] == D.HORIZON,
                     f"{where}: not one evaluation at the horizon")
-            e, last = at[0], max(n for v, a, n in records if (v, a) == (u, arm))
-            record = records[u, arm, last]
-            require((row["looks"][-1]["sequence"], e["sequence"], e["tables"], e["policy"]) == (
+            e, last = there.evaluations[0], there.deployment["receipt"]["sequence"]
+            record = there.deployment["record"]
+            require((there.look["sequence"], e["sequence"], e["tables"], e["policy"]) == (
                 last, last, record["tables_sha256"], record["policy_sha256"]),
                 f"{where}: the evaluation is not of the deployment at the horizon")
             require(type(e["traces"]) is list and (e["first"], len(e["traces"])) == (
@@ -3440,7 +3471,7 @@ def study_input(data: bytes, run: Path, screen: Path) -> bytes:
     return DP.canonical({
         "format": STUDY_FORMAT, "benchmark": DP.sha256(data),
         "screen": DP.sha256((screen / D.SCREEN_HEADER).read_bytes()),
-        "run": {kind: DP.sha256((run / I.manifest_name(kind)).read_bytes()) for kind in I.MANIFESTS},
+        "run": {kind: DP.sha256(sealed[I.manifest_name(kind)]) for kind in I.MANIFESTS},
         "evaluation seeds of a stream": [D.EVALUATED[D.HORIZON][0], D.EVALUATED[D.HORIZON][-1]],
         "return without the goal": str(nothing), "range of a return": [str(least), str(most)],
         "starts": starts,
@@ -4012,7 +4043,7 @@ def _evaluate(given: argparse.Namespace, solver: Solver, watch: L.Watchdog) -> J
         committed_first(raw, given.open, given.regeneration, Live(
             D.ROOT / manifest_of(data)["live"]["folder"]) if asks else None)
         reference = REFERENCE[given.open] if given.regeneration else None
-    open_loop_again(V.RawRun.load(raw), given.open, watch.check)
+    open_loop_again(V.RawRun.load(raw, stated_by(checked)), given.open, watch.check)
     check = functools.partial(I.verify, fixture=fixture, policies=given.out / "blobs",
                               benchmark=None if fixture else given.benchmark)
     said: List[Json] = []

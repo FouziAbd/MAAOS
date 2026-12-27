@@ -3319,19 +3319,24 @@ class TestPublication(Case):
     def test_the_raw_files_change_while_they_are_copied(self) -> None:
         """The copy is of another run than the one that was checked, and when the files are as they
         were again nothing beside them would say it."""
-        those, real = self.others()["the same domain"], tempfile.mkdtemp
+        those, real, copy = self.others()["the same domain"], tempfile.mkdtemp, shutil.copyfile
+        whole = []
 
         def made(**named: Any) -> str:
             self.put_there(those)
             return real(**named)
 
-        def check(place: Path) -> None:
-            self.assertEqual({n: x for n, x in files(place).items() if n in those}, those)
-            I.verify(place, stream, fixture=True)
-            self.put_there(self.before)
-        with mock.patch.object(tempfile, "mkdtemp", made), self.assertRaisesRegex(
+        def copied(source: Path, target: Path) -> None:
+            copy(source, target)
+            if {n: x for n, x in files(target.parent).items() if n in those} == those:
+                I.check_seals(target.parent, I.RAW_KINDS)
+                self.put_there(self.before)
+                whole.append(target.parent)
+        with mock.patch.object(tempfile, "mkdtemp", made), mock.patch.object(
+                shutil, "copyfile", copied), self.assertRaisesRegex(
                 R.Refused, "changed while they were copied"):
-            evaluated_by(R.evaluate)(self.raw, check)
+            evaluated_by(R.evaluate)(self.raw)
+        self.assertEqual(len(whole), 1)
         self.assertEqual((files(self.raw), len(self.failed())), (self.before, 1))
         self.published()
 
@@ -3429,12 +3434,12 @@ class TestPublication(Case):
                                    benchmark=Path("b"), regeneration=False)
         watch = mock.Mock()
         live: List[Any] = []
-        chain = {"the manifests": b"of the files"}
+        chain = {"the manifests": b'{"files":{"a file":"its digest"}}'}
         with contextlib.ExitStack() as stack:
             for name, value in (("permit", ("x", b"")), ("_behind", None), ("to_evaluate", chain),
                                 ("open_loop_again", 0), ("manifest_of", manifest)):
                 stack.enter_context(mock.patch.object(R, name, note(name, value)))
-            stack.enter_context(mock.patch.object(V.RawRun, "load"))
+            load = stack.enter_context(mock.patch.object(V.RawRun, "load"))
             verify = stack.enter_context(mock.patch.object(
                 I, "verify", side_effect=note("verify", {})))
 
@@ -3449,6 +3454,7 @@ class TestPublication(Case):
                                     "open_loop_again", "verify"])
             self.assertEqual(live, [(D.FINAL, False, D.ROOT / "docs/x")])
             self.assertEqual(made.call_args.args[2:], (None, chain))    # what was checked before it
+            self.assertEqual(load.call_args, mock.call(self.raw, {"a file": "its digest"}))
             given.regeneration = True
             R._evaluate(given, R.qmdp(), watch)
             self.assertEqual((live[1][1], made.call_args.args[2]), (True, R.REFERENCE[D.FINAL]))
