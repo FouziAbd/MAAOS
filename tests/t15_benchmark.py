@@ -168,8 +168,6 @@ def short(settings: Optional[DP.SolverSettings] = None) -> Json:
 #: The answers of T14: the lengths and the seconds of the stand-in are theirs.
 REPLIES = D.ROOT / "docs" / "thesis" / "results" / "t14" / "replies" / "final.jsonl"
 STAND_IN = "a stand-in inside of the program"
-#: The diagnostic file of a live pass, in the folder of its run as the command of the live pass has it.
-DIARY = Path("diagnostics") / "requests.jsonl"
 #: The kinds of an answer with their parts in 100. A usable answer has two alternatives that change the
 #: model, or none. `slowest`: one with alternatives, after the largest stored time.
 CHANGES, NOTHING, MALFORMED, TRUNCATED, EMPTY, SLOWEST, SILENT = (
@@ -270,27 +268,15 @@ def _plain(shown: Any) -> Any:
 
 class StandIn:
     """A `Binding` that sends nothing. It waits as long as its answer says and writes down when every
-    attempt began and ended. `interrupt` is asked in the middle of an attempt. `diary`: the diagnostic file
-    of A.20, which it tells of every attempt and of a raw reply."""
+    attempt began and ended. `interrupt` is asked in the middle of an attempt."""
 
     def __init__(self, log: Path, never: Collection[int], sleep: Callable[[float], None] = time.sleep,
-                 interrupt: Callable[[int], None] = lambda unit: None, diary: Any = None) -> None:
+                 interrupt: Callable[[int], None] = lambda unit: None) -> None:
         self.records: List[Any] = []
         self._log, self._never, self._sleep, self._interrupt = log, never, sleep, interrupt
-        self._diary = diary
 
     def _note(self, **said: Any) -> None:
         _append(self._log, {**said, "at": time.time()}, durable=False)
-
-    def _told(self, said: Reply) -> None:
-        if said.text is None:
-            self._diary.end(ConnectionError("no answer"))
-            return
-        self._diary.reply(json.dumps({
-            "model": STAND_IN, "message": {"role": "assistant", "content": said.text},
-            "done_reason": "length" if said.kind == TRUNCATED else "stop",
-            "prompt_eval_count": said.tokens[0], "eval_count": said.tokens[1]}))
-        self._diary.end()
 
     def complete(self, request: AnyRepairRequest, sample: int, /) -> str:
         said, digest = reply(request, sample, self._never), repair_prompt_hash(request)
@@ -298,13 +284,9 @@ class StandIn:
         self.records.append(record)
         for n, seconds in enumerate(said.seconds):
             self._note(event="begin", unit=sample, request=digest, attempt=n, kind=said.kind)
-            if self._diary is not None:
-                self._diary.begin()
             self._interrupt(sample)
             self._sleep(seconds)
             self._note(event="end", unit=sample, request=digest, attempt=n)
-            if self._diary is not None:
-                self._told(said)
             record.error = "ConnectionError: no answer" if said.text is None else None
             record.attempts.append({"attempt": n, "seconds": seconds, "error": record.error})
         if said.text is None:
@@ -343,9 +325,6 @@ def check_live(place: Path, others: Sequence[Path] = ()) -> Json:
     lines = {(u, d): line for u in answers.units() for d, line in answers.of(u).items()}
     calls, solves = _calls(place), _lines(place / "run" / "batches.jsonl")
     events = _lines(folder / "ledger.jsonl")
-    from tests import t15_diagnostics                     # A.20: beside the evidence
-    diary = t15_diagnostics.read(place / "run" / DIARY)
-    noted = [(x["unit"], x["request"], x["attempt"], x["ended"] is not None) for x in diary["attempts"]]
     sent = [(e["unit"], e["request"]) for e in events if e["event"] == "sent"]
     asked = [(x["unit"], x["request"]) for x in calls if x["attempt"] == 0]
     kinds = {key: kind_of(key[1], key[0], never) for key in lines}
@@ -376,9 +355,6 @@ def check_live(place: Path, others: Sequence[Path] = ()) -> Json:
                                       for a, b in zip(calls, calls[1:])), len(calls)),
         ("the requests of the ledger were asked, in its order", sent == asked, len(sent)),
         ("one stored line for each request", set(lines) == set(sent), len(lines)),
-        ("the diagnostic file has two lines of every attempt, and one of the killed one", noted == [
-            (x["unit"], x["request"], x["attempt"], x["end"] is not None) for x in calls]
-         and len(diary["openings"]) == 2 and not diary["cut lines"], len(noted)),
         ("the account has every attempt", counts["provider attempts"] == made + R.CYCLE * len(interrupted)
          and counts["attempts known to be billed"] == sum(k != SILENT for k in kinds.values()),
          {"ledger": counts["provider attempts"], "ended attempts": made}),
@@ -799,14 +775,10 @@ def work(place: Path) -> None:
                 def interrupt(unit: int) -> None:
                     if plan["interrupt"] == unit and not _lines(place / "kills.jsonl"):
                         die(place, f"with an open request of unit {unit}")
-                from tests import t15_diagnostics
-                diary = t15_diagnostics.Diary(run.folder / DIARY, R.CYCLE)
-                with t15_diagnostics.Observed(StandIn(
-                        place / "asked.jsonl", silent(run.units), interrupt=interrupt, diary=diary,
-                        sleep=time.sleep if plan["solver"] == "julia" else lambda seconds: None),
-                        diary) as binding:
-                    said = R.collect(run, R.Live(place / "live"), cast(Any, binding), {"stand-in": "1"},
-                                     clock=clock, sleep=clock.sleep, **how)
+                binding = StandIn(place / "asked.jsonl", silent(run.units), interrupt=interrupt, sleep=(
+                    time.sleep if plan["solver"] == "julia" else lambda seconds: None))
+                said = R.collect(run, R.Live(place / "live"), cast(Any, binding), {"stand-in": "1"},
+                                 clock=clock, sleep=clock.sleep, **how)
             else:
                 R.replay(run, R.Live(Path(plan["answers"])), beside=plan["how"]["beside"], **how)
     except L.OutOfMemoryBudget as error:
@@ -1105,7 +1077,8 @@ class Stopped(RuntimeError):
 
 class Steps:
     """The steps of the benchmark in a folder. What a step gave is written down when it is over, and it is
-    not made again. One that the machine has cut is made again in an empty folder, and that is noted."""
+    not made again. One that did not end, for whatever reason, is made again in an empty folder, and that is
+    noted."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -1122,15 +1095,15 @@ class Steps:
                 cut += 1
             found = make(place)
             _write(self.folder / "steps" / f"{name}.json", {
-                "folder": place.name, "cut before": cut, "ended": time.time(), "found": found})
+                "folder": place.name, "made again after": cut, "ended": time.time(), "found": found})
         return found
 
     def place(self, name: str) -> Path:
         return self.folder / "runs" / str(_read(self.folder / "steps" / f"{name}.json")["folder"])
 
     def notes(self) -> Json:
-        """The steps with the number of times that the machine had cut each."""
-        return {p.stem: _read(p)["cut before"] for p in sorted((self.folder / "steps").iterdir())}
+        """The steps with the number of times that each was begun and did not end."""
+        return {p.stem: _read(p)["made again after"] for p in sorted((self.folder / "steps").iterdir())}
 
 
 #: The unit at whose first request every whole live pass is killed: in each of them the same request.
@@ -1930,11 +1903,13 @@ def live_pass(chosen: int, runs: Sequence[Json], units: Sequence[Content], reque
             "hours": work + requests * seconds / HOUR}
 
 
-def calendar(spent: float, hours: float) -> Json:
+def calendar(spent: float, hours: float, missing: int) -> Json:
     """The rule of the calendar. `spent`: H, the hours since the authorization and all that is left
-    beside the three passes. `hours`: P."""
+    beside the three passes. `hours`: P. `missing`: how many of the eight runs have no error. The
+    correction is the largest error of eight; with fewer nothing is said, and the project owner decides."""
     return {"H": spent, "P": hours, "H + 3 P": spent + 3 * hours, "at most": MOST_HOURS,
-            "both regenerations go ahead": spent + 3 * hours <= MOST_HOURS,
+            "runs without a check": missing,
+            "both regenerations go ahead": None if missing else spent + 3 * hours <= MOST_HOURS,
             "largest P for this H": (MOST_HOURS - spent) / 3}
 
 
@@ -2025,7 +2000,7 @@ def decided(data: Json) -> Json:
             "seconds of an answer"]) for name, number in (
                 ("at the rate of the benchmark", given["requests of the final run"]),
                 ("at the ceiling", R.MOST_REQUESTS))}
-        out["calendar"] = calendar(given["H"], out["forecast"]["P"])
+        out["calendar"] = calendar(given["H"], out["forecast"]["P"], out["forecast"]["runs without a check"])
     return out
 
 
@@ -2056,7 +2031,7 @@ def evidence(folder: Path, spent: float, assembly: float, evaluation: float) -> 
                 ("runs", protocol(units())), ("short runs", short()))},
             "kinds of answers in 100": dict(PARTS), "killed": list(KILLS),
             "limits": dict(MOST), "available at least": L.LEAST_AVAILABLE, "room": dict(ROOM)},
-        "steps that the machine had cut": {k: n for k, n in steps.notes().items() if n},
+        "steps that were made again": {k: n for k, n in steps.notes().items() if n},
         "before": steps.get("before"), "runs": [packed(x, shared) for x in runs],
         "short runs": [packed(x, shared) for x in short_runs], "shared": shared, "live passes": passes,
         "replay of the second pass": None if (again := steps.get("replay-chosen")) is None else packed(

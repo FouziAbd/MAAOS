@@ -608,14 +608,12 @@ class TestTheLivePass(Case):
 class TestNobodyReadsIt(unittest.TestCase):
 
     def test_who_names_it(self) -> None:
-        """The command of the live pass, which does not name the reader, and the benchmark, whose live
-        pass with invented answers checks this file. No program that evaluates or verifies a run."""
+        """The command of the live pass alone, and it does not name the reader."""
         name, root = "t15_diagnostics", D.ROOT
         there = {p.relative_to(root).as_posix() for files in (
             "tests/*.py", "pomdp/**/*.py", "shared/**/*.py", "runtime/**/*.py", "domains/**/*.py",
             "app/**/*.py", "kit/**/*.py") for p in root.glob(files) if name in p.read_text("utf-8")}
-        self.assertEqual(there, {"tests/test_t15_diagnostics.py", "tests/t15_runs.py",
-                                 "tests/t15_benchmark.py"})
+        self.assertEqual(there, {"tests/test_t15_diagnostics.py", "tests/t15_runs.py"})
         text = (root / "tests" / "t15_runs.py").read_text("utf-8")
         begin = text.index("\ndef _collect(")
         inside = text[begin:text.index("\ndef ", begin + 1)]

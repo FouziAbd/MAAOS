@@ -611,10 +611,12 @@ class TestForecast(Forecast):
             self.forecast([r for r in self.runs() if (r["arrangement"], r["block"]) != (4, 2)])
 
     def test_the_calendar(self) -> None:
-        said = B.calendar(30, 36)
+        said = B.calendar(30, 36, 0)
         self.assertEqual((said["H + 3 P"], said["both regenerations go ahead"], said["largest P for this H"]),
                          (138, True, 36))
-        self.assertFalse(B.calendar(30, math.nextafter(36, 99))["both regenerations go ahead"])
+        self.assertIs(B.calendar(30, math.nextafter(36, 99), 0)["both regenerations go ahead"], False)
+        for hours in (1, 36, 99):                         # one of the eight errors is missing
+            self.assertIsNone(B.calendar(30, hours, 1)["both regenerations go ahead"])
 
     def test_the_live_pass_is_in_the_present_order(self) -> None:
         asks = [B.content(u, B.table(), live=True) for u in B.units() if set(u.arms) & set(R.LIVE)]
@@ -744,8 +746,7 @@ class TestStandIn(Case):
         run = R.Run(self.root / "run", protocol, R.qmdp(), live=True)
         clock, waited = B.Clock(), []                     # type: B.Clock, List[float]
         never = (given[1].unit,)
-        diary = mock.Mock()
-        binding = B.StandIn(self.root / "asked.jsonl", never, sleep=waited.append, diary=diary)
+        binding = B.StandIn(self.root / "asked.jsonl", never, sleep=waited.append)
         with mock.patch("os.fsync", lambda _: None), mock.patch.object(B, "REAL_SYNC", lambda _: None):
             R.collect(run, R.Live(self.root / "live"), binding, {"stand-in": "1"}, clock=clock,
                       sleep=clock.sleep)
@@ -765,11 +766,6 @@ class TestStandIn(Case):
         self.assertEqual(len(calls), len(waited))
         self.assertEqual(len({(x["unit"], x["request"]) for x in calls}), len(lines))
         self.assertTrue(all(x["end"] >= x["begin"] for x in calls))
-        told: List[str] = []                              # of every attempt, a reply with an answer alone
-        for x in calls:
-            told += ["begin", "end"] if B.kind_of(x["request"], x["unit"], never) == B.SILENT else [
-                "begin", "reply", "end"]
-        self.assertEqual([x[0] for x in diary.method_calls], told)
 
 
 # ── the measuring from outside ──────────────────────────────────────────────────────────────
@@ -1102,12 +1098,7 @@ class TestRuns(Case):
         for said in (one, two):
             self.assertLessEqual({p["what"] for p in said["points"] if not p["holds"]},
                                  {"every kind of answer is there"}, said)
-        # an attempt that the diagnostic file does not have whole is found
-        file = self.root / "one" / "run" / B.DIARY
-        file.write_bytes(b"".join(file.read_bytes().splitlines(keepends=True)[:-1]))
-        self.assertEqual([p["what"] for p in B.check_live(self.root / "one")["points"]
-                          if not p["holds"] and "diagnostic" in p["what"]], [
-            "the diagnostic file has two lines of every attempt, and one of the killed one"])
+        self.assertFalse((self.root / "one" / "run" / "diagnostics").exists())     # A.20, 4
 
     def run_(self, name: str, a: int) -> Path:
         return B.planned(self.root / name, B.short(SETTINGS), a, answers=self.root / "live" / "live",

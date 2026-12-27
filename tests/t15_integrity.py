@@ -4244,10 +4244,14 @@ def memory() -> Tuple[int, Dict[str, int]]:
 
 
 def guard(every: float = 1.0) -> None:
-    """Look at the memory once a second, and end the process when a limit is passed. Nothing is lost:
-    the command writes no file, and says something only when all of it was found."""
+    """Look at the memory once a second, and end the process when a limit is passed or when it cannot
+    look: memory that is not seen is not watched. Nothing is lost: the command writes no file, and says
+    something only when all of it was found."""
     while True:
-        reason = passed_limit(*memory())
+        try:
+            reason = passed_limit(*memory())
+        except Exception as error:
+            reason = f"it cannot look at the memory ({type(error).__name__})"
         if reason is not None:
             print(f"t15_integrity: stopped by its guard: {reason}", file=sys.stderr, flush=True)
             os._exit(1)

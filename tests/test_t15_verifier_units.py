@@ -740,6 +740,12 @@ class TestTheModule(unittest.TestCase):
         self.assertEqual((ended_.returncode, ended_.stdout), (1, ""))
         self.assertRegex(ended_.stderr, "stopped by its guard: .* held by this command, and the limit")
         self.assertLess(time.monotonic() - begun, 30)
+        blind = said("real, looks = I.memory, []\n"
+                     "def memory():\n    looks.append(1)\n    if len(looks) == 2:\n"
+                     "        raise MemoryError\n    return real()\n"
+                     "I.memory = memory\nI.under_limits()\ntime.sleep(60)\nprint('not ended')")
+        self.assertEqual((blind.returncode, blind.stdout), (1, ""))
+        self.assertRegex(blind.stderr, "stopped by its guard: it cannot look at the memory .MemoryError.")
 
 
 # ── the stored validation run (opt-in) ──────────────────────────────────────────────────────
