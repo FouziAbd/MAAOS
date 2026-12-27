@@ -12,6 +12,7 @@ import gzip
 import inspect
 import itertools
 import json
+import math
 import random
 import re
 import shutil
@@ -69,7 +70,7 @@ from tests.test_t15_stats import evidence_with, validation
 from shared.skill_ir import Bernoulli
 
 Json = Dict[str, Any]
-RESAMPLES = 399                      # the least at which the Bonferroni ranks exist is 279
+RESAMPLES = 399                      # the ranks of the nine additional comparisons need 359
 ENDS = (10, 20)
 SETTINGS = D.settings().digest()
 
@@ -329,11 +330,11 @@ def chain(names: Sequence[str], seed: int, kind: Callable[[int], str] = lambda i
     more at each look that did not fail, with the events of its look."""
     out: List[DP.Transaction] = []
     root, receipt, parent = DP.EMPTY_ROOT, None, None
-    events = log(tuple(names), arm == "S0")
+    events = log(tuple(names), arm.startswith("S0"))
     for i in range(len(names)):
         if names[i].startswith("!"):
             continue
-        now_held = held(tuple(names), i, arm == "S0")
+        now_held = held(tuple(names), i, arm.startswith("S0"))
         bodies = [body(e) for e in events[i - 1]] if i else []
         if i:
             bodies.append({"kind": "look", "end": ENDS[i - 1], "number": i - 1})
@@ -564,7 +565,7 @@ def add_unit(writer: V.RawWriter, unit: int, arm: str, names: Sequence[str], qua
     lot, names = LOTS[unit % 3] if lot is None else lot, tuple(names)
     transactions = chain(names, lot if arm != "T" else 0, kind, arm)      # one reference for all
     looks = len(names) > 1
-    failed = [failure(names, i, lot, arm == "S0") for i, name in enumerate(names[1:])
+    failed = [failure(names, i, lot, arm.startswith("S0")) for i, name in enumerate(names[1:])
               if name.startswith("!")]
 
     def reported(t: DP.Transaction) -> Tuple[int, str, str]:
@@ -648,8 +649,10 @@ def evidenced(b: Json, tried: Any, over: Any = ()) -> Json:
 
 def benchmark_of(protocol: Json) -> Json:
     """A manifest in the form of `tests.t15_data.manifest`, with the parts the verifier reads, that
-    asks for this protocol. Before the screen the strata B and O are one."""
-    starts, units = protocol["starts"], protocol["units"]
+    asks for this protocol. Before the screen the strata B and O are one. The arms that A.16, 4 adds
+    are in the part of its own that a final run has, and not in the rows of the units."""
+    starts, units = protocol["starts"], [
+        {**u, "arms": [a for a in u["arms"] if a not in D.FACTORS]} for u in protocol["units"]]
     before = {s: "R2" if x["stratum"] in ("B", "O") else x["stratum"] for s, x in starts.items()}
     group = {"n": "null", "e": "single", "b": "single", "o": "single", "r": "regression"}
     streams, own = min(10, protocol["open_loop"]), protocol["set"] == "validation"
@@ -659,7 +662,7 @@ def benchmark_of(protocol: Json) -> Json:
         return {use: [[first + step * p + a, first + step * p + b] for p in range(places)
                       for a, b in runs] for use, (first, step, runs) in uses.items()}
     return {
-        "format": I.BENCHMARK_FORMAT,
+        "format": I.BENCHMARK_FORMAT, **({D.ADDED: D.added()} if protocol["set"] == "final" else {}),
         "populations": {"true document": protocol["true"], "starts": [
             {"id": s, "group": group[s[0]], "document": x["document"]} for s, x in starts.items()]},
         "strata before the screen": before,
@@ -746,6 +749,8 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
                               "arms": list(ARMS) if k < 4 else list(ARMS[:4])})
     if set_ == "validation":                    # no arm asks on validation data
         units = [{**u, "arms": [a for a in u["arms"] if a not in I.LIVE]} for u in units]
+    if set_ == "final":                         # what A.16, 4 adds, after the registered arms
+        units = [{**u, "arms": [*u["arms"], *(D.FACTORS if "S0" in u["arms"] else ())]} for u in units]
     protocol = {
         "format": V.RAW_FORMAT, "sources": I.sources(), "set": set_, "budget": 50,
         "true": DP.sha256(DP.canonical(document("true"))),
@@ -784,12 +789,12 @@ def synthetic(folder: Path, *, null: int, injected: int, streams: int, open_loop
             if arm in ("S1", "S1h", "H1") and name != "true":
                 names = [name, name, "true"] if rng.random() < 0.8 else [
                     name, "true", "true" if name == REMOVALS[1] else name]
-            elif arm == "S0" and name != "true":
+            elif arm.startswith("S0") and name != "true":
                 names = [name, rng.choice((name, "wrong", "wrong")), "wrong"]
                 names[2] = rng.choice(("true", "wrong", name)) if names[1] == name else "wrong"
             elif unit in (3, 4) and arm in ("S1", "H1"):
                 names = [name, "wrong", name]
-            quality = {"START": 0.2, "P": 0.4, "S0": 0.6}.get(arm, 0.95)
+            quality = {"START": 0.2, "P": 0.4, "S0": 0.6, "S0-100": 0.6, "S0-10000": 0.3}.get(arm, 0.95)
             if arm in I.STATIC or name == "true" and arm in idle:
                 names = names[:1]
             if unit == null + 1 and arm == "P":
@@ -949,7 +954,7 @@ class TestTheGate(Case):
                            confirmatory=True, set_="final")
         results = evaluated(folder)
         report = verify(sealed(folder))
-        self.assertEqual(report["unit arms"], 600 + 26 * (4 * 30 + 2 * 4))
+        self.assertEqual(report["unit arms"], 600 + 26 * ((4 + 3) * 30 + 2 * 4))
         items = results["items"]
         self.assertEqual((report["set"], report["mode"], report["gate"]),
                          ("final", "production", {i: x["verdict"] for i, x in items.items()}))
@@ -1109,6 +1114,389 @@ class TestTheGate(Case):
 
 
 # ── a run that did not happen as registered ─────────────────────────────────────────────────
+# ── the comparisons added after the validation (A.16, 4) ────────────────────────────────────
+#: In hundredths, a sample whose Bonferroni interval begins at exactly 0 with the stream that the tests
+#: have for this comparison: the largest of its values of t* is equal to t.
+TOUCHING = ((1, -1, 2, 2), (1, 2, 1, 2), (2, 1, 1, 0), (0, 1, 1, 2))
+Starts = Sequence[Sequence[Any]]
+
+
+class Compared:
+    """A made-up final run of S1 and the four arms of S0 of which every difference is 0 but those of
+    one added comparison: the metrics as the evaluator has them and as the verifier has them. The
+    starts are of stratum E unless `strata` says so."""
+
+    def __init__(self, arm: str, outcome: str, starts: Starts, strata: Sequence[str] = (),
+                 incomplete: Sequence[Tuple[int, str]] = (), faults: Sequence[Tuple[int, str]] = (),
+                 uncalibrated: Mapping[str, str] = {}, gated: bool = True) -> None:
+        self.arm, self.outcome = arm, outcome
+        names = [f"s{i}" for i in range(len(starts))]
+        units = [(name, F(x)) for name, xs in zip(names, starts) for x in xs]
+        self.protocol: Json = {
+            "set": "final", "uncalibrated": dict(uncalibrated), "starts": {
+                name: {"stratum": stratum, "gated": gated, "relevant": True, "null": False}
+                for name, stratum in zip(names, strata or ["E"] * len(names))},
+            "units": [{"unit": u, "start": name, "stream": 0, "arms": ["S0", "S1", *D.FACTORS]}
+                      for u, (name, _) in enumerate(units)]}
+        self.rows, self.mine = [], {}
+        ours = {"recovered": "recovered", "horizon_return": "return", "ever_introduced": "introduced"}
+        for u, (name, x) in enumerate(units):
+            for a in ("S0", "S1", *D.FACTORS):
+                value: Json = {"recovered": False, "horizon_return": "0", "ever_introduced": False}
+                here = x if a == "S1" else F(0)
+                if outcome == "horizon_return":
+                    value[outcome] = str(here if a != arm else F(0))
+                    if a not in ("S1", arm):               # as S1, so that the others differ in nothing
+                        value[outcome] = str(x)
+                else:
+                    value[outcome] = x < 0 if a == arm else x > 0
+                self.rows.append({"unit": u, "start": name, "arm": a, **value,
+                                  "complete": (u, a) not in incomplete,
+                                  "fault_affected": (u, a) in faults})
+                self.mine[u, a] = {ours[k]: F(v) if k == "horizon_return" else v
+                                   for k, v in value.items()}
+        self.verifier = I.Verifier.__new__(I.Verifier)
+        self.verifier.protocol, self.verifier.stream = self.protocol, stream
+        self.verifier.units = {u["unit"]: u for u in self.protocol["units"]}
+        self.verifier.rows = {(r["unit"], r["arm"]): r for r in self.rows}
+        self.verifier.held = {}
+
+    def stated(self) -> Json:
+        """The part of the results, as the evaluator writes it."""
+        with mock.patch.object(T, "analysis_stream", lambda item, data: stream(item)[0]), \
+                mock.patch.object(T, "B_REGISTERED", RESAMPLES):
+            return dict(json.loads(DP.canonical({"what": V.ADDED_WHAT, "comparisons": [
+                V.against(self.protocol, self.rows, arm, outcome)
+                for arm in V.STRICTER for outcome in V.QUESTIONS]})))
+
+    def check(self, stated: Any) -> None:
+        with I.well_formed():
+            self.verifier.check_additional(stated, self.mine)
+
+    def one(self) -> Json:
+        """The comparison itself, once the verifier has found all nine."""
+        stated = self.stated()
+        self.check(stated)
+        found, = (x for x in stated["comparisons"]
+                  if (x["arm"], x["outcome"]) == (self.arm, self.outcome))
+        return dict(found)
+
+
+class TestTheAdditionalComparisons(Case):
+    INSIDE = "not worse than the margin"
+
+    def test_what_is_asked(self) -> None:
+        """The table of A.16, 4: for each factor the three outcomes, each as its item has it but for
+        the arm and the null value; the runner and the verifier have it each by itself."""
+        self.assertEqual(V.STRICTER, tuple(D.FACTORS))
+        self.assertEqual(D.FACTORS, {"S0-100": 100, "S0-1000": 1_000, "S0-10000": 10_000})
+        self.assertEqual(
+            {k: (q.item, "".join(q.strata), q.good, q.margin, q.discordant)
+             for k, q in V.QUESTIONS.items()},
+            {"recovered": ("7", "E", "+", F(-1, 10), 10),
+             "horizon_return": ("5", "EB", "+", F(-1, 20), 0),
+             "ever_introduced": ("8", "EBO", "-", None, 10)})
+        for outcome, q in V.QUESTIONS.items():
+            item, endpoint = V.PAIRED[q.item], T.ENDPOINTS[q.item]
+            self.assertEqual((outcome, q.strata), item[2:4])
+            self.assertEqual((q.margin or 0, q.discordant), (endpoint.null, endpoint.discordant))
+            self.assertEqual({"+": T.UPPER, "-": T.LOWER}[q.good], endpoint.direction)
+            for arm in V.STRICTER:
+                self.assertEqual(V.ADDITIONAL[V.label_of(arm, outcome)], ("S1", arm, *item[2:]))
+        self.assertEqual([(a, o) for a in V.STRICTER for o in V.QUESTIONS], I.NINE)
+        self.assertEqual((V.ADDED_TAIL, *T.ranks(9_999, V.ADDED_TAIL)), (F(1, 360), 27, 9_973))
+        self.assertEqual((V.ADDED_LABEL, V.ADDED_WHAT), (I.NINTH, I.SAID))
+        self.assertEqual({*V.PAIRED, *I.ITEMS} & {*V.ADDITIONAL, *I.SECONDARY}, set())
+        self.assertEqual((len(V.PAIRED), len(T.FAMILY), I.FAMILY), (9, 7, T.FAMILY))
+
+    def test_a_stream_of_its_own(self) -> None:
+        """The runner and the verifier have one stream for each comparison, and it is that of no item,
+        no interval of the open loop and no other comparison. Nothing is drawn from them."""
+        labels = [*V.ADDITIONAL, *V.PAIRED, *(f"open loop, {a}" for a in D.OPEN_LOOP_ARMS)]
+        states = []
+        for label in labels:
+            state = T.analysis_stream(label).bit_generator.state
+            self.assertEqual(I.registered_stream(label)[0].bit_generator.state, state)
+            states.append(state["state"]["state"])
+        self.assertEqual(len(set(states)), len(labels))
+
+    def test_the_reading(self) -> None:
+        """Better, worse and not decided for each outcome and factor; for an incorrect addition less is
+        better. The other eight, which differ in nothing or have no variance, are not decided."""
+        for arm, (outcome, q) in itertools.product(V.STRICTER, V.QUESTIONS.items()):
+            up = [[1, 1, 0] * 4] * 4
+            for starts, due in ((up, "better"), ([[-x for x in s] for s in up], "worse"),
+                                ([[1, -1, 0] * 4] * 4, "not decided")):
+                if q.good == "-" and due != "not decided":
+                    due = {"better": "worse", "worse": "better"}[due]
+                with self.subTest(arm=arm, outcome=outcome, due=due):
+                    run = Compared(arm, outcome, starts)
+                    x = run.one()
+                    self.assertEqual((x["reading"], x["not_evaluable"], x["units"], x["starts"]),
+                                     (due, None, [12] * 4, ["s0", "s1", "s2", "s3"]))
+                    self.assertEqual(F(x["estimate"]), F(sum(map(sum, starts)), 48))
+                    wide, usual = (x["intervals"][k] for k in (V.ADDED_LABEL, T.UNADJUSTED_LABEL))
+                    self.assertLess(wide[0], usual[0])
+                    self.assertLess(usual[1], wide[1])
+                    self.assertEqual(due == "not decided", wide[0] < 0 < wide[1])
+                    rest = [y for y in run.stated()["comparisons"]
+                            if (y["arm"], y["outcome"]) != (arm, outcome)]
+                    self.assertEqual({y["reading"] for y in rest}, {"not decided"})
+
+    def test_the_last_rank_that_decides(self) -> None:
+        """With the 9,999 resamples of a registered run the interval at 1 - 0.05/9 is above 0 when at
+        most 27 of 10,000 shares are beyond the estimate. By hand 10,000/360 = 27.8: a sample with 27
+        is better and one with 28 is not decided, in both programs. At the level 0.05/7 of the family
+        of seven, where 10,000/280 = 35.7, both would be better."""
+        decides = ((3, 4, 3, -2, -1, 5, 1, 5), (-2, 2, 4, -3, 2, 4, 0, 0), (5, -1, 5, 1, 1, 4, 0, 4))
+        not_yet = ((5, -1, 1, 4, -2, 1, -3, 1, 1, 5), (-1, 3, -1, 5, -1, -2, 5, -1, 5, 1),
+                   (1, -3, 3, 2, 5, 0, 4, 4, 2, 2))
+        label = V.label_of("S0-100", "horizon_return")
+        with mock.patch.object(sys.modules[__name__], "RESAMPLES", 9_999):
+            for shape, count, due in ((decides, 27, "better"), (not_yet, 28, "not decided")):
+                sample = [[F(x, 100) for x in s] for s in shape]
+                self.assertEqual(dict(I.tested(sample, label, 0, *stream(label)).sides)["upper"],
+                                 F(count, 10_000))
+                x = Compared("S0-100", "horizon_return", sample).one()
+                self.assertEqual((x["reading"], x["intervals"][V.ADDED_LABEL][0] > 0),
+                                 (due, due == "better"))
+
+    def test_an_end_that_is_exactly_zero(self) -> None:
+        """It is on no side of 0, whatever the rounding of the end; the smallest unit of the data
+        moves it to one. The same at the margin."""
+        up = [[F(x, 100) for x in s] for s in TOUCHING]
+        for sign, at in ((1, 0), (-1, 1)):
+            starts = [[sign * x for x in s] for s in up]
+            x = Compared("S0-100", "horizon_return", starts).one()
+            self.assertAlmostEqual(x["intervals"][V.ADDED_LABEL][at], 0.0, places=15)
+            self.assertNotEqual(x["intervals"][T.UNADJUSTED_LABEL][at], 0.0)
+            self.assertEqual(x["reading"], "not decided")
+            moved = [[y + sign * F(1, 10 ** 9) for y in s] for s in starts]
+            x = Compared("S0-100", "horizon_return", moved).one()
+            self.assertEqual(x["reading"], "better" if sign > 0 else "worse")
+        for by, inside in ((0, False), (F(1, 10 ** 9), True), (-F(1, 10 ** 9), False)):
+            starts = [[y - F(1, 20) + by for y in s] for s in up]
+            x = Compared("S0-100", "horizon_return", starts).one()
+            self.assertAlmostEqual(x["intervals"][V.ADDED_LABEL][0], -0.05 + float(by), places=15)
+            self.assertIs(x[self.INSIDE], inside)
+
+    def test_the_margin(self) -> None:
+        """It is said of a reading and is none: S1 can be worse and not worse than the margin, or
+        undecided with and without it. An incorrect addition has none."""
+        few = [[F(-1, 100), F(-1, 100), F(-1, 50), F(-1, 100), F(-1, 50), F(-1, 100)]] * 4
+        some = [[1, -1] * 2 + [0] * 96] * 3
+        for outcome, starts, due in (
+                ("horizon_return", few, ("worse", True)),
+                ("horizon_return", [[F(x, 10) for x in s] for s in [[1, -1, 0, 1, -1, 0]] * 4],
+                 ("not decided", False)),
+                ("horizon_return", [[-1, -2, -1, -2]] * 4, ("worse", False)),
+                ("horizon_return", [[1, 2, 1, 2]] * 4, ("better", True)),
+                ("recovered", some, ("not decided", True)),
+                ("recovered", [[1, -1, 0, 1, -1, 0]] * 4, ("not decided", False)),
+                ("ever_introduced", some, ("not decided", None)),
+                ("ever_introduced", [[-1, -1, 0, -1, -1, 0]] * 4, ("better", None))):
+            with self.subTest(outcome=outcome, due=due):
+                x = Compared("S0-1000", outcome, starts).one()
+                self.assertEqual((x["reading"], x[self.INSIDE]), due)
+
+    def test_what_is_not_evaluable(self) -> None:
+        """13.3: too few pairs, no variance and too few discordant units, nine of them and not ten.
+        Such a comparison is not decided, says why, and has no estimate and no interval."""
+        nine, ten = ([[1] * k + [0] * 5, [1] * 5 + [0] * 5] for k in (4, 5))
+        for outcome, starts, why in (
+                ("recovered", nine, T.FEW_DISCORDANT), ("ever_introduced", nine, T.FEW_DISCORDANT),
+                ("recovered", ten, None), ("ever_introduced", ten, None),
+                ("horizon_return", nine, None), ("horizon_return", [[1, 0], [1]], T.TOO_FEW_PAIRS),
+                ("horizon_return", [[F(1, 5)] * 4, [0] * 4], T.NO_VARIANCE),
+                ("recovered", [[1] * 10, [0] * 4], T.NO_VARIANCE), ("recovered", [], T.TOO_FEW_PAIRS)):
+            with self.subTest(outcome=outcome, why=why):
+                x = Compared("S0-10000", outcome, starts).one()
+                self.assertEqual(x["not_evaluable"], why)
+                if why is not None:
+                    self.assertEqual((x["reading"], x[self.INSIDE], x["estimate"], "intervals" in x),
+                                     ("not decided", None, None, False))
+
+    def test_an_end_without_a_bound(self) -> None:
+        """An infinite quantile leaves the comparison evaluable: that end is null. The reading asks
+        for the other end alone, and S1 is not shown to be inside of the margin without a lower one."""
+        up = [[1] * 9 + [2], [1] * 10]
+        for sign, ends, due in ((1, (False, True), ("better", True)),
+                                (-1, (True, False), ("worse", False))):
+            x = Compared("S0-100", "horizon_return", [[sign * y for y in s] for s in up]).one()
+            self.assertEqual(tuple(e is None for e in x["intervals"][V.ADDED_LABEL]), ends)
+            self.assertEqual((x["not_evaluable"], x["reading"], x[self.INSIDE]), (None, *due))
+        x = Compared("S0-100", "horizon_return", [[0] * 9 + [-1], [0] * 10]).one()
+        self.assertEqual((x["not_evaluable"], x["reading"], x[self.INSIDE]),
+                         (None, "not decided", False))
+        self.assertIsNone(x["intervals"][V.ADDED_LABEL][0])
+
+    def test_the_units(self) -> None:
+        """The gated units of the strata of the item. An incomplete pair is left out and counted, a
+        fault is counted, and what the protocol says of the item with the same outcome is repeated.
+        Nothing asks for the owner's review."""
+        starts, strata = [[1, 0, 1, 1, 0]] * 4, ("E", "B", "O", "E")
+        for outcome, due in (("recovered", ["s0", "s3"]), ("horizon_return", ["s0", "s1", "s3"]),
+                             ("ever_introduced", ["s0", "s1", "s2", "s3"])):
+            run = Compared("S0-1000", outcome, starts, strata, incomplete=((0, "S0-1000"), (19, "S1"),
+                                                                           (1, "S0")),
+                           faults=((2, "S0-1000"), (3, "S1"), (4, "S0"), (4, "S0-100")),
+                           uncalibrated={"5": "five", "8": "eight", "9": "nine"})
+            x = run.one()
+            with self.subTest(outcome):
+                self.assertEqual(x["starts"], due)
+                self.assertEqual(x["units"], [4, *[5] * (len(due) - 2), 4])
+                self.assertEqual((x["incomplete"], x["fault_affected"], x["fault_units"]),
+                                 (2, 2, 5 * len(due)))
+                self.assertEqual(x["not_calibrated"], {
+                    "recovered": None, "horizon_return": "five", "ever_introduced": "eight"}[outcome])
+                self.assertEqual(set(x) - {"intervals"}, {
+                    "arm", "outcome", "starts", "units", "incomplete", "fault_affected", "fault_units",
+                    "not_evaluable", "not_calibrated", "estimate", "reading", self.INSIDE})
+        x = Compared("S0-100", "recovered", starts, gated=False).one()
+        self.assertEqual((x["starts"], x["not_evaluable"]), ([], T.TOO_FEW_PAIRS))
+        # a start of which one pair is left: it is not dropped
+        x = Compared("S0-100", "horizon_return", [[1, 2, 3], [1, 2]], incomplete=((3, "S1"),)).one()
+        self.assertEqual((x["units"], x["not_evaluable"]), ([3, 1], T.TOO_FEW_PAIRS))
+
+    def test_a_changed_comparison(self) -> None:
+        """Every value of every comparison changed or left out, a comparison missing, twice, in another
+        place or one more, and a field that none has: the verifier refuses each."""
+        for starts in ([[1, 1, 0] * 4] * 4, [[1] * 4 + [0] * 5, [0] * 9]):
+            run = Compared("S0-1000", "recovered", starts, incomplete=((1, "S0-1000"),))
+            whole, tried = run.stated(), 0
+            run.check(whole)
+
+            def refused(change: Callable[[Json], Any]) -> None:
+                x = json.loads(json.dumps(whole))
+                change(x)
+                with self.assertRaises(I.IntegrityError):
+                    run.check(x)
+            for (path, new), x in spoiled(whole):
+                at: Any = whole
+                for k in path:
+                    at = at[k]
+                if at == new and type(at) is type(new):
+                    continue
+                with self.subTest(path=path, new=new), self.assertRaises(I.IntegrityError):
+                    run.check(x)
+                tried += 1
+            self.assertGreater(tried, 300)
+            mine = whole["comparisons"].index(next(
+                x for x in whole["comparisons"] if (x["arm"], x["outcome"]) == ("S0-1000", "recovered")))
+            for reading in {"better", "worse", "not decided"} - {whole["comparisons"][mine]["reading"]}:
+                refused(lambda x: x["comparisons"][mine].update(reading=reading))
+            for value in {True, False, None} - {whole["comparisons"][mine][self.INSIDE]}:
+                refused(lambda x: x["comparisons"][mine].update({self.INSIDE: value}))
+            refused(lambda x: x["comparisons"][mine].update({self.INSIDE: 1}))
+            for more in ({"p": "1"}, {"verdict": V.MET}, {"needs_review": False}, {"tails": []}):
+                refused(lambda x: x["comparisons"][mine].update(more))
+            for key in whole["comparisons"][mine]:
+                refused(lambda x: x["comparisons"][mine].pop(key))
+            refused(lambda x: x["comparisons"].pop())
+            refused(lambda x: x["comparisons"].append(x["comparisons"][0]))
+            refused(lambda x: x["comparisons"].reverse())
+            refused(lambda x: x["comparisons"].append({**x["comparisons"][0], "arm": "S0"}))
+            refused(lambda x: x.update(more=1))
+            refused(lambda x: x.clear())
+            if whole["comparisons"][mine]["not_evaluable"] is None:
+                for label, end, by in itertools.product((V.ADDED_LABEL, T.UNADJUSTED_LABEL), (0, 1),
+                                                        (1e-4, -1e-4)):
+                    refused(lambda x: x["comparisons"][mine]["intervals"][label].__setitem__(
+                        end, x["comparisons"][mine]["intervals"][label][end] + by))
+                refused(lambda x: x["comparisons"][mine]["intervals"].update(more=[0.0, 1.0]))
+            else:
+                refused(lambda x: x["comparisons"][mine].update(intervals={}))
+
+    def test_both_programs_on_random_samples(self) -> None:
+        """Ties, starts without a variance, one large loss and unequal starts: the verifier finds every
+        value of the evaluator, and the reading is that of the ends where they are not near to 0."""
+        rng, seen = random.Random(5), collections.Counter[Any]()
+        shapes: Dict[str, List[Callable[[F], F]]] = {
+            "horizon_return": [lambda by: F(rng.randrange(-3, 4), 100) + by,
+                               lambda by: F(1, 50) if rng.random() < 0.95 else F(-9, 10),
+                               lambda by: rng.choice((F(0), F(0), by, -by))],
+            "recovered": [lambda by: F(rng.choices((-1, 0, 1), (1, 6, 1 + int(20 * abs(by))))[0])]}
+        shapes["ever_introduced"] = shapes["recovered"]
+        for k in range(150):
+            outcome = rng.choice(list(shapes))
+            shape, by = rng.choice(shapes[outcome]), F(rng.randrange(-5, 6), 50)
+            starts = [[shape(by) for _ in range(rng.choice((3, 8, 20)))] for _ in range(5)]
+            if k % 7 == 0:
+                starts[0] = [F(0)] * 4
+            arm, sign = rng.choice(V.STRICTER), rng.choice((1, -1))
+            x = Compared(arm, outcome, [[sign * y for y in s] for s in starts]).one()
+            seen[x["reading"]] += 1
+            if x["not_evaluable"] is not None:
+                seen[x["not_evaluable"]] += 1
+                continue
+            ends = [math.copysign(math.inf, i - 0.5) if e is None else e
+                    for i, e in enumerate(x["intervals"][V.ADDED_LABEL])]
+            seen["no bound"] += None in x["intervals"][V.ADDED_LABEL]
+            if min(map(abs, ends)) > 1e-9:
+                side = "+" if ends[0] > 0 else "-" if ends[1] < 0 else None
+                self.assertEqual(x["reading"], "not decided" if side is None else "better"
+                                 if side == V.QUESTIONS[outcome].good else "worse")
+            margin = V.QUESTIONS[outcome].margin
+            if margin is None:
+                self.assertIsNone(x[self.INSIDE])
+            elif abs(ends[0] - float(margin)) > 1e-9:
+                self.assertIs(x[self.INSIDE], ends[0] > margin)
+                seen["inside", x[self.INSIDE]] += 1
+        for what in ("better", "worse", "not decided", "no bound", T.FEW_DISCORDANT,
+                     ("inside", True), ("inside", False)):
+            self.assertGreater(seen[what], 5, (what, seen))
+
+    def test_beside_a_whole_run(self) -> None:
+        """A final run has the nine and passes the verifier; the same run without the added arms has
+        the same items, gates and reviews. Without the part, or with it on other data, the results
+        are refused."""
+        folder = synthetic(self.root / "run", null=4, injected=16, streams=2, open_loop=20,
+                           set_="final")
+        results = json.loads(DP.canonical(evaluated(folder)))
+        self.assertEqual([(x["arm"], x["outcome"]) for x in results[
+            "additional comparisons"]["comparisons"]], I.NINE)
+        said = {x["reading"] for x in results["additional comparisons"]["comparisons"]}
+        self.assertLessEqual({"better", "not decided"}, said)
+        verify(sealed(folder))
+        run = V.RawRun.load(folder)
+        rows, held_out = V.measure(run)
+
+        def bare(rows: Sequence[Json]) -> List[Json]:
+            return [r for r in rows if r["arm"] not in D.FACTORS]
+        self.assertEqual(len(rows) - len(bare(rows)), 3 * sum(
+            "S0" in u["arms"] for u in run.protocol["units"]))
+        less = dataclasses.replace(run, unit_arms=bare(run.unit_arms), protocol={
+            **run.protocol, "units": [{**u, "arms": [a for a in u["arms"] if a not in D.FACTORS]}
+                                      for u in run.protocol["units"]]})
+        self.assertEqual(V.designs(less.protocol), V.designs(run.protocol))
+        with mock.patch.object(T, "analysis_stream", lambda item, data: stream(item)[0]), \
+                mock.patch.object(T, "B_REGISTERED", RESAMPLES):
+            without = json.loads(DP.canonical(V.evaluate(less, bare(rows), held_out)))
+        for part in ("set", "gates", "review_required", "missing pairs", "open loop", "incomplete"):
+            self.assertEqual(without[part], results[part], part)
+        for item in results["items"].keys() - {"10"}:           # which counts every episode of the run
+            self.assertEqual(without["items"][item], results["items"][item], item)
+        self.assertEqual((without["items"]["10"]["verdict"], results["items"]["10"]["verdict"]),
+                         (V.MET, V.MET))
+        self.assertEqual(without["recovery"], bare(results["recovery"]))
+        self.assertEqual({x["not_evaluable"] for x in without["additional comparisons"]["comparisons"]},
+                         {T.TOO_FEW_PAIRS})
+
+        part = results.pop("additional comparisons")
+        V.write_json(folder / "results.json", results, False)
+        with self.assertRaisesRegex(I.IntegrityError, "other results than registered"):
+            verify(sealed(folder))
+        for set_ in ("validation", "synthetic"):
+            other = synthetic(self.root / set_, null=2, injected=1, streams=2, open_loop=20, set_=set_)
+            results = evaluated(other)
+            self.assertNotIn("additional comparisons", results)
+            verify(sealed(other))
+            V.write_json(other / "results.json", {**results, "additional comparisons": part}, False)
+            with self.subTest(set_), self.assertRaisesRegex(
+                    I.IntegrityError, "other results than registered"):
+                verify(sealed(other))
+
+
 class TestARunThatProvesNothing(Case):
     """Files that agree with each other and do not show what the gate asks. The evaluator's table
     can say `met` on them; the verifier refuses them, and only its report gives a verdict."""
@@ -4023,6 +4411,8 @@ class TestTheBenchmark(Case):
             found = I.expected(b, "final")
         self.assertEqual([(u["unit"], u["start"], u["stream"]) for u in found["units"][count:]],
                          [(count + i, "e00", 2 + i) for i in range(28)])
+        self.assertEqual({tuple(u["arms"]) for u in found["units"][count:]},
+                         {(*ARMS[:4], *D.FACTORS)})
         # 13.6 has no candidate for one start, whatever the evidence says of the units.
         evidenced(b, [])["after the screen"]["calibration"]["candidates"] = [
             {"units": 30, "cells": [], "power": None}]
@@ -4072,6 +4462,62 @@ class TestTheBenchmark(Case):
                 {"units": units, "cells": [], "power": None}]
             with self.assertRaisesRegex(I.IntegrityError, reason):
                 I.expected(c, "final")
+
+    def test_what_was_added_after_the_validation(self) -> None:
+        """A.16, 4: the part of the manifest is demanded whole on final data, by what gives the units
+        and before the files behind the manifest are read, and it is refused on validation data. The
+        added arms stand after the others of every unit with S0; nothing else of a unit changes."""
+        folder, b = self.run_of()
+        rows, units = b["units"]["final"]["rows"], I.expected(b, "final")["units"]
+        self.assertEqual(units, V.read_json(folder, "protocol.json", False)["units"])
+        self.assertEqual([{**u, "arms": u["arms"][:len(r["arms"])]} for r, u in zip(rows, units)], rows)
+        self.assertEqual([u["arms"][len(r["arms"]):] for r, u in zip(rows, units)],
+                         [list(D.FACTORS) if "S0" in r["arms"] else [] for r in rows])
+        self.assertEqual({"S0" in r["arms"] for r in rows}, {True, False})
+        without = {k: v for k, v in b.items() if k != I.ADDED}
+        self.assertEqual(I.before_the_screen(b), I.before_the_screen(without))
+        self.assertEqual((I.ADDED, I.ADDED in json.loads(I.before_the_screen(b))), (D.ADDED, False))
+
+        def changed(change: Callable[[Json], Any]) -> Json:
+            out = json.loads(json.dumps(b))
+            change(out[I.ADDED])
+            return dict(out)
+        wrong: List[Json] = [without, {**b, I.ADDED: None}, {**b, I.ADDED: {}}]
+        wrong += [out for _, out in ((path, {**b, I.ADDED: x}) for path, x in spoiled(b[I.ADDED])
+                                     if x != b[I.ADDED])]
+        wrong += list(map(changed, (
+            lambda x: x["arms"].remove("S0-1000"), lambda x: x["arms"].reverse(),
+            lambda x: x["arms"].append("S0"), lambda x: x["comparisons"].pop(),
+            lambda x: x["comparisons"].append(x["comparisons"][0]),
+            lambda x: x["comparisons"][0].update(margin="-1/20"),
+            lambda x: x["comparisons"][0].update({"discordant units at least": 10.0}),
+            lambda x: x["comparisons"][1].update(strata=["E"]),
+            lambda x: x.update({"level of a comparison": "1/140"}), lambda x: x.update(more=1))))
+        self.assertGreater(len(wrong), 200)
+        for x in wrong:
+            for check in (lambda: I.expected(x, "final"),
+                          lambda: I.check_handoff(x, Path("no/folder"), Path("no/run"))):
+                with self.assertRaisesRegex(I.IntegrityError, "is not that of A.16"):
+                    check()
+        _, first = self.run_of("validation")
+        self.assertNotIn(I.ADDED, first)
+        with self.assertRaisesRegex(I.IntegrityError, "on validation data"):
+            I.expected({**first, I.ADDED: b[I.ADDED]}, "validation")
+
+        def one_less(rows: List[Any]) -> None:
+            for u in rows[0]["units"]:
+                u["arms"] = [a for a in u["arms"] if a != "S0-1000"]
+
+        def none(rows: List[Any]) -> None:
+            for u in rows[0]["units"]:
+                u["arms"] = [a for a in u["arms"] if a not in D.FACTORS]
+
+        def in_front(rows: List[Any]) -> None:
+            for u in rows[0]["units"]:
+                u["arms"].sort(key=lambda a: a not in D.FACTORS)
+        for change in (one_less, none, in_front):
+            with self.subTest(change.__name__):
+                self.changed("protocol.json", change, "the units of the protocol are not those")
 
     def test_the_seeds(self) -> None:
         """Every range moved by one seed or onto another block is found, and a shared one between

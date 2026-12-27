@@ -2755,7 +2755,7 @@ def protocol_of(data: bytes, name: str) -> Json:
     in it. The protocol has to be the one that the verifier will expect: a run that it would refuse
     is not begun."""
     b, made = manifest_of(data), json.loads(D.manifest_bytes())
-    filled = {"after the screen", *([HANDED_OVER] if name == D.FINAL else [])}
+    filled = {"after the screen", *([HANDED_OVER, D.ADDED] if name == D.FINAL else [])}
     other = sorted(k for k in {*b, *made} - filled if b.get(k) != made.get(k))
     require(not other, f"the manifest is not the one that this code makes: {', '.join(other)}")
     strata, after = dict(b["strata before the screen"]), b["after the screen"]
@@ -2764,13 +2764,15 @@ def protocol_of(data: bytes, name: str) -> Json:
     uncalibrated: Mapping[str, str] = {}
     if name == D.FINAL:
         require(after["planning-relevant"] is not None, "the manifest is the one before the screen")
+        require(b.get(D.ADDED) == D.added(),
+                f"the manifest has not the part {D.ADDED!r} that this code makes")
         strata.update(after["strata"])
         relevant = after["planning-relevant"]
         mine = primary(relevant)
         told = judged(after["calibration"], b, after)
         require(told.selection.units == after[STREAMS],
                 f"{after[STREAMS]} streams, and the evidence gives {told.selection.units}")
-        units, uncalibrated = D.final_units(mine, after[STREAMS]), told.uncalibrated
+        units, uncalibrated = D.with_added(D.final_units(mine, after[STREAMS])), told.uncalibrated
         selection = {"starts": len(mine), "units": told.selection.units,
                      "confirmatory": told.selection.confirmatory}
     generated = D.GENERATED[name]
@@ -2898,13 +2900,14 @@ def screened(data: bytes, rows: Sequence[D.Screened], evidence: Json, handed: Js
     """The bytes of the manifest with the result of the screen: the strata of the starts with an R2
     component, the gaps of every start and the planning-relevant ones; and with the evidence of
     stage 2 and of the power study, which gives the number of their streams (A.8, 6). Nobody states
-    that number. `handed`: the digests of the files that all of it follows from (A.10, 6)."""
+    that number. `handed`: the digests of the files that all of it follows from (A.10, 6). What was
+    added after the validation is a part of its own, which nothing of the others depends on (A.16, 4)."""
     b = manifest_of(data)
-    require(b["after the screen"]["planning-relevant"] is None and HANDED_OVER not in b,
+    require(b["after the screen"]["planning-relevant"] is None and not {HANDED_OVER, D.ADDED} & set(b),
             "the manifest has the result of a screen")
     found = {**found_by_screen(b, rows), "calibration": evidence}
     b["after the screen"] = {**found, STREAMS: judged(evidence, b, found).selection.units}
-    b[HANDED_OVER] = dict(handed)
+    b[HANDED_OVER], b[D.ADDED] = dict(handed), D.added()
     return DP.canonical(b) + b"\n"
 
 

@@ -1583,11 +1583,12 @@ class TestHandoff(unittest.TestCase):
                 I.check_study_input(wrong, self.benchmark, self.run_, self.design)
 
     def test_the_manifest_of_the_final_run(self) -> None:
-        """It is the approved one with the result of the screen, the evidence and three digests; the
-        runner and the verifier read it, and read the files behind it."""
+        """It is the approved one with the result of the screen, the evidence, three digests and what
+        A.16, 4 adds; the runner and the verifier read it, and read the files behind it."""
         final = json.loads(self.final)
         self.assertEqual({k for k in final if final[k] != self.benchmark.get(k)},
-                         {"after the screen", R.HANDED_OVER})
+                         {"after the screen", R.HANDED_OVER, D.ADDED})
+        self.assertEqual(final[D.ADDED], D.added())
         self.assertEqual(final[R.HANDED_OVER], {
             "screen": DP.sha256((self.design / D.SCREEN_HEADER).read_bytes()),
             "study input": DP.sha256(self.input),
@@ -1670,6 +1671,10 @@ class TestHandoff(unittest.TestCase):
                 ("another regeneration", lambda b: b[R.HANDED_OVER]["study regenerations"][
                     "regeneration 2"].update(evidence="0" * 64), "other regenerations"),
                 ("no digests", lambda b: b.pop(R.HANDED_OVER), "handed over"),
+                ("no added comparisons", lambda b: b.pop(D.ADDED), "is not that of A.16"),
+                ("an added arm less", lambda b: b[D.ADDED]["arms"].pop(), "is not that of A.16"),
+                ("another margin", lambda b: b[D.ADDED]["comparisons"][1].update(margin="-1/10"),
+                 "is not that of A.16"),
                 ("another entry", lambda b: b["screen"].update(streams=6), "not the validation run")):
             wrong = json.loads(self.final)
             edit(wrong)

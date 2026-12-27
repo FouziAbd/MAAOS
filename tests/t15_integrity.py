@@ -789,6 +789,27 @@ ITEMS: Dict[str, Item] = {
     "12": ("S1", "P", "return", "B", True, Fraction(0), "upper", 0, False),
 }
 FAMILY = ("5", "7", "8", "9", "11a", "11b", "12")
+#: A.16, 4, by hand. By the outcome of a unit as the results name it: the item with the same outcome,
+#: the value as it is computed here, the strata, the sign that is good for S1, the margin and the
+#: discordant units needed. Each is asked of S0 at every stricter factor, in this order.
+STRICTER = ("S0-100", "S0-1000", "S0-10000")
+ASKED: Dict[str, Tuple[str, str, str, str, Optional[Fraction], int]] = {
+    "recovered": ("7", "recovered", "E", "+", Fraction(-1, 10), 10),
+    "horizon_return": ("5", "return", "EB", "+", Fraction(-1, 20), 0),
+    "ever_introduced": ("8", "introduced", "EBO", "-", None, 10),
+}
+NINE = [(arm, outcome) for arm in STRICTER for outcome in ASKED]
+#: Their rules as `ITEMS` has one for an item, by the label of their stream: on both sides of 0.
+SECONDARY: Dict[str, Item] = {
+    f"additional, {arm}, {outcome}": ("S1", arm, ASKED[outcome][1], ASKED[outcome][2], False,
+                                      Fraction(0), "two-sided", ASKED[outcome][5], False)
+    for arm, outcome in NINE}
+#: The level of an interval that is simultaneous over its family of seven, or of nine.
+SHARE = {**dict.fromkeys(FAMILY, Fraction(1, 140)), **dict.fromkeys(SECONDARY, Fraction(1, 180))}
+NINTH = ("Bonferroni interval at level 1 - 0.05/9, simultaneous over the nine additional comparisons "
+         "and over nothing else")
+SAID = ("secondary comparisons, added after the validation (A.16, 4): they enter no item, no gate and "
+        "not the family of seven, and the coverage of their intervals was not calibrated")
 DESIGNS = {s: (30, 40) if s > 21 else (40,) for s in range(17, 31)}    # 13.6: starts and units
 FEW_PAIRS = "a start has fewer than two complete pairs"
 USUAL = "unadjusted 95 percent interval"
@@ -807,7 +828,8 @@ def registered_stream(item: str, data: str = "final") -> Tuple[np.random.Generat
 @dataclasses.dataclass(frozen=True)
 class Tested:
     """An endpoint computed again: why it is not evaluable, or None; p, and the one-sided p of each
-    side of the test; the ends of the interval at 0.05 and at 0.05/7."""
+    side of the test; the ends of the interval at 0.05 and at 0.05/7, or at 0.05/9 for one of the
+    nine additional comparisons."""
     refused: Optional[str]
     estimate: Optional[Fraction] = None
     t: float = 0.0
@@ -831,8 +853,11 @@ def spread_of(values: Sequence[int]) -> Fraction:
 
 
 def tested(starts: Sequence[Sequence[Fraction]], item: str, incomplete: int,
-           rng: np.random.Generator, count: int) -> Tested:
-    _, _, _, _, _, null, direction, discordant, live = ITEMS[item]
+           rng: np.random.Generator, count: int, margin: Optional[Fraction] = None) -> Tested:
+    """An item, or an additional comparison by its label; with a `margin` in the place of its null
+    value."""
+    _, _, _, _, _, null, direction, discordant, live = {**ITEMS, **SECONDARY}[item]
+    null = null if margin is None else margin
     values = [[round(x * 10 ** 9) for x in s] for s in starts]
     pairs = sum(map(len, values))
     if not values or min(map(len, values)) < 2:
@@ -884,10 +909,10 @@ def tested(starts: Sequence[Sequence[Fraction]], item: str, incomplete: int,
         return (float(null) + root * (t - float(star[count - rank])),
                 float(null) + root * (t - float(star[rank - 1])))
     usual = ends(Fraction(1, 20))
-    unbounded = item not in FAMILY and usual[0] == -math.inf
+    unbounded = item not in SHARE and usual[0] == -math.inf
     return Tested("the quantile of the test is infinite" if unbounded else None, estimate, t,
                   p, () if unbounded else sides, usual,
-                  ends(Fraction(1, 140)) if item in FAMILY else usual)
+                  ends(SHARE[item]) if item in SHARE else usual)
 
 
 def of_a_share(k: int, n: int, ends: Sequence[float]) -> bool:
@@ -1532,10 +1557,28 @@ def check_passes(design: Path, approved: Path) -> Json:
     return out
 
 
+#: The part of the manifest of the final run that A.16, 4 adds to it.
+ADDED = "added after the validation"
+
+
+def check_added(benchmark: Json) -> None:
+    """The arms and the nine comparisons that A.16, 4 adds, whole and nothing else, written out from
+    the constants of this file."""
+    due = {"arms": ["S0-100", "S0-1000", "S0-10000"], "on every unit with": "S0", "comparisons": [{
+        "first": "S1", "second": arm, "outcome": outcome, "as item": item, "strata": list(strata),
+        "good for S1": good, "margin": margin and str(margin), "discordant units at least": least}
+        for arm, outcome in NINE for item, _, strata, good, margin, least in [ASKED[outcome]]],
+        "level of the family": "1/20", "level of a comparison": "1/180"}
+    require(ADDED in benchmark and canonical(benchmark[ADDED]) == canonical(due),
+            f"the part {ADDED!r} of the manifest is not that of A.16")
+
+
 def expected(benchmark: Json, set_: str) -> Json:
     """The protocol that a manifest asks of a run on validation or final data. On final data the
-    screen has filled the strata, the gaps, the planning-relevant starts and their streams."""
+    screen has filled the strata, the gaps, the planning-relevant starts and their streams, and the
+    stricter factors of S0 run on every unit that has S0 (A.16, 4)."""
     b, after = benchmark, benchmark["after the screen"]
+    require(set_ == "final" or ADDED not in b, f"a part {ADDED!r} on {set_} data")
     stratum = dict(b["strata before the screen"])
     listed = [dict(r) for r in b["units"][set_]["rows"]]
     relevant: List[str] = []
@@ -1565,6 +1608,9 @@ def expected(benchmark: Json, set_: str) -> Json:
         require(streams == (chosen if passed else base), f"{streams} streams, which the evidence of "
                                                          f"the design does not give")
         selection = {"starts": len(mine), "units": streams, "confirmatory": passed}
+        check_added(b)
+        for row in listed:
+            row["arms"] = [*row["arms"], *(STRICTER if "S0" in row["arms"] else ())]
     look, used = b["seeds"]["evaluation indices by look"], b["what a run is computed with"]
     require(used["settings sha256"] == sha(canonical(used["solver settings"])),
             "the solver settings of the benchmark have another digest")
@@ -2241,7 +2287,7 @@ def code_name(stated: Json) -> str:
 
 def before_the_screen(benchmark: Json) -> bytes:
     """The bytes of the manifest that was approved for validation, from the one after the screen."""
-    b = {k: v for k, v in benchmark.items() if k != HANDED_OVER}
+    b = {k: v for k, v in benchmark.items() if k not in (HANDED_OVER, ADDED)}
     first = b["strata before the screen"]
     b[FILLED] = {"strata": {s: None for s, x in first.items() if x == "R2"},
                  "gaps": {r["id"]: None for r in b["populations"]["starts"]},
@@ -2547,8 +2593,10 @@ def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path) ->
 def check_handoff(benchmark: Json, design: Path, run: Path, approved: Path = APPROVED) -> None:
     """What the manifest of the final run holds of the screen and of the study, with both of its
     regenerations, is what the files behind its digests give (A.10, 6; A.12, 5): they are of the
-    manifest that was approved for validation, which is this one without them."""
+    manifest that was approved for validation, which is this one without them and without what was
+    added after it."""
     with well_formed():
+        check_added(benchmark)
         data, evidence = ((design / name).read_bytes() for name in (STUDY_INPUT, STUDY_EVIDENCE))
         stated, after = loaded(data), benchmark[FILLED]
         handed = {"screen": sha((design / SCREEN_FILES[0]).read_bytes()), "study input": sha(data),
@@ -3374,7 +3422,7 @@ class Verifier:
     def values_of(self, item: str, mine: Mapping[Tuple[int, str], Json],
                   better: Mapping[int, Tuple[int, Any, Any]]
                   ) -> Tuple[List[str], List[List[Fraction]], int, Json]:
-        first, second, name, strata, relevant, *_ = ITEMS[item]
+        first, second, name, strata, relevant, *_ = {**ITEMS, **SECONDARY}[item]
         out: Dict[str, List[Fraction]] = {}
         incomplete = affected = count = 0
         for unit in sorted(self.units):
@@ -3463,7 +3511,8 @@ class Verifier:
         results, = rows_of(self.folder, "results.json")
         items = results["items"]
         require(set(results) == {"set", "items", "gates", "review_required", "recovery", "open loop", "incomplete",
-                                 "missing pairs", "episodes"}
+                                 "missing pairs", "episodes", *(
+                                     ["additional comparisons"] if self.protocol["set"] == JUDGED else [])}
                 and results["set"] == self.protocol["set"], "other results than registered")
         require(set(items) == {"1", "2", "3", "10", *ITEMS}, "other items than registered")
         for item, arm in (("1", "S1"), ("2", "H1")):
@@ -3595,6 +3644,41 @@ class Verifier:
         require(results["missing pairs"] == {item: self.missing(item, mine)
                                              for item in ITEMS if ITEMS[item][-1]},
                 "what the missing pairs could change")
+        if self.protocol["set"] == JUDGED:
+            self.check_additional(results["additional comparisons"], mine)
+
+    def check_additional(self, stated: Json, mine: Mapping[Tuple[int, str], Json]) -> None:
+        """The nine comparisons of S1 with S0 at the stricter factors (A.16, 4). A reading is that of
+        the shares of the resamples beyond the estimate, which are counted exactly, at the tail of
+        the Bonferroni interval: an end of it is on one side of a value when at most 1/360 of them
+        are."""
+        require(set(stated) == {"what", "comparisons"} and stated["what"] == SAID
+                and [(x["arm"], x["outcome"]) for x in stated["comparisons"]] == NINE,
+                "other additional comparisons than registered")
+        tail = Fraction(1, 360)
+        for x, (label, rule) in zip(stated["comparisons"], SECONDARY.items()):
+            item, _, _, good, margin, _ = ASKED[x["outcome"]]
+            starts, values, incomplete, faults = self.values_of(label, mine, {})
+            found = tested(values, label, incomplete, *self.stream(label))
+            side = dict(found.sides)
+            above, below = (side.get(name, Fraction(1)) <= tail for name in ("upper", "lower"))
+            due = {
+                "arm": rule[1], "outcome": x["outcome"], "starts": starts,
+                "units": [len(v) for v in values], "incomplete": incomplete,
+                "fault_affected": faults["fault_affected"], "fault_units": faults["fault_units"],
+                "not_evaluable": found.refused, "not_calibrated": self.protocol["uncalibrated"].get(item),
+                "estimate": None if found.estimate is None else str(found.estimate),
+                "reading": "not decided" if not (above or below) else "better"
+                if above is (good == "+") else "worse",
+                "not worse than the margin": None if found.refused or margin is None else dict(
+                    tested(values, label, incomplete, *self.stream(label), margin).sides)[
+                        "upper"] <= tail}
+            require(canonical({k: v for k, v in x.items() if k != "intervals"}) == canonical(due),
+                    f"{label}: not what the raw files give")
+            require(("intervals" in x) is (found.refused is None) and (
+                "intervals" not in x or set(x["intervals"]) == {USUAL, NINTH}
+                and same_ends(x["intervals"][USUAL], found.ends)
+                and same_ends(x["intervals"][NINTH], found.wide)), f"{label}: the intervals")
 
     def check_episodes(self, table: Sequence[Json]) -> None:
         """The table of the episodes at the limit or ended by a fault, counted again."""

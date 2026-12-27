@@ -13,6 +13,7 @@ form of the changes in the event log, and the traces.
     Checks                               A.11, 1 to 5: the records and the attempts that are stored
                                          against what was counted at the boundary of every episode
     measure, evaluate                    raw files -> metrics; metrics -> the items of the gate
+    against                              A.16, 4: S1 with S0 at a stricter factor, beside the gate
 
 The attempts of an evaluation episode. A letter per attempt, by the place of the skill among the
 skills of the document in sorted order: a small letter, or a capital when the backend refused it,
@@ -1025,6 +1026,47 @@ PAIRED: Dict[str, Tuple[str, str, str, Tuple[str, ...], bool]] = {
     "11b": ("H1", "S1h", "restricted_time", ("E",), False),
     "12": ("S1", "P", "horizon_return", ("B",), True),
 }
+
+
+@dataclass(frozen=True)
+class Question:
+    """What an added comparison asks (A.16, 4), as the item with the same outcome asks it of S0 at 19:
+    its strata, the sign of the difference that is good for S1, the margin above which the difference
+    has to stay for S1 to be not worse, where there is one, and the discordant units that are needed."""
+    item: str
+    strata: Tuple[str, ...]
+    good: str
+    margin: Optional[Fraction]
+    discordant: int
+
+
+#: A.16, 4: S0 at the stricter factors, and by the value of a unit the questions that are asked of each
+#: of them. The nine comparisons are a family of their own at 0.05, and they are no items: `PAIRED`,
+#: the gates and the family of seven have none of them.
+STRICTER = ("S0-100", "S0-1000", "S0-10000")
+QUESTIONS: Dict[str, Question] = {
+    "recovered": Question("7", ("E",), "+", Fraction(-1, 10), 10),
+    "horizon_return": Question("5", ("E", "B"), "+", Fraction(-1, 20), 0),
+    "ever_introduced": Question("8", ("E", "B", "O"), "-", None, 10)}
+#: The set on which they are made, and the level of the nine together.
+FINAL, ADDED_LEVEL = "final", Fraction(1, 20)
+
+
+def label_of(arm: str, outcome: str) -> str:
+    """The name of an added comparison, which is that of its stream too."""
+    return f"additional, {arm}, {outcome}"
+
+
+#: By its label an added comparison as `PAIRED` has an item.
+ADDITIONAL = {label_of(arm, outcome): ("S1", arm, outcome, q.strata, False)
+              for arm in STRICTER for outcome, q in QUESTIONS.items()}
+ADDED_TAIL = ADDED_LEVEL / len(ADDITIONAL) / 2
+ADDED_WHAT = ("secondary comparisons, added after the validation (A.16, 4): they enter no item, no "
+              "gate and not the family of seven, and the coverage of their intervals was not "
+              "calibrated")
+ADDED_LABEL = ("Bonferroni interval at level 1 - 0.05/9, simultaneous over the nine additional "
+               "comparisons and over nothing else")
+BETTER, WORSE, UNDECIDED = "better", "worse", "not decided"
 MET, MISSED, NOT_EVALUABLE = "met", "missed", "not evaluable"
 #: The most units with an event that items 1, 2 and 3 allow, at their registered sizes.
 NULL_LIMITS = {"1": (200, 4), "2": (200, 4), "3": (1_000, 38)}
@@ -1041,10 +1083,15 @@ def faulted(units: int, affected: int) -> Json:
             "needs_review": 100 * affected > units}
 
 
+def pair_of(item: str) -> Tuple[str, str, str, Tuple[str, ...], bool]:
+    """The row of an item, or that of an added comparison by its label."""
+    return PAIRED[item] if item in PAIRED else ADDITIONAL[item]
+
+
 def units_of(protocol: Json, item: str) -> Dict[str, List[Json]]:
     """The population of an item: its starts in the order of their identifiers, each with the units
     that run both arms. A start without such a unit is not one of them."""
-    first, second, _, strata, relevant = PAIRED[item]
+    first, second, _, strata, relevant = pair_of(item)
     out: Dict[str, List[Json]] = {s: [] for s, x in sorted(protocol["starts"].items()) if x["gated"]
                                   and x["stratum"] in strata and (x["relevant"] or not relevant)}
     for u in protocol["units"]:
@@ -1067,7 +1114,7 @@ def differences(protocol: Json, rows: Sequence[Json], held: Sequence[Json], item
     """The paired differences of an item, start by start in the order of their identifiers and
     unit by unit; the units left out because an arm of theirs is incomplete; the units with an arm
     that a fault affected; and all the units. A start without a pair keeps its place, empty."""
-    first, second, name, *_ = PAIRED[item]
+    first, second, name, *_ = pair_of(item)
     # On a set without held-out data no unit has a value of item 9.
     no_value = name == "better" and not held
     of = units_of(protocol, item)
@@ -1372,6 +1419,47 @@ def recovery_table(protocol: Json, rows: Sequence[Json]) -> List[Json]:
     return out
 
 
+def beyond(outcome: T.Outcome) -> Tuple[bool, bool]:
+    """Whether the Bonferroni interval of an added comparison lies above and whether it lies below the
+    null value of its endpoint. These are the events t > q_hi and t < q_lo, which `T.reference_for`
+    decides in integers: an end that is exactly the null value is on neither side."""
+    if outcome.reference is None or outcome.t is None:
+        return False, False
+    low, high = outcome.reference.quantiles(ADDED_TAIL)
+    return outcome.t > high, outcome.t < low
+
+
+def against(protocol: Json, rows: Sequence[Json], arm: str, outcome: str) -> Json:
+    """S1 with S0 at a stricter factor on one outcome (A.16, 4). An infinite quantile gives an end
+    without a bound, and no comparison is left out for it: nothing is decided at a fixed level. That
+    S1 is not worse than the margin is the same procedure on the same resamples with the margin in
+    the place of 0."""
+    label, asks = label_of(arm, outcome), QUESTIONS[outcome]
+    starts, values, incomplete, affected, count = differences(protocol, rows, (), label)
+
+    def at(null: Fraction) -> T.Outcome:
+        endpoint = T.Endpoint(label, null, T.TWO, discordant=asks.discordant)
+        return T.analyse(T.sample_of(values), endpoint, T.analysis_stream(label, protocol["set"]),
+                         T.B_REGISTERED) if values else T.Outcome(endpoint, T.TOO_FEW_PAIRS)
+    found = at(T.ZERO)
+    there = found.reference is not None
+    good, bad = beyond(found) if asks.good == "+" else beyond(found)[::-1]
+    out: Json = {
+        "arm": arm, "outcome": outcome, "starts": starts, "units": [len(v) for v in values],
+        "incomplete": incomplete, "fault_affected": affected, "fault_units": count,
+        "not_evaluable": None if there else found.not_evaluable,
+        "not_calibrated": protocol["uncalibrated"].get(asks.item),
+        "estimate": None if found.estimate is None else str(found.estimate),
+        "reading": BETTER if good else WORSE if bad else UNDECIDED,
+        "not worse than the margin": beyond(at(asks.margin))[0]
+        if there and asks.margin is not None else None}
+    if there:
+        out["intervals"] = {name: [None if math.isinf(x) else x for x in found.interval(tail)]
+                            for name, tail in ((T.UNADJUSTED_LABEL, T.TAIL),
+                                               (ADDED_LABEL, ADDED_TAIL))}
+    return out
+
+
 def judged(outcome: T.Outcome, reason: Optional[str]) -> str:
     return (NOT_EVALUABLE if reason or outcome.not_evaluable else
             MET if outcome.rejects else MISSED)
@@ -1413,7 +1501,7 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
     level, the seven members of the family by Holm's procedure. An endpoint that the protocol names
     as not calibrated keeps its numbers as exploratory ones, with the reason, and is not judged; a
     member of the family enters with p = 1 (A.8, 5). Data other than the final ones have no
-    calibration and no statement on the gate."""
+    calibration and no statement on the gate, and none of the comparisons of A.16, 4."""
     p = run.protocol
     selection = T.Selection(p["selection"]["starts"], p["selection"]["units"],
                             p["selection"]["confirmatory"], (), "")
@@ -1442,7 +1530,10 @@ def evaluate(run: RawRun, rows: Sequence[Json], held: Sequence[Json],
                               for item in LIVE_ITEMS},
             "recovery": recovery_table(p, rows),
             "open loop": open_loop_table(p, run.open_loop), "incomplete": outages(p, rows),
-            "episodes": tally_table(run)}
+            "episodes": tally_table(run),
+            **({"additional comparisons": {"what": ADDED_WHAT, "comparisons": [
+                against(p, rows, arm, outcome) for arm in STRICTER for outcome in QUESTIONS]}}
+               if p["set"] == FINAL else {})}
 
 
 def write_evaluation(folder: Path) -> Json:

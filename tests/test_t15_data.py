@@ -1211,6 +1211,46 @@ class TestTheManifest(unittest.TestCase):
     def test_the_committed_file_is_what_the_code_gives(self) -> None:
         self.assertEqual(D.MANIFEST.read_bytes(), built())
 
+    def test_the_bytes_that_were_approved(self) -> None:
+        """A.16 changes nothing of the manifest that the validation run and the study input name, nor
+        the input itself."""
+        digest = "031d08febba4e24a2e6241ff65c9688e4d555ca4eb4e8486a115eaa5251ccd65"
+        self.assertEqual(hashlib.sha256(built()).hexdigest(), digest)
+        given = (D.DESIGN / D.STUDY_INPUT).read_bytes()
+        self.assertEqual(hashlib.sha256(given).hexdigest(),
+                         "039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6")
+        self.assertEqual(json.loads(given)["benchmark"], digest)
+        self.assertNotIn(D.ADDED, manifest())
+        self.assertNotIn("S0-", json.dumps(manifest()["units"]["final"]))
+
+    def test_what_is_added_after_the_validation(self) -> None:
+        """The part of A.16, 4 word for word, and the arms that it gives the units of the final run:
+        the counts are those of the table of its costs."""
+        table = (("recovered", "7", ["E"], "+", "-1/10", 10),
+                 ("horizon_return", "5", ["E", "B"], "+", "-1/20", 0),
+                 ("ever_introduced", "8", ["E", "B", "O"], "-", None, 10))
+        self.assertEqual(D.ADDED, "added after the validation")
+        self.assertEqual(json.loads(D.canonical(D.added())), {
+            "arms": ["S0-100", "S0-1000", "S0-10000"], "on every unit with": "S0",
+            "comparisons": [{
+                "first": "S1", "second": arm, "outcome": outcome, "as item": item, "strata": strata,
+                "good for S1": good, "margin": margin, "discordant units at least": least}
+                for arm in ("S0-100", "S0-1000", "S0-10000")
+                for outcome, item, strata, good, margin, least in table],
+            "level of the family": "1/20", "level of a comparison": "1/180"})
+        relevant = [s.id for s in D.expressible()][:22]
+        for streams, count, arms, more in ((30, 1_103, 7_754, 11_063), (40, 1_323, 9_074, 13_043)):
+            units = D.final_units(relevant, streams)
+            got = D.with_added(units)
+            self.assertEqual((len(units), sum(len(u.arms) for u in units),
+                              sum(len(u.arms) for u in got)), (count, arms, more))
+            self.assertEqual([(u.unit, u.start, u.stream) for u in got],
+                             [(u.unit, u.start, u.stream) for u in units])
+            self.assertEqual({v.arms[len(u.arms):] for u, v in zip(units, got)}, {tuple(D.FACTORS)})
+            self.assertTrue(all(v.arms[:len(u.arms)] == u.arms for u, v in zip(units, got)))
+        other = D.Unit(3, "x", 1, ("P", "S1"))
+        self.assertEqual(D.with_added([other]), (other,))
+
     def test_the_revision_changes_what_it_says_and_nothing_else(self) -> None:
         """The first manifest is there as it was committed. Every entry of the two is compared: the
         ones that differ are those that the second one lists, none is gone, and what the owner asked

@@ -17,6 +17,7 @@ repository root:
                             15.3: the screen. No learner is in it
     final_units, validation_units, scheduled_solves
                             15.4 and 15.5: the units with their arms
+    added, with_added       A.16, 4: what the final run has beside the registered units
     generated_model, generated_episodes
                             the models and the episodes of the open loop
     manifest                15.6
@@ -68,7 +69,7 @@ import re
 import time
 from fnmatch import fnmatchcase
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import (
@@ -158,6 +159,10 @@ from tests.t13_injections import (
     removals,
 )
 from tests.t15_eval import (
+    ADDED_LEVEL,
+    ADDITIONAL,
+    QUESTIONS,
+    STRICTER,
     Checks,
     Prediction,
     Rules,
@@ -1263,6 +1268,32 @@ def final_units(relevant: Sequence[str] = (), streams: int = E_STREAMS) -> Tuple
     listed += [(s, k) for s in expressible() if s.id in relevant
                for k in range(E_STREAMS, streams)]
     return tuple(Unit(u, s.id, k, arms_of(s, k)) for u, (s, k) in enumerate(listed))
+
+
+#: The part of the manifest after the screen that names the arms and the comparisons of A.16, 4. The
+#: manifest before the screen has none of it: its bytes are the ones that were approved.
+ADDED = "added after the validation"
+
+
+def added() -> Json:
+    """What A.16, 4 adds to Final A, the same for every screen: the arms, the units that they run on,
+    and the nine comparisons of S1 with them."""
+    return {
+        "arms": list(FACTORS), "on every unit with": "S0",
+        "comparisons": [
+            {"first": "S1", "second": arm, "outcome": outcome, "as item": asks.item,
+             "strata": list(asks.strata), "good for S1": asks.good,
+             "margin": None if asks.margin is None else str(asks.margin),
+             "discordant units at least": asks.discordant}
+            for arm in STRICTER for outcome, asks in QUESTIONS.items()],
+        "level of the family": str(ADDED_LEVEL),
+        "level of a comparison": str(ADDED_LEVEL / len(ADDITIONAL))}
+
+
+def with_added(units: Iterable[Unit]) -> Tuple[Unit, ...]:
+    """The units of the final run: the registered ones, with the added arms after those of every unit
+    that has S0. The positions, and with them the seeds, stay."""
+    return tuple(replace(u, arms=(*u.arms, *FACTORS)) if "S0" in u.arms else u for u in units)
 
 
 def validation_units() -> Tuple[Unit, ...]:

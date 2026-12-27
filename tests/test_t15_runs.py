@@ -4265,6 +4265,55 @@ class TestProtocols(Case):
             found.add(protocol["selection"]["confirmatory"])
         self.assertEqual(found, {False, True})
 
+    def test_the_arms_added_after_the_validation(self) -> None:
+        """A.16, 4: they stand after the others of every unit with S0, and no unit, place, stream,
+        design of the calibration or request depends on them. The part of the manifest is demanded
+        whole on final data, by the runner and by the verifier, and refused on validation data."""
+        for data, relevant, streams in ((after_the_screen(), 17, 40), (R.screened(
+                benchmark(), screen_rows(0), evidence_for(screen_rows(0), []), HANDED), 0, 10)):
+            b = json.loads(data)
+            units = R.protocol_of(data, D.FINAL)["units"]
+            mine = R.primary(b["after the screen"]["planning-relevant"])
+            self.assertEqual(len(mine), relevant)
+            bare = [u.to_json() for u in D.final_units(mine, streams)]
+            self.assertEqual(units, [{**u, "arms": u["arms"] + list(D.FACTORS)} for u in bare])
+            starts = R.protocol_of(data, D.FINAL)["starts"]
+            designs = [V.designs({"starts": starts, "units": x}) for x in (bare, units)]
+            self.assertEqual(designs[0], designs[1])
+            self.assertEqual(R.designs_at(b, b["after the screen"])(streams), designs[0])
+        self.assertFalse({*D.FACTORS} & {*R.LIVE, *I.LIVE})
+        self.assertLessEqual({*D.FACTORS}, set(R.ARMS))
+        live = [tuple(a for a in u["arms"] if a in R.LIVE) for u in units]
+        self.assertEqual(live, [tuple(a for a in u["arms"] if a in R.LIVE) for u in bare])
+
+        whole = json.loads(after_the_screen())
+        first = whole[D.ADDED]["comparisons"][0]
+        for name, wrong in (
+                ("not there", None), ("empty", {}),
+                ("an arm less", {**whole[D.ADDED], "arms": ["S0-100", "S0-1000"]}),
+                ("another order", {**whole[D.ADDED], "arms": list(D.FACTORS)[::-1]}),
+                ("on other units", {**whole[D.ADDED], "on every unit with": "S1"}),
+                ("another margin", {**whole[D.ADDED], "comparisons": [
+                    {**first, "margin": "-1/20"}, *whole[D.ADDED]["comparisons"][1:]]}),
+                ("a comparison less", {**whole[D.ADDED], "comparisons": whole[
+                    D.ADDED]["comparisons"][1:]}),
+                ("another level", {**whole[D.ADDED], "level of a comparison": "1/20"}),
+                ("one more field", {**whole[D.ADDED], "more": 1})):
+            b = {**whole, D.ADDED: wrong} if wrong is not None else {
+                k: v for k, v in whole.items() if k != D.ADDED}
+            with self.subTest(name):
+                with self.assertRaisesRegex(R.Refused, f"has not the part '{D.ADDED}'"):
+                    R.protocol_of(DP.canonical(b), D.FINAL)
+                with self.assertRaisesRegex(I.IntegrityError, "is not that of A.16"):
+                    I.expected(b, D.FINAL)
+        early = DP.canonical({**json.loads(benchmark()), D.ADDED: D.added()})
+        with self.assertRaisesRegex(R.Refused, f"this code makes: {D.ADDED}"):
+            R.protocol_of(early, D.VALIDATION)
+        with self.assertRaisesRegex(I.IntegrityError, "on validation data"):
+            I.expected(json.loads(early), D.VALIDATION)
+        with self.assertRaisesRegex(R.Refused, "has the result of a screen"):
+            R.screened(early, screen_rows(17), evidence_for(screen_rows(17)), HANDED)
+
     def test_the_evidence_of_the_design(self) -> None:
         """The runner and the verifier refuse the same evidence, each by its own code. Statements
         of the file are changed one at a time, and what is left would give the same design."""
@@ -4296,7 +4345,7 @@ class TestProtocols(Case):
         for value, path, mine, theirs in (
                 ("maaos-t15-calibration/2", ("format",), "calibration/4", "another procedure"),
                 ("0" * 64, ("source",), "another procedure", "another procedure"),
-                (10.5, ("processor-hours",), "the ceiling is 10", "10.5 processor-hours"),
+                (20.5, ("processor-hours",), "the ceiling is 20", "20.5 processor-hours"),
                 (None, ("processor-hours",), "calibration/4", "has other fields"),
                 ("0" * 63, ("prepared",), "no sha256", "does not name the file of its input"),
                 (None, ("prepared",), "calibration/4", "has other fields"),
@@ -4415,7 +4464,7 @@ class TestProtocols(Case):
         data = R.screened(benchmark(), rows, evidence, HANDED)
         before, after = json.loads(benchmark()), json.loads(data)
         told = after.pop("after the screen")
-        self.assertEqual(after.pop(R.HANDED_OVER), HANDED)
+        self.assertEqual((after.pop(R.HANDED_OVER), after.pop(D.ADDED)), (HANDED, D.added()))
         empty = before.pop("after the screen")
         self.assertEqual(after, before)
         self.assertEqual(set(told), set(empty))
