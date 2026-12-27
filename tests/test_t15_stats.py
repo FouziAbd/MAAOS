@@ -1702,8 +1702,8 @@ class Evidence(unittest.TestCase):
                 ("other fields", {"candidates": [{**good["candidates"][0], "x": 1}]}),
                 ("not maaos", {"candidates": [{}]}), ("no rows", {"secondary": None}),
                 ("has no sha256", {"prepared": None}), ("has no sha256", {"prepared": "1" * 63}),
-                ("and the ceiling is 10", {"processor-hours": 10.000001}),
-                ("and the ceiling is 10", {"processor-hours": None}),
+                ("and the ceiling is 20", {"processor-hours": 20.000001}),
+                ("and the ceiling is 20", {"processor-hours": None}),
                 ("13 rows for 14", {"secondary": good["secondary"][1:]}),
                 ("which failed", {"candidates": [{**self.evidence(((30, ("C1",), 0),))[
                     "candidates"][0], "power": study_of(25, 30)}]}),
@@ -1964,7 +1964,7 @@ class Comparison(unittest.TestCase):
         """They are of the one account, so they are more than those of the original pass, and within
         the ceiling. The original evidence under another name is no regeneration."""
         for hours, what in ((7.64, "no later pass"), (7.6, "no later pass"),
-                            (10.1, "the study used 10.1"), (None, "the study used None"),
+                            (20.1, "the study used 20.1"), (None, "the study used None"),
                             (True, "the study used True")):
             with self.subTest(hours=hours), self.assertRaisesRegex(I.IntegrityError, what):
                 self.verified({**self.again, "processor-hours": hours})
@@ -2017,7 +2017,7 @@ class Comparison(unittest.TestCase):
 
 
 class Budget(unittest.TestCase):
-    """The ceiling of 10 processor-hours (A.8, 4)."""
+    """The ceiling of 20 processor-hours (A.8, 4; A.16, 1)."""
 
     def setUp(self) -> None:
         held = tempfile.TemporaryDirectory()
@@ -2028,7 +2028,7 @@ class Budget(unittest.TestCase):
         rate = T.rate_of(stored("benchmark.json")["rows"])
         got, old = T.forecast(rate), stored("benchmark.json")["forecast in processor-hours"]
         self.assertEqual((got["parts"], got["total"]), (old["parts"], old["total"]))
-        self.assertEqual(T.CEILING_HOURS, 10)
+        self.assertEqual(T.CEILING_HOURS, 20)
         # what is used, what is left to run without a rounding on the way, and the measured excess
         runs = stored("regeneration.json")["runs"]
         first = sum(run["processor seconds"] for run in runs) / 3600
@@ -2054,7 +2054,7 @@ class Budget(unittest.TestCase):
         rate = T.rate_of(stored("benchmark.json")["rows"])
         got = T.prices(rate, 30, lambda units: T.FORECAST_DESIGNS, self.account.used())
         self.assertEqual(got, {
-            "planning-relevant starts": 30, "candidates": [30, 40], "used": 1.807, "ceiling": 10,
+            "planning-relevant starts": 30, "candidates": [30, 40], "used": 1.807, "ceiling": 20,
             "one pass": {"forecast": 5.837, "with the excess": 6.695, "cumulative": 7.644,
                          "cumulative with the excess": 8.502, "fits": True},
             "three passes": {"forecast": 17.511, "with the excess": 20.085, "cumulative": 19.318,
@@ -2084,7 +2084,7 @@ class Budget(unittest.TestCase):
                 self.assertEqual((got["candidates"], got["one pass"]["forecast"],
                                   got["three passes"]["cumulative with the excess"]),
                                  (list(pair), round(due, 3), round(2 + 3 * due * 1.147, 3)))
-                most = 10 - 3 * due * 1.147
+                most = 20 - 3 * due * 1.147
                 for used, fits in ((most - 1e-9, True), (most + 1e-9, False)):
                     self.assertIs(T.prices(rate, starts, designs, used)["three passes"]["fits"],
                                   fits)
@@ -2092,7 +2092,7 @@ class Budget(unittest.TestCase):
     def test_work_that_does_not_fit_is_not_begun(self) -> None:
         begun: List[int] = []
         left = (T.CEILING_HOURS - self.account.used()) / T.EXCESS
-        with self.assertRaisesRegex(T.OverBudget, "of 10 used"):
+        with self.assertRaisesRegex(T.OverBudget, "of 20 used"):
             self.account.run("too much", left + 0.001, lambda: begun.append(1))
         self.assertEqual((begun, self.account.lines()), ([], []))
         self.account.run("fits", left - 0.001, lambda: begun.append(1))
@@ -2109,7 +2109,7 @@ class Budget(unittest.TestCase):
         again.run("after it", 0.5, lambda: None)
         self.assertAlmostEqual(again.used(), 1.807 + 2.0 * T.EXCESS, places=2)
         with self.assertRaises(T.OverBudget):
-            again.run("more", 6.0, lambda: None)
+            again.run("more", 15.0, lambda: None)
 
     def test_the_time_of_the_workers_counts(self) -> None:
         cells = [T.Cell("4", null, (6,) * 5) for null in T.PRIMARY_NULLS]
@@ -2273,7 +2273,7 @@ class Accounting(unittest.TestCase):
         self.assertEqual(account.run("a", 0.1, work, workers=3), "ok")
         margin = 4 * (0.02 + 0.4) / 3600
         reserved = {"kind": "reserved", "pass": "original", "what": "a",
-                    "processor-hours": 0.1 * 1.147, "margin": margin}
+                    "processor-hours": 0.1 * 1.147, "margin": margin, "ceiling": 20.0}
         self.assertEqual(seen, [[reserved]])
         self.assertEqual(account.lines(), [reserved, {
             "kind": "used", "pass": "original", "what": "a", "processor-hours": 0.2}])
@@ -2288,26 +2288,26 @@ class Accounting(unittest.TestCase):
 
     def test_an_account_with_charges(self) -> None:
         """What earlier launches used counts, and is added to what was used before the account."""
-        self.account().run("a", 1.0, self.works(2.0))
+        self.account().run("a", 1.0, self.works(12.0))
         self.account().run("b", 1.0, self.works(1.5))
-        self.assertAlmostEqual(self.account().used(), self.START + 3.5)
-        with self.assertRaisesRegex(T.OverBudget, "5.31 of 10 used"):
+        self.assertAlmostEqual(self.account().used(), self.START + 13.5)
+        with self.assertRaisesRegex(T.OverBudget, "15.31 of 20 used"):
             self.account().run("c", 4.2, self.fail)
         self.assertEqual(self.kinds(), ["reserved", "used"] * 2)
         self.account().run("c", 4.0, self.works(4.0))
-        self.assertAlmostEqual(self.account().used(), self.START + 7.5)
+        self.assertAlmostEqual(self.account().used(), self.START + 17.5)
 
     def test_the_last_batch_above_the_ceiling(self) -> None:
-        """The counterexample of the review: one hour is forecast, nine are used, and nothing comes
-        after it. The result is not returned, and the account is over."""
+        """The counterexample of the review: one hour is forecast, nineteen are used, and nothing
+        comes after it. The result is not returned, and the account is over."""
         self.clock(self.REAL)
-        with mock.patch.object(T, "processor_seconds", side_effect=[0, 9 * 3600]), \
+        with mock.patch.object(T, "processor_seconds", side_effect=[0, 19 * 3600]), \
                 mock.patch.object(T, "running_seconds", return_value=0.0), \
-                self.assertRaisesRegex(T.OverBudget, "10.807 of 10 processor-hours used"):
+                self.assertRaisesRegex(T.OverBudget, "20.807 of 20 processor-hours used"):
             self.account().run("fake", 1, lambda: "ok")
         self.assertEqual([(line["kind"], round(line["processor-hours"], 3))
                           for line in self.account().lines()],
-                         [("reserved", 1.147), ("used", 9.0), ("overrun", 10.807)])
+                         [("reserved", 1.147), ("used", 19.0), ("overrun", 20.807)])
         self.over()
 
     def test_an_overrun_that_nobody_wrote_down(self) -> None:
@@ -2320,7 +2320,7 @@ class Accounting(unittest.TestCase):
                 raise KeyboardInterrupt
             real(account, kind, *given)
         with mock.patch.object(T.Account, "_append", cut), self.assertRaises(KeyboardInterrupt):
-            self.account().run("a", 1.0, self.works(9.0))
+            self.account().run("a", 1.0, self.works(19.0))
         self.assertEqual(self.kinds(), ["reserved", "used"])
         with self.assertRaises(T.OverBudget), self.account().alone():
             self.fail("a launch began")
@@ -2330,7 +2330,7 @@ class Accounting(unittest.TestCase):
     def test_the_exact_ceiling(self) -> None:
         """A total of exactly the ceiling is within it; the next number above is not. The same for
         what is admitted, and for a reading against the ceiling less the margin."""
-        most = largest(36_000, lambda x: self.START + x / 3600 <= 10)
+        most = largest(72_000, lambda x: self.START + x / 3600 <= 20)
         for name, seconds, fits in (("at", most, True),
                                     ("above", math.nextafter(most, 1e9), False)):
             self.path, self.now = self.path.parents[1] / name / "a.jsonl", 0.0
@@ -2345,22 +2345,22 @@ class Accounting(unittest.TestCase):
                 return "ok"
             if fits:
                 self.assertEqual(self.account().run("a", 1.0, work), "ok")
-                self.assertEqual(self.account().used(), 10.0)
+                self.assertEqual(self.account().used(), 20.0)
                 self.assertEqual(self.kinds(), ["reserved", "used"])
             else:
                 with self.assertRaises(T.OverBudget):
                     self.account().run("a", 1.0, work)
                 self.over()
         margin = T.unseen(2)
-        most = largest(10, lambda x: self.START + x * T.EXCESS + margin <= 10)
+        most = largest(20, lambda x: self.START + x * T.EXCESS + margin <= 20)
         self.path = self.path.parents[1] / "admitted" / "a.jsonl"
         with self.assertRaises(T.OverBudget):
-            self.account().run("a", math.nextafter(most, 9), self.fail, workers=2)
+            self.account().run("a", math.nextafter(most, 20), self.fail, workers=2)
         self.assertFalse(self.path.exists())
         self.account().run("a", most, lambda: None, workers=2)
         for workers in (1, 2):                            # one worker more has a larger margin
-            limit = 10 - T.unseen(workers)
-            most = largest(36_000, lambda x: self.START + x / 3600 <= limit)
+            limit = 20 - T.unseen(workers)
+            most = largest(72_000, lambda x: self.START + x / 3600 <= limit)
             for seconds, fits in ((most, True), (math.nextafter(most, 1e9), False)):
                 self.path, self.now = self.path.parents[1] / f"{workers}{fits}" / "a.jsonl", 0.0
                 account = self.account()
@@ -2374,7 +2374,7 @@ class Accounting(unittest.TestCase):
                 else:
                     with self.assertRaises(T.OverBudget):
                         account.run("a", 1.0, reading, workers=workers)
-                    self.assertLessEqual(self.account().used(), 10)
+                    self.assertLessEqual(self.account().used(), 20)
                     self.assertEqual(self.kinds(), ["reserved", "seen", "used", "overrun"])
                     self.over()
 
@@ -2385,12 +2385,12 @@ class Accounting(unittest.TestCase):
         account, margin = self.account(), T.unseen(2)
 
         def work() -> None:
-            self.now += (10 - self.START - 2.0 - margin / 2) * 3600
+            self.now += (20 - self.START - 2.0 - margin / 2) * 3600
             account._read("b", 2)
             self.fail("it was not stopped")
         with self.assertRaisesRegex(T.OverBudget, "the study is over"):
             account.run("b", 1.0, work, workers=2)
-        self.assertLess(self.account().used(), 10)
+        self.assertLess(self.account().used(), 20)
         self.over()
 
     def test_a_clock_that_goes_back(self) -> None:
@@ -2414,17 +2414,17 @@ class Accounting(unittest.TestCase):
             return self.now
         self.clock(read)
         account, began = self.account(), time.monotonic()
-        with self.assertRaisesRegex(T.OverBudget, "the study is over: 10.307 of 10"):
+        with self.assertRaisesRegex(T.OverBudget, "the study is over: 20.307 of 20"):
             account.batches("naps", lambda job: 0.01, 2)(nap, [60.0, 60.0])
         self.assertLess(time.monotonic() - began, 20)
         self.assertEqual(multiprocessing.active_children(), [])
         lines = self.account().lines()
-        # 1.807 and 32 readings are 9.807; the one after it is above 10 less the margin, and what is
+        # 1.807 and 72 readings are 19.807; the one after it is above 20 less the margin, and what is
         # charged is read once more when the workers are stopped
         self.assertEqual([line["kind"] for line in lines],
-                         ["reserved"] + ["seen"] * 33 + ["used", "overrun"])
-        self.assertEqual([line["processor-hours"] for line in lines[1:34]],
-                         [k / 4 for k in range(1, 34)])
+                         ["reserved"] + ["seen"] * 73 + ["used", "overrun"])
+        self.assertEqual([line["processor-hours"] for line in lines[1:74]],
+                         [k / 4 for k in range(1, 74)])
         self.over()
 
     def test_interrupted_work(self) -> None:
@@ -2452,8 +2452,8 @@ class Accounting(unittest.TestCase):
     def test_an_interrupted_batch_that_ends_the_study(self) -> None:
         """Its last reading was within the ceiling, and with what nobody saw it may not be."""
         T.Account(self.path)._append("reserved", "a", 1.0, margin=0.01)
-        T.Account(self.path)._append("seen", "a", 8.19)
-        self.assertGreater(self.account().used(), 10)
+        T.Account(self.path)._append("seen", "a", 18.19)
+        self.assertGreater(self.account().used(), 20)
         with self.assertRaises(T.OverBudget):
             self.account().run("b", 0.0, self.fail)
         self.assertEqual(self.kinds(), ["reserved", "seen", "overrun"])
@@ -2478,7 +2478,7 @@ class Accounting(unittest.TestCase):
         self.assertAlmostEqual(self.account().used(), self.START + 0.5)
         self.assertEqual([k for k in self.kinds() if k != "seen"], ["reserved", "used"] * 3)
         with self.assertRaises(T.OverBudget):
-            self.account().run("b", 0.1, fails(9.0))
+            self.account().run("b", 0.1, fails(19.0))
         self.over()
 
     def test_a_second_launch_is_refused(self) -> None:
@@ -2504,12 +2504,13 @@ class Accounting(unittest.TestCase):
         """A line that its past does not give is refused, and so is every launch on such a file."""
         def line(kind: str, what: str, hours: Any, **more: Any) -> Dict[str, Any]:
             return {"kind": kind, "pass": "original", "what": what, "processor-hours": hours, **(
-                {"margin": 0.1} if kind == "reserved" else {}), **more}
+                {"margin": 0.1, "ceiling": 20.0} if kind == "reserved" else {}), **more}
         reserved, seen, used = (line(k, "a", 0.5) for k in ("reserved", "seen", "used"))
         over = line("overrun", "the study", 9.0)
         self.path.parent.mkdir()
         for listed in ([reserved, seen, seen, used, over], [reserved, over], [reserved, seen, over],
                        [reserved, seen, reserved, used], [over],
+                       [line("reserved", "a", 0.5, ceiling=10.0), used, reserved, used],
                        [reserved, line("reserved", "a", 0.5, **{"pass": "regeneration 2"}),
                         line("used", "a", 0.5, **{"pass": "regeneration 2"})]):
             self.path.write_text("".join(json.dumps(x) + "\n" for x in listed))
@@ -2532,6 +2533,12 @@ class Accounting(unittest.TestCase):
                                                            if k != "margin"}],
                 "a margin of a reading": [reserved, line("seen", "a", 0.5, margin=0.1)],
                 "a negative margin": [line("reserved", "a", 0.5, margin=-0.1)],
+                "no ceiling": [{k: v for k, v in reserved.items() if k != "ceiling"}],
+                "a ceiling of a reading": [reserved, line("seen", "a", 0.5, ceiling=20.0)],
+                "a ceiling of an end": [reserved, line("used", "a", 0.5, ceiling=20.0)],
+                **{f"a ceiling of {x!r}": [line("reserved", "a", 0.5, ceiling=x)] for x in (
+                    20, 0.0, -10.0, math.nextafter(20, 21), float("nan"), float("inf"), True, None,
+                    "20.0")},
                 "negative hours": [reserved, line("used", "a", -0.5)],
                 "hours that are none": [reserved, line("used", "a", float("nan"))],
                 "a whole number": [reserved, line("used", "a", 1)],
@@ -2637,7 +2644,7 @@ class Accounting(unittest.TestCase):
         last = T.secondary_cells(Evidence().designs(40))[-1]
 
         def after(job: Any) -> None:
-            self.now += 9 * 3600 * (job[1:] == (last, 99))
+            self.now += 19 * 3600 * (job[1:] == (last, 99))
         with self.assertRaisesRegex(T.OverBudget, "the study is over"):
             self.whole_study(after)
         self.assertEqual(self.done[-1][1:], (last, 99))
@@ -2654,7 +2661,7 @@ class Accounting(unittest.TestCase):
             with self.subTest(refused):
                 self.path, self.now = self.path.parents[1] / refused / "a.jsonl", 0.0
                 due = sum(T.hours_of_cells(rate, T.standard_cells(25, n)) for n in held) * T.EXCESS
-                self.account().run("before", 0.0, self.works(10 - self.START - due - 0.05))
+                self.account().run("before", 0.0, self.works(20 - self.START - due - 0.05))
                 with self.assertRaisesRegex(T.OverBudget, f"^{refused}: .* reserved"):
                     self.whole_study(after)
                 self.assertEqual([job[1].design[0] for job in self.done],
@@ -2672,7 +2679,7 @@ class Accounting(unittest.TestCase):
         whole_, every = self.whole_study(), list(self.done)
         self.path = self.path.parents[1] / "cut" / "a.jsonl"
         rate, cuts, done = self.rate(), [1_700, 2_400, len(every) - 150], []
-        self.account().run("before", 0.0, self.works(4.5))
+        self.account().run("before", 0.0, self.works(14.5))
 
         def cut() -> None:
             if cuts and len(done) + len(self.done) == cuts[0]:
@@ -2818,25 +2825,94 @@ class Accounting(unittest.TestCase):
     def test_one_ceiling_for_all_passes(self) -> None:
         """What one pass used is missing in the next, and an overrun in any pass ends all three."""
         for which in T.PASSES:
-            self.account(which).run("a", 1.0, self.works(2.0))
-        self.assertAlmostEqual(self.account().used(), self.START + 6.0)
+            self.account(which).run("a", 1.0, self.works(5.0))
+        self.assertAlmostEqual(self.account().used(), self.START + 15.0)
         for which in T.PASSES:
-            with self.assertRaisesRegex(T.OverBudget, "7.81 of 10 used"):
-                self.account(which).run("b", 2.0, self.fail)
+            with self.assertRaisesRegex(T.OverBudget, "16.81 of 20 used"):
+                self.account(which).run("b", 3.0, self.fail)
         self.assertEqual(self.kinds(), ["reserved", "used"] * 3)
         # a study of which the first piece fits and the second does not: with an account of its own
-        # the pass would have five hours more
+        # the pass would have twelve hours more
         due = T.hours_of_cells(self.rate(), T.standard_cells(25, 30)) * T.EXCESS
-        self.account("original").run("more", 0.0, self.works(4 - self.START - due - 0.05))
+        self.account("original").run("more", 0.0, self.works(5 - self.START - due - 0.05))
         with self.assertRaisesRegex(T.OverBudget, "^stage 2, item 4, 25x40: .* reserved"):
             self.whole_study(which="regeneration 2")
         for which in T.PASSES:
             self.path, self.now = self.path.parents[1] / which / "a.jsonl", 0.0
             self.account(T.PASSES[0]).run("a", 1.0, self.works(1.0))
             with self.assertRaisesRegex(T.OverBudget, "the study is over"):
-                self.account(which).run("b", 1.0, self.works(8.0))
+                self.account(which).run("b", 1.0, self.works(18.0))
             self.assertEqual(self.account().lines()[-1]["pass"], which)
             self.over()
+
+    def test_a_stop_under_a_lower_ceiling_stays_a_stop(self) -> None:
+        """A.16, 1. Accounts that were written when the ceiling was 10 processor-hours, and are read
+        now that it is 20. One is over by its last line; the others by the last reading of a batch,
+        at every line after it, and by the total after a batch, where a cut left no `overrun`. The
+        next launch writes it, with the ceiling under which it was."""
+        margin = T.unseen(2)
+
+        old: Dict[str, bytes] = {}
+        with mock.patch.object(T, "CEILING_HOURS", 10):
+            for name, hours in (("a reading", 8 - self.START - margin / 2), ("a total", 7.0)):
+                self.path, self.now = self.path.parents[1] / name / "a.jsonl", 0.0
+                self.account().run("a", 1.0, self.works(2.0))
+                account = self.account()
+
+                def work() -> None:
+                    self.now += hours * 3600
+                    if name == "a reading":
+                        account._read("b", 2)
+                with self.assertRaisesRegex(T.OverBudget, " of 10 processor-hours used"):
+                    account.run("b", 1.0, work, workers=2)
+                self.over()
+                old[name] = self.path.read_bytes()
+        reading, total = (old[x].splitlines(keepends=True) for x in ("a reading", "a total"))
+        self.assertEqual([json.loads(x)["kind"] for x in reading],
+                         ["reserved", "used", "reserved", "seen", "used", "overrun"])
+        self.assertEqual({json.loads(x).get("ceiling") for x in reading + total}, {10.0, None})
+        self.assertLess(self.START + 2.0 + json.loads(reading[4])["processor-hours"], 10)
+        for name, lines, cut in (
+                ("its last line", reading, 0), ("a reading and its charge", reading, 1),
+                ("a reading alone", reading, 2), ("a total and its last line", total, 0),
+                ("a total alone", total, 1)):
+            self.path = self.path.parents[1] / name / "a.jsonl"
+            self.path.parent.mkdir()
+            self.path.write_bytes(b"".join(lines[:len(lines) - cut]))
+            with self.subTest(name):
+                self.assertTrue(self.account().over())
+                self.assertLess(self.account().used(), 11)                     # far below 20
+                with self.assertRaisesRegex(T.OverBudget, " of 10 processor-hours used"):
+                    self.account(T.PASSES[1]).run("c", 0.1, self.fail)
+                self.assertEqual(self.kinds()[-1], "overrun")
+                self.over()
+
+    def test_an_open_account_under_a_lower_ceiling_goes_on(self) -> None:
+        """What was charged under 10 stays charged under 20. Each batch is judged by its own ceiling:
+        one that ended just below 10 is no stop, and neither is the total of a later one above 10."""
+        with mock.patch.object(T, "CEILING_HOURS", 10):
+            self.account().run("a", 1.0, self.works(2.0))
+            self.account().run("b", 1.0, self.works(6.0))
+            with self.assertRaisesRegex(T.OverBudget, "9.81 of 10 used"):
+                self.account().run("c", 1.0, self.fail)
+        before = self.path.read_bytes()
+        self.assertFalse(self.account().over())
+        self.assertAlmostEqual(self.account().used(), self.START + 8.0)
+        with self.assertRaisesRegex(T.OverBudget, "9.81 of 20 used"):         # not another twenty
+            self.account().run("c", 10.0, self.fail)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.account().run("c", 1.0, self.works(5.0), workers=2)
+        self.assertAlmostEqual(self.account().used(), self.START + 13.0)
+        self.assertFalse(self.account().over())
+        self.assertTrue(self.path.read_bytes().startswith(before))
+        self.assertEqual([x["ceiling"] for x in self.account().lines() if x["kind"] == "reserved"],
+                         [10.0, 10.0, 20.0])
+        with self.assertRaisesRegex(T.OverBudget, "the study is over: 20.807 of 20"):
+            self.account().run("d", 1.0, self.works(6.0))
+        self.over()
+        # the same lines under the lower ceiling are none that its code can have written
+        with mock.patch.object(T, "CEILING_HOURS", 10), self.assertRaises(T.Malformed):
+            self.account().over()
 
     def test_what_is_kept_of_a_batch(self) -> None:
         """It is of these jobs, of this work, of this procedure and of this input; it is whole; and a
@@ -2946,7 +3022,7 @@ class Accounting(unittest.TestCase):
     def test_a_batch_that_ends_the_study(self) -> None:
         """Its file is there and opens nothing: the study is over."""
         def work(job: int) -> "Counter[str]":
-            self.now += 9 * 3600
+            self.now += 19 * 3600
             return Counter({"job": job})
         self.patched(T.Account, "_watched", lambda account, what, work, jobs, count: [
             work(job) for job in jobs])
@@ -3046,17 +3122,17 @@ class Accounting(unittest.TestCase):
         account gives a sum of decimal numbers, so a whole one is not its total (A.13, 6)."""
         self.assertEqual((I.STUDY_USED, I.STUDY_CEILING), (T.before_the_account(), T.CEILING_HOURS))
         good = Evidence().evidence()
-        for hours in (1.807, 7.0, 7.64, 10.0):
+        for hours in (1.807, 7.0, 7.64, 10.0, 10.807, 20.0):
             stated = {**good, "processor-hours": hours}
             self.assertEqual(Evidence().judged(stated).selection.units, 30)
             self.assertEqual(I.selected(stated, 25), (30, True))
-        for hours in (math.nextafter(10, 11), 10.807, 11, 7, 10, math.inf, -math.inf, math.nan, 0, 1.8069,
+        for hours in (math.nextafter(20, 21), 20.807, 21, 7, 20, math.inf, -math.inf, math.nan, 0, 1.8069,
                       -5.0, True, "7.64", None, [7.64]):
             stated = {**good, "processor-hours": hours}
             with self.subTest(hours=hours):
                 with self.assertRaisesRegex(T.Malformed, "processor-hours, and the ceiling"):
                     Evidence().judged(stated)
-                with self.assertRaisesRegex(I.IntegrityError, "processor-hours, of 1.807 to 10"):
+                with self.assertRaisesRegex(I.IntegrityError, "processor-hours, of 1.807 to 20"):
                     I.selected(stated, 25)
         for prepared in ("1" * 63, "1" * 65, "G" * 64, "1" * 64 + "\n", 5, None, ""):
             stated = {**good, "prepared": prepared}

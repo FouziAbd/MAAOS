@@ -1090,8 +1090,8 @@ STUDY = {"a*": SAMPLES, **{name: 200 for name in (
                               for size in ("L_floor", "L_max")))}}
 STUDY_RESAMPLES, COMPARED = 999, 2_000
 #: The processor-hours that were used before the account of the study was kept, and its ceiling
-#: (A.8, 4; A.9, 5; A.10, 10).
-STUDY_USED, STUDY_CEILING = 1.807, 10
+#: (A.8, 4; A.9, 5; A.10, 10; A.16, 1; first 8, then 10).
+STUDY_USED, STUDY_CEILING = 1.807, 20
 NO_POPULATION = ("only zeros", "infeasible")
 
 
@@ -1116,9 +1116,9 @@ def whole_number(x: Any, most: int, where: str) -> int:
 #: Why a sample of the calibration can be not evaluable, as its rows say it.
 FEW_NONZERO, CONSTANT, UNBOUNDED = ("fewer than 10 discordant units", "the variance is zero",
                                     "the quantile of the test is infinite")
-#: By null the values of a unit, of which a sample can be made up entirely: the nulls with a rare
-#: large loss, the one with a single value besides it, and the one without a value of its own.
-WITH_LOSS, ONE_OTHER, NORMAL = ("C2", "C3", "C4", "C5", "C6"), ("C2",), ("C8",)
+#: The nulls with a rare large loss, and the one with a single value besides it, of which a sample
+#: without a loss is made up entirely.
+WITH_LOSS, ONE_OTHER = ("C2", "C3", "C4", "C5", "C6"), ("C2",)
 #: Decided at the fixed level, and so not evaluable with an infinite quantile.
 FIXED_LEVEL = ("4", "6")
 
@@ -1146,9 +1146,11 @@ def cell_counts(row: Json, item: str, null: str, design: Sequence[int]) -> Dict[
     """The rejections of a cell of stage 2 by side, and under "idle" the replications that were not
     evaluable. The row has to be of this cell at the registered size, and every value of it the one
     that its counts give (A.13, 6). The counts have to be such that a run can give them (A.13, 5):
-    of the causes, those of this item, null and design; for each side of the test the replications
+    of the causes, those of this item and design; for each side of the test the replications
     that reject on it, on one side each; and the rejections with and without an infinite quantile, and
-    with and without a loss, each among the evaluable replications of their kind."""
+    with and without a loss, each among the evaluable replications of their kind. A constant sample is
+    a cause under every null: the units are held as whole numbers of 10^-9, so also under C8 some
+    value has a positive probability, and all the units of a start can have it (A.16, 3)."""
     test, member = ITEMS[item][6], item in FAMILY
     sides = {"upper": ["upper"], "lower": ["lower"], "two-sided": ["lower", "upper"]}[test]
     name = "+".join(f"{len(list(g))}x{n}" for n, g in itertools.groupby(design))
@@ -1161,7 +1163,7 @@ def cell_counts(row: Json, item: str, null: str, design: Sequence[int]) -> Dict[
     require(idle <= REPLICATIONS and 0 not in causes.values(), f"{where}: the causes {causes}")
     small = min(design) < 2
     require(set(causes) <= ({FEW_PAIRS} if small else {
-        *([CONSTANT] if null not in NORMAL else []), *([UNBOUNDED] if item in FIXED_LEVEL else []),
+        CONSTANT, *([UNBOUNDED] if item in FIXED_LEVEL else []),
         *([FEW_NONZERO] if ITEMS[item][7] else [])}), f"{where}: the causes {sorted(causes)}")
     for cause, always in ((FEW_PAIRS, small), (FEW_NONZERO, not small
                                                and sum(design) < ITEMS[item][7])):

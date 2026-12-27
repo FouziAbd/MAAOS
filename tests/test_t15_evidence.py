@@ -15,8 +15,10 @@ import unittest
 from collections import Counter
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple, cast
 from unittest import mock
+
+import numpy as np
 
 from tests import t15_data as D
 from tests import t15_integrity as I
@@ -105,8 +107,7 @@ class TestWhatCountsCanBe(Both):
         out: List[Dict[str, int]] = []
         for lossless in (False, True) if loss else (False,):
             base = {WITHOUT: 1} if lossless else {}
-            if cell.null != "C8":
-                out.append({**base, T.NO_VARIANCE: 1})
+            out.append({**base, T.NO_VARIANCE: 1})
             if endpoint.discordant:
                 out.append({**base, T.FEW_DISCORDANT: 1})
             if cell.null == "C2" and lossless:
@@ -165,7 +166,7 @@ class TestWhatCountsCanBe(Both):
                 (other["5", "C1"], {T.INFINITE: 1}, {APART: 1}),
                 (other["9", "P05"], {few: 1}, {T.NO_VARIANCE: 1}),
                 (other["7", "M10"], {T.INFINITE: 1}, {few: 1}),
-                (four["C8"], {T.NO_VARIANCE: 1}, {T.INFINITE: 1}),
+                (four["C8"], {few: 1}, {T.INFINITE: 1}),
                 (other["11a", "C1"], {T.NO_VARIANCE: N - 1, one: 1, "rejections lower": 1},
                  {T.NO_VARIANCE: N - 2, one: 1, "rejections lower": 1}),
                 (other["11b", "TIME"], {one: 200, "rejections lower": N - 199},
@@ -236,6 +237,137 @@ class TestWhatCountsCanBe(Both):
         stated = json.loads((D.PROTOCOL.parent / "calibration" / "map.json").read_bytes())
         cells = T.map_cells()
         self.assertEqual(len(T.stored_cells(stated["cells"], cells, T.MAP)), len(cells))
+
+
+class Equal:
+    """A generator whose units are all of the first part of a law, and whose normal values are those
+    of `cycle`, one after another."""
+
+    def __init__(self, *cycle: float) -> None:
+        self.cycle = cycle
+
+    def integers(self, low: int, high: int, size: Any = None) -> Any:
+        return np.zeros(size, np.int64)
+
+    def standard_normal(self, size: Any) -> Any:
+        return np.resize(np.array(self.cycle), size)
+
+
+class TestNoVarianceUnderC8(Both):
+    """A.16, 3. The one null of normal values alone has values on the grid of 10^-9, so a sample of it
+    can be constant in every start. The readers refused such a count before."""
+    C8 = T.Cell("4", "C8", (30,) * 22)
+
+    def test_a_cell_with_such_replications(self) -> None:
+        for k in (0, 1, N - 1, N):
+            x = counts(self.C8, {T.NO_VARIANCE: k})
+            with self.subTest(k=k):
+                self.taken(x, self.C8)
+                self.assertEqual(x["not evaluable"], {T.NO_VARIANCE: k} if k else {})
+                said = "no evaluable replication under C8" if k == N else None
+                self.assertEqual(T.shortcoming([x]), said)
+                self.assertEqual(I.failures([x], [("4", "C8", self.C8.design)]),
+                                 {"4": said} if said else {})
+        for count in ({T.NO_VARIANCE: 3, T.INFINITE: 5, "rejections upper": MOST},
+                      {T.NO_VARIANCE: N - MOST, "rejections upper": MOST}):
+            self.taken(counts(self.C8, count), self.C8)
+            self.assertIsNone(T.shortcoming([counts(self.C8, count)]))
+
+    def test_the_nine_nulls_with_and_without_it(self) -> None:
+        """A primary cell in which nothing is evaluable fails the design, and one in which one
+        replication is evaluable does not."""
+        cells = T.standard_cells(22, 30)
+        for k, meets in ((N - 1, True), (N, False)):
+            rows = [counts(c, {T.NO_VARIANCE: k * (c.null == "C8")}) for c in cells]
+            self.assertIs(T.meets_standard(rows, 22, 30), meets)
+            self.assertIs(not I.failures(rows, [(c.item, c.null, c.design) for c in cells]), meets)
+
+    def test_counts_that_cannot_be(self) -> None:
+        one = "rejections upper"
+        for wrong in ({T.FEW_DISCORDANT: 1}, {T.TOO_FEW_PAIRS: 1}, {T.TOO_FEW_PAIRS: N},
+                      {T.MANY_INCOMPLETE: 1}, {T.NO_VARIANCE: 1, "another": 1},
+                      {T.NO_VARIANCE: N, T.INFINITE: 1}, {T.NO_VARIANCE: N + 1},
+                      {T.NO_VARIANCE: N - 5, one: 6}, {T.NO_VARIANCE: N, one: 1},
+                      {T.NO_VARIANCE: 4, T.INFINITE: N - 5, one: 2}):
+            x = counts(self.C8, {one: wrong.get(one, 0)})
+            x["not evaluable"] = {k: v for k, v in wrong.items() if k != one}
+            with self.subTest(wrong=wrong):
+                self.refused(x, self.C8)
+        for value in (True, False, 1.0, 0.0, 0.5, -1, 0, NAN, INF, -INF, "1", None, [1]):
+            x = counts(self.C8, {T.NO_VARIANCE: 1})
+            x["not evaluable"][T.NO_VARIANCE] = value
+            with self.subTest(value=value):
+                self.assertIsNotNone(runner(x, self.C8))
+                self.assertIsNotNone(verifier(x, self.C8))
+
+    def test_nothing_else_is_judged_otherwise(self) -> None:
+        """Every null of both tables on small and large designs with every cause: the readers give one
+        answer, and it is that of the rule before A.16, written out here, but for C8 without a
+        variance."""
+        few, causes = ("7", "8"), (T.TOO_FEW_PAIRS, T.NO_VARIANCE, T.INFINITE, T.FEW_DISCORDANT,
+                                   T.MANY_INCOMPLETE, T.NO_DESIGN, "another")
+
+        def before(cell: T.Cell, cause: str) -> bool:
+            if min(cell.design) < 2:
+                return cause == T.TOO_FEW_PAIRS
+            if cell.item in few and sum(cell.design) < 10:
+                return cause == T.FEW_DISCORDANT
+            return cause in {*([] if cell.null == "C8" else [T.NO_VARIANCE]),
+                             *([T.INFINITE] if cell.item in ("4", "6") else []),
+                             *([T.FEW_DISCORDANT] if cell.item in few else [])}
+        designs = ((2, 2), (3, 2, 2), (1, 5), (1,), (4, 5), (5, 5), (30,) * 22, (2,) * 3 + (1,),
+                   (30,) * 22 + (10,) * 3)
+        other, tried = set(), 0
+        for item, nulls in {"4": T.PRIMARY_NULLS, **T.SECONDARY_NULLS}.items():
+            for null, design, cause in itertools.product(nulls, designs, causes):
+                cell, answers = T.Cell(item, null, design), []
+                for read in (runner, verifier):
+                    said = []
+                    for k in (1, N):                      # some causes are of all or of none
+                        x = counts(cell, {})
+                        x["not evaluable"] = {cause: k}
+                        said.append(read(x, cell) is None)
+                    answers.append(any(said))
+                with self.subTest(cell=cell, cause=cause):
+                    self.assertEqual(answers[0], answers[1])
+                if answers[0] != before(cell, cause):
+                    other.add((item, null, design, cause))
+                tried += 1
+        self.assertEqual(tried, (9 + 14) * len(designs) * len(causes))
+        self.assertEqual(other, {("4", "C8", design, T.NO_VARIANCE) for design in designs
+                                 if min(design) >= 2})
+
+    def test_the_law_can_give_such_a_sample(self) -> None:
+        """One normal value for all units: each start is constant at its own mean, the procedure
+        finds no variance, and a block of the calibration counts it, which both readers take."""
+        for z in (0.0, 0.3, -1.7, 4.0):
+            sample = T.draw_sample(T.NULLS["C8"].laws(5), (6,) * 5, cast(Any, Equal(z)))
+            self.assertEqual(len(set(sample.values.tolist())), 3)          # of three means
+            self.assertTrue(T.zero_variance(sample))
+            got = T.analyse(sample, T.ENDPOINTS["4"], cast(Any, None), T.B_REGISTERED)
+            self.assertEqual((got.not_evaluable, got.rejects, got.reference),
+                             (T.NO_VARIANCE, False, None))
+        cell = T.Cell("4", "C8", (6,) * 5)
+        with mock.patch.object(T, "generator", lambda *label: Equal(0.3)):
+            found = T.run_block((T.Stage("evidence-test", 100, 199), cell, 0))
+        self.assertEqual({k: v for k, v in found.items() if v},
+                         {"replications": 100, T.NO_VARIANCE: 100})
+        self.taken(counts(cell, {k: v * 100 for k, v in found.items()}), cell)
+
+    def test_the_grid_of_the_values(self) -> None:
+        """Values that differ by less than half of 10^-9 and stand on one side of the middle of the
+        grid are one value; a step of the grid makes two."""
+        step = 4e-9                                       # of the normal, at 0.25: 10^-9 of the value
+        laws = (T.NULLS["C8"].laws(3)[2],) * 3            # of mean 0
+        for apart, still in ((0.0, True), (0.2 * step, True), (0.45 * step, True), (step, False),
+                             (3 * step, False)):
+            sample = T.draw_sample(laws, (6,) * 3, cast(Any, Equal(0.4, 0.4 + apart)))
+            exact = T.sample_of([[Fraction(1, 10), Fraction(1, 10) + Fraction(apart / 4)] * 3] * 3)
+            with self.subTest(apart=apart):
+                self.assertEqual(sample.values.tolist(), exact.values.tolist())
+                self.assertIs(T.zero_variance(sample), still)
+                got = T.analyse(sample, T.ENDPOINTS["4"], T.generator("evidence-test"), 199)
+                self.assertIs(got.not_evaluable == T.NO_VARIANCE, still)
 
 
 class TestSamplesWithoutAVariance(unittest.TestCase):

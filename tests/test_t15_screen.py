@@ -2132,7 +2132,7 @@ class TestHandoff(unittest.TestCase):
             for found, what in (
                     ({**self.evidence, "prepared": "0" * 64},
                      "of the original pass is of another input"),
-                    ({**self.evidence, "processor-hours": 10.5}, "and the ceiling is 10"),
+                    ({**self.evidence, "processor-hours": 20.5}, "and the ceiling is 20"),
                     ({**self.evidence, "pass": "regeneration 1"}, "and not of 'original'"),
                     # an original pass that this account does not have
                     ({**self.evidence, "processor-hours": HOURS[0] + 0.1},
@@ -2305,11 +2305,11 @@ class TestHandoff(unittest.TestCase):
         for hours, what in ((HOURS[0], "no later pass of the same account"),
                             (T.before_the_account(), "no later pass of the same account"),
                             (HOURS[2], "two regenerations with the same processor-hours"),
-                            (10.01, "and the ceiling is 10"), (True, "a study of True"),
-                            (10, "a study of 10 processor-hours")):
+                            (20.01, "and the ceiling is 20"), (True, "a study of True"),
+                            (20, "a study of 20 processor-hours")):
             again, record = as_(1, hours)
             refused(f"a total of {hours}", what, first=again, one=record)
-        for hours in (HOURS[0] + 1e-6, HOURS[1] + 0.1, 10.0):                 # in either order
+        for hours in (HOURS[0] + 1e-6, HOURS[1] + 0.1, 20.0):                 # in either order
             first.write_bytes(good[0])
             again, record = as_(1, hours)
             for path, data in zip(paths, (again, record, *good[2:])):
@@ -2460,7 +2460,7 @@ class TestHandoff(unittest.TestCase):
                      "of another input, procedure or environment"),
                     ({"processor-hours": HOURS[1] + 0.1}, "no end of the pass 'regeneration 1'"),
                     ({"processor-hours": HOURS[0]}, "no later pass of the same account"),
-                    ({"processor-hours": 10.5}, "and the ceiling is 10")):
+                    ({"processor-hours": 20.5}, "and the ceiling is 20")):
                 (out / names[0]).write_bytes(DP.canonical({**stated, **change}) + b"\n")
                 refused(what)
             for data in (evidence[:-1], b"", b"[]\n", b"{}\n"):
@@ -2474,7 +2474,7 @@ class TestHandoff(unittest.TestCase):
             # the study is over: no record, also when this pass had ended before
             with open(self.account, "a", encoding="utf-8") as file:
                 file.write(json.dumps({"kind": "overrun", "pass": "regeneration 2", "what":
-                                       "the study", "processor-hours": 10.2}) + "\n")
+                                       "the study", "processor-hours": 20.2}) + "\n")
             refused("the study is over", T.OverBudget)
             self.account.write_bytes(ledger)
             # cut again at the record, then made; and from the committed place into another folder
@@ -2628,9 +2628,9 @@ class TestHandoff(unittest.TestCase):
             ledger = self.account.read_bytes()
             for which in T.PASSES:
                 for line in ({"kind": "overrun", "pass": which, "what": "the study",
-                              "processor-hours": 10.2},
+                              "processor-hours": 20.2},
                              {"kind": "reserved", "pass": which, "what": "a batch that was cut",
-                              "processor-hours": 5.0, "margin": 0.0}):
+                              "processor-hours": 15.0, "margin": 0.0, "ceiling": 20.0}):
                     self.account.write_bytes(ledger + json.dumps(line).encode() + b"\n")
                     with self.assertRaisesRegex(R.Refused, "the study is over: its account is above"):
                         command()

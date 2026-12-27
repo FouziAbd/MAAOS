@@ -213,10 +213,10 @@ class TestTheAccount(Folder):
         its lines was the last one, no pass goes on, and the next launch says that the study is over.
         A batch that ends below that line leaves the study open at every line."""
         margin = T.unseen(3)
-        for reading, over in ((10 - margin - 9.9 + 1e-6, True), (10 - margin - 9.9 - 1e-6, False),
+        for reading, over in ((20 - margin - 19.9 + 1e-6, True), (20 - margin - 19.9 - 1e-6, False),
                               (0.05, False)):
             self.path.unlink(missing_ok=True)
-            said = self.batch(9.9, reading)
+            said = self.batch(19.9, reading)
             self.assertEqual(bool(said), over)
             lines = self.path.read_bytes().splitlines(keepends=True)
             kinds = [json.loads(x)["kind"] for x in lines]
@@ -242,7 +242,7 @@ class TestTheAccount(Folder):
                         self.assertEqual(self.path.read_bytes(), ended)       # it is said once
 
     def test_a_refused_forecast_is_no_stop(self) -> None:
-        self.spent(9.9)
+        self.spent(19.9)
         with self.assertRaisesRegex(T.OverBudget, "reserved"):
             T.Account(self.path).run("x", 0.5, self.fail, 3)
         self.assertFalse(T.Account(self.path).over())
@@ -256,6 +256,9 @@ class TestTheAccount(Folder):
                     json.dumps({**line, "processor-hours": float("inf")}).encode(),
                     json.dumps({**line, "margin": float("inf")}).encode(),
                     json.dumps({**line, "margin": float("nan")}).encode(),
+                    json.dumps({**line, "ceiling": float("nan")}).encode(),
+                    json.dumps({**line, "ceiling": 20.5}).encode(),
+                    json.dumps({k: v for k, v in line.items() if k != "ceiling"}).encode(),
                     json.dumps({**line, "processor-hours": 1}).encode(),
                     json.dumps({**line, "pass": ["original"]}).encode(),
                     json.dumps({**line, "more": 1}).encode()):

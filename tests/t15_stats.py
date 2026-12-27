@@ -1156,14 +1156,14 @@ def counted(row: Json, cell: Cell, stage: Stage) -> "Counter[str]":
 
 def possible_causes(cell: Cell) -> Tuple[str, ...]:
     """Why a replication of a cell can be not evaluable (A.13, 5): the minimum of an endpoint and the
-    rule of the fixed level belong to those that have them, and a sample has no variance only when
-    every start has a value of positive probability."""
+    rule of the fixed level belong to those that have them. No variance is possible under every null
+    (A.16, 3): every law gives values on the grid of 10^-9, a normal one too, so each start has a
+    value of positive probability, and with it a sample that is that value alone."""
     if min(cell.design) < 2:
         return (TOO_FEW_PAIRS,)
     endpoint = ENDPOINTS[cell.item]
-    atoms = all(law.atoms for law in laws_of(cell.item, cell.null, len(cell.design)))
     return tuple(cause for cause, there in (
-        (NO_VARIANCE, atoms), (INFINITE, not endpoint.holm),
+        (NO_VARIANCE, True), (INFINITE, not endpoint.holm),
         (FEW_DISCORDANT, endpoint.discordant > 0)) if there)
 
 
@@ -1759,8 +1759,10 @@ def compared(first: Json, second: Json) -> Dict[str, bool]:
 
 
 # ── the commands of S7a ─────────────────────────────────────────────────────────────────────
-#: Processor-hours of the whole statistical study, of every worker and every run (A.8, 4; first 8).
-CEILING_HOURS = 10
+#: Processor-hours of the whole statistical study, of every worker and every run (A.8, 4; A.16, 1;
+#: first 8, then 10). New work is admitted against it. What an earlier line of the account says is
+#: judged by the ceiling that the line of its batch states.
+CEILING_HOURS = 20
 #: What was used before the account was kept, in processor-hours: the running record for the first
 #: and the third (a run of stage 0 takes 54.3 processor seconds), `regeneration.json` for the second.
 CHARGED = (("stage 0: two runs of the timing", 0.030),
@@ -1875,7 +1877,8 @@ def _labour(pipe: Connection, work: Callable[[Any], Any], jobs: Sequence[Any]) -
 class Account:
     """The processor time of the study: one file of JSON lines, only appended to (A.10, 10).
 
-        reserved  a batch may begin: its forecast with the measured excess, and the margin of it
+        reserved  a batch may begin: its forecast with the measured excess, the margin of it, and the
+                  ceiling under which it was admitted
         seen      what the batch has used until now, by this process and its workers
         used      the batch is over, or it failed: what it used
         overrun   the study is over: its total. No launch does anything after it
@@ -1885,6 +1888,11 @@ class Account:
 
     A batch without its `used` was interrupted. It is charged the larger of its reservation and its
     last reading with the margin.
+
+    Everything of a batch, its readings with the margin and the total after it, is judged by the
+    ceiling of its own line, and not by the constant of the code that reads it. So a study that was
+    stopped under a lower ceiling stays stopped after the ceiling is raised, with or without its
+    `overrun`, and one that was not stopped goes on with all that it was charged (A.16, 1).
 
     The ceiling is not a physical limit. While a batch runs, the processor time is read every `POLL`
     seconds, and the workers are stopped when the total comes closer to the ceiling than the margin.
@@ -1929,11 +1937,12 @@ class Account:
             running = last["kind"] in ("reserved", "seen") and (last["pass"], last["what"]) == (
                 line.get("pass"), line.get("what"))
             whole(set(line) == {"kind", "pass", "what", "processor-hours", *(
-                ("margin",) if kind == "reserved" else ())} and line["pass"] in PASSES
+                ("margin", "ceiling") if kind == "reserved" else ())} and line["pass"] in PASSES
                 and type(hours) is float and 0 <= hours < math.inf
                 and last["kind"] != "overrun" and (
                     kind == "reserved" and type(line["margin"]) is float
                     and 0 <= line["margin"] < math.inf
+                    and type(line["ceiling"]) is float and 0 < line["ceiling"] <= CEILING_HOURS
                     or kind in ("seen", "used") and running and (
                         last["kind"] == "reserved" or hours >= last["processor-hours"])
                     or kind == "overrun"), f"line {i + 1} of {self.path.name}")
@@ -1969,7 +1978,8 @@ class Account:
         with open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"kind": kind, "pass": self.which, "what": what,
                                 "processor-hours": float(hours), **(
-                {"margin": float(margin)} if kind == "reserved" else {})}) + "\n")
+                {"margin": float(margin), "ceiling": float(CEILING_HOURS)}
+                if kind == "reserved" else {})}) + "\n")
             f.flush()
             os.fsync(f.fileno())
         if new:
@@ -2007,31 +2017,36 @@ class Account:
         return bool(lines) and lines[-1]["kind"] == "overrun"
 
     def _stopped(self) -> bool:
-        """Whether a reading of a batch, with the margin that was kept free for it, was above the
-        ceiling. Such a batch is stopped, and the study with it, also when a cut left no line after
-        the reading or none after the charge (A.13, 10)."""
-        last, before, margin = before_the_account(), 0.0, 0.0
-        for line, total in self._totals():
+        """Whether a reading of a batch, with the margin that was kept free for it, or the total after
+        a batch was above the ceiling of that batch. The study is stopped then, also when a cut left
+        no line after the reading or none after the charge (A.13, 10), and it stays so when the
+        ceiling is raised (A.16, 1)."""
+        before = total = before_the_account()
+        margin, ceiling = 0.0, float(CEILING_HOURS)
+        for line, after in self._totals():
             if line["kind"] == "reserved":
-                before, margin = last, line["margin"]
-            elif line["kind"] == "seen" and before + line["processor-hours"] > CEILING_HOURS - margin:
+                if total > ceiling:                       # after the batch that is over now
+                    return True
+                before, margin, ceiling = total, line["margin"], line["ceiling"]
+            elif line["kind"] == "seen" and before + line["processor-hours"] > ceiling - margin:
                 return True
-            last = total
-        return False
+            total = after
+        return total > ceiling
 
     def over(self) -> bool:
         """Whether the study is over without a result, for every pass of it. Nothing is written."""
-        return self._ended() or self.used() > CEILING_HOURS or self._stopped()
+        return self._ended() or self._stopped()
 
     def _settle(self, stopped: bool = False) -> None:
         """Refuse to go on once the total is above the ceiling, or a batch was stopped before it. It
         is written down once, and holds for every later launch."""
         used = self.used()
-        if (stopped or used > CEILING_HOURS or self._stopped()) and not self._ended():
+        if (stopped or self._stopped()) and not self._ended():
             self._append("overrun", "the study", used)
         if self.over():
-            raise OverBudget(f"the study is over: {used:.3f} of {CEILING_HOURS} processor-hours "
-                             f"used, and it has no result")
+            last = [line["ceiling"] for line in self.lines() if line["kind"] == "reserved"][-1:]
+            raise OverBudget(f"the study is over: {used:.3f} of {(last or [CEILING_HOURS])[0]:g} "
+                             f"processor-hours used, and it has no result")
 
     def fits(self, what: str, hours: float, workers: int = 0) -> None:
         """Refuse work whose forecast does not fit in what is left."""
