@@ -573,6 +573,13 @@ from outside as by a cut, nothing is made smaller, and the owner decides.
 Not authorised, as before: the regenerations, a change of a learning algorithm or of a scientific requirement, new or
 repeated validation, a higher ceiling, live requests, expenditure, the freeze, the final run, the merge, T16 and T17.
 
+**Note of 2026-12-27, after the original pass.** It ran as registered and both readers accept its evidence (sha256
+`229b5d4ed60255f18503fcf5649341d673fffd4e8c260bf33b82a5946ba8a2d4`; running record, 2026-12-27). It took 1.876
+processor-hours; 3.683 of 20 are used. The first candidate, 30 units a start, is selected for item 4. The items 5, 6,
+11a and 12 miss the standard under C4 and are not confirmatory (14.3). **G-CP needs item 6, so on the final data it can
+only be missed or not evaluable.** No gate, item, threshold or design is changed for it. What is done with it is for
+the owner before the freeze. The study is not finished until both regenerations agree with this evidence.
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
@@ -2659,8 +2666,9 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- after the original pass of stage 2, which is authorised (A.17), and after its evidence is read:
-  the authorisation of its two regenerations;
+- now, after the original pass of stage 2 (A.17): the authorisation of its two regenerations;
+- before the protocol freeze: what is done with G-CP, whose item 6 did not calibrate, and with the
+  items 5, 11a and 12 (note at the end of A.17);
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
