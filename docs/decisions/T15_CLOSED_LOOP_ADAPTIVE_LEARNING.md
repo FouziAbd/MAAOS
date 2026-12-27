@@ -912,6 +912,30 @@ of an approved manifest or approval; new or repeated validation; a run of the st
 live request; expenditure; final data, the final run and its regenerations; an exception to rule 6 of the
 research-integrity rules; the merge; T16 and T17.
 
+### A.20 Diagnostic metadata of the live requests (project owner, 2026-12-27)
+
+The project owner approves one addition before the freeze: a file of metadata beside the live pass. What a hosted
+model tells of itself with an answer cannot be asked for again, because no request is repeated. It is no evidence of
+this phase, and no hypothesis, item, gate, arm, prompt, option or order of requests changes.
+
+| # | Decision | What it means |
+|---|---|---|
+| 1 | **What is written.** For every attempt a line when it begins and a line when it ends | A unique identifier of the request and of the attempt; the UTC times of both; the latency from a clock that does not jump; how it ended; which attempt of which call it is and whether another one follows; what the provider says of the model, of the tokens (input, output, reasoning) and of the cost; the length of a thinking text that came apart from the answer |
+| 2 | **The thinking text is not kept**, only its length | No text of an answer, of a prompt or of the thinking is in the file. The answers themselves stay where 16.4 has them, unchanged |
+| 3 | **Only what the provider said.** A value that it did not give is `null`. A zero is a zero that it gave | The client library fills gaps by itself: it takes the name of the model from the request, writes "stop" for every end, estimates missing token counts and computes a cost from a price list. None of that is written as a statement of the provider. The values are read from the raw reply |
+| 4 | **It has no influence.** Nothing that learns, proposes, accepts, stops, orders, evaluates or verifies reads it | A failure to write it is told on the error stream and changes nothing else: the request, its answer and the evidence are the same with it, without it and with a broken one. The evaluator and the verifier do not import it |
+| 5 | **Where.** In the working folder of the live run, outside of every evidence folder and of every manifest | Whether it is committed after the run is a decision of the owner at that time |
+| 6 | **Append-only.** A line is never changed or removed. After an interruption the file goes on | An attempt without its second line was interrupted. A last line that was cut stays as it is, and the next one begins after it |
+
+*Checked with made-up answers alone:* a full, a sparse and an empty metadata block, zeros against missing values, a
+failed and a repeated attempt, an interruption before and after the answer, a cut line, a file that cannot be written,
+and the same evidence byte for byte with and without the file. A local stand-in for the provider shows that the bytes
+of a request do not change. No real request is made for it.
+
+*Scope:* new `tests/t15_diagnostics.py` and `tests/test_t15_diagnostics.py`; in `tests/t15_runs.py` the command of
+the live pass alone attaches it (envelope line 2). `tests/t9_live.py` does not change. Nothing is authorised with it
+beyond the list of A.19.
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
