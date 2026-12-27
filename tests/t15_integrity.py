@@ -67,7 +67,14 @@ benchmark is approved for that set.
 What it does share with the runner (ADR T15, A.13): `tests.t15_runs` calls three things of this
 module. They are the reader of `approved.json`, the seals of the raw files (`seal`, `check_files` and
 `check_raw`), and the names and formats of the files. An error in one of them is in both programs, and
-neither shows it. Tests of their own hold them; a second copy would not make them right.
+neither shows it. Tests of their own hold them; a second copy would not make them right. What reads
+the files is not among them: `Rows` and `Table` are of this module alone (A.19).
+
+The files of a run are too large to be held. Each of the three large ones is read from its start by
+every check that goes over it, one unit and arm at a time, and every reading has to find the sha256
+that the sealed manifest has. The last word of `verify` comes after the last reading. The command
+has limits of its own: 4,000,000 KiB of address space, and a guard that looks at the memory of the
+process and of the machine once a second.
 
 Four manifests are sealed one after the other, each with the digests of its files and of the
 manifests before it: the protocol, the raw collection, the deployments, the evaluated metrics. Times
@@ -89,9 +96,14 @@ import functools
 import itertools
 import json
 import math
+import os
 import random
 import re
+import resource
 import subprocess
+import sys
+import threading
+import time
 import zlib
 from fractions import Fraction
 from pathlib import Path
@@ -353,13 +365,18 @@ def lines_of(path: Path) -> List[Json]:
     return rows
 
 
+def digest_of(path: Path) -> str:
+    """The sha256 of a file, which is not held for it."""
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def _sealed(folder: Path, kind: str) -> bytes:
     """What the manifest of a kind says of the files as they are."""
     before = list(MANIFESTS)[:list(MANIFESTS).index(kind)]
     return canonical({
         "manifest": kind,
-        "files": {p.name: sha(p.read_bytes()) for p in (stored(folder, n) for n in
-                                                        MANIFESTS[kind])},
+        "files": {p.name: digest_of(p) for p in (stored(folder, n) for n in MANIFESTS[kind])},
         "after": {k: sha((folder / manifest_name(k)).read_bytes()) for k in before}}) + b"\n"
 
 
@@ -374,13 +391,14 @@ def seal(folder: Path, kind: str) -> None:
     temporary.rename(folder / manifest_name(kind))         # whole, or not there
 
 
-def check_files(folder: Path, kinds: Sequence[str] = tuple(MANIFESTS)) -> None:
-    """The folder has the files of these kinds with their manifests, and no other but the times."""
+def check_files(folder: Path, kinds: Sequence[str] = tuple(MANIFESTS)) -> Dict[str, str]:
+    """The folder has the files of these kinds with their manifests, and no other but the times.
+    Returns the sha256 of every file by its name, as `check_seals` does."""
     found = {p.name for p in folder.iterdir()} - {f"times_{kind}.json" for kind in MANIFESTS}
     due = {stored(folder, n).name for kind in kinds for n in MANIFESTS[kind]} | {
         manifest_name(kind) for kind in kinds}
     require(found == due, f"the folder and its manifests differ in {sorted(found ^ due)}")
-    check_seals(folder, kinds)
+    return check_seals(folder, kinds)
 
 
 def cut_off(folder: Path) -> List[Path]:
@@ -391,18 +409,22 @@ def cut_off(folder: Path) -> List[Path]:
     return sorted(p for p in folder.iterdir() if p.name in names)
 
 
-def check_raw(folder: Path) -> None:
+def check_raw(folder: Path) -> Dict[str, str]:
     """The raw files of a run before their evaluation: the whole chain of their seals, and nothing
-    beside them but what a publication that was cut off can have left."""
+    beside them but what a publication that was cut off can have left. Returns what `check_seals`
+    does."""
     found = {p.name for p in folder.iterdir()} - {f"times_{kind}.json" for kind in MANIFESTS} - {
         p.name for p in cut_off(folder)}
     due = {stored(folder, n).name for n in RAW} | {manifest_name(kind) for kind in RAW_KINDS}
     require(found == due, f"the folder and its manifests differ in {sorted(found ^ due)}")
-    check_seals(folder, RAW_KINDS)
+    return check_seals(folder, RAW_KINDS)
 
 
-def check_seals(folder: Path, kinds: Sequence[str]) -> None:
-    """Each manifest is what the files give, and follows from the ones before it."""
+def check_seals(folder: Path, kinds: Sequence[str]) -> Dict[str, str]:
+    """Each manifest is what the files give, and follows from the ones before it. Returns the sha256
+    that these manifests have of every file, by its name: whoever reads a file afterwards can say
+    whether it is still that one."""
+    found: Dict[str, str] = {}
     for kind in kinds:
         stated, now = (folder / manifest_name(kind)).read_bytes(), _sealed(folder, kind)
         if stated != now:
@@ -410,14 +432,231 @@ def check_seals(folder: Path, kinds: Sequence[str]) -> None:
             name = next((n for n in sorted(mine) if files.get(n) != mine[n]), None)
             require(False, f"{name} is not the file of the manifest" if name else
                     f"the manifest of {kind} does not follow from the ones before it")
+        found.update(loaded(now)["files"])
+    return found
 
 
-def rows_of(folder: Path, name: str) -> List[Any]:
-    path = stored(folder, name)
-    data = path.read_bytes()
-    lines = (gzip.decompress(data) if path.suffix == ".gz" else data).split(b"\n")
-    require(lines.pop() == b"", f"{name} ends in the middle of a line")
-    return [loaded(line) for line in lines]
+# ── reading (A.19) ──────────────────────────────────────────────────────────────────────────
+#: How many bytes of a file are read at once.
+PART = 1 << 17
+CUT_SHORT = "Compressed file ended before the end-of-stream marker was reached"
+
+
+def unpacked(read: Callable[[int], bytes]) -> Iterator[bytes]:
+    """The content of a compressed file, which `read` gives from its start, piece by piece. The frame
+    of the file is read here by RFC 1952: a header, one block, its checksum and its length, both
+    computed again, and nothing after them."""
+    start = read(10)
+    if start[:2] != b"\x1f\x8b":
+        raise gzip.BadGzipFile(f"Not a gzipped file ({start[:2]!r})")
+    if start[2:3] != b"\x08":
+        raise gzip.BadGzipFile("Unknown compression method")
+    if len(start) < 10:
+        raise EOFError(CUT_SHORT)
+    if start[3] & 4:                                      # more fields, a name, a remark, a checksum
+        read(int.from_bytes(read(2), "little"))
+    for text in (8, 16):
+        while start[3] & text and read(1) not in (b"\0", b""):
+            pass
+    if start[3] & 2:
+        read(2)
+    block, checksum, length = zlib.decompressobj(-zlib.MAX_WBITS), 0, 0
+    while not block.eof:
+        data = read(PART)
+        if not data:
+            raise EOFError(CUT_SHORT)
+        part = block.decompress(data)
+        checksum, length = zlib.crc32(part, checksum), length + len(part)
+        yield part
+    end = block.unused_data
+    end += read(8 - len(end)) if len(end) < 8 else b""
+    if len(end) < 8:
+        raise EOFError(CUT_SHORT)
+    if int.from_bytes(end[:4], "little") != checksum:
+        raise gzip.BadGzipFile("CRC check failed")
+    if int.from_bytes(end[4:8], "little") != length % 2 ** 32:
+        raise gzip.BadGzipFile("Incorrect length of data produced")
+    require(len(end) == 8 and not read(1), "a compressed file has more than one block, or something "
+                                           "after it")
+
+
+class Rows:
+    """The rows of a file of a run. Whoever goes over them reads the file from its start, and has one
+    row at a time. Every reading computes the sha256 of the bytes that it gives the rows of; with a
+    `sealed` one, that of a manifest which was checked, a reading of any other file is refused.
+
+    What is wrong with a line is said when the file was read to its end, so that a file which is
+    damaged, or another one by now, is refused as that. `begun` and `ended` count the readings: one
+    that was left before its end has compared nothing."""
+
+    def __init__(self, folder: Path, name: str, sealed: Optional[Mapping[str, str]] = None) -> None:
+        self.path, self.name = stored(folder, name), name
+        self.sealed = None if sealed is None else sealed[self.path.name]
+        self.found: Optional[str] = None                   # of the last reading that ended
+        self.begun = self.ended = 0
+
+    def __iter__(self) -> Iterator[Any]:
+        self.begun += 1
+        digest, rest, fault = hashlib.sha256(), b"", None
+        with self.path.open("rb") as file:
+            def read(count: int) -> bytes:
+                data = file.read(count)
+                digest.update(data)
+                return data
+
+            def same() -> None:
+                require(self.sealed in (None, digest.hexdigest()),
+                        f"{self.path.name} is not the file of the manifest any more: it changed "
+                        f"after it was checked")
+            try:
+                for part in unpacked(read) if self.path.suffix == ".gz" else iter(
+                        lambda: read(PART), b""):
+                    *lines, rest = (rest + part).split(b"\n")
+                    for line in lines if fault is None else ():
+                        try:
+                            row = loaded(line)
+                        except IntegrityError as error:
+                            fault = error
+                            break
+                        yield row
+                require(rest == b"", f"{self.name} ends in the middle of a line")
+                if fault is not None:
+                    raise fault
+            except Exception:
+                while read(PART):
+                    pass
+                same()
+                raise
+            same()
+        self.found = digest.hexdigest()
+        self.ended += 1
+
+
+def rows_of(folder: Path, name: str, sealed: Optional[Mapping[str, str]] = None) -> List[Any]:
+    """All rows of a small file."""
+    return list(Rows(folder, name, sealed))
+
+
+def unit_and_arm(row: Json) -> Tuple[int, str]:
+    return row["unit"], row["arm"]
+
+
+class Table:
+    """A large file of a run in the place of a dictionary: by the unit and arm of its rows, or
+    another `key`, what `value` makes of the rows that follow each other with the same key. With
+    `several` there can be more than one of them, and otherwise every row stands for itself.
+
+    Only the keys are kept, in the order of the file. Everything else is read again by whoever asks
+    for it: `items` and `values` go over the file once, and so does every single key. The first
+    reading is made here. What is said of a row without a key waits for `named`."""
+
+    def __init__(self, folder: Path, name: str, sealed: Optional[Mapping[str, str]] = None,
+                 key: Callable[[Json], Any] = unit_and_arm, several: bool = False,
+                 value: Optional[Callable[[List[Json]], Any]] = None) -> None:
+        self.rows, self.key, self.several = Rows(folder, name, sealed), key, several
+        self.value = value or ((lambda rows: rows) if several else (lambda rows: rows[0]))
+        self.order: List[Any] = []
+        self.unnamed: Optional[Exception] = None
+        self.instead: Dict[Any, Any] = {}
+        for row in self.rows:
+            try:
+                k = key(row)
+                hash(k)
+            except (KeyError, IndexError, TypeError) as error:
+                self.unnamed = self.unnamed or error
+                continue
+            if not (several and self.order and self.order[-1] == k):
+                self.order.append(k)
+
+    def named(self) -> "Table":
+        """The table, every row of which has a key."""
+        if self.unnamed is not None:
+            raise self.unnamed
+        return self
+
+    def items(self) -> Iterator[Tuple[Any, Any]]:
+        groups: Iterable[Tuple[Any, Iterable[Json]]] = itertools.groupby(self.rows, self.key) \
+            if self.several else ((self.key(row), (row,)) for row in self.rows)
+        for key, rows in groups:
+            yield key, self.instead[key] if key in self.instead else self.value(list(rows))
+
+    def values(self) -> Iterator[Any]:
+        return (value for _, value in self.items())
+
+    def __iter__(self) -> Iterator[Any]:
+        return iter(self.order)
+
+    def __len__(self) -> int:
+        return len(self.order)
+
+    def __getitem__(self, key: Any) -> Any:
+        found = [value for k, value in self.items() if k == key]
+        if not found:
+            raise KeyError(key)
+        return found[0]
+
+    def __setitem__(self, key: Any, value: Any) -> None:
+        """For a test that asks what a check says of another value: it stands in the place of the one
+        of the file."""
+        self.instead[key] = value
+
+    def whole(self) -> bool:
+        """Whether every reading of the file went on to its end, and so compared its digest."""
+        return self.rows.begun == self.rows.ended
+
+
+class Along:
+    """What a second table has for the keys of a first one, while one goes over the first: both are in
+    the same order, so the second is gone over once too. A key can be asked for again until the next
+    one is. For a key that the second table does not have, `otherwise`, or a `KeyError`."""
+
+    def __init__(self, items: Iterable[Tuple[Any, Any]], *otherwise: Any) -> None:
+        self.items, self.otherwise = iter(items), otherwise
+        self.now: Optional[Tuple[Any, Any]] = None
+        self.ahead = next(self.items, None)
+
+    def __getitem__(self, key: Any) -> Any:
+        if self.ahead is not None and self.ahead[0] == key:
+            self.now, self.ahead = self.ahead, next(self.items, None)
+        if self.now is not None and self.now[0] == key:
+            return self.now[1]
+        if not self.otherwise:
+            raise KeyError(key)
+        return self.otherwise[0]
+
+
+class Texts:
+    """The texts of a run by their digest: documents and lineages, which differ in little and are many.
+    Each is kept as its canonical bytes, a tenth of what its values take, and read when it is asked
+    for."""
+
+    def __init__(self, rows: Iterable[Json]) -> None:
+        self.written: Dict[str, bytes] = {r["digest"]: canonical(r["text"]) for r in rows}
+        self._read = functools.lru_cache(maxsize=64)(lambda digest: loaded(self.written[digest]))
+
+    def __getitem__(self, digest: str) -> Json:
+        text: Json = self._read(digest)
+        return text
+
+    def __contains__(self, digest: object) -> bool:
+        return digest in self.written
+
+    def items(self) -> Iterator[Tuple[str, Json]]:
+        return ((digest, loaded(text)) for digest, text in self.written.items())
+
+
+def check_order(rows: Iterable[Tuple[int, str]], deployments: Iterable[Tuple[int, str]],
+                units: Sequence[Json]) -> None:
+    """The units of a run stand in the order of its protocol, each with its arms together, and the
+    deployments in the order of the units and arms that they are of, and of no other one (A.19). So
+    both files can be gone over side by side."""
+    listed, place = list(rows), {u["unit"]: i for i, u in enumerate(units)}
+    at = [place.get(unit, -1) for unit, _ in listed]
+    require(-1 not in at and at == sorted(at), "the units are in another order than the protocol has")
+    found = list(deployments)
+    there = set(found)
+    require(found == [key for key in listed if key in there], "the deployments are in another order "
+            "than the units and arms, or one is of another unit or arm")
 
 
 # ── the meaning of a document ───────────────────────────────────────────────────────────────
@@ -437,7 +676,7 @@ class Model:
 
     def __init__(self, document: Mapping[str, Any],
                  values: Optional[Mapping[str, Fraction]] = None) -> None:
-        self.document = document
+        self._written = canonical(document)
         domain, self.problem = accept(document, LOAD_STAMP)
         names = sorted(p.name for p in domain.parameters)
         self.priors = {p.name: (Fraction(p.prior.a), Fraction(p.prior.b))
@@ -450,6 +689,11 @@ class Model:
         self.actions = {a.name: a for a in self.g.actions}
         self.told: Dict[Any, Optional[List[Tuple[str, bool]]]] = {}
         self._next: Dict[Tuple[State, str], List[Tuple[State, Any]]] = {}
+
+    @property
+    def document(self) -> Json:
+        document: Json = loaded(self._written)
+        return document
 
     def reachable(self) -> Tuple[State, ...]:
         seen = {s for s, _ in self.g.initial_support()}
@@ -749,7 +993,7 @@ class Reward:
 
 
 # ── provenance ──────────────────────────────────────────────────────────────────────────────
-def check_chain(rows: Sequence[Json], texts: Mapping[str, Any], who: str) -> None:
+def check_chain(rows: Sequence[Json], texts: Union[Texts, Mapping[str, Any]], who: str) -> None:
     """The receipts of a unit under one arm, from the first, with every digest computed again."""
     root, previous, parent = sha(b""), None, None
     for i, row in enumerate(rows, 1):
@@ -793,6 +1037,12 @@ FAMILY = ("5", "7", "8", "9", "11a", "11b", "12")
 #: the value as it is computed here, the strata, the sign that is good for S1, the margin and the
 #: discordant units needed. Each is asked of S0 at every stricter factor, in this order.
 STRICTER = ("S0-100", "S0-1000", "S0-10000")
+#: The second line of item 10 on final data (A.19): over the arms that were registered before the
+#: validation.
+REGISTERED_ARMS = "item 10 on the originally registered arms"
+REGISTERED_ARMS_SAID = ("descriptive, added by A.19: the episodes of the arms that were registered "
+                        "before the validation; it has no verdict, enters no item and no gate and "
+                        "changes none")
 ASKED: Dict[str, Tuple[str, str, str, str, Optional[Fraction], int]] = {
     "recovered": ("7", "recovered", "E", "+", Fraction(-1, 10), 10),
     "horizon_return": ("5", "return", "EB", "+", Fraction(-1, 20), 0),
@@ -2265,11 +2515,11 @@ def check_source(source: Json, patterns: Sequence[str], stated: Json) -> Json:
     return {"commit": commit, "at hand": tree is not None}
 
 
-def implementation_of(run: Path) -> Tuple[Json, Json]:
+def implementation_of(run: Path, sealed: Mapping[str, str]) -> Tuple[Json, Json]:
     """What a run says of the code that made it (A.11, 7), checked against its source, and what
     `check_source` says of the commit."""
-    stated, = rows_of(run, IMPLEMENTATION)
-    source, = rows_of(run, SOURCE)
+    stated, = rows_of(run, IMPLEMENTATION, sealed)
+    source, = rows_of(run, SOURCE, sealed)
     require(set(stated) == {"format", "commit", "tree", "source", "code", "python", "numpy"}
             and stated["format"] == IMPLEMENTATION_FORMAT and all(
                 type(stated[k]) is str and stated[k] for k in ("python", "numpy")),
@@ -2369,7 +2619,7 @@ def check_repairs(document: Json, stratum: str, repairs: Any, records: Sequence[
     require(repaired(lineage, records) is None, f"{who}: a record that the repairs leave")
 
 
-def check_screen(benchmark: Json, digest: str, design: Path, documents: Mapping[str, Json],
+def check_screen(benchmark: Json, digest: str, design: Path, documents: Union[Texts, Mapping[str, Json]],
                  policies: Optional[Path] = None) -> List[Json]:
     """The files of a finished screen against the manifest that was approved for validation, with
     the sha256 `digest`: every start once and in order, with the registered seeds, the pinned solver
@@ -2490,61 +2740,98 @@ def primary(benchmark: Json, relevant: Iterable[str]) -> List[str]:
             and r["group"] in ("single", "double") and strata[r["id"]] == "E"]
 
 
-def documents_of(run: Path) -> Dict[str, Json]:
-    return {r["digest"]: r["text"] for r in rows_of(run, "texts.jsonl")}
+def documents_of(run: Path, sealed: Mapping[str, str]) -> Texts:
+    return Texts(Rows(run, "texts.jsonl", sealed))
 
 
-def validation_run(benchmark: Json, digest: str, run: Path) -> Json:
+def validation_run(benchmark: Json, digest: str, run: Path) -> Tuple[Json, Dict[str, str]]:
     """The protocol of the validation run of this benchmark, whose files are those of its manifests
-    and which code of a commit made."""
-    check_files(run)
-    require(implementation_of(run)[1]["commit"] is not None, "the code of the run is of no commit")
+    and which code of a commit made, and the sha256 of these files."""
+    sealed = check_files(run)
+    require(implementation_of(run, sealed)[1]["commit"] is not None,
+            "the code of the run is of no commit")
     protocol: Json
-    protocol, = rows_of(run, "protocol.json")
+    protocol, = rows_of(run, "protocol.json", sealed)
     require((protocol["format"], protocol["set"], protocol["benchmark"]) == (
         RAW_FORMAT, "validation", digest), "the run is not the validation run of this benchmark")
     require(protocol["units"] == benchmark["units"]["validation"]["rows"],
             "the run has other units than registered")
-    return protocol
+    return protocol, sealed
 
 
-def check_evaluations(rows: Sequence[Json], chains: Mapping[Tuple[int, str], Mapping[int, Json]],
-                      reward: Reward) -> None:
+def check_evaluations(rows: Iterable[Json], chains: Union[Along, Mapping[
+        Tuple[int, str], Mapping[int, Json]]], reward: Reward) -> None:
     """Every evaluation of these rows: its tally, its attempts, and the ones that have to be equal.
-    `chains`: the records of the deployments of a unit and arm by their number."""
-    made = []
-    for row in rows:
-        for e in row["evaluations"]:
-            who = f"unit {row['unit']}, {row['arm']}, the evaluation at {e['end']}"
-            check_tally(e["tally"], len(e["traces"]), who, e["first"], reward.budget)
-            check_attempts(reward, e["traces"], e["tally"], who, e["first"])
-            record = chains[row["unit"], row["arm"]].get(e["sequence"])
-            require(record is not None, f"{who}: of a deployment that is not there")
-            assert record is not None
-            made.append((who, (row["unit"], e["first"], len(e["traces"]), record["document"],
-                               e["tables"], e["policy"]), e))
-    check_twins(made)
+    `chains`: the records of the deployments of a unit and arm by their number. The rows of a unit
+    follow each other: only evaluations of one unit have to be equal, so that they are compared unit
+    by unit. What that finds is said after everything that is said of a single evaluation."""
+    late: Optional[Exception] = None
+    before: Set[int] = set()
+    for unit, group in itertools.groupby(rows, key=lambda row: row.get("unit")):
+        require(unit not in before, f"unit {unit}: its rows do not follow each other")
+        before.add(unit)
+        made = []
+        for row in group:
+            for e in row["evaluations"]:
+                who = f"unit {row['unit']}, {row['arm']}, the evaluation at {e['end']}"
+                check_tally(e["tally"], len(e["traces"]), who, e["first"], reward.budget)
+                check_attempts(reward, e["traces"], e["tally"], who, e["first"])
+                record = chains[row["unit"], row["arm"]].get(e["sequence"])
+                require(record is not None, f"{who}: of a deployment that is not there")
+                assert record is not None
+                made.append((who, (row["unit"], e["first"], len(e["traces"]), record["document"],
+                                   e["tables"], e["policy"]), e))
+        if late is None:
+            try:
+                check_twins(made)
+            except Exception as error:
+                late = error
+    if late is not None:
+        raise late
+
+
+def numbered(deployments: Iterable[Json]) -> Dict[int, Json]:
+    """The records of the deployments of a unit and arm by their number."""
+    chain: Dict[int, Json] = {}
+    for d in deployments:
+        sequence = d["receipt"]["sequence"]
+        require(sequence not in chain, "a deployment is there twice")
+        chain[sequence] = d["record"]
+    return chain
 
 
 def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Sequence[Json]) -> Json:
     """The input of the study, made here from the raw files of the validation run and the rows of the
     screen, which `check_screen` has read: S1 less P at the horizon, on the shared evaluation seeds."""
-    protocol = validation_run(benchmark, digest, run)
-    reward = Reward(Model(documents_of(run)[benchmark["populations"]["true document"]]),
+    protocol, sealed = validation_run(benchmark, digest, run)
+    reward = Reward(Model(documents_of(run, sealed)[benchmark["populations"]["true document"]]),
                     benchmark["what a run is computed with"]["budget"])
-    raw = rows_of(run, "unit_arms.jsonl")
-    arms = {(r["unit"], r["arm"]): r for r in raw}
-    require(len(arms) == len(raw), "a unit and arm is there twice")
-    chains: Dict[Tuple[int, str], Dict[int, Json]] = collections.defaultdict(dict)
-    for d in rows_of(run, "deployments.jsonl"):
-        chain, sequence = chains[d["unit"], d["arm"]], d["receipt"]["sequence"]
-        require(sequence not in chain, "a deployment is there twice")
-        chain[sequence] = d["record"]
-    check_evaluations(raw, chains, reward)
+    raw = Table(run, "unit_arms.jsonl", sealed).named()
+    require(len(set(raw)) == len(raw), "a unit and arm is there twice")
+    made = Table(run, "deployments.jsonl", sealed, several=True, value=numbered)
+    for _ in made.values():                               # each has a number of its own and a record
+        pass
+    # deployments without a row are told last: before them, that a row is not there which is needed
+    there = set(raw)
+    check_order(raw, [key for key in made if key in there], protocol["units"])
+
+    def beside() -> Along:
+        return Along((item for item in made.items() if item[0] in there), {})
+    check_evaluations(raw.values(), beside(), reward)
     horizon = benchmark["refitting"]["horizon"]
     first, last = benchmark["seeds"]["evaluation indices by look"][str(horizon)]
     out, differences, floors = [], [], []
-    for name in primary(benchmark, (r["start"] for r in rows if r["relevant"])):
+    starts = primary(benchmark, (r["start"] for r in rows if r["relevant"]))
+    # what is asked below of the two arms that the study compares
+    asked = {(u["unit"], arm) for u in protocol["units"] if u["start"] in starts for arm in ("S1", "P")}
+    arms, chains, deployed = {}, {}, beside()
+    for key, row in raw.items():
+        chain = deployed[key]
+        if key in asked:
+            chains[key] = chain
+            arms[key] = {k: row[k] for k in ("looks",) if k in row} | {
+                "evaluations": [e for e in row["evaluations"] if e["end"] == horizon]}
+    for name in starts:
         units = {u["stream"]: u["unit"] for u in protocol["units"] if u["start"] == name}
         require(sorted(units) == list(range(STREAMS)), f"{name}: not the five streams")
         found: Dict[str, List[Json]] = {"S1": [], "P": []}
@@ -2567,6 +2854,8 @@ def study_input(benchmark: Json, digest: str, run: Path, design: Path, rows: Seq
         differences.append([str(Fraction(round((a - b) * 10 ** 9), 10 ** 9)) for a, b in zip(s1, p)])
         floors.append(str(sum(p) / STREAMS - reward("")))
         out.append({"start": name, **found})
+    require(set(made) <= there, "a deployment is of another unit or arm than the rows")
+    require(raw.whole() and made.whole(), "a file of the validation run was not read to its end")
     least, most = range_of(reward)
     return {"format": STUDY_FORMAT, "benchmark": digest,
             "screen": sha((design / SCREEN_FILES[0]).read_bytes()),
@@ -2580,8 +2869,8 @@ def check_study_input(stated: Json, benchmark: Json, run: Path, design: Path) ->
     """A stated input of the study is the one that the files give. Returns the rows of the screen."""
     with well_formed():
         digest = sha(before_the_screen(benchmark))
-        validation_run(benchmark, digest, run)
-        rows = check_screen(benchmark, digest, design, documents_of(run))
+        _, sealed = validation_run(benchmark, digest, run)
+        rows = check_screen(benchmark, digest, design, documents_of(run, sealed))
         made = study_input(benchmark, digest, run, design, rows)
         for name in sorted({*made, *stated}):
             require(name in stated and name in made
@@ -2636,7 +2925,10 @@ def check_handoff(benchmark: Json, design: Path, run: Path, approved: Path = APP
 
 
 class Verifier:
-    """Reads a folder once; every `check_` raises `IntegrityError` or passes."""
+    """Every `check_` raises `IntegrityError` or passes. The three large files, the rows of the units
+    and arms, their deployments and the held-out sets, are read again from their start by every check
+    that goes over them, one unit and arm at a time (A.19); what is kept of them is small. `rows`,
+    `chains` and `held` can also be dictionaries, which a test makes up."""
 
     def __init__(self, folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
                  benchmark: Optional[Path] = None, policies: Optional[Path] = None,
@@ -2648,10 +2940,19 @@ class Verifier:
         self.committed, self.live, self.design = committed, live, (design, validation)
         self.approved = approved
         self.budget: Optional[Json] = None                # the approved one, with its set
-        check_files(folder)
-        raw = {name: rows_of(folder, name) for name in RAW}
+        #: The sha256 of every file, which each reading of it has to find again.
+        self.sealed = check_files(folder)
+        kept: Dict[str, Callable[[str], Any]] = {
+            "texts.jsonl": lambda name: [canonical(r) for r in Rows(folder, name, self.sealed)],
+            "unit_arms.jsonl": lambda name: Table(folder, name, self.sealed),
+            "held_out.jsonl": lambda name: Table(folder, name, self.sealed, lambda r: r["unit"],
+                                                 value=lambda rows: self.counts(rows[0])),
+            "deployments.jsonl": lambda name: Table(folder, name, self.sealed, several=True)}
+        # every file is read once, and has its form, before anything is said of what is in one
+        raw = {name: kept.get(name, lambda name: rows_of(folder, name, self.sealed))(name)
+               for name in RAW}
         self.protocol, = raw["protocol.json"]
-        self.implementation, self.code = implementation_of(folder)
+        self.implementation, self.code = implementation_of(folder, self.sealed)
         require(fixture or self.code["commit"] is not None, "the code of the run is of no commit")
         require(set(self.protocol) == STATED and self.protocol["format"] == RAW_FORMAT,
                 "the protocol has other entries than registered")
@@ -2684,18 +2985,18 @@ class Verifier:
             self.requests[r["unit"], r["arm"]].append(r)
         self.records: List[Any] = [fixed(r) for r in raw["records.jsonl"]]
         self.open_loop = raw["open_loop.jsonl"]
-        self.texts = {r["digest"]: r["text"] for r in raw["texts.jsonl"]}
-        self.rows = {(r["unit"], r["arm"]): r for r in raw["unit_arms.jsonl"]}
-        self.held = {r["unit"]: [(self.records[i], n) for i, n in r["records"]]
-                     for r in raw["held_out.jsonl"]}
-        self.held_tallies = {r["unit"]: r["tally"] for r in raw["held_out.jsonl"]}
-        self.held_sums = {r["unit"]: r["sum"] for r in raw["held_out.jsonl"]}
-        require(len(self.held) == len(raw["held_out.jsonl"]), "a held-out set is there twice")
-        self.chains: Dict[Tuple[int, str], List[Json]] = collections.defaultdict(list)
-        for d in raw["deployments.jsonl"]:
-            self.chains[d["unit"], d["arm"]].append(d)
+        self.texts = Texts(map(loaded, raw["texts.jsonl"]))
+        self.rows = raw["unit_arms.jsonl"].named()
+        self.held = raw["held_out.jsonl"]
+        for r in self.held.rows:
+            self.held.key(r)
+            self.counts(r)
+        self.held_tallies = {r["unit"]: r["tally"] for r in self.held.rows}
+        self.held_sums = {r["unit"]: r["sum"] for r in self.held.rows}
+        require(len(set(self.held)) == len(self.held), "a held-out set is there twice")
+        self.chains = raw["deployments.jsonl"].named()
         self.units = {u["unit"]: u for u in self.protocol["units"]}
-        require(len(self.rows) == len(raw["unit_arms.jsonl"])
+        require(len(set(self.rows)) == len(self.rows)
                 and len(self.units) == len(self.protocol["units"])
                 and len(self.policies) == len(raw["policies.jsonl"]), "a unit is there twice, or a "
                                                                       "policy")
@@ -2708,26 +3009,49 @@ class Verifier:
         #: stage and how many. `check_changes` finds them.
         self.undeployed: Dict[Tuple[int, str], List[List[Any]]] = collections.defaultdict(list)
         self._models: Dict[str, Model] = {}
-        self._written: Dict[str, bytes] = {}
         self._replayed: Dict[Tuple[str, str], Head] = {}
-        self._documents: Dict[str, Json] = {}             # of heads, beside those of `texts`
+        self._documents: Dict[str, bytes] = {}            # of the heads that `texts` does not have
         self._edges: Dict[str, FrozenSet[Any]] = {}
+        self._edge: Dict[Any, Any] = {}                   # one object for an edge of many documents
         self._used: Dict[str, Optional[Set[str]]] = {}
+        self._once: Dict[str, Any] = {}
+
+    def record(self, number: Any) -> Any:
+        """A record of the run by its number, which is from 0 to the last one."""
+        require(type(number) is int and number >= 0, f"{number!r} is the number of no record")
+        return self.records[number]
+
+    def counts(self, row: Json) -> List[Tuple[Any, int]]:
+        """The records of a held-out set with their counts."""
+        return [(self.record(i), n) for i, n in row["records"]]
+
+    def once(self, name: str, make: Callable[[], Any]) -> Any:
+        """Something small that a pass over the files gives. It is made once: the files stay the same,
+        or the next reading of them is refused. Rows that a test has made up, for all of the three or
+        for one, can be changed, so there it is made each time."""
+        tables = [vars(self).get(n) for n in ("rows", "chains", "held")]
+        if not all(isinstance(table, Table) and not table.instead for table in tables):
+            return make()
+        if name not in self._once:
+            self._once[name] = make()
+        return self._once[name]
+
+    def flags(self) -> Dict[Tuple[int, str], Tuple[bool, bool]]:
+        """Whether each unit and arm is complete, and whether a fault of class B affected it."""
+        found: Dict[Tuple[int, str], Tuple[bool, bool]] = self.once("flags", lambda: {
+            key: (row["complete"], row["fault_affected"]) for key, row in self.rows.items()})
+        return found
 
     def model(self, digest: str) -> Model:
         if digest not in self._models:
-            self._models[digest] = Model(self.texts.get(digest) or self._documents[digest])
+            self._models[digest] = Model(self.texts[digest] if digest in self.texts
+                                         else loaded(self._documents[digest]))
         return self._models[digest]
-
-    def written(self, digest: str) -> bytes:
-        """The canonical text of a document of the run."""
-        if digest not in self._written:
-            self._written[digest] = canonical(self.texts[digest])
-        return self._written[digest]
 
     def edges(self, digest: str) -> FrozenSet[Any]:
         if digest not in self._edges:
-            self._edges[digest] = structure(self.model(digest), self.states, self.calls)
+            self._edges[digest] = frozenset(self._edge.setdefault(e, e) for e in structure(
+                self.model(digest), self.states, self.calls))
         return self._edges[digest]
 
     def used(self, digest: str) -> Optional[Set[str]]:
@@ -2751,11 +3075,13 @@ class Verifier:
         return out
 
     def counted(self, row: Json) -> List[Tuple[Any, int]]:
-        return [(self.records[i], n) for i, n in self.evidence(row).items()]
+        return [(self.record(i), n) for i, n in self.evidence(row).items()]
 
     def document(self, row: Json, sequence: int) -> str:
-        digest: str = self.chains[row["unit"], row["arm"]][sequence - 1]["record"]["document"]
-        return digest
+        """The digest of the document of a deployment of this unit and arm."""
+        deployed: Dict[Tuple[int, str], List[str]] = self.once("documents", lambda: {
+            key: [d["record"]["document"] for d in chain] for key, chain in self.chains.items()})
+        return deployed.get((row["unit"], row["arm"]), [])[sequence - 1]
 
     # the raw files hold together
     def check_texts(self) -> None:
@@ -2768,6 +3094,9 @@ class Verifier:
         due = {(u["unit"], a) for u in self.units.values() for a in u["arms"]}
         require(set(self.rows) == due, f"units or arms differ from the protocol: "
                                        f"{sorted(set(self.rows) ^ due)[:5]}")
+        check_order(self.rows, self.chains, list(self.units.values()))
+        require(list(self.rows) == [(u["unit"], a) for u in self.units.values() for a in u["arms"]],
+                "the arms of a unit are in another order than the protocol has")
         scheduled = {int(e): n for e, n in self.protocol["evaluation"].items()}
         for (unit, arm), row in self.rows.items():
             who, ends = f"unit {unit}, {arm}", [k["end"] for k in row["looks"]]
@@ -2790,7 +3119,7 @@ class Verifier:
             require(len(row["evidence"]) == len(row["sums"]) == len(ends),
                     f"{who}: the evidence of other looks")
             for before, end, part, total in zip([0, *ends], ends, row["evidence"], row["sums"]):
-                self.words.check([(self.records[i], n) for i, n in part], lines[before:end],
+                self.words.check([(self.record(i), n) for i, n in part], lines[before:end],
                                  [s for s in stops if before <= s["episode"] < end], total,
                                  f"{who}, the look at {end}", before)
             self.check_sequences(arm, row, {s["episode"] for s in stops if not s["began"]}, who)
@@ -2807,12 +3136,17 @@ class Verifier:
             for k, end in enumerate(sorted(scheduled)):
                 require(got[end]["first"] == (1_000 if end == self.horizon else 100 * k),
                         f"{who}: the evaluation at {end} has other seeds")
-        check_evaluations(list(self.rows.values()), {key: {
-            d["receipt"]["sequence"]: d["record"] for d in chain}
-            for key, chain in self.chains.items()}, self.reward)
+        def by_number() -> Iterator[Tuple[Tuple[int, str], Dict[int, Json]]]:
+            return ((key, {d["receipt"]["sequence"]: d["record"] for d in chain})
+                    for key, chain in self.chains.items())
+        for _ in by_number():                   # every deployment has a number and a record
+            pass
+        check_evaluations(self.rows.values(), Along(by_number()), self.reward)
         held = {u for u in self.units if {"S1", "P"} <= set(self.units[u]["arms"])
                 and self.protocol["held_out"]}
         require(set(self.held) == held, "a held-out set is missing or too many")
+        require(list(self.held) == [u for u in self.units if u in held],
+                "the held-out sets are in another order than the units of the protocol")
         for unit, records in self.held.items():
             tally, who = self.held_tallies[unit], f"unit {unit}, held out"
             check_tally(tally, self.protocol["held_out"], who, budget=self.reward.budget)
@@ -2834,7 +3168,7 @@ class Verifier:
         require(len(found) == self.horizon and {i for i, e in enumerate(found) if not e} == unread,
                 f"{who}: the records of other episodes")
         for position, episode in enumerate(found):
-            records = [self.records[i] for i in episode]
+            records = [self.record(i) for i in episode]
             require([r[0] for r in records] == (["initial"] + ["step"] * (len(records) - 1))[
                 :len(records)] and len(records) <= 1 + self.protocol["budget"],
                 f"{who}, episode {position}: its records")
@@ -2844,7 +3178,7 @@ class Verifier:
                     f"{who}, episode {position}: a record that does not follow the one before it")
         by = {s["episode"]: s for s in row["tally"]["stops"]}
         for position, (episode, x) in enumerate(zip(found, read_lines(row["tally"], who))):
-            steps = [self.records[i] for i in episode[1:]]
+            steps = [self.record(i) for i in episode[1:]]
             goal = bool(steps) and self.true.g.is_goal(state_of(steps[-1][3]))
             require(len(steps) == x.whole and (goal is (x.end == "g") or goal and position in by
                                                and faulted_at_goal(x, by[position]))
@@ -2864,7 +3198,7 @@ class Verifier:
                   for _ in range(n)]
         out = []
         for e, (episode, model) in enumerate(zip(row["sequences"], models)):
-            records = [self.records[i] for i in episode]
+            records = [self.record(i) for i in episode]
             last = records[-1] if records else None
             arrived = last is not None and e not in ended and self.true.g.is_goal(
                 state_of(last[1] if last[0] == "initial" else last[3]))
@@ -3027,8 +3361,11 @@ class Verifier:
         with the policy files, it is read from them."""
         used: Dict[str, List[Json]] = collections.defaultdict(list)
         for chain in self.chains.values():
-            for d in chain:
-                used[d["record"]["policy_sha256"]].append(d["record"])
+            for d in chain:                               # what is compared here, each once
+                record, named = d["record"], used[d["record"]["policy_sha256"]]
+                said = {k: record[k] for k in ("policy_kind", "tables_sha256", "planning_digest",
+                                               "settings_digest")}
+                named += [said] if said not in named else []
         require(set(used) == set(self.policies), "other policies than the deployments name")
         for digest, records in used.items():
             row = self.policies[digest]
@@ -3052,19 +3389,20 @@ class Verifier:
         beside an answer; and the document of every deployment is the one that the changes in
         effect in the log give, applied again to the start of the unit. The events of a look that
         failed are judged as the others are, after the same log, and are not added to it."""
+        chains = Along(self.chains.items(), [])
         for (unit, arm), row in self.rows.items():
-            who, chain = f"unit {unit}, {arm}", self.chains.get((unit, arm), [])
+            who, chain = f"unit {unit}, {arm}", chains[unit, arm]
             head = self.head_of(chain[0]["record"]["document"])
             events = Events(arm, head, self.possible, [], unit)
             require(not chain[0]["bodies"], f"{who}: an event before the first episode")
             self.check_document(events, chain[0]["record"], who)
             for number, k in enumerate(row["looks"]):
                 where = f"{who}, the look at {k['end']}"
-                events.records = [self.records[i] for i in self.evidence(row, number)]
+                events.records = [self.record(i) for i in self.evidence(row, number)]
                 if k["failed"] is None:
                     d = chain[k["sequence"] - 1]
-                    self.judge(events, [b for b in d["bodies"] if isinstance(b, dict)
-                                        and b["kind"] != "look"], number, k["end"], where)
+                    self.judge(events, row, [b for b in d["bodies"] if isinstance(b, dict)
+                                             and b["kind"] != "look"], number, k["end"], where)
                     self.check_document(events, d["record"], where)
                     after = events
                 else:
@@ -3072,7 +3410,7 @@ class Verifier:
                     after.log, given = list(events.log), k["decided"]
                     require(set(given) == {"head", "events", "documents"}
                             and given["head"] == events.now(where)[0], f"{where}: what it decided")
-                    self.judge(after, given["events"], number, k["end"], where)
+                    self.judge(after, row, given["events"], number, k["end"], where)
                     require(given["documents"] == [
                         head(after.log[:len(events.log) + i + 1])[0]
                         for i in range(len(given["events"]))],
@@ -3083,14 +3421,14 @@ class Verifier:
                 self.check_status(after, k, where, sum(
                     e["kind"] == "change" for e in after.log if e["look"] == number))
 
-    def judge(self, events: Events, given: Sequence[Json], number: int, end: int, where: str
-              ) -> None:
-        """The events of one look, after those before it."""
+    def judge(self, events: Events, row: Json, given: Sequence[Json], number: int, end: int,
+              where: str) -> None:
+        """The events of one look of this row, after those before it."""
         unit, arm = events.unit, events.arm
         answered = {r["end"] for r in self.requests.get((unit, arm), []) if r["usable"]}
         for e in given:
             require(e["look"] == number, f"{where}: an event of the look {e['look']}")
-            events.add(e, end > self.closed_at(self.rows[unit, arm]), where)
+            events.add(e, end > self.closed_at(row), where)
             if e["kind"] == "change":
                 source = {x["source"] for x in e["details"].get("entries", ())}
                 require(arm != "L" or end in answered, f"{where}: a change without an answer")
@@ -3125,8 +3463,10 @@ class Verifier:
                                          for e in events])))
             if key not in self._replayed:
                 document, entries, out = replayed(self.texts[start], events)
-                digest = sha(canonical(document))
-                self._documents.setdefault(digest, document)
+                written = canonical(document)
+                digest = sha(written)
+                if digest not in self.texts:
+                    self._documents.setdefault(digest, written)
                 self._replayed[key] = digest, entries, out
             return self._replayed[key]
         return head
@@ -3209,8 +3549,9 @@ class Verifier:
         """The chain of every unit and arm; each look published one deployment or none; the start
         deployed the start; the values of each look are the posterior means of the evidence up to
         it; and the tables of every deployment are those of its document and values."""
+        chains = Along(self.chains.items(), [])
         for (unit, arm), row in self.rows.items():
-            who, chain = f"unit {unit}, {arm}", self.chains.get((unit, arm), [])
+            who, chain = f"unit {unit}, {arm}", chains[unit, arm]
             check_chain(chain, self.texts, who)
             for d in chain:
                 kind = d["record"]["policy_kind"]
@@ -3243,7 +3584,7 @@ class Verifier:
                         row, number), f"{who}, the look at {k['end']}")
             for d in chain:
                 record = d["record"]
-                require(compiled(self.written(record["document"]), canonical({
+                require(compiled(self.texts.written[record["document"]], canonical({
                     p["name"]: p["value"] for p in record["values"]["parameters"]})) == (
                         record["tables_sha256"], record["planning_digest"]),
                         f"{who}, deployment {d['receipt']['sequence']}: the tables of another "
@@ -3252,7 +3593,7 @@ class Verifier:
     def check_values(self, record: Json, evidence: Mapping[int, int], where: str) -> None:
         """The values of a deployment are the posterior means of these records."""
         model = self.model(record["document"])
-        counts, _ = tally(model, ((self.records[i], n) for i, n in evidence.items()))
+        counts, _ = tally(model, ((self.record(i), n) for i, n in evidence.items()))
         stated = record["values"]["parameters"]
         require([p["name"] for p in stated] == [p.name for p in model.domain.parameters],
                 f"{where}: other parameters than the document's")
@@ -3282,11 +3623,19 @@ class Verifier:
                 self.benchmark["reference policy"]["sha256"]},
             f"{who}: another policy than the registered reference")
 
-    def in_force(self) -> Tuple[int, int]:
-        """Item 10: the episodes, and those that did not run under the deployment in force."""
-        total = bad = 0
+    def in_force(self, without: Sequence[str] = ()) -> Tuple[int, int]:
+        """Item 10: the episodes, and those that did not run under the deployment in force; over all
+        arms, or `without` some."""
+        found: Dict[Tuple[int, str], Tuple[int, int]] = self.once("in force", lambda: dict(
+            self._in_force()))
+        each = [n for (_, arm), n in found.items() if arm not in without]
+        return sum(total for total, _ in each), sum(bad for _, bad in each)
+
+    def _in_force(self) -> Iterator[Tuple[Tuple[int, str], Tuple[int, int]]]:
+        chains = Along(self.chains.items(), [])
         for key, row in self.rows.items():
-            chain = {d["receipt"]["sequence"]: d["record"] for d in self.chains[key]}
+            total = bad = 0
+            chain = {d["receipt"]["sequence"]: d["record"] for d in chains[key]}
             begins = {0: 1, **{k["end"]: k["sequence"] for k in row["looks"]}}
             seen, position = [], 0
             for sequence, tables, policy, n in row["episodes"]:
@@ -3301,12 +3650,12 @@ class Verifier:
                 if record is None or now != sequence or (
                         record["tables_sha256"], record["policy_sha256"]) != (tables, policy):
                     bad += n
-        return total, bad
+            yield key, (total, bad)
 
     # the metrics
     def measured(self) -> Dict[Tuple[int, str], Json]:
         """What the raw files say of every unit and arm."""
-        out = {}
+        out, chains = {}, Along(self.chains.items(), [])
         for key, row in self.rows.items():
             start = self.protocol["starts"][self.units[key[0]]["start"]]["document"]
             true, before = self.edges(self.protocol["true"]), self.edges(start)
@@ -3348,15 +3697,15 @@ class Verifier:
                              if a["recovered"] > b["recovered"]],
                 "risk": any(k["recovered"] for k in looks[:-1]),
                 "changed": any(isinstance(b, dict) and b["kind"] != "look"
-                               for d in self.chains[key] for b in d["bodies"])}
+                               for d in chains[key] for b in d["bodies"])}
         return out
 
     def check_metrics(self, mine: Mapping[Tuple[int, str], Json]) -> None:
-        stated = rows_of(self.folder, "metrics.jsonl")
-        require([(r["unit"], r["arm"]) for r in stated] == list(self.rows), "other rows of metrics")
-        for r in stated:
-            key = (r["unit"], r["arm"])
-            x, unit, row = mine[key], self.units[r["unit"]], self.rows[key]
+        stated = Table(self.folder, "metrics.jsonl", self.sealed).named()
+        require(list(stated) == list(self.rows), "other rows of metrics")
+        flags = self.flags()
+        for key, r in stated.items():
+            x, unit, (complete, affected) = mine[key], self.units[r["unit"]], flags[key]
             looks = [{**k, "return": None if k["return"] is None else Fraction(k["return"])}
                      for k in r["looks"]]
             require(looks == x["looks"], f"{key}: the measures at the looks differ")
@@ -3368,8 +3717,8 @@ class Verifier:
                 "failed_decisions": x["undeployed"], "published_looks": x["published"],
                 "start_incorrect": x["own"], "cleared": x["cleared"], "failed_looks": x["failed"],
                 "event_looks": x["event looks"], "contradicted": x["contradicted"],
-                "start": unit["start"], "stream": unit["stream"], "complete": row["complete"],
-                "fault_affected": row["fault_affected"], "changed": x["changed"],
+                "start": unit["start"], "stream": unit["stream"], "complete": complete,
+                "fault_affected": affected, "changed": x["changed"],
                 "recovered": x["recovered"], "first_recovery": x["first"],
                 "restricted_time": x["time"], "at_risk": x["risk"], "relapses": x["relapses"],
                 "ever_incorrect": x["incorrect"], "ever_introduced": x["introduced"]},
@@ -3381,11 +3730,15 @@ class Verifier:
                     f"{key}: another follow-up")
 
     def predicted(self) -> Dict[int, Tuple[int, List[int], List[Optional[float]]]]:
-        out = {}
-        for unit, held in self.held.items():
+        out, sets, there = {}, Along(self.held.items()), set(self.held)
+        for unit, group in itertools.groupby(self.rows.items(), key=lambda item: item[0][0]):
+            rows = {arm: row for (_, arm), row in group if arm in ("S1", "P")}
+            if unit not in there:
+                continue
+            held = sets[unit]
             scores, lost, models = [], [], []
             for arm in ("S1", "P"):
-                row = self.rows[unit, arm]
+                row = rows[arm]
                 model = self.model(self.document(row, self.looks(row)[-1]["sequence"]))
                 learned, _ = tally(model, self.counted(row))
                 counts, impossible = tally(model, held)
@@ -3404,7 +3757,7 @@ class Verifier:
 
     def check_predictions(self, mine: Mapping[int, Tuple[int, List[int], List[Optional[float]]]]
                           ) -> None:
-        rows = rows_of(self.folder, "held_out_metrics.jsonl")
+        rows = rows_of(self.folder, "held_out_metrics.jsonl", self.sealed)
         require([r["unit"] for r in rows] == sorted(mine),
                 "other units with a held-out comparison, or one twice")
         for r in rows:
@@ -3424,6 +3777,7 @@ class Verifier:
                   ) -> Tuple[List[str], List[List[Fraction]], int, Json]:
         first, second, name, strata, relevant, *_ = {**ITEMS, **SECONDARY}[item]
         out: Dict[str, List[Fraction]] = {}
+        flags = self.flags()
         incomplete = affected = count = 0
         for unit in sorted(self.units):
             u = self.units[unit]
@@ -3433,9 +3787,8 @@ class Verifier:
                 continue
             mine_here = out.setdefault(u["start"], [])
             count += 1
-            affected += self.rows[unit, first]["fault_affected"] \
-                or self.rows[unit, second]["fault_affected"]
-            if not (self.rows[unit, first]["complete"] and self.rows[unit, second]["complete"]):
+            affected += flags[unit, first][1] or flags[unit, second][1]
+            if not (flags[unit, first][0] and flags[unit, second][0]):
                 incomplete += 1
             elif name == "better":
                 if self.held:
@@ -3450,6 +3803,7 @@ class Verifier:
         """What the incomplete pairs of a live item could change (A.10, 11). An estimate is a plain sum
         over the registered units, each with one over the units of its start and the starts."""
         first, second, name, strata, *_ = ITEMS[item]
+        flags = self.flags()
         by: Dict[str, List[int]] = collections.defaultdict(list)
         for unit, u in sorted(self.units.items()):
             s = self.protocol["starts"][u["start"]]
@@ -3458,7 +3812,7 @@ class Verifier:
         if not by:
             return None
         gone = {u for units in by.values() for u in units
-                if not all(self.rows[u, arm]["complete"] for arm in (first, second))}
+                if not all(flags[u, arm][0] for arm in (first, second))}
         gap = {u: Fraction(mine[u, first][name]) - Fraction(mine[u, second][name])
                for units in by.values() for u in units}
         calm = {u: Fraction(mine[u, second][name]) for u in gap}
@@ -3508,17 +3862,20 @@ class Verifier:
 
     def check_results(self, mine: Mapping[Tuple[int, str], Json],
                       better: Mapping[int, Tuple[int, Any, Any]]) -> None:
-        results, = rows_of(self.folder, "results.json")
-        items = results["items"]
+        file = Rows(self.folder, "results.json")
+        results, = file
+        self.judged = file.found                           # `verify` compares it with the sealed one
+        items, flags = results["items"], self.flags()
         require(set(results) == {"set", "items", "gates", "review_required", "recovery", "open loop", "incomplete",
                                  "missing pairs", "episodes", *(
-                                     ["additional comparisons"] if self.protocol["set"] == JUDGED else [])}
+                                     ["additional comparisons", REGISTERED_ARMS]
+                                     if self.protocol["set"] == JUDGED else [])}
                 and results["set"] == self.protocol["set"], "other results than registered")
         require(set(items) == {"1", "2", "3", "10", *ITEMS}, "other items than registered")
         for item, arm in (("1", "S1"), ("2", "H1")):
             null = [u for u in self.units if arm in self.units[u]["arms"]
                     and self.protocol["starts"][self.units[u]["start"]]["null"]]
-            lost = {u for u in null if not self.rows[u, arm]["complete"]}
+            lost = {u for u in null if not flags[u, arm][0]}
             departed = {u for u in null if mine[u, arm]["changed"]}
             count = len(lost | departed)
             verdict = "not evaluable" if len(null) != 200 else "met" if count <= 4 else "missed"
@@ -3540,7 +3897,7 @@ class Verifier:
                     - deployed, "units without a scheduled deployment": idle,
                     "looks that failed after a structural decision": gone, "verdict": adequate},
                 "qualified": verdict == "met" and adequate == "missed",
-                **self.faulted(len(null), sum(self.rows[u, arm]["fault_affected"] for u in null))},
+                **self.faulted(len(null), sum(flags[u, arm][1] for u in null))},
                 f"item {item} is not what the raw files give")
         asked = [r for r in self.open_loop if r["arm"] == "S1"]
         kept = [r for r in asked if r["refused"] is None]
@@ -3560,6 +3917,11 @@ class Verifier:
         require(items["10"] == {"episodes": total, "violations": bad,
                                 "verdict": "missed" if bad else "met"},
                 "item 10 is not what the raw files give")
+        if self.protocol["set"] == JUDGED:
+            total, bad = self.in_force(without=STRICTER)
+            require(canonical(results[REGISTERED_ARMS]) == canonical({
+                "what": REGISTERED_ARMS_SAID, "left out": list(STRICTER), "episodes": total,
+                "violations": bad}), f"{REGISTERED_ARMS}: not what the raw files give")
         entered = {}
         for item in ITEMS:
             starts, values, incomplete, faults = self.values_of(item, mine, better)
@@ -3635,7 +3997,7 @@ class Verifier:
         self.check_table(results["recovery"], mine)
         self.check_open_loop_table(results["open loop"])
         self.check_episodes(results["episodes"])
-        without = [key for key, row in self.rows.items() if not row["complete"]]
+        without = [key for key, (complete, _) in flags.items() if not complete]
         twice = collections.Counter(unit for unit, _ in without)
         require(results["incomplete"] == {
             "by arm": collections.Counter(arm for _, arm in without),
@@ -3682,23 +4044,32 @@ class Verifier:
 
     def check_episodes(self, table: Sequence[Json]) -> None:
         """The table of the episodes at the limit or ended by a fault, counted again."""
-        found: Dict[Tuple[str, Optional[str]], List[Json]] = collections.defaultdict(list)
-        for (_, arm), row in self.rows.items():
-            if arm not in STATIC:
-                found["learning", arm].append(row["tally"])
-            for e in row["evaluations"]:
-                found["evaluation", arm].append(e["tally"])
-        for tally in self.held_tallies.values():
-            found["held-out", None].append(tally)
+        Count = Tuple[int, int, "collections.Counter[Tuple[Optional[str], bool]]"]
+
+        def counted() -> Dict[Tuple[str, Optional[str]], Count]:
+            found: Dict[Tuple[str, Optional[str]], Count] = {}
+
+            def add(phase: str, arm: Optional[str], tally: Json) -> None:
+                episodes, most, kinds = found.get((phase, arm), (0, 0, collections.Counter()))
+                kinds.update((s["class"], s["limit"]) for s in tally["stops"])
+                found[phase, arm] = episodes + tally["episodes"], max(most, tally["most"]), kinds
+            for (_, arm), row in self.rows.items():
+                if arm not in STATIC:
+                    add("learning", arm, row["tally"])
+                for e in row["evaluations"]:
+                    add("evaluation", arm, e["tally"])
+            for tally in self.held_tallies.values():
+                add("held-out", None, tally)
+            return found
+        found = self.once("episodes", counted)
         keys = [(r["phase"], r["arm"]) for r in table]
         require(keys == sorted(found, key=lambda k: (k[0], k[1] or "")), "the table of episodes")
         for r in table:
-            mine = found[r["phase"], r["arm"]]
-            kinds = collections.Counter((s["class"], s["limit"]) for t in mine for s in t["stops"])
+            episodes, most, kinds = found[r["phase"], r["arm"]]
             require(r == {
                 "phase": r["phase"], "arm": r["arm"],
-                "episodes": sum(t["episodes"] for t in mine),
-                "most primitive steps": max(t["most"] for t in mine),
+                "episodes": episodes,
+                "most primitive steps": most,
                 "at the limit": sum(n for (_, limit), n in kinds.items() if limit),
                 "at the limit without a fault": kinds[None, True],
                 "class A": kinds["A", True] + kinds["A", False],
@@ -3729,10 +4100,12 @@ class Verifier:
 
     def check_table(self, table: Sequence[Json], mine: Mapping[Tuple[int, str], Json]) -> None:
         groups: Dict[Tuple[str, str], List[Json]] = collections.defaultdict(list)
+        flags = self.flags()
         for (unit, arm), x in mine.items():
-            if self.rows[unit, arm]["complete"]:
+            complete, affected = flags[unit, arm]
+            if complete:
                 stratum = self.protocol["starts"][self.units[unit]["start"]]["stratum"]
-                groups[arm, stratum].append({**x, "faulted": self.rows[unit, arm]["fault_affected"]})
+                groups[arm, stratum].append({**x, "faulted": affected})
         require([(r["arm"], r["stratum"]) for r in table] == sorted(groups), "the recovery table")
         for r in table:
             xs = groups[r["arm"], r["stratum"]]
@@ -3795,8 +4168,8 @@ class Verifier:
         better = self.predicted()
         self.check_predictions(better)
         self.check_results(mine, better)
-        results, = rows_of(self.folder, "results.json")
-        return {"set": self.protocol["set"], "mode": "fixture" if self.fixture else "production",
+        results, = rows_of(self.folder, "results.json", self.sealed)
+        said = {"set": self.protocol["set"], "mode": "fixture" if self.fixture else "production",
                 "benchmark": self.protocol["benchmark"], "live": live,
                 "policies": len(self.policies),
                 "policy files read": 0 if self.files is None else len(self.policies),
@@ -3810,6 +4183,11 @@ class Verifier:
                 "files": sum(map(len, MANIFESTS.values())), "unit arms": len(self.rows),
                 "deployments": sum(map(len, self.chains.values())),
                 "documents": len(self._models), "episodes": self.in_force()[0]}
+        # the last word: every reading of a file went on to its end, and found the sealed one
+        require(self.judged == self.sealed[stored(self.folder, "results.json").name] and all(
+            table.whole() for table in (self.rows, self.chains, self.held)),
+            "a file was not read to its end, or is not that of the manifest any more")
+        return said
 
 
 def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
@@ -3835,6 +4213,56 @@ def verify(folder: Path, stream: Optional[Stream] = None, fixture: bool = False,
                         committed, live, design, validation).verify()
 
 
+# ── the command (A.19) ──────────────────────────────────────────────────────────────────────
+#: The address space of the command, and the limits that end it, in bytes: what it holds at most, what
+#: has to be left on the machine, what may be in use on it, and what may be swapped out.
+ADDRESSES = 4_000_000 * 1024
+HELD, LEFT, IN_USE, SWAPPED = 8 << 30, 4 << 30, 9 << 30, 256 << 20
+
+
+def passed_limit(held: int, machine: Mapping[str, int]) -> Optional[str]:
+    """What is above or below its limit, or None: `held` bytes resident, and what the machine says of
+    its memory, in bytes."""
+    left = machine["MemAvailable"]
+    for what, value, bad, limit in (
+            ("held by this command", held, held > HELD, HELD),
+            ("available on the machine", left, left < LEFT, LEFT),
+            ("in use on the machine", machine["MemTotal"] - left,
+             machine["MemTotal"] - left > IN_USE, IN_USE),
+            ("swapped out", machine["SwapTotal"] - machine["SwapFree"],
+             machine["SwapTotal"] - machine["SwapFree"] > SWAPPED, SWAPPED)):
+        if bad:
+            return f"{value / 2 ** 30:.2f} GiB {what}, and the limit is {limit / 2 ** 30:.2f}"
+    return None
+
+
+def memory() -> Tuple[int, Dict[str, int]]:
+    """The two arguments of `passed_limit`, as they are now."""
+    lines = (line.split() for line in Path("/proc/meminfo").read_text().splitlines())
+    pages = int(Path("/proc/self/statm").read_text().split()[1])
+    return pages * resource.getpagesize(), {x[0].rstrip(":"): int(x[1]) * 1024 for x in lines}
+
+
+def guard(every: float = 1.0) -> None:
+    """Look at the memory once a second, and end the process when a limit is passed. Nothing is lost:
+    the command writes no file, and says something only when all of it was found."""
+    while True:
+        reason = passed_limit(*memory())
+        if reason is not None:
+            print(f"t15_integrity: stopped by its guard: {reason}", file=sys.stderr, flush=True)
+            os._exit(1)
+        time.sleep(every)
+
+
+def under_limits() -> None:
+    """The limits of the command, for its own process: the address space, where a lower limit that is
+    there already stays, and the guard."""
+    stated = [x for x in resource.getrlimit(resource.RLIMIT_AS) if x != resource.RLIM_INFINITY]
+    lowest = min([ADDRESSES, *stated])
+    resource.setrlimit(resource.RLIMIT_AS, (lowest, lowest))
+    threading.Thread(target=guard, daemon=True).start()
+
+
 def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser(prog="python -B -m tests.t15_integrity")
     parser.add_argument("folder", type=Path)
@@ -3847,4 +4275,5 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
 
 if __name__ == "__main__":
+    under_limits()
     main()
