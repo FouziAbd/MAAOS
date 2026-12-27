@@ -610,6 +610,308 @@ complete, and row 4 applies as it stands: 30 units a planning-relevant start for
 items 5, 6, 11a and 12 exploratory; G-CP not evaluable when item 4 is met and missed when item 4 is missed.
 When item 4 itself cannot be evaluated on the final data, G-CP is not evaluable either (section "Gate").
 
+### A.19 The final run within its memory limits, and faster (project owner, 2026-12-27)
+
+The project owner accepts the proposed amendment A.19 with four corrections, which are worked into the text below
+(table "The four corrections"). An independent assessment read the proposal. The text is committed before any code of
+it is changed. It is written at `9b56758248945fbebad9aecbafdc68f31813afce`, after stage 2 was accepted as complete.
+
+**Why.** The final set has 1,103 units and 11,063 unit-arms, 4.94 times the 2,240 of the validation. The assembly of
+the raw files took 3.67 GiB there and would take about 18. The evaluation, with the verifier in the same process, took
+0.97 and would take about 4.8. The run was also slow: the two workers did timed work for 8.8 of 20.8 worker-hours,
+because every worker waited for every other one and then for the solver.
+
+**What is decided**
+
+| # | Decision |
+|---|---|
+| P1 | The machine stays as it is: 32 GB of memory, 16 GB of them for WSL. The registered limits stay |
+| P2 | Assembly, evaluation and verification work unit by unit, each command with at most 2 GiB resident |
+| P3 | The verifier gets a reader of its own. It shares no reading code with the runner or the evaluator |
+| P4 | The solver starts without a limit on its address space. Its registered limit of 4 GiB resident stays |
+| P5 | A worker gets exactly the registered 4,000,000 KiB of address space. The code allowed 4,194,304 |
+| P6 | Old evidence is compared in tests only, read-only and in a folder of its own. The guards of production stay |
+| P7 | All deterministic outputs stay the same, byte for byte |
+| P8 | A made-up set of at least 11,063 unit-arms, with the registered arms of every unit, goes through all three steps |
+| P9 | Interruptions, damaged files and publication are tested, on small runs and once at full size |
+| P10 | The whole chain of stage 2 is checked again with the unchanged and with the changed verifier. No study is run |
+| P11 | The solver is tried on development data under the limits of the final run |
+| P12 | Item 10 keeps its verdict over all arms. The originally registered arms are shown beside it, without a verdict |
+| P13 | In a run without live requests the solver may work while the workers work, and a worker goes on as soon as its own policies are there. **The live pass keeps the present order** |
+| P14 | When a batch breaks off, the model at the break is tried alone. The models after it, which were not tried, go into the next batch |
+| P15 | The memory of the whole WSL machine is watched and recorded, also while the solver works. A run stops above 9 GiB in use or 256 MiB of swap |
+| P16 | A benchmark on development data compares four arrangements of the work. The rule below, fixed before it, chooses one |
+| P17 | The run and two complete regenerations from empty caches stay the design (strategy A). Whether they fit the calendar is found out before the freeze by B6 |
+
+**What does not change.** The hypotheses, populations, 1,103 units, 11,063 unit-arms, 30 units a planning-relevant
+start (660 pairs), seeds, episode counts, S0 at 19, 100, 1,000 and 10,000, S1 and every other learning algorithm, the
+live experiment and its arms, the solver script and its settings, every statistical procedure, threshold and gate, the
+findings of stage 2 (A.18, 4 and 5), the treatment of faults, failed looks and incomplete units, every synchronised
+write, `tests/t15_stats.py` (sha256 `db703271eed5d0c63f4a3f47d813aecbeb39a747ffc2de73acb4c13c2ef624df`), the approved
+input `039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6` and `approved.json`. No policy goes from one
+pass to another.
+
+**The four corrections**
+
+| # | What was wrong | Where it is corrected |
+|---|---|---|
+| 1 | The forecast was corrected only when it missed a measured time by more than 10 percent. An error of 8 percent would already pass the limit of the calendar | B6 |
+| 2 | K3 allowed no difference under `docs/thesis/results/`, and the scope allowed a new file there | K3 and "Scope": one named file, and nothing else |
+| 3 | An arrangement with other results than the others was only left out of the choice. A difference can be a defect of the schedule | "Two kinds of criteria": it stops the acceptance |
+| 4 | The made-up live pass was tried in one arrangement, whichever was chosen | "The live pass of the chosen arrangement" |
+
+#### Memory (P1 to P7, P12)
+
+- **One idea in all three steps.** A large file is read from its start several times, one unit at a time. A check that
+  goes over all units goes over the file. Only small tables stay in memory. The checks keep their form, order and
+  messages.
+- **Every reading checks what it read.** A reader computes the sha256 of a file on each reading and refuses another
+  one than at the first. A production command hands over the digests of the sealed manifest that it has checked, and
+  the reader compares with them. Nothing is published before every reading has ended well.
+- **Three rules become stricter, in both readers.** Units, unit-arms and deployments have to be in the order of the
+  protocol. A record number has to be between 0 and the last one. A file is one compressed block with nothing after
+  it. Nothing that was refused becomes acceptable.
+- **The limits:**
+
+| Limit | Value | What is done |
+|---|---|---|
+| All processes of a run | 8 GiB resident | registered, unchanged |
+| Available in WSL | at least 4 GiB | registered, unchanged |
+| Worker | 4,000,000 KiB of address space | exactly this |
+| Workers; solver processes | at most three; one | unchanged |
+| Solver | stopped above 4 GiB resident | unchanged |
+| Solver, address space | none | a start of the pinned solver from a process with a limit is refused |
+| Evaluate, study input, verifier | 4,000,000 KiB of address space, 2 GiB resident | they set the first for themselves; the second is a goal of engineering |
+| WSL as a whole | at most 9 GiB in use (total less available), at most 256 MiB of swap | new, an operating limit of this machine |
+
+- **The watchdog** looks once a second in every command, also while the solver works or an answer is awaited. It
+  records for every process the resident memory and the address space, now and at most, and for WSL the memory in use,
+  the file cache and the swap.
+- **Item 10.** For final data the results get a key of their own with the episodes and violations of the originally
+  registered arms. It has no verdict and enters no item and no gate. When the item is missed because of an added arm
+  alone, it stays missed. Evaluator and verifier compute it separately.
+
+**The comparison with committed evidence.** Before the first change the unchanged code at `9b56758` gives the
+reference: the evaluation of the committed raw files of the validation, and the digests of the outputs of the
+committed development runs (`development_v4`, both domains) and of a small made-up run with held-out data, invented
+requests, unanswered requests, faults and failed looks. The changed code has to give, byte for byte: the eight raw
+files of the validation from the stored parts, compressed and uncompressed; the metrics, the held-out metrics and the
+results; the study input from both readers; and the manifest after the screen, made in memory and not written
+(`b22b860004ed1a6cc302b1cbe70fda8115d4ccdfe63bd57490622776c546e948`). The statement of the code, the packed source,
+the times and the manifests name the code or the clock and are not compared.
+
+**The made-up set at full size** (`tests/t15_stress.py`) has the registered units with their arms: 711 units with 9
+arms, 140 with 10, 132 with 12 and 120 with all 14 (the first four streams of the 30 starts of stratum E, which alone
+have P-nx and S1-nx). It has whole schedules, about 10,100 different texts, 4,300 different deployed models, 32,700
+different policies and 93,000 deployments, 500 held-out episodes a unit, 1,000 open-loop units, 896 unit-arms with up
+to 5,376 invented requests, 12 incomplete units, faults, extra looks and failed looks, also under P-nx and S1-nx, and
+one unit with 14 arms and at least 4.9 MB of rows. It takes no registered seed of validation or final data, has no
+scientific meaning and is not committed.
+
+**Interruption, damage and publication.** An interruption is tried at every step of the assembly and the evaluation;
+the run ends with the same bytes, or makes only the missing seal. At full size the assembly, the evaluation and the
+verifier are each really killed once and started again. Both readers refuse cut files, wrong checksums or lengths,
+bytes after the end, a changed byte, a file that changes between two readings, and, under correct seals, a second
+block, another order, a missing or doubled unit-arm, a deployment of another unit, a record number out of range or
+negative, a reference to a missing text, and a wrong digest. Results appear whole, the manifest last, or not at all.
+
+#### The order of work (P13 to P15)
+
+1. The main process listens to the workers and to the solver at the same time. A worker whose policies exist goes on
+   at once.
+2. When policies are missing and no solver runs, one solver starts with all that is missing at that moment. There is
+   never more than one.
+3. When it ends, its policies are checked and stored as before. Every worker whose policies are complete goes on.
+4. A solver starts beside working workers only when all other processes of the run have at most 4 GiB resident
+   together. Otherwise it waits until all workers wait.
+5. In the live pass, solver and workers alternate as before, and a request is never open while a solver runs.
+
+**What a failed solve is.** The registered meaning (decision 8; A.13, 4) stays:
+
+| Event | What it means |
+|---|---|
+| A batch ends and a model has no policy | The solver works through a batch in order and ends at the first model that fails. The first model without a policy is **the model at the break**: it was tried, and is tried once more, alone. The models after it were **not tried** and are asked for again, before newer ones |
+| A policy of a batch is refused by the check of the deployment | the model was tried, and is tried once more, alone |
+| The attempt alone gives no accepted policy: the solver failed, or was stopped at its own limit of 4 GiB | **the outcome "no policy"**, for the whole run. It is on the disk before a unit is told |
+| The solver is stopped from outside, by the watchdog, an interruption or a signal that the run did not send for the solver's own limit | **no outcome and no attempt.** Nothing is written, the run stops, and the model is asked for again after the restart |
+
+So "no policy" still comes only from a failed attempt alone. What changes is that models which the solver never
+reached are no longer started one by one. The signals KILL, TERM, INT and HUP count as a stop from outside unless the
+run sent them for the limit. Every other end of the solver, a crash of its own included, is a failed attempt. A
+focused test runs the same broken batches through the unchanged code at `9b56758` and the changed one, and compares
+policies, outcomes, reasons and which models were tried alone.
+
+**Rules that keep the results the same.** The content of a policy depends on the tables file and the settings alone.
+The main process alone writes policies and outcomes. The raw files are put together in the order of the protocol.
+Requests are sent by the main process, one at a time. After a cut the recovery of A.10 to A.13 applies unchanged. A
+solver that is stopped at its limit is written down with its peak, because whether a model has a policy can depend on
+that limit.
+
+#### The benchmark (P11, P16)
+
+It measures speed, memory and limits on development data and says nothing about the method.
+
+| # | Order of work | Workers | Units for each | What this step alone changes |
+|---|---|---|---|---|
+| 1 | present | 2 | 4 | the arrangement of the validation |
+| 2 | new | 2 | 4 | the order of work |
+| 3 | new | 2 | 2 | the units for each worker |
+| 4 | new | 3 | 2 | the third worker |
+
+- **Units.** 24 units of the Wedge domain on its 11 development starts with development seeds, 264 unit-arms: first 8
+  units with all 14 arms, then 12 with nine arms, 2 with ten (H1) and 2 with twelve (L, H0 and H1). Whole schedules,
+  1,100 evaluation episodes for a learning arm, 500 held-out episodes. By the registered rule these starts would have
+  nine arms; they get more for the load alone.
+- **Invented answers.** The arms that ask get answers from a stand-in inside the program, as long and as slow as the
+  stored answers of T14, some malformed, some truncated, some missing for good. An answer depends on its request
+  alone. They are made once in a stand-in live pass and are read from there by all runs. Nothing is sent.
+- **Equal for all:** units, seeds, stored answers, code, P14, limits, measuring, and empty folders at the start of a
+  run.
+- **Order:** a warm-up that is thrown away, then 1, 2, 3, 4, then 4, 3, 2, 1, alone on the machine. When a run passes
+  a limit, the watchdog ends it and the arrangement is not run again. When that happens to a second arrangement, the
+  benchmark stops.
+- **Other parts:** the solver alone with batches of 1, 8, 16, 32 and 40 models, each twice; one broken batch with the
+  unchanged and with the changed rule; for every arrangement 8 short units with one fault of each class, a model
+  without a policy and a missing answer, once whole and once killed at five points one after the other (while the
+  solver works; between the policy file and its entry; between the entry and the answer to the worker; in a worker; in
+  the main process).
+- **Limits of the solver, in the same work:** it has no address limit and each worker 4,096,000,000 bytes, both read
+  from the running process; it is stopped above a very low test limit and the model then has no policy; a start under
+  an address limit is refused; at least one solve reserves more than 4,000,000 KiB. When no development model does
+  that, the point stays open and is reported. The stored model of validation unit 257 is not solved without a decision
+  of its own.
+- **Measured in every run:** elapsed time; seconds of every unit and arm; work and waiting of every worker; processor
+  time; for every batch its start, size, seconds for each model, incomplete batches and retries with their reason;
+  number, bytes and seconds of synchronised writes by kind; all that the watchdog records; the sha256 of every raw
+  file.
+
+#### How the benchmark decides
+
+**Two kinds of criteria.** They have different consequences, and the first kind comes first.
+
+| | Criterion | When it is missed |
+|---|---|---|
+| **Correctness** | | **The acceptance stops**, whichever arrangement it is and however fast the others are. The arrangement is not set aside and none is chosen. The difference is investigated and reported to the project owner before the work goes on |
+| B1 | **Same results.** The raw files of all runs are the same, byte for byte: `texts`, `records`, `unit_arms`, `requests`, `held_out`, `open_loop`, `deployments`, `policies`, `protocol`. Left out are `times_raw.json` and the manifest that has its sha256, as registered, and nothing else. Of a run that a limit ended, the finished units are compared | |
+| B2 | **Same outcomes.** The same models have a policy, with the same content. No model has "no policy" without a failed attempt alone. Faults, deployment histories and the number of synchronised writes of a unit are the same | |
+| B5 | **Recovery.** Killed at the five points and started again, a run ends with the bytes of the run without a cut. The kill comes from outside; the production code has no hook for it | |
+| **Engineering** | | **The arrangement cannot be chosen.** Its times still serve for the comparison |
+| B3 | **Hard limits.** No limit of the table above is passed | |
+| B4 | **Room.** At every moment of both runs all processes but the solver have together at most 3.5 GiB resident, and WSL has at most 8.5 GiB in use | |
+
+A difference is explained only when it lies in a field that is left out above, before the benchmark. An explanation
+found afterwards does not make a difference acceptable; it goes to the project owner.
+
+**The choice.** "Less time" means in block 1 and in block 2.
+
+1. Arrangement 4, when it needs at least 10 percent less time than 3 and than 1, and less time than 2.
+2. Otherwise 2 or 3, when it needs at least 10 percent less time than 1. If both do, the one with less time in both
+   blocks; if the blocks disagree, 3.
+3. Otherwise 1.
+4. When a time that is needed is missing, when no arrangement meets the engineering criteria, or when the two runs of
+   one arrangement differ by more than 10 percent, nothing is chosen and the project owner decides.
+
+**B6, the forecast and the calendar, before the freeze.** The calculation is code (`tests/t15_benchmark.py`) and is
+committed before the first run of the benchmark.
+
+- *What it does.* It plays the order of work of an arrangement: which unit goes to which worker, which policies are
+  missing at each moment, what one solver process takes.
+- *Its inputs* are the committed validation run (how much work a unit-arm of a start has, and which policies it asks
+  for), and costs measured in the benchmark: seconds of a learning episode, an evaluation episode, a look of each arm,
+  a held-out set and the end of a unit, of a solver start and of a model.
+- *The unadjusted forecast* P₀ of the chosen arrangement takes the mean of these costs over both blocks, for the 1,103
+  registered units with their arms, plus the open loop, the assembly and the evaluation. It has no margin of its own.
+- *The check* predicts each of the eight runs with costs that were not measured in it: from the other block of the
+  same arrangement, and for each half of the units from the other half. So neither the run nor the unit whose time is
+  predicted has given the costs. For each run the predicted and the measured time, the signed error e = (measured −
+  predicted) / predicted and its absolute value are reported.
+- *The correction.* **P = P₀ × (1 + max(0, the largest e of the eight runs))**, also when it is below 10 percent. A
+  run that was forecast too long does not lower it. Because P₀ is made from means, the spread between the blocks
+  enters once, through the correction.
+- *A second check without any measurement of the benchmark:* the same calculation with the costs of the validation run
+  alone predicts the eight runs. It is committed before the benchmark and reported with its errors. It does not enter
+  the correction, because the forecast does not use these costs.
+- *Reported:* P₀, P, and P with a further 5, 10 and 20 percent.
+- *What no check can show:* starts and streams that are not in the benchmark, and what changes in a run of a day. That
+  is why the sensitivity is given.
+- **The rule: both complete regenerations go ahead when H + 3 P is at most 138 hours.** H is the elapsed time since
+  the authorization of 2026-12-27, 17:13 UTC, and all that is left beside the three passes. It is calculated again
+  before the freeze from the hours really used. When the rule is missed, the project owner gets the alternatives with
+  their numbers. The design, the regenerations and the protocol are not made smaller by themselves.
+
+**The live pass of the chosen arrangement.** The live pass has the workers and units of the chosen arrangement, in the
+present order of work. Before a freeze can be recommended, that pass has been made with development data and invented
+answers: three workers with two units each before the benchmark, and when another arrangement is chosen, also with its
+numbers. It is checked: the workers and units; solver and workers alternating; the order, identity and number of the
+requests, one at a time; the account of the answers, with missing, malformed, truncated and delayed ones; recovery
+after a kill; the limits; the same stored answers as in the other passes; and a replay that uses each stored answer
+once and gives the same raw files. Its time is part of the forecast.
+
+The arrangement, the workers, the units for each and P are written in the record and are fixed at the freeze, for the
+final run and both regenerations alike.
+
+#### The chain of stage 2 with both verifiers (P10)
+
+The unchanged verifier at `9b56758` (sha256 beginning `db368c533a79e869`) and the changed one each accept the
+validation run in production mode, the screen, the study input, the evidence of the three passes with both comparison
+records, and the manifest after the screen, made in memory and not written. Both refuse a copy with one changed count.
+
+#### Criteria of acceptance
+
+| # | Criterion |
+|---|---|
+| K1 | All compared files are the same, byte for byte |
+| K2 | The study input has the approved sha256 from both readers, and the manifest made in memory the stated one |
+| K3 | **Evidence.** Against `9b56758`, `docs/thesis/results/` has exactly one difference: the new file `docs/thesis/results/t15/development/schedule_benchmark.json`. Every file that was committed there is unchanged, byte for byte, and none is replaced, deleted, renamed or made again: the approved input, `approved.json`, the evidence of the validation and of stage 2 among them. `tests/t15_stats.py`, `pomdp/`, `julia/`, the shared and the frozen code have no difference. A command compares the final commit with `9b56758` and says so |
+| K4 | Each production command (assembly; evaluate with its verification; study input) has at most 2 GiB resident at full size. Those that start no solver run under 4,000,000 KiB of address space |
+| K5 | The made-up set has every stated property, and the verifier reaches its last check |
+| K6 | Every interruption ends with the same bytes or with only the missing seal |
+| K7 | Every damaged file is refused by both readers, and nothing is published |
+| K8 | The production path refuses mixed versions of the code and the output of the comparison |
+| K9 | Both verifiers accept the chain of stage 2 and refuse the copy with the changed count |
+| K10 | The solver meets each of its limits in the benchmark. The solve above 4,000,000 KiB is shown or reported as open |
+| K11 | A wrong digest in an added arm misses item 10 and leaves the line of the registered arms at 0. One in a registered arm shows in both |
+| K12 | The verifier imports no reading code of the runner or the evaluator |
+| K13 | No present test is weakened or removed. The new tests add at most 2 minutes to the default suite; the long ones are opt-in (`MAAOS_T15_FULL=1`) |
+| K14 | B1, B2 and B5 hold for all runs, B3 and B4 for the chosen arrangement, it was chosen by the rule, B6 was applied as written, and its live pass was checked |
+| K15 | The number of synchronised writes of a unit is the same before and after the change, for one with 9 and one with 14 arms |
+| K16 | The full suite, the gates and CI pass on the final commit |
+
+**When the work stops for the project owner:** a compared file or the study input is another one; a command needs more
+than 2 GiB or does not run under its address limit; a verifier refuses a part of the chain; a change is needed in
+`tests/t15_stats.py`, a learning module, the solver script, a committed result or a file outside of the scope; the
+made-up set cannot be built with really different models; a criterion of correctness is missed; a registered limit is
+passed outside of the benchmark. None is solved by a changed criterion.
+
+#### Scope
+
+| Path | Change | Envelope line |
+|---|---|---|
+| `tests/t15_runs.py`, `tests/t15_loop.py`, `tests/t15_eval.py`, `tests/t15_integrity.py` | the steps, limits, watchdog, order of work, retries, item 10 | 2 |
+| `tests/test_t15_*.py`; new: `tests/t15_stress.py`, `tests/t15_benchmark.py` | tests, the made-up set, the benchmark and the calculation of B6 | 2 |
+| **`docs/thesis/results/t15/development/schedule_benchmark.json`**, new, the one file that may be added under `docs/thesis/results/`; for this benchmark alone | its measurements, digests and forecast | 3 |
+| This ADR, the running record, the suite count | records | none needed |
+
+Nothing under `runtime/`, `shared/`, `app/`, `kit/`, `maaos/`, `domains/`, `pomdp/` or `julia/`, and no new
+dependency.
+
+**Sentences of this ADR that change**
+
+| Where | Now | Then |
+|---|---|---|
+| Workload and budgets | "Julia and the Python workers alternate" | in a run without live requests one Julia process may work while the workers work, and both count toward the 8 GiB; in the live pass they alternate |
+| Workload and budgets | "Solves are batched per grid point in one Julia process" | missing solves are batched in one Julia process at a time |
+| Workload and budgets | the watchdog | on this machine also above 9 GiB in use in WSL or 256 MiB of swap |
+| A.13, 4 | "The outcome of the second solve is written down" | the outcome of the solve alone |
+| Stage 9c | what the freeze fixes | also the arrangement, the workers, the units for each and the forecast P |
+
+**What is authorised with it.** This implementation; the benchmark, its solver trials and the opt-in solver tests with
+up to three workers and one solver at a time, under all limits above; the chain of stage 2 with both verifiers;
+commits, the push to the branch, the text of the draft pull request and CI. **Not authorised:** the freeze; a change
+of an approved manifest or approval; new or repeated validation; a run of the study; a solve of validation unit 257; a
+live request; expenditure; final data, the final run and its regenerations; an exception to rule 6 of the
+research-integrity rules; the merge; T16 and T17.
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
