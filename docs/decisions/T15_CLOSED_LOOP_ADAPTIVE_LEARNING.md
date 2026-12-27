@@ -21,6 +21,7 @@
 - Deviation of stage 9b, 2026-12-27: Part A, A.15. Amended a seventh time 2026-12-27 (project owner),
   after the validation and before stage 2: Part A, A.16. One of its rows, the additional comparisons
   with S0, is informed by the validation results. The list of what is not authorised is unchanged
+- Stage 2, the original pass alone, authorised 2026-12-27 (project owner): Part A, A.17
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -548,6 +549,29 @@ Most of them are not made, because arms with the same model share a solve: in th
 alone asked for 875 of the 6,621 policies. The most is still above 88,721, the largest number of that section.
 **The added solves and hours of the final run are not approved by this amendment.** They are for the owner at the
 freeze, with the other budgets of the final run. Nothing of stage 2 waits for it.
+
+### A.17 Authorization of the original pass of stage 2 (project owner, 2026-12-27)
+
+The project owner accepts the readiness of stage 2 at `debc800dc7ed4e3ca0fea5275f5a2901beb66eac`. An independent
+assessment of that readiness found no material blocker. The text below is committed before the first batch.
+
+| # | Decision | What it means |
+|---|---|---|
+| 1 | **The original pass of stage 2 and of the power study is authorised**, on the input of A.16, 2 | The entry `study` is written in `approved.json` with this section. The two regenerations need an authorization of their own, after the evidence of this pass |
+| 2 | **The procedure is the registered one**, whole: the candidates of 30 and 40 units in their order with the fallback, every null, the replications, resamples and constructions, C8 as amended, the thresholds and the rule | Nothing is changed because of a result, an intermediate one included. An unfavourable result is a result |
+| 3 | **The ceiling stays at 20 processor-hours** with the 1.807 of before, and both regenerations have to fit under it | See below |
+| 4 | After a cut the pass goes on by the recovery of A.10, 14 | No finished batch is discarded, the account is not set back, no seed is replaced and no outcome is repeated by choice |
+| 5 | The evidence is verified by the second reader, committed locally and reported. Then the phase stops | Until both regenerations agree with it, the evidence is that of the original pass alone, and the study is not finished |
+| 6 | The memory of the final run (A.16) stays a blocker before the freeze | It is not corrected during the study. `tests/t15_stats.py` and `tests/t15_integrity.py` stay as they are, so that the digest in the evidence stays the one of the code |
+
+**The reserve for the regenerations.** The account admits a batch up to 20 hours for whichever pass runs, so it alone
+does not keep a reserve. A regeneration does the same work as the original pass. The three fit when each takes at most
+(20 − 1.807 − 0.236) / 3 = 5.98 processor-hours, where 0.236 is for the starts of the workers and the checks before the
+passes. The forecast with the excess is 5.07 at the most. When the charge of this pass comes to 5.98, it is stopped
+from outside as by a cut, nothing is made smaller, and the owner decides.
+
+Not authorised, as before: the regenerations, a change of a learning algorithm or of a scientific requirement, new or
+repeated validation, a higher ceiling, live requests, expenditure, the freeze, the final run, the merge, T16 and T17.
 
 ## Part B. The decisions
 
@@ -2635,8 +2659,8 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- after the validation (A.16): the authorisation of the original pass of stage 2 and, after its
-  evidence is read, of its two regenerations;
+- after the original pass of stage 2, which is authorised (A.17), and after its evidence is read:
+  the authorisation of its two regenerations;
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
