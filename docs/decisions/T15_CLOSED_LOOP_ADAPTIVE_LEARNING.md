@@ -23,7 +23,8 @@
   with S0, is informed by the validation results. The list of what is not authorised is unchanged
 - Stage 2, the original pass alone, authorised 2026-12-27 (project owner): Part A, A.17
 - Both regenerations of stage 2 authorised 2026-12-27 (project owner), and the registered protocol kept
-  unchanged after the original pass: Part A, A.18
+  unchanged after the original pass: Part A, A.18. Both are made and agree with the original pass; stage 2 is
+  complete
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -600,6 +601,14 @@ below is committed before the first batch of a regeneration.
 Not authorised, as before: a change of a learning algorithm or of a scientific requirement, a replacement of a confirmatory
 test, new or repeated validation, the correction of the memory of the final run, a higher ceiling, live requests,
 expenditure, the freeze, the final run, a push, the merge, T16 and T17.
+
+**Note of 2026-12-27, after both regenerations.** They ran one after the other, the second after the first was
+verified, and both agree with the original pass in every part that is compared (running record, 2026-12-27). Evidence
+of `regeneration 1`: sha256 `2da5787c9707e3fd10fe2b2c8daacb0178a77ea0ec217aaae4b3e2b4532184db`; of `regeneration 2`:
+`c32ffe0b739f571b8c83f479ef3a21e27f128e740c293517beb3774b157ae63d`. 7.439 of 20 processor-hours are used. Stage 2 is
+complete, and row 4 applies as it stands: 30 units a planning-relevant start for item 4, subject to the freeze; the
+items 5, 6, 11a and 12 exploratory; G-CP not evaluable when item 4 is met and missed when item 4 is missed.
+When item 4 itself cannot be evaluated on the final data, G-CP is not evaluable either (section "Gate").
 
 ## Part B. The decisions
 
@@ -2687,7 +2696,8 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- after both regenerations of stage 2, which are authorised (A.18): their evidence and what follows;
+- before the protocol freeze: the correction of the memory of the final run (A.16), the solves and hours of the
+  added comparisons with S0, and whether item 10 is reported for the registered arms alone as well;
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
