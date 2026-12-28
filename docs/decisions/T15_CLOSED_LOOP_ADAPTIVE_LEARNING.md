@@ -963,6 +963,10 @@ show how requests of Wedge will be distributed; the sample says nothing of that.
 | Measures | requests, revisions, attempts, failed attempts, tokens of prompt and completion, seconds of an attempt, USD of the ledger; the token counts of the provider in the diagnostic file against those of the ledger, a missing one counted as missing; usable, unusable and cut answers; the replay from the stored answers without the provider |
 | Not kept | the text of the thinking (A.20). The answers of the sample are used for nothing else |
 
+*A correction, made after the sample.* The row "Expected" stays as it was committed before the first request. Its
+share of 6 in 35 is that of all development requests of T14, most of them on generated models. On Jam it is 2 in 32,
+and the row should have said about 44 requests.
+
 *Why the limits hold.* The ledger refuses a request when the price of three attempts of the largest size is not left,
 and its count of attempts alone would allow 189. So the script adds two limits: a request is sent only when three more
 attempts still fit under 60, and at the HTTP client attempt 61 is refused, as is any other address than the one of the
@@ -1029,14 +1033,14 @@ of item 4), in groups that are fixed here from the validation run and are not fo
 | | |
 |---|---|
 | Units | all gated injected units, for the arms that learn: P, S0, S1 and S1h, and L, H0 and H1 on the live units |
-| Measure | the total without discount over the 640 learning episodes of a unit-arm: 2 for every episode that reached the goal; −0.02 for every attempt, and for one without the goal for the whole budget of 50, as the return of 14.1 counts it; −0.15 for every `ClearJam` that the backend accepted. It is given as a total and for one episode |
+| Measure | the total without discount over the 640 learning episodes of a unit-arm: 2 for every episode that reached the goal; −0.02 for every attempt, and for one without the goal for the whole budget of 50, as decision 11 counts it; −0.15 for every `ClearJam` that the backend accepted. It is given as a total and for one episode |
 | Exact | goals and attempts are in the tally of the unit-arm and the accepted attempts are in its records. In all 320 rows of S1 on validation every attempt has its record. An attempt without a record, by a fault of class B, is counted with its step, and a possible price of `ClearJam` is given as a range |
 | Contrasts | S1 − P and S1 − S0 on the gated injected units, H1 − S1 on the units of (a); pairs of the same unit |
 | Incomplete units | as in (a) |
 | Reading | what learning costs while it goes on, exploration included. It is not the return of a deployed policy and is not compared with the horizon return |
 
 A discounted return needs the order of the attempts inside each training episode, which is not stored for every arm.
-If it is wanted, the episodes are run again (about five hours), and it is reported apart, with the name "reconstructed".
+If it is wanted, the episodes are run again (about five hours, an estimate), and it is reported apart, with the name "reconstructed".
 
 #### 4. The article of 16.6 in its published version
 
@@ -1053,7 +1057,7 @@ generator beyond these 100 is the separate analysis that resamples models as clu
 
 | Kept, for each of the three passes in a folder of its own | Why |
 |---|---|
-| the policy files (about 2.1 GB a pass), the logs of the solver and of its batches, the log of the watchdog | they are not committed, and a difference between passes could not be explained without them |
+| the policy files (about 2 GB a pass, an estimate), the logs of the solver and of its batches, the log of the watchdog | they are not committed, and a difference between passes could not be explained without them |
 | the ledger, the raw answers and the account of the live pass, also committed (16.5) | they cannot be made again |
 | the diagnostic file of the live pass, outside of every evidence folder (A.20) | the same |
 | the logs of the comparison of one broken batch under the old and the new rule | the record names them |
@@ -1073,7 +1077,7 @@ not explained.
 file of the harness, the tests or an earlier result changes.
 
 *Sentences of this ADR that change:* in 16.6 and Part E the published version is no longer open; in Part F the
-correction of the memory (A.16 to A.19) and the added comparisons with S0 are closed, and N5 is authorised with this
+correction of the memory (A.16 to A.19), the added comparisons with S0 and the question on item 10 (A.19) are closed, and N5 is authorised with this
 amendment.
 
 ## Part B. The decisions
@@ -3142,7 +3146,8 @@ request; then the independent review and the owner's approval.
 | Measured run time and memory; the unit list; the seeds; the prompt hash; versions | rule 9 of the research-integrity rules | 9a to 9c |
 
 **Deferred, each with its own approval:** the development live sample of at most 60 requests
-(N5), authorised on 2026-12-28 under A.21; the final live expenditure; the final evaluation; implementation acceptance; the merge.
+(N5), authorised on 2026-12-28 under A.21 and made; the final live expenditure; the final
+evaluation; implementation acceptance; the merge.
 
 ## Part F. Owner decisions, made and open
 
@@ -3161,7 +3166,8 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- before the protocol freeze: the limit of the final live pass (A.21, 6), and whether item 10 is reported for the registered arms alone as well;
+- before the protocol freeze: the limit of the final live pass (A.21, 6). Item 10 is closed: A.19 shows the
+  registered arms beside its verdict;
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the

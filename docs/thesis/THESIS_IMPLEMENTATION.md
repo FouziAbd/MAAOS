@@ -9677,8 +9677,114 @@ machine that invents its answers.
 
 In each of them the numbers stay within 60 requests, 60 attempts and USD 0.50, and a second start after a stop sent
 nothing. With every answer unusable the sample ends at the second limit, one request short of the third attempt that it
-has to keep free; such a sample can be measured and not replayed. The share of T14 on Jam makes that improbable.
+has to keep free; such a sample can be measured and not replayed. The share of revisions in T14 makes that improbable.
 
 **A correction.** The split of the 22 planning-relevant starts into 11 and 11 is by recorded planner fault. Four more
 starts halt in every evaluation episode of P without a stored cause, so by observed stopping it is 15 to 7. A.21, 3 (b)
 has the three groups.
+
+### The sample was made (2026-12-28)
+
+Development data of Jam, once, between the commits `a8e31e5` (protocol) and `742c0f6` (raw answers). It ended by itself
+inside all limits. It is no evidence for a hypothesis, and no prompt, option, method or threshold is changed after it.
+
+| Measure | Value |
+|---|---|
+| Logical requests | 30 of at most 60: L 17, H1 10, H0 3; one of them is a revision |
+| Attempts at the provider | 30; none failed, no pause |
+| Answers | 30 usable, none cut, none without a token count |
+| Bytes of a request | mean 19,317, largest 22,228 |
+| Prompt tokens | mean 6,492, largest 7,479; 0.33 to 0.34 for a byte |
+| Completion tokens, thinking included | mean 3,668, median 2,681, largest 11,065 |
+| Seconds of an answer | mean 9.22, median 6.71, largest 26.79; resampled 95 percent interval of the mean 6.8 to 11.8 |
+| Cost in the ledger | USD 0.0713 known, 0 set aside; mean of an answer 0.00238, largest 0.00539 |
+| The whole sample | 351 seconds, of which 277 were waiting for answers |
+
+- *The provider against the ledger.* In the diagnostic file (kept outside of the repository, sha256
+  `7b6e0e3ac4d9a94ddf933bdf3fa4bffdf862130a11ed5cedac03dc638b485913`) the provider states both token counts for all 30
+  answers, and all are equal to what the ledger charged. It names the model as `gemma4:31b`. It gives the length of
+  the thinking for every answer, and it does not give a price. Its reply has a field for cached prompt tokens, which
+  neither file keeps the value of; cached tokens are cheaper, and the ledger charges the full price for all.
+- *Not checked:* the charge on the account of the provider. Only the project owner can read it.
+- *The replay* from the committed answers alone, with the pinned solver and without a network, went
+  through. So the stored answers are enough to make the pass again.
+- Fewer requests came than the 41 to 48 that were expected. The 41 were made from answers that propose nothing. The 48
+  took a wrong share of revisions, that of all development requests of T14 (6 of 35); on Jam it is 2 of 32, which gives
+  about 44.
+
+### The cost of the final live pass, for the decision on its limit
+
+`measures.json` and `final_limit.json` in the same folder, each made twice with the same bytes. The prices are those of
+2026-12-28, USD 0.14 and 0.40 for a million tokens of prompt and completion.
+
+- **What is set aside.** An attempt can cost at most (0.14 × 40,000 + 0.40 × 32,768) / 1,000,000 = USD 0.0187072, and a
+  request is sent only when three such attempts, USD 0.0561216, are left. An answered attempt is then charged with its
+  real tokens; one without an answer keeps the whole amount, because it may have been billed. The 40,000 leave room:
+  the largest request of the simulated live pass had 26,678 bytes, and with 500 for the template that is 27,178.
+- **What the answers cost.** Mean of an answer: USD 0.00216 (T14, final, 1,385 answers), 0.00258 (T14, validation, 104)
+  and 0.00238 (this sample). At the ceiling of 5,376 requests that is 11.6, 13.9 and 12.8.
+- **What failed attempts do.** None of the 30 failed and none of the 1,489 of T14. An outage would not be spread
+  evenly, so this does not show that the final pass has none.
+
+The ledger of the runner itself, with 5,376 requests at the cost of T14's validation, the dearest of the three sets.
+`final_limit.py` was written after the sample was read; it takes its costs from T14 and not from the sample. **Each
+cell is one random pass:**
+
+| Invented pass | USD 15 | USD 20 | USD 25 | USD 30 | USD 35 |
+|---|---|---|---|---|---|
+| no attempt fails | whole | whole | whole | whole, 14.0 | whole |
+| 1 percent of the attempts fail | stops at 5,310 | whole | whole | whole, 15.3 | whole |
+| 5 percent | stops at 4,078 | whole | whole | whole, 19.9 | whole |
+| 10 percent | stops at 3,402 | stops at 4,555 | whole | whole, 23.7 | whole |
+| 1 percent, and 200 requests in a row have no answer | stops at 2,166 | stops at 3,306 | stops at 5,108 | whole, 25.7 | whole |
+| every answer as dear as the dearest of T14 | stops at 2,369 | stops at 3,161 | stops at 3,954 | stops at 4,746 | whole, 34.0 |
+| every answer of 32,768 tokens | stops at 1,048 | stops at 1,399 | stops at 1,749 | stops at 2,100 | stops at 2,450 |
+
+The number after "whole" is the most that was charged and set aside at one moment. No pass went above its limit. An
+independent check drew 300 other passes for the cells near a limit: with 10 percent of failed attempts USD 25 stops 157
+of them and USD 30 none, the largest need being 26.7; with 200 requests in a row without an answer USD 30 stops none,
+the largest being 26.3; with 1 percent USD 15 stops 108. So "whole" at 10 percent and USD 25 is chance.
+
+**Proposed: a limit of USD 30.** It is not the expected bill: that is USD 5 to 12 for the forecast of 2,281 to 4,562 requests
+and 12 to 14 at the ceiling. The rest is room for attempts without an answer, because a pass that its
+limit stops cannot be continued, replayed or evaluated. The last two rows are no forecast. The limit in dollars, the
+credit on the account and the permission to spend are decisions of the project owner, and none is taken here.
+
+**The calendar with the hours really used.** 18.4 hours had passed at 13:35 local time; the table counts 19.0.
+2,184 requests are the rate of the benchmark, 3,421 the middle of the forecast of 2,281 to 4,562.
+
+| | Optimistic | Realistic | Requests at the ceiling | Ceiling, and P 20 percent longer | Conservative |
+|---|---|---|---|---|---|
+| Live pass, hours (3.65 of our own work and the requests at 9.22 seconds; the last column at 10.31, with pauses) | 9.2 | 12.4 | 17.4 | 17.4 | 20.5 |
+| Waiting for decisions, assumed | 2 | 10 | 10 | 10 | 24 |
+| H | 37.2 | 53.9 | 58.9 | 58.9 | 85.5 |
+| One pass, P | 21.3 | 21.8 | 21.8 | 26.2 | 24.0 |
+| **H + 3 P, at most 138** | 101.2 | **119.4** | 124.4 | 137.5 | **157.5, missed** |
+
+At 4,562 requests, the upper end of the forecast, it is 122.3. With P 20 percent longer and 10.31 seconds for an
+answer, the mean of the simulated live pass, it is 139.1, which misses the rule by about an hour. About five hours, an
+estimate, come on top if the training episodes are run again for a discounted return before the delivery. H is calculated
+once more at the freeze.
+
+### What the freeze has to contain (2026-12-28)
+
+| Prerequisite of Part E | State | Identifier (sha256) |
+|---|---|---|
+| Inverse witnesses, population counts, the manifest after the screen | made once as a candidate outside of the repository from the committed files, by the command `design`, which runs nothing: 1,103 units, 11,063 unit-arms, 660 pairs for item 4 | `b22b860004ed1a6cc302b1cbe70fda8115d4ccdfe63bd57490622776c546e948` |
+| The protocol of the final set that follows from this candidate | calculated, nothing opened | `4c1c7e798ce8b0158f41c571f83a81cb762e4d24fa07dc0884d81635882b8a99` |
+| The manifest before the screen, which the candidate revises | committed | `031d08febba4e24a2e6241ff65c9688e4d555ca4eb4e8486a115eaa5251ccd65` |
+| The screen, planning relevance, the power study, the number of streams | committed, A.15 to A.18; input of the study | `039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6` |
+| Stage 2 and its two regenerations | committed, A.17 and A.18; original evidence | `229b5d4ed60255f18503fcf5649341d673fffd4e8c260bf33b82a5946ba8a2d4` |
+| Executable gate definitions | the verifier computes every item, S7b and A.19 | the commit of the freeze |
+| Run time and memory | A.19, `schedule_benchmark.json`, P = 21.82 hours, arrangement 4 | `61c9aa920418fc53040b2bbdba8e1b37dddaccf20c9f53713537e93eb10c1fc3` |
+| The prompt and the client | as in the sample: DSPy 3.1.0, LiteLLM 1.80.11, tiktoken 0.12.0, Ollama 0.40.22 | prompt `6804b8b19d5f3c03c2f9b6b08476c6a686d7811ec70e0bc53eab2f5728d3bfa7` |
+| The article of 16.6 | compared, A.21, 4 | none |
+| The limit of the final live pass | **open**, proposed above | none |
+| The confirmatory planning protocol and D7 | **open**: the project owner confirms at the freeze what A.18 kept | none |
+
+The freeze itself is then one commit: the manifest in the repository, and in `approved.json` an entry for the final
+set and one for the live budget, which names the manifest, the protocol, the folder and the limits. The script of the
+three descriptive analyses is written and committed before a final outcome is read.
+
+**Not done, and not authorised:** the freeze, a request on final data, the final run, its regenerations, more
+expenditure and the merge.
