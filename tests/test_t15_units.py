@@ -1,8 +1,9 @@
 """T15, amendment A.19: the raw files of a run are written and read unit by unit, with the same bytes.
 
 The digests at the top are those that the code before the amendment gave for the same input. The
-small runs are made up or are the committed development runs. A run at its full size, and the stored
-validation run, are opt-in."""
+small runs are made up or are the committed development runs. An interruption is tried before the first
+and the last call of every kind, with `MAAOS_T15_FULL=1` before each. The stored validation run is
+opt-in."""
 from __future__ import annotations
 
 import collections
@@ -359,7 +360,7 @@ class TestMemory(Case):
 
     def test_the_parts_that_live_at_once(self) -> None:
         """An assembly holds one part, and has read every part before it writes the first file."""
-        for units in (1, 3):
+        for units in (1, 3) if FULL else (3,):
             protocol = {**small((("P", "S1"),), held_out=2)}
             protocol["units"] = [{**protocol["units"][0], "unit": u, "stream": u}
                                  for u in range(units)]
@@ -798,6 +799,9 @@ class TestInterruption(Case):
         places = [i for i, n in enumerate(names) if n != "append" or i == 0 or names[i - 1] != n
                   or i % 9 == 0]
         self.assertGreater(len(places), 40)
+        if not FULL:                                         # the first and the last one of every kind
+            places = sorted({i for n in set(names) for i in (names.index(n), max(
+                k for k, m in enumerate(names) if m == n))})
         seen = set()
         for at in places:
             folder = self.root / f"cut {at}"
@@ -837,6 +841,8 @@ class TestInterruption(Case):
             "copyfile": len(before) + 1, "write_json": 3, "seal": 1, "rename": 1, "verify": 1,
             "write_durably": 5, "replace": 5})            # the times are copied too; one is the record
         for at, name in enumerate(names):
+            if not FULL and at != names.index(name):         # the first one of every kind
+                continue
             raw = self.root / f"cut {at}" / "raw"
             shutil.copytree(whole.folder, raw.parent)
             with self.subTest(at=at, before=name):

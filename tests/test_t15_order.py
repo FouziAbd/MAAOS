@@ -6,8 +6,9 @@ through a batch in order and end at the first model that fails, as it does: `Sta
 `PROGRAM`, a program that `solve_batch` starts. The workers are real processes. A process that is lost is a
 child that is forked for the run and killed.
 
-`MAAOS_T15_FULL=1` takes longer units, every arrangement of the work, every moment of a stop in both
-orders, and the comparison with the code before A.19.
+`MAAOS_T15_FULL=1` takes longer units, every arrangement of the work, every broken batch, every moment of
+a stop in both orders and of a loss, the writes of units with 14 arms, and the comparison with the code
+before A.19.
 """
 from __future__ import annotations
 
@@ -338,6 +339,8 @@ class TestBrokenBatches(Batches):
 
     def test_which_models_are_tried_alone(self) -> None:
         for name, (plan, asked, outcomes, _) in BROKEN.items():
+            if not FULL and name in ("none", "first", "last", "two", "refused"):
+                continue
             with self.subTest(name):
                 self.root = self.root.parent / f"{self.root.name}-{name}"
                 self.addCleanup(shutil.rmtree, self.root)
@@ -783,7 +786,7 @@ class TestWatchdog(Case):
 
     def test_while_the_solver_works(self) -> None:
         """In both orders. The solver is a process, and its KILL is not taken for a failed attempt."""
-        for beside, workers in ((False, 0), (True, 2)):
+        for beside, workers in ((True, 2), (False, 0)) if FULL else ((True, 2),):
             with self.subTest(beside=beside):
                 self.root = self.root.parent / f"{self.root.name}-{beside}"
                 self.addCleanup(shutil.rmtree, self.root)
@@ -793,6 +796,7 @@ class TestWatchdog(Case):
                                  workers=workers)
                 self.assertTrue(program.gone(5))
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_while_hands_work(self) -> None:
         """With workers, that are killed: the reason is the limit, and not a worker that died."""
         for beside in (True, False) if FULL else (True,):
@@ -805,7 +809,8 @@ class TestWatchdog(Case):
     def test_in_an_episode_and_in_a_write(self) -> None:
         """In this process, at whatever it does then: the unit goes on after it."""
         path = self.root / "a" / "work" / "development-0" / "P" / "harness" / "episodes.jsonl"
-        self.stopped("a", Breach(lambda: path.is_file() and path.read_bytes().count(b"\n") > 3))
+        if FULL:
+            self.stopped("a", Breach(lambda: path.is_file() and path.read_bytes().count(b"\n") > 3))
         inside, real = [False], os.replace
 
         def slow(source: Any, target: Any) -> None:
@@ -856,16 +861,16 @@ class TestWatchdog(Case):
 
 
 # ── 4. the order of the work ────────────────────────────────────────────────────────────────
-#: Workers and units for each. The default suite has the first ones.
-ARRANGEMENTS = [(2, 2, True), (3, 4, True), (1, 2, True), (2, 2, False), (1, 4, True), (2, 4, True),
-                (3, 2, True), (1, 2, False), (1, 4, False), (2, 4, False), (3, 2, False), (3, 4, False)]
+#: Workers and units for each. The default suite has the first one, which is that of the final run.
+ARRANGEMENTS = [(3, 2, True), (2, 2, True), (3, 4, True), (1, 2, True), (2, 2, False), (1, 4, True),
+                (2, 4, True), (1, 2, False), (1, 4, False), (2, 4, False), (3, 2, False), (3, 4, False)]
 
 
 class TestOrder(Case):
 
     def test_the_same_files(self) -> None:
         """Whatever the order of the work, the workers and the units for each. The times say which."""
-        for workers, team, beside in ARRANGEMENTS if FULL else ARRANGEMENTS[:2]:
+        for workers, team, beside in ARRANGEMENTS if FULL else ARRANGEMENTS[:1]:
             with self.subTest(workers=workers, team=team, beside=beside):
                 name, stand_in = f"{workers}-{team}-{beside}", StandIn(seconds=0.02)
                 made = self.replay(name, stand_in.solver, workers=workers, team=team, beside=beside)
@@ -879,6 +884,7 @@ class TestOrder(Case):
                 self.assertEqual({k: times[k] for k in ("order", "workers", "team")}, {
                     "order": R.BESIDE if beside else R.PRESENT, "workers": workers, "team": team})
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_without_a_worker_the_order_is_the_present_one(self) -> None:
         stand_in = StandIn()
         with mock.patch.object(R, "Solving", side_effect=base.Fired):
@@ -938,6 +944,7 @@ class TestOrder(Case):
         self.assertFalse(any(x["second"] for x in program.asked()))
         return events, program
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_a_hand_goes_on_while_the_solver_works(self) -> None:
         """The solver does not end before the second unit is stored; only then the first goes on."""
         events, _ = self.watched_units({"first": "wait"}, lambda: CALM,
@@ -1009,7 +1016,7 @@ class TestOrder(Case):
         ways: List[Tuple[str, Any, Json]] = [
             ("solver", ValueError, {}), ("watch", KeyboardInterrupt, {"watch": interrupted}),
             ("keep", ValueError, {}), ("worker", R.WorkerFailed, {"watch": lost})]
-        for name, error, how in ways if FULL else ways[:2]:
+        for name, error, how in ways if FULL else ways[1:2]:
             with self.subTest(name):
                 solver = dataclasses.replace(stand_in.solver, batch=second if name == "solver" else
                                              stand_in.batch)
@@ -1051,6 +1058,7 @@ class TestLost(Case):
         self.assertEqual(os.waitstatus_to_exitcode(done[1]), -signal.SIGKILL)
         self.free(self.root / name)
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_while_the_solver_works(self) -> None:
         """The solver ends with the run. The next run is not beside it."""
         program = self.program({later()[0]: "wait"})
@@ -1081,7 +1089,7 @@ class TestLost(Case):
         moments: List[Tuple[str, Any, str, int, Callable[..., Any]]] = [
             ("entry", DP, "_write_durably", first + 1, entry),
             ("answer", R.Crew, "give", 1, lambda crew, hand, given, kind: set(given) - preflight)]
-        for name, owner, what, count, here in moments:
+        for name, owner, what, count, here in moments if FULL else moments[:1]:
             with self.subTest(name):
                 def work() -> None:
                     with mock.patch.object(owner, what, at(count, getattr(owner, what), here)):
@@ -1149,7 +1157,7 @@ class TestSynchronisedWrites(base.Case):
     def test_a_unit_writes_what_it_wrote(self) -> None:
         root = self.root.resolve()
         cases = [(NINE, 20), (ALL, 20), (NINE, 40), (ALL, 40)]
-        for place in range(4) if FULL else (1,):
+        for place in range(4) if FULL else (0,):
             arms, horizon = cases[place]
             protocol = small((arms,), (WRONG,), horizon=horizon, episodes=(1, 2), held_out=3)
             run, live = R.Run(root / f"{place}", protocol, StandIn().solver), None

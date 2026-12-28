@@ -534,7 +534,7 @@ class TestTheLivePass(Case):
         """Byte for byte: the live folder, the parts of the pass and the raw files of its replay; and
         again when the pass was cut. The file has every attempt of the ledger under its number."""
         (self.root / "file").write_bytes(b"")
-        for kind, arms, cut_at in (("cut", (("L",), ("L",)), 2), ("whole", (("L", "H1"),), -1)):
+        for kind, arms, cut_at in (("cut", (("L",), ("L",)), 2), ("whole", (("L", "H1"),), -1))[:2 if FULL else 1]:
             self.protocol = W.small(arms)
             paths = {"without": None, "with": self.root / f"{kind}.jsonl",
                      "broken": self.root / "file" / "x"}
@@ -567,7 +567,7 @@ class TestTheLivePass(Case):
             self.assertNotIn(MARK.encode(), path.read_bytes())
             self.assertIn(b'"thinking length":16', path.read_bytes())
         for name in ("without", "with"):
-            R.replay(self.new(name, live=False), R.Live(self.root / f"whole-{name}-live"))
+            R.replay(self.new(name, live=False), R.Live(self.root / f"{kind}-{name}-live"))
         self.assertEqual(*(W.files(self.root / name / "raw") for name in ("without", "with")))
 
     def test_the_command_attaches_it(self) -> None:

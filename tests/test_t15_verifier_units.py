@@ -6,8 +6,9 @@ there; the rows that are held at once do not grow with the units; two errors of 
 order of the verifier before A.19, whose messages stand here; the second line of item 10; the limits of
 the command; and that the verifier shares no reading with the runner or the evaluator.
 
-With `MAAOS_T15_FULL=1` and the folder of the stored validation run in `MAAOS_T15_RUN` (its policies are
-in `blobs`), the committed validation run and the evidence of stage 2 are verified as in production."""
+The default run takes some cases of every kind, `MAAOS_T15_FULL=1` all of them. With it and the folder of
+the stored validation run in `MAAOS_T15_RUN` (its policies are in `blobs`), the committed validation run
+and the evidence of stage 2 are verified as in production."""
 from __future__ import annotations
 
 import ast
@@ -38,6 +39,8 @@ Json = Dict[str, Any]
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "docs" / "thesis" / "results" / "t15"
 FULL = os.environ.get("MAAOS_T15_FULL") == "1" and "MAAOS_T15_RUN" in os.environ
+#: Every case of a list; without it some of every kind.
+LONG = os.environ.get("MAAOS_T15_FULL") == "1"
 LARGE = ("unit_arms.jsonl", "deployments.jsonl", "held_out.jsonl")
 ANOTHER = "is not the file of the manifest any more"
 
@@ -327,7 +330,7 @@ class TestAWholeRun(Case):
     def test_two_errors(self) -> None:
         """The one that is told is that of the verifier before A.19, word for word."""
         self.assertGreater(len(SAID), 20)
-        for first, second, said in SAID:
+        for first, second, said in SAID if LONG else SAID[::3]:
             with self.subTest(first=first, second=second):
                 folder = self.changed(*((name, lambda rows, change=change, late=late: change(rows, late))
                                         for name, change, late in (
@@ -376,7 +379,8 @@ class TestAWholeRun(Case):
             data = (self.whole / f"{name}.gz").read_bytes()
             again = gzip.compress(gzip.decompress(data), 1, mtime=0)
             self.assertNotEqual(again, data)
-            for step in steps if name != "held_out.jsonl" else ("check_texts", "predicted"):
+            for step in (steps if LONG else steps[3:4]) if name != "held_out.jsonl" else (
+                    "check_texts", "predicted"):
                 at(step, name, again)                        # the same rows, in other bytes
             at("measured" if name != "held_out.jsonl" else "predicted", name, data[:-20])
         for name in ("metrics.jsonl", "held_out_metrics.jsonl"):
@@ -596,7 +600,7 @@ class TestTheStudyInput(Case):
                 (u, lambda rows: rows.remove(next(r for r in rows if r["unit"] == needed)), (),
                  f"KeyError\\(\\({needed}, "),
                 (d, lambda rows: rows.append({**rows[-1], "unit": 10 ** 6}), (),
-                 "a deployment is of another unit or arm than the rows")):
+                 "a deployment is of another unit or arm than the rows"))[::1 if LONG else 2]:
             with self.subTest(reason=reason, name=name), self.assertRaisesRegex(
                     I.IntegrityError, reason):
                 made(changed(name, change, *more))
@@ -623,7 +627,8 @@ class TestItemTen(Case):
         whole = final(self.root / "run")
         report = verify(whole)
         self.assertEqual(report["gate"]["10"], "met")
-        for arm, there in (("S0-100", 0), ("S0-1000", 0), ("S0-10000", 0), ("S1", 1), ("S0", 1)):
+        for arm, there in (("S0-100", 0), ("S1", 1), *(
+                (("S0-1000", 0), ("S0-10000", 0), ("S0", 1)) if LONG else ())):
             folder = self.root / arm
             shutil.copytree(whole, folder)
             for what in ("benchmark", "approved"):
@@ -657,7 +662,7 @@ class TestItemTen(Case):
         added = {**line, "verdict": "met"}
         for other in ({**line, "episodes": line["episodes"] + 1}, {**line, "violations": 1},
                       {**line, "violations": False}, {**line, "left out": line["left out"][:2]},
-                      {**line, "what": "x"}, added, {}, None):
+                      {**line, "what": "x"}, added, {}, None)[:None if LONG else 3]:
             V.write_json(whole / "results.json", {**results, I.REGISTERED_ARMS: other}, False)
             with self.subTest(other=other), self.assertRaisesRegex(
                     I.IntegrityError, "arms: not what the raw files give"):
@@ -666,7 +671,7 @@ class TestItemTen(Case):
                                               if k != I.REGISTERED_ARMS}, False)
         with self.assertRaisesRegex(I.IntegrityError, "other results than registered"):
             verify(sealed(whole))
-        for set_ in ("synthetic", "validation"):
+        for set_ in ("validation", "synthetic")[:2 if LONG else 1]:
             folder = synthetic(self.root / set_, null=2, injected=1, streams=2, open_loop=20, set_=set_)
             evaluated(folder)
             verify(sealed(folder))

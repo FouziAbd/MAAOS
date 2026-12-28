@@ -1,6 +1,7 @@
 """T15, amendment A.19: the made-up run of `tests.t15_stress` at a small size, with every kind of row.
 
-`MAAOS_T15_FULL=1` takes the small set through the steps as processes of their own, with the kills.
+`MAAOS_T15_FULL=1` makes the small set, and takes it through the steps as processes of their own, with
+the kills.
 The set at the size of the final run is only made by the commands of `tests.t15_stress`."""
 from __future__ import annotations
 
@@ -87,6 +88,7 @@ FULL = os.environ.get("MAAOS_T15_FULL") == "1"
 EVERY = {name: 1 for name in S.EVERY_KIND}
 
 
+@unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
 class TestTheSmallSet(unittest.TestCase):
     """Built, assembled, evaluated and verified once, with every door to a registered seed shut."""
     place: S.Place

@@ -3,7 +3,7 @@ chooses an order of work, and the forecast of the final run (P11, P16; B1 to B6)
 
 Made-up measurements, development data and the policies of the tests. The guard of the runner's tests
 is under the whole module: a seed of a closed set raises. `MAAOS_T15_FULL=1` adds the short live pass
-and the short runs in processes of their own, whole and killed at the five points.
+and the short runs in processes of their own, whole and killed at the five points, and three long tests.
 """
 from __future__ import annotations
 
@@ -113,6 +113,7 @@ class TestUnits(Case):
         short = B.short()
         self.assertEqual((short["looks"], len(short["units"])), ([10, 20, 40], 8))
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_the_verifier_accepts_units_with_different_arms(self) -> None:
         """A run of the arms of the benchmark, so short that nothing is learned, is evaluated and
         verified as a fixture."""
@@ -771,6 +772,7 @@ class TestStandIn(Case):
             self.assertEqual({len(u.arms) for u in given if u.unit in never}, {10})
         self.assertNotIn(B.INTERRUPTED, B.silent(B.units()))
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_a_live_pass_treats_every_answer_as_registered(self) -> None:
         """In this process, with two units: every stored line is what 16.4 makes of its kind, and is not
         what it makes of another one. The pauses take no time."""
@@ -828,6 +830,7 @@ class TestMeasuring(Case):
                 self.assertEqual(B.kind_of_file(root / path, root), (unit, kind))
         self.assertEqual(B.kind_of_file(Path("/elsewhere/a"), root), (None, "beside the run"))
 
+    @unittest.skipUnless(FULL, "opt-in: MAAOS_T15_FULL=1")
     def test_the_work_of_a_worker_is_seen_as_the_run_counts_it(self) -> None:
         """Two units through the code of a worker, in this process: the content that is seen from
         outside is what the run counts, and the seconds of the units are the working time."""
