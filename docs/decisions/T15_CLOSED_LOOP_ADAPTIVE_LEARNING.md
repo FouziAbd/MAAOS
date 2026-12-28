@@ -936,6 +936,146 @@ of a request do not change. No real request is made for it.
 the live pass alone attaches it (envelope line 2). `tests/t9_live.py` does not change. Nothing is authorised with it
 beyond the list of A.19.
 
+### A.21 The last work before the freeze (project owner, 2026-12-28)
+
+The project owner accepts the implementation and the benchmark of A.19 and A.20 at commit `37557d9`, and with them
+**arrangement 4** (three workers with two units each, one solver process at most) and **both complete independent
+regenerations**. The live pass keeps its present order, one request at a time. The owner authorises the rows below and
+nothing else: no freeze, no final request, no final data, no regeneration, no other expenditure, no merge. No
+hypothesis, population, seed, arm, statistic, threshold, gate or verdict changes. What A.18 says stands: 30 units a
+planning-relevant start, the items 5, 6, 11a and 12 exploratory, and G-CP not to be passed on the final data.
+
+#### 1. The development sample of the live path (N5)
+
+*Purpose:* to see that the live path works with the real provider, and to measure tokens, times, failed attempts and
+cost. It is not evidence for a hypothesis. No prompt, option, method or threshold is changed because of it. Jam cannot
+show how requests of Wedge will be distributed; the sample says nothing of that.
+
+| What | Value |
+|---|---|
+| Data | Jam, development: nine starts, one stream each, units and seeds of the runner's own development protocol, arms L, H0 and H1, 40 learning episodes with looks at 10, 20 and 40 |
+| Client | `gemma4:31b-cloud`, the prompt and the options of T14 without a change, the ledger, the account and the diagnostic file of the final live pass, arrangement 4, the pinned solver |
+| Written down before the first request | `docs/thesis/results/t15/development/n5/protocol.json`: limits, starts, prompt hash, options, versions, the digests of the code and of the script `n5_pilot.py` beside it |
+| Limits | 60 logical requests, 60 attempts with every repeat, USD 0.50 at USD 0.14 and 0.40 for a million tokens |
+| Expected | 41 requests when no answer needs a revision, about 48 with the share of T14 on Jam (6 of 35); USD 0.09 to 0.15; 10 to 15 minutes |
+| Failures | as in 16.4: a request has up to three attempts, twice; what has no answer is recorded. No request is asked again for its answer |
+| When a limit is reached | the sample ends there and is reported as stopped. It is not continued. Its costs are still measured; it cannot be replayed |
+| Measures | requests, revisions, attempts, failed attempts, tokens of prompt and completion, seconds of an attempt, USD of the ledger; the token counts of the provider in the diagnostic file against those of the ledger, a missing one counted as missing; usable, unusable and cut answers; the replay from the stored answers without the provider |
+| Not kept | the text of the thinking (A.20). The answers of the sample are used for nothing else |
+
+*Why the limits hold.* The ledger refuses a request when the price of three attempts of the largest size is not left,
+and its count of attempts alone would allow 189. So the script adds two limits: a request is sent only when three more
+attempts still fit under 60, and at the HTTP client attempt 61 is refused, as is any other address than the one of the
+local daemon. `rehearsal.json` in the same folder has eight rehearsals with the real client against a server on the
+same machine that invents the answers: all as expected; every answer unusable; every answer of the largest length; two
+of three attempts failing; no answer at all; without the first added limit; after 60 attempts; with another address. In
+all of them the sample stays within the three limits, and a second start after a stop sends nothing.
+
+The answers are committed before anything reads them. Then `n5_measure.py`, committed before the first request too,
+computes the measures from the committed files, and from them and the stored replies of T14 what the final live pass can
+cost.
+
+#### 2. The environment of the live process
+
+The client library counts tokens with the table `cl100k_base`. Without a local copy it would download it. The
+installed library brings the table with it (sha256 `223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7`,
+the value that `tiktoken` 0.12.0 expects), and it loads without a network. For the live process alone, and for nothing
+else on the machine, `TIKTOKEN_CACHE_DIR` names that folder, and `LITELLM_LOCAL_MODEL_COST_MAP=True` keeps the library
+from downloading its table of prices. The body of a request is the same byte for byte with and without the second one.
+The final live pass gets the same two values.
+
+#### 3. Three descriptive analyses, fixed before any final outcome
+
+None has a test, a threshold or a place in the Holm family, and none enters a gate. Each estimate has the 95 percent
+interval of 13.2 (B = 9,999, no adjustment, and not calibrated for these contrasts), with the random stream of the
+label `t15|descriptive|<name>|<group>` made as `generator` in `tests/t15_stats.py` makes it. They are computed from the committed files of the original
+pass, by a script outside of the evaluator, which is committed before it reads a final outcome. A start keeps equal
+weight. A start with fewer than two pairs leaves the interval undefined, and the estimate is given alone.
+
+**(a) H1 − S1, the net effect of adding the LLM** (`h1-s1`).
+
+| | |
+|---|---|
+| Units | the 192 live injected units, 48 starts on 4 streams, that are complete in both arms; pairs of the same unit |
+| Measure | horizon return, and episodes to the first semantic recovery restricted at 640 (stratum E alone) |
+| Incomplete units | leave both arms. Their number is given for each arm, start and cause |
+| Reading | two things differ between these arms: the LLM hypotheses and the weight of the sweep. It is reported beside items 11a and 11b (H1 − S1h) and beside S1h − S1, never in the place of item 11a or 11b |
+
+**(b) S1 − P by how P ended on validation** (`by-stop`). The 22 planning-relevant starts, 30 pairs each (the 660 pairs
+of item 4), in groups that are fixed here from the validation run and are not formed again from the final data:
+
+| Group | Starts | What the evaluation episodes of P at the horizon did on validation (2,500 a start) |
+|---|---|---|
+| F | 11 | ended in a recorded fault of the planner, "chose no action: no alpha vector belongs to an allowed action": all episodes at ten starts, 1,307 at one |
+| N | 4 | all halted without a plan. The cause is not stored, and it may be that no action was applicable or that an observation contradicted the model |
+| G | 7 | none of the two: goal or the end of the budget |
+
+- The split 11 to 11 is F against N and G together. It is a split **by recorded planner fault**. By **observed
+  stopping** it is 15 (F and N) to 7. An earlier note of the project counted the four starts of N among the first
+  eleven; that was wrong. On validation the mean return of P is −0.636 in F and in N and 0.651 in G; in N and G
+  together it is 0.183, and that of S1 there is 1.291.
+- Reported: the estimate and the interval for F, for N and G together, and for N and G apart. No cause is given to a
+  halt in N before its episodes were run again and show it. Incomplete units: none are expected, as in item 4.
+- F: `R3:Enter:arrived:+:at(agent,goal)`; `R3:CooperateOpen:opened:+:open(door)`; the doubles of the second one with
+  `R1:Goto/outcome:agent=A`, `R1:Goto/outcome:agent=B`, `R3:ClearJam:freed:-:jammed(door)`,
+  `R3:ClearJam:freed:-:wedged(door)` and `R3:CooperateOpen:wedge:+:wedged(door)`; the doubles of the first one with
+  `R1:Goto/outcome:agent=A`, `R1:Goto/outcome:agent=B` and `R3:ClearJam:freed:-:wedged(door)` (the one with 1,307);
+  and `R1:Goto/outcome:agent=A` with `R1:Goto/outcome:at(B,handle_left)`.
+- N: `R3:Goto:arrived:+:at(agent,place)` and its doubles with `R1:Goto/outcome:at(A,handle_right)`,
+  `R3:CooperateOpen:opened:+:open(door)` and `R3:Enter:arrived:+:at(agent,goal)`. G: the other seven of the 22.
+
+**(c) The return of the training episodes** (`training`).
+
+| | |
+|---|---|
+| Units | all gated injected units, for the arms that learn: P, S0, S1 and S1h, and L, H0 and H1 on the live units |
+| Measure | the total without discount over the 640 learning episodes of a unit-arm: 2 for every episode that reached the goal; −0.02 for every attempt, and for one without the goal for the whole budget of 50, as the return of 14.1 counts it; −0.15 for every `ClearJam` that the backend accepted. It is given as a total and for one episode |
+| Exact | goals and attempts are in the tally of the unit-arm and the accepted attempts are in its records. In all 320 rows of S1 on validation every attempt has its record. An attempt without a record, by a fault of class B, is counted with its step, and a possible price of `ClearJam` is given as a range |
+| Contrasts | S1 − P and S1 − S0 on the gated injected units, H1 − S1 on the units of (a); pairs of the same unit |
+| Incomplete units | as in (a) |
+| Reading | what learning costs while it goes on, exploration included. It is not the return of a deployed policy and is not compared with the horizon return |
+
+A discounted return needs the order of the attempts inside each training episode, which is not stored for every arm.
+If it is wanted, the episodes are run again (about five hours), and it is reported apart, with the name "reconstructed".
+
+#### 4. The article of 16.6 in its published version
+
+Compared on 2026-12-28: arXiv:1908.10024v1, Theorem 2.1(1), page 2, and *Statistical Science* 38 (2023), page 109,
+Theorem 2.1, part 1. For X with the Poisson binomial distribution of (p₁, …, pₙ) and X̄ binomial with n and the mean
+p̄, both state P(X ≤ k) ≤ P(X̄ ≤ k) for 0 ≤ k ≤ np̄ − 1. **The inequality and its condition are the same in both.**
+The bounds were computed again: 4 of 200 gives 4.51804 percent, where np̄ − 1 is 8.036, and 38 of 1,000 gives 4.95129
+percent, where it is 48.513; so k = 4 and k = 38 satisfy the condition. The theorem needs independent trials and
+allows unequal probabilities. For item 1 the units have their own seeds and no shared state. For item 3 this holds for
+the average over the 100 fixed models, with the samplers independent given the models; what holds for models of the
+generator beyond these 100 is the separate analysis that resamples models as clusters. No gate changes.
+
+#### 5. What is kept until the thesis is submitted
+
+| Kept, for each of the three passes in a folder of its own | Why |
+|---|---|
+| the policy files (about 2.1 GB a pass), the logs of the solver and of its batches, the log of the watchdog | they are not committed, and a difference between passes could not be explained without them |
+| the ledger, the raw answers and the account of the live pass, also committed (16.5) | they cannot be made again |
+| the diagnostic file of the live pass, outside of every evidence folder (A.20) | the same |
+| the logs of the comparison of one broken batch under the old and the new rule | the record names them |
+
+No pass reads a policy, an answer of the solver or a cache of another one. Nothing of this is removed before the
+submission without a decision of the project owner. A second copy on another disk after each pass is recommended.
+
+#### 6. What the freeze will need
+
+After the sample the record gets the measured costs, a proposal for the limit of the final live pass and the hours
+used. Each needs its own decision of the project owner. A joint authorization of the final passes would name: the
+approved manifest and the protocol by their digests; one live pass, its answers committed before anything reads them;
+the offline passes one after the other, each verified before the next one starts; and a stop at any difference that is
+not explained.
+
+*Scope:* new files in `docs/thesis/results/t15/development/n5/` (envelope line 3), this ADR and the running record. No
+file of the harness, the tests or an earlier result changes.
+
+*Sentences of this ADR that change:* in 16.6 and Part E the published version is no longer open; in Part F the
+correction of the memory (A.16 to A.19) and the added comparisons with S0 are closed, and N5 is authorised with this
+amendment.
+
 ## Part B. The decisions
 
 ### Source and accepted architecture
@@ -2231,8 +2371,8 @@ versions are recorded with the protocol.
 state; a test requires a unit to give the same result alone and in a batch. For independent
 trials with unequal probabilities the binomial lower-tail bound holds for the average when k ≤
 np̄ − 1 (Hoeffding's inequality as given in Tang and Tang, arXiv:1908.10024v1, Theorem 2.1(1),
-read in that version of the article; the published version has not been compared with it, and
-is compared before the protocol freeze, Part E). At the two bounds np̄ − 1 is 8.04 and 48.5.
+read in that version of the article; the published version says the same, compared on
+2026-12-28, A.21, 4). At the two bounds np̄ − 1 is 8.04 and 48.5.
 For generated models the model is a cluster: the gate is the fixed-benchmark average over the
 100 models, with an interval that resamples models beside it. Per-start counts are reported.
 
@@ -2998,12 +3138,11 @@ request; then the independent review and the owner's approval.
 | The stage-2 calibration at the screened number of starts, the selection of 13.6 or its fallback, and the owner's decision on the confirmatory planning protocol | N3, D12 | 9c |
 | Executable gate definitions: the verifier computes every item from synthetic result files | D12 | S7b |
 | The measured usage and the live budget (the retry policy and its ceiling of 16,137 attempts are approved) | F2 | S8, 9b |
-| The published version of the article cited in 16.6, compared with the version read | the citation behind items 1 and 3 | 9c |
+| The published version of the article cited in 16.6, compared with the version read: done, A.21, 4 | the citation behind items 1 and 3 | 9c |
 | Measured run time and memory; the unit list; the seeds; the prompt hash; versions | rule 9 of the research-integrity rules | 9a to 9c |
 
 **Deferred, each with its own approval:** the development live sample of at most 60 requests
-(N5), not before the deterministic implementation and the retry accounting are complete; the
-final live expenditure; the final evaluation; implementation acceptance; the merge.
+(N5), authorised on 2026-12-28 under A.21; the final live expenditure; the final evaluation; implementation acceptance; the merge.
 
 ## Part F. Owner decisions, made and open
 
@@ -3022,13 +3161,12 @@ and A.12 are put to the owner with the pull request.
 
 Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
 
-- before the protocol freeze: the correction of the memory of the final run (A.16), the solves and hours of the
-  added comparisons with S0, and whether item 10 is reported for the registered arms alone as well;
+- before the protocol freeze: the limit of the final live pass (A.21, 6), and whether item 10 is reported for the registered arms alone as well;
 - at the protocol freeze: the confirmatory planning protocol, that is the design selected
   under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
   conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
   live budget;
-- then, separately: the development live sample of N5, the final live expenditure, the final
+- then, separately: the final live expenditure, the final
   evaluation, implementation acceptance, the merge.
 
 For the supervisor, unchanged and none blocking: whether the session-level episode-end step

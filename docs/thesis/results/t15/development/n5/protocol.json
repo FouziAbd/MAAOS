@@ -1,0 +1,78 @@
+{
+ "arms": [
+  "L",
+  "H0",
+  "H1"
+ ],
+ "asked with": {
+  "attempts of a cycle": 3,
+  "model": "gemma4:31b-cloud",
+  "options": {
+   "adapter": "RepairOneMessageAdapter (tests/t9_live.py): pomdp.repair.repair_messages_of, the whole completion is the answer",
+   "cache": false,
+   "max_tokens": 32768,
+   "num_ctx": 65536,
+   "num_retries": 0,
+   "seed": "the sample number",
+   "temperature": 0.7,
+   "thinking": "on: reasoning_effort='high', sent to Ollama as think: true",
+   "transport_retries": 2
+  },
+  "pauses": 3,
+  "prompt": "h2",
+  "prompt_sha256": "6804b8b19d5f3c03c2f9b6b08476c6a686d7811ec70e0bc53eab2f5728d3bfa7",
+  "seconds of a pause": 1800.0,
+  "versions": {
+   "dspy": "3.1.0",
+   "litellm": "1.80.11",
+   "ollama": "0.40.22",
+   "tiktoken": "0.12.0"
+  }
+ },
+ "authorization": {
+  "US dollars at most": "0.50",
+  "US dollars for a million completion tokens": "0.40",
+  "US dollars for a million prompt tokens": "0.14",
+  "approval": "N5",
+  "benchmark": null,
+  "completion tokens of an attempt at most": 32768,
+  "folder": "docs/thesis/results/t15/development/n5/live",
+  "logical requests": 60,
+  "pauses": 3,
+  "prompt tokens of an attempt at most": 40000,
+  "protocol": "86d1fc8c7650bb512b62653db89b842825982b3a42cca4a8db8f7e1cdd18c61d",
+  "provider attempts": 60,
+  "set": "development",
+  "template tokens of an attempt at most": 500
+ },
+ "code": "4d38aeac04e846dda6132faf0917cbf9013caccf5b6fabd2d8201e053a38f7ef",
+ "episodes": 40,
+ "script": "867b695614b08dcd8cab4365c35a2dfd048e78583577618e731a565a5c80ace1",
+ "solver": [
+  "julia-bound",
+  {
+   "julia": "1.10.13",
+   "manifest_sha256": "0f848dac9c6000f944780e00ab28cadc5628650cc155d8ff98aaa5d73ce46255",
+   "max_steps": 500,
+   "precision": 1e-06,
+   "prune_threshold": "Inf",
+   "solver": "NativeSARSOP",
+   "solver_version": "0.1.4",
+   "stopping_limit": 2000,
+   "stopping_rule": "live_beliefs"
+  }
+ ],
+ "starts": [
+  "R1:Goto/outcome:agent=A",
+  "R1:Goto/outcome:at(B,handle_left)",
+  "R1:Goto/outcome:at(agent,goal)",
+  "R1:Goto/observation/status:at(agent,place)",
+  "R1:CooperateOpen/outcome:jammed(door)",
+  "R1:CooperateOpen/observation/status:open(door)",
+  "R1:ClearJam/outcome:jammed(door)",
+  "R2:Goto:+:handle(place)",
+  "R2:Goto:-:at(*,place)"
+ ],
+ "streams": 1,
+ "units": 9
+}

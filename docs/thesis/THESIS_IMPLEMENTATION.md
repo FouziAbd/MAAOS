@@ -9652,3 +9652,33 @@ this. The full suite and CI run on the final commit; their results are in the pu
 
 **Not done, and not authorised:** the freeze, a real request, a study, a solve of validation unit 257, final data and
 the merge.
+
+## T15, A.21: the acceptance of A.19, and the development sample of the live path (2026-12-28)
+
+**Accepted by the project owner:** the implementation and the benchmark of A.19 and A.20 at `37557d9`, arrangement 4
+and both complete regenerations. An independent assessment of that commit came with it; what it asks for before the
+freeze is in A.21. The full suite, all gates and CI had passed on that commit: 4,012 tests, 80 skipped.
+
+**Prepared before the first request.** The sample of N5 is written down in A.21, 1 and in
+`docs/thesis/results/t15/development/n5/`: `n5_pilot.py` (the sample and its rehearsal), `protocol.json` (limits,
+starts, client, digests), `rehearsal.json` and `n5_measure.py` (the measures and the cost of the final live pass). No request was sent for them; the rehearsals ask a server on the same
+machine that invents its answers.
+
+| Rehearsal | How it ended | Requests in the ledger | Attempts at the server | USD known + set aside |
+|---|---|---|---|---|
+| as expected, with the pinned solver | by itself, and replayed offline | 41 | 41 | 0.0885 + 0.0000 |
+| every answer unusable | limit of attempts | 59 | 58 | 0.1252 + 0.0000 |
+| every answer of 32,768 tokens | limit in dollars | 32 | 32 | 0.4565 + 0.0000 |
+| two of three attempts fail | limit in dollars | 12 | 36 | 0.0259 + 0.4490 |
+| no answer at all | limit in dollars | 5 | 24 | 0.0000 + 0.4490 |
+| unusable answers, without the second limit | limit of requests | 60 | 60 | 0.1295 + 0.0000 |
+| 60 attempts already made | limit in dollars | 5 | 0 | 0.0000 + 0.4490 |
+| another address than the approved one | limit in dollars | 5 | 0 | 0.0000 + 0.4490 |
+
+In each of them the numbers stay within 60 requests, 60 attempts and USD 0.50, and a second start after a stop sent
+nothing. With every answer unusable the sample ends at the second limit, one request short of the third attempt that it
+has to keep free; such a sample can be measured and not replayed. The share of T14 on Jam makes that improbable.
+
+**A correction.** The split of the 22 planning-relevant starts into 11 and 11 is by recorded planner fault. Four more
+starts halt in every evaluation episode of P without a stored cause, so by observed stopping it is 15 to 7. A.21, 3 (b)
+has the three groups.

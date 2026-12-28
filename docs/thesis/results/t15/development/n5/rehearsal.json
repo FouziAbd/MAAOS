@@ -1,0 +1,214 @@
+{
+ "script": "867b695614b08dcd8cab4365c35a2dfd048e78583577618e731a565a5c80ace1",
+ "answers": "invented by a server on the same machine; no request was sent to the provider",
+ "rows": [
+  {
+   "case": "normal",
+   "solver": "julia-bound",
+   "ended": "by itself",
+   "attempts at the server": 41,
+   "ledger": {
+    "requests": 41,
+    "by arm": {
+     "L": 26,
+     "H1": 10,
+     "H0": 5
+    },
+    "revisions": 0,
+    "attempts": 41,
+    "pauses": 0,
+    "largest request, bytes": 20576,
+    "USD known": 0.088517,
+    "USD set aside": 0.0
+   },
+   "within the limits": true,
+   "started again": "by itself",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "answered": 41
+   },
+   "replayed offline": true,
+   "attempts of the replay": 0
+  },
+  {
+   "case": "malformed",
+   "solver": "test-qmdp",
+   "ended": "Defect: unit 5, L: RuntimeError: fewer than 3 of 60 attempts are left",
+   "attempts at the server": 58,
+   "ledger": {
+    "requests": 59,
+    "by arm": {
+     "L": 35,
+     "H1": 18,
+     "H0": 6
+    },
+    "revisions": 29,
+    "attempts": 58,
+    "pauses": 0,
+    "largest request, bytes": 20819,
+    "USD known": 0.125219,
+    "USD set aside": 0.0
+   },
+   "within the limits": true,
+   "started again": "Refused: a defect of the binding stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "answered": 58
+   }
+  },
+  {
+   "case": "longest",
+   "solver": "test-qmdp",
+   "ended": "CeilingReached: a ceiling of 16.4 is reached: US dollars",
+   "attempts at the server": 32,
+   "ledger": {
+    "requests": 32,
+    "by arm": {
+     "L": 16,
+     "H1": 10,
+     "H0": 6
+    },
+    "revisions": 16,
+    "attempts": 32,
+    "pauses": 0,
+    "largest request, bytes": 20812,
+    "USD known": 0.456476,
+    "USD set aside": 0.0
+   },
+   "within the limits": true,
+   "started again": "CeilingReached: a ceiling stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "answered": 32
+   }
+  },
+  {
+   "case": "flaky",
+   "solver": "test-qmdp",
+   "ended": "CeilingReached: a ceiling of 16.4 is reached: US dollars",
+   "attempts at the server": 36,
+   "ledger": {
+    "requests": 12,
+    "by arm": {
+     "L": 7,
+     "H1": 4,
+     "H0": 1
+    },
+    "revisions": 0,
+    "attempts": 36,
+    "pauses": 0,
+    "largest request, bytes": 20459,
+    "USD known": 0.025907,
+    "USD set aside": 0.448973
+   },
+   "within the limits": true,
+   "started again": "CeilingReached: a ceiling stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "failed": 24,
+    "answered": 12
+   }
+  },
+  {
+   "case": "down",
+   "solver": "test-qmdp",
+   "ended": "CeilingReached: a ceiling of 16.4 is reached: US dollars",
+   "attempts at the server": 24,
+   "ledger": {
+    "requests": 5,
+    "by arm": {
+     "L": 3,
+     "H1": 2
+    },
+    "revisions": 0,
+    "attempts": 24,
+    "pauses": 3,
+    "largest request, bytes": 19561,
+    "USD known": 0.0,
+    "USD set aside": 0.448973
+   },
+   "within the limits": true,
+   "started again": "CeilingReached: a ceiling stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "failed": 24
+   }
+  },
+  {
+   "case": "without the guard",
+   "solver": "test-qmdp",
+   "ended": "CeilingReached: a ceiling of 16.4 is reached: requests",
+   "attempts at the server": 60,
+   "ledger": {
+    "requests": 60,
+    "by arm": {
+     "L": 36,
+     "H1": 18,
+     "H0": 6
+    },
+    "revisions": 30,
+    "attempts": 60,
+    "pauses": 0,
+    "largest request, bytes": 20819,
+    "USD known": 0.129536,
+    "USD set aside": 0.0
+   },
+   "within the limits": true,
+   "started again": "CeilingReached: a ceiling stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "answered": 60
+   }
+  },
+  {
+   "case": "after 60 attempts",
+   "solver": "test-qmdp",
+   "ended": "CeilingReached: a ceiling of 16.4 is reached: US dollars",
+   "attempts at the server": 0,
+   "ledger": {
+    "requests": 5,
+    "by arm": {
+     "L": 3,
+     "H1": 2
+    },
+    "revisions": 0,
+    "attempts": 24,
+    "pauses": 3,
+    "largest request, bytes": 19561,
+    "USD known": 0.0,
+    "USD set aside": 0.448973
+   },
+   "within the limits": true,
+   "started again": "CeilingReached: a ceiling stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "failed": 24
+   }
+  },
+  {
+   "case": "another address",
+   "solver": "test-qmdp",
+   "ended": "CeilingReached: a ceiling of 16.4 is reached: US dollars",
+   "attempts at the server": 0,
+   "ledger": {
+    "requests": 5,
+    "by arm": {
+     "L": 3,
+     "H1": 2
+    },
+    "revisions": 0,
+    "attempts": 24,
+    "pauses": 3,
+    "largest request, bytes": 19561,
+    "USD known": 0.0,
+    "USD set aside": 0.448973
+   },
+   "within the limits": true,
+   "started again": "CeilingReached: a ceiling stopped this run: it is not continued, replayed or evaluated",
+   "attempts of the second start": 0,
+   "diagnostic file": {
+    "failed": 24
+   }
+  }
+ ]
+}
