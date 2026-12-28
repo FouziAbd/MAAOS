@@ -25,6 +25,10 @@
 - Both regenerations of stage 2 authorised 2026-12-27 (project owner), and the registered protocol kept
   unchanged after the original pass: Part A, A.18. Both are made and agree with the original pass; stage 2 is
   complete
+- The final run within its memory limits, the metadata of the live requests and the last work before the freeze,
+  2026-12-27 and 2026-12-28 (project owner): Part A, A.19, A.20 and A.21
+- **The protocol is frozen, and one final live pass of at most USD 30, the final run and both regenerations are
+  authorised, 2026-12-28 (project owner): Part A, A.22.** Not authorised: the merge
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -1079,6 +1083,141 @@ file of the harness, the tests or an earlier result changes.
 *Sentences of this ADR that change:* in 16.6 and Part E the published version is no longer open; in Part F the
 correction of the memory (A.16 to A.19), the added comparisons with S0 and the question on item 10 (A.19) are closed, and N5 is authorised with this
 amendment.
+
+### A.22 The protocol freeze and the authorization of the final run (project owner, 2026-12-28)
+
+The project owner accepts the development sample of A.21, the amendment A.21 and the engineering work at commit
+`f0c929e`, and approves the freeze (stage 9c), the one final live pass, the final run and both complete regenerations.
+Everything below is committed before the first final request. Nothing of the final set had been made or read by then.
+
+#### 1. What is frozen
+
+| | File or place | sha256 |
+|---|---|---|
+| The final manifest | `docs/thesis/results/t15/protocol/benchmark_screened.json` | `b22b860004ed1a6cc302b1cbe70fda8115d4ccdfe63bd57490622776c546e948` |
+| The protocol of the final set | follows from the manifest; `raw/protocol.json` of every pass | `4c1c7e798ce8b0158f41c571f83a81cb762e4d24fa07dc0884d81635882b8a99` |
+| The input of the study | `docs/thesis/results/t15/design/study_input.json` | `039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6` |
+
+- *How they were checked.* In a new clone of `f0c929e` the command `design` made the manifest once more from the
+  committed inputs. The digest of the protocol was calculated from that file with a canonical form written for the check
+  and not with the one of the harness. All three are the approved ones.
+- **The scope of the final data is unchanged:** 1,103 units, 11,063 unit-arms, 660 pairs of item 4 (22 starts, 30 units
+  each), 896 live unit-arms, S0 at 19 and at the three stricter factors.
+- **The confirmatory planning protocol (13.6) is the design that A.18 kept:** 30 units a planning-relevant start.
+- **D7 is approved** on the committed inverse witnesses and this manifest.
+- **What cannot be passed is confirmed.** G-CP cannot be passed on the final data (A.17): it is missed when item 4 is
+  missed and not evaluable otherwise (A.18). The items 5, 6, 11a and 12 are exploratory. They keep their places
+  and their hypotheses, and a member of the family of seven among them enters with p = 1. Each is reported with this
+  limitation. No gate changes.
+- **The arrangement is number 4 of A.19:** three workers with two units each and at most one solver, for the live pass
+  and all three offline passes. In the live pass solver and workers alternate; in the offline passes one solver may work
+  while the workers work. P is 21.82 hours.
+
+#### 2. The entries in `approved.json`
+
+The entries of before stay. New are `final`, the digest of the manifest, and `live`, the budget named
+`final-2026-12-28`.
+
+| Entry of the live budget | Value |
+|---|---|
+| Folder of the evidence | `docs/thesis/results/t15/live/final`; the account is one for the set, outside of the repository, and is never reset or replaced |
+| Logical requests; attempts with every repeat; pauses | 5,376; 16,137; 3 |
+| US dollars, with all that is set aside | 30 |
+| Prices for a million tokens | 0.14 of prompt, 0.40 of completion. Cached prompt tokens are charged at the full price, as before |
+| Tokens of an attempt at most | 40,000 of prompt, 500 of them for the template; 32,768 of completion |
+| Set aside | USD 0.0187072 for an attempt; a request is sent only when three of them, USD 0.0561216, are left |
+
+- *Checked on 2026-12-28 on the pages of the provider:* both prices for `gemma4:31b-cloud` (cached prompt tokens are
+  cheaper); three requests at the same time in the plans for one person, and this pass sends one at a time; no
+  retirement of a cloud model is scheduled. The pages give no number for a limit per hour or week.
+- The limit is separate from that of the development sample. It is no expected bill (A.21 and the record give USD 5 to
+  14). There is no automatic increase, no purchase of credit and no change of a subscription.
+- After a terminal stop no request follows, and an unfinished live pass is not evaluated.
+- The model, the options, the prompt and the client are those of the sample: prompt
+  `6804b8b19d5f3c03c2f9b6b08476c6a686d7811ec70e0bc53eab2f5728d3bfa7`, DSPy 3.1.0, LiteLLM 1.80.11, tiktoken 0.12.0,
+  Ollama 0.40.22.
+
+#### 3. The order of the work
+
+| | Step | Rule |
+|---|---|---|
+| 1 | The freeze is committed. The CI run on `f0c929e` has passed before the first request | The project owner changed the time of this check: preparation and freeze did not wait for it. The code of a run (`RUN_CODE`) has no difference between `f0c929e` and the freeze |
+| 2 | The live pass, once | command `collect`, in a clone that nothing else changes; the diagnostic file of A.20 stays outside of the repository |
+| 3 | The raw answers, the header and the ledger are committed | before anything reads them |
+| 4 | The original final pass: every arm of every unit, from empty caches, and the open loop of item 3; the raw files are committed; then the evaluation with the verifier | commands `replay` and `evaluate`; no request |
+| 5 | Regeneration 1, compared; then regeneration 2, compared | each in a clone and with caches of its own, each solving everything again. The next begins only when the one before gave the same raw files and the same results, byte for byte |
+| 6 | The descriptive analyses (part 4), the audit of the numbers, the gates, CI, the report | after step 5. Then the phase stops for the project owner |
+
+- **The commit of a pass.** `source.json` names the commit from which a pass began, and a regeneration has to give the
+  same bytes. So all three passes begin at the commit of step 3. Before its evaluation a regeneration moves to the
+  commit with the raw files and the results of the original pass, which the command asks for. The code is the same in
+  both, which the command checks.
+- **What stops the work:** a difference between passes that is not explained; another digest than the approved one; a
+  terminal limit of memory, requests, attempts, pauses or dollars; evidence that a check refuses; a conflict with the
+  protocol. All evidence stays as it is.
+- A regeneration shows that the result can be reproduced from the same seeds and stored answers. It is no replication.
+
+#### 4. The script of the descriptive analyses
+
+`tests/t15_descriptive.py` makes the three analyses of A.21, 3 and nothing else. It is outside of the runner, the
+evaluator and the verifier, and none of them imports it. It is committed with this amendment and was tried on made-up
+values and on a development run. What A.21 left to be said:
+
+- *A start without a pair.* It is not dropped, and its weight does not go to the other starts: the estimate is then not
+  available. With one pair in a start the estimate stands alone, and so it does when all differences are equal.
+- *The training return* is exact, in hundredths. An attempt without a record is counted with its step, and the possible
+  price of `ClearJam` is a range. An episode that a fault ended after a complete attempt can have reached the goal; when
+  the records leave open which of several did, that is a range too. Then the numbers are given at both ends. Whether an
+  attempt without a record reached the goal is not known, and it is not counted; the output says so, with the number of
+  such attempts of each arm.
+- *Every estimate* of A.21, 3 (c) has the interval, the means of the single arms among them, with the name of the arm as
+  the group of the stream. The totals are given for one episode too.
+- *The groups* F, N and G are written in the script by the names of the starts. A run whose planning-relevant starts of
+  stratum E are other ones is refused. No cause is given to a halt of group N.
+- The discounted training return (A.21, 3) is not made before the delivery (project owner, 2026-12-28).
+
+#### 5. The calendar (B6)
+
+H counts from 2026-12-27, 17:13 UTC, with everything outside of the three passes. The hours up to the freeze are the real
+ones.
+
+| Hours | Realistic | Adverse |
+|---|---|---|
+| Used at the freeze | 19.3 | 19.3 |
+| Until the first request | 0.5 | 0.5 |
+| Live pass: 3.65 of our own work and the requests | 12.4 (3,421 at 9.22 seconds) | 20.5 (5,376 at 10.31 seconds, three pauses of half an hour) |
+| Commits of the evidence | 0.5 | 1 |
+| Interruptions | 2 | 4 |
+| Verification, audit, report, CI | 8 | 12 |
+| **H** | 42.7 | 57.3 |
+| **H + 3 P, at most 138** | **108.2** | **122.8** |
+| The same with P 20 percent longer | 121.3 | 135.9 |
+
+**The rule holds, and both complete regenerations go ahead.** These are forecasts: none includes a second attempt at a
+pass that has to be made again as a whole.
+
+#### 6. The five questions of stage 9c
+
+| Question | Answer |
+|---|---|
+| Is every measure, threshold, arm, budget, seed and stop rule committed before the final run? | Yes: in the manifest, in this ADR through A.22, in `approved.json` and in the code of `f0c929e` |
+| Was anything chosen on validation beyond the five registered purposes? | The three added comparisons with S0 and the groups of A.21, 3 (b) are informed by validation. Both are named so, are outside of the family of seven and enter no gate |
+| Are the gate definitions executable? | Yes: the evaluator computes every item from result files, and the verifier does it again with its own code (S7b, A.19) |
+| Does the calibration of the selected design meet the standard for every null? | For item 4 yes. The items 5, 6, 11a and 12 miss it (A.17); the project owner kept the registered protocol (A.18, and part 1 here) |
+| Are the retry ceiling and the live budget those approved? | Yes, part 2 |
+
+*Scope*
+
+| Path | Change | Envelope line |
+|---|---|---|
+| `tests/t15_descriptive.py`, `tests/test_t15_descriptive.py` | new; part 4 | 2 |
+| `docs/thesis/results/t15/protocol/benchmark_screened.json` | new; part 1 | 3 |
+| `docs/thesis/results/t15/protocol/approved.json` | the two entries of part 2 | 3 |
+| `docs/thesis/results/t15/live/final/`, `docs/thesis/results/t15/final/`, `docs/thesis/results/t15/descriptive/` | new; the evidence and the results of steps 3 to 6 | 3 |
+| This ADR, the running record, the suite count | records | none needed |
+
+**Not authorised:** the merge; more expenditure than part 2; new or repeated validation; a repeated study of stage 2; a
+change of the protocol; T16 and T17.
 
 ## Part B. The decisions
 
@@ -3146,8 +3285,8 @@ request; then the independent review and the owner's approval.
 | Measured run time and memory; the unit list; the seeds; the prompt hash; versions | rule 9 of the research-integrity rules | 9a to 9c |
 
 **Deferred, each with its own approval:** the development live sample of at most 60 requests
-(N5), authorised on 2026-12-28 under A.21 and made; the final live expenditure; the final
-evaluation; implementation acceptance; the merge.
+(N5), authorised on 2026-12-28 under A.21 and made; the final live expenditure and the final
+evaluation, authorised on 2026-12-28 (A.22); implementation acceptance; the merge.
 
 ## Part F. Owner decisions, made and open
 
@@ -3164,16 +3303,11 @@ N3 with the five readings (A.10, rows 1, 2 and 11); the technical direction of t
 subject to the corrections of A.11; and the two readings of 13.7. The rows of A.11
 and A.12 are put to the owner with the pull request.
 
-Still open, each at its own checkpoint and none blocking S1 to S8 or stage 9a:
+Decided by the owner on 2026-12-28 (A.22): the limit of the final live pass, the confirmatory planning protocol
+(the design of A.18), D7, the freeze, the final live expenditure, the final run and its regenerations. Item 10
+had been closed by A.19, which shows the registered arms beside its verdict.
 
-- before the protocol freeze: the limit of the final live pass (A.21, 6). Item 10 is closed: A.19 shows the
-  registered arms beside its verdict;
-- at the protocol freeze: the confirmatory planning protocol, that is the design selected
-  under 13.6 or, if no candidate is selected, the choice between exploratory reporting and a
-  conservative bounded-mean procedure; D7, on the validated witnesses and the manifest; the
-  live budget;
-- then, separately: the final live expenditure, the final
-  evaluation, implementation acceptance, the merge.
+Still open: implementation acceptance, the merge.
 
 For the supervisor, unchanged and none blocking: whether the session-level episode-end step
 satisfies sec. 9 of the v5 document and how the arms map to the regimes of sec. 9.1; LLM-only
