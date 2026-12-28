@@ -9517,8 +9517,10 @@ tests, and CI run on the final commit and have not run yet.
 ### T15, A.19: the full-size test, the benchmark and the arrangement of the final run (2026-12-28)
 
 The benchmark ran on commit `c1f5a9d`. Its evidence is the one new file
-`docs/thesis/results/t15/development/schedule_benchmark.json` (commit `02f0ca3`, sha256 `61c9aa92…0fc3`).
-All of it is development data with invented answers. It says nothing about the method. No request was sent
+`docs/thesis/results/t15/development/schedule_benchmark.json` (commit `02f0ca3`, sha256 `61c9aa92…1fc3`).
+All its runs are on development data with invented answers. For the forecast the file also has the work of
+the units of the committed validation run (which episodes, looks and policies a start asks for), and the
+mean time of the answers that are stored from T14. It says nothing about the method. No request was sent
 to a language model, no study was run and no final data was made.
 
 **Before the benchmark: two faults that the tests found.**
@@ -9533,7 +9535,8 @@ to a language model, no study was run and no final data was made.
    not change.
 
 **The made-up set at full size** (1,103 units, 11,063 unit-arms, 94,422 deployments, 39,808 policies, 4,979
-requests, 12 incomplete units). Another program ran beside the first two steps.
+requests, 12 incomplete units). It is not committed, and its measurements are in the work folder alone, but for
+the two times that the forecast uses. Test programs ran beside all three steps.
 
 | Command | Most resident memory, limit 2 GiB | Most address space | Seconds |
 |---|---|---|---|
@@ -9542,10 +9545,14 @@ requests, 12 incomplete units). Another program ran beside the first two steps.
 | Study input | 349 MiB | 1.34 GiB | 282.4 |
 
 The verifier reached its last check. The assembly was killed once and the evaluation twice, once while the
-verifier worked. After each new start all 18 compared files were the same; `times_raw.json` is left out, as
-registered. What the set does not show: its models and changes are made up, and it is evaluated with 399
-resamples in the place of 9,999. That difference was measured on a made-up sample: less than 5 seconds and
-about 10 MiB.
+verifier worked. At the end, after the new starts, all 18 compared files were the same as without a cut;
+`times_raw.json` is left out, as registered. What the set does not show: its models and changes are made up, and
+it is evaluated with 399 resamples in the place of 9,999. One analysis was timed with both on a made-up sample;
+for at most 40 analyses in each program the difference is calculated as less than 5 seconds, and about 10 MiB. The
+set has 92 different records, the validation run 288 (a finding of the review). The verifier keeps a small entry
+for each model and record. On the validation run these were 78,259 entries of 146 bytes, 11 MiB of its 182. If all
+5,764 models of the set had an entry for each of 288 records, that would be 231 MiB, and the peak of the verifier
+at most about 1,314 MiB (calculated).
 
 **The eight runs.** None was repeated, none reached a limit, and swap was 0 in all.
 
@@ -9556,20 +9563,28 @@ about 10 MiB.
 | 3 | 2 × 2, new | 2,918.4 | 2,909.9 | 129, 129 | 1,563, 1,562 | 3.44 | 4.33 |
 | 4 | 3 × 2, new | 1,995.1 | 1,984.3 | 119, 124 | 1,626, 1,592 | 3.90 | 4.80 |
 
-- **Correctness (B1, B2, B5).** The raw files, the 747 policies, the faults and deployment histories and the
-  number of synchronised writes of every unit are the same in all eight runs. The short runs of every
-  arrangement were killed at the five points and ended with the bytes of the run without a cut, the models
-  without a policy included.
-- **Engineering (B3, B4).** No arrangement misses a criterion. Without the solver all processes together had
-  at most 2.27 GiB resident (the criterion is 3.5).
+- **Correctness (B1, B2, B5).** The raw files (without `times_raw.json` and the manifest that names it, as
+  registered), the 747 policies, the faults and deployment histories and the number of synchronised writes of
+  every unit are the same in all eight runs. The short runs of every arrangement were killed at the five points
+  and ended with the bytes of the run without a cut, the models without a policy included.
+- **Engineering (B3, B4).** No arrangement misses a criterion. Without the solver all processes together had at
+  most 2.27 GiB resident (the criterion is 3.5). The watchdog looks about once a second; the longest time between
+  two looks was 2.9 seconds.
 - **The solver (K10).** It had no limit on its address space and every worker had 4,096,000,000 bytes, both read
-  from the running processes. It was stopped above a test limit of 64 MiB, and its models then had no
-  policy. A start under a limit of the address space was refused. The largest solver process reserved
-  4,425,596,928 bytes, more than 4,000,000 KiB. So the stored model of validation unit 257 is not needed
-  for this point.
+  from the running processes. It was stopped above a test limit of 64 MiB, and its models then had no policy. A
+  start under a limit of the address space was refused. The largest solver process reserved 4,425,596,928 bytes,
+  more than 4,000,000 KiB. So the stored model of validation unit 257 is not needed for this point.
+- **One broken batch with the unchanged and with the changed rule (P14).** A.19 names this part, and the harness
+  did not have it: it tries four models under the low limit with the changed rule alone. An audit of the numbers
+  found the gap. It was made after the benchmark, beside the test suite, and is not in the evidence file: 24
+  development models in one batch of the real solver, stopped above 1,250,000,000 bytes, after 6 policies. The
+  code at `9b56758` then started 18 more processes with one model each (109.3 seconds in all), the changed code 6
+  more (48.4 seconds). Both gave the same 24 policies, and no model was left without one.
 - **The simulated live pass** with three workers and two units each: 78 requests in 91 attempts, one at a time;
-  every kind of invented answer; killed once with an open request; all 14 checks hold. It took 1,020
-  seconds. It is the live pass of the chosen arrangement, so none was made with other numbers.
+  every kind of invented answer; killed once with an open request and started again. All 14 checks hold; one of
+  them, the same answers as in another live pass, had no other pass to compare with. The second start took 1,020
+  seconds, and both together about 1,230. It is the live pass of the chosen arrangement, so none was made with
+  other numbers.
 
 **The choice.** Rule 1 of A.19 gives **arrangement 4: three workers with two units each, in the new order**. In
 both blocks it needs at least 31.6 percent less time than 3, 32.9 less than 1 and 22.6 less than 2; the rule
@@ -9584,22 +9599,56 @@ asks for at least 10, at least 10, and any. The live pass has the same workers a
 | 3 | 2,970.1, 2,904.3, −2.2 % | 2,977.9, 2,895.8, −2.8 % |
 | 4 | 2,080.1, 1,981.1, −4.8 % | 2,086.3, 1,969.8, −5.6 % |
 
-- P₀ is 21.33 hours for one pass: 20.64 for the units and 0.68 for the open loop, the assembly and the
-  evaluation. The largest underestimate is 2.31 percent, so **P = 21.82 hours**. With a further 5, 10 and 20
-  percent it is 22.91, 24.00 and 26.18.
+- The work of the 1,103 units is taken from the validation run, whose streams 0 to 4 stand for all streams of a
+  start in turn. The costs are those of the benchmark.
+- P₀ is 21.33 hours for one pass: 20.64 for the units and 0.68 for the open loop, the assembly and the evaluation.
+  The largest underestimate is 2.31 percent, so **P = 21.82 hours**. With a further 5, 10 and 20 percent it is
+  22.91, 24.00 and 26.18.
 - The errors of the two parts apart (a finding of the review): the seconds that the workers work are missed by
-  −0.7 to +0.1 percent and those of the solver by −0.4 to +2.2. With every cost at the larger one of the
-  two blocks P₀ would be 21.36.
+  −0.7 to +0.1 percent and those of the solver by −0.4 to +2.2. With every cost at the larger one of the two
+  blocks P₀ would be 21.36.
 - The predictions from the validation alone, committed before the first run, are wrong by −15.1 percent in
-  arrangement 1 and by −1.0 to −3.5 in the others. No run took longer than they said. They have no part in P.
-- What no check can show: starts and streams that the benchmark does not have, and what changes in a run of a day.
+  arrangement 1 and by −1.0 to −3.5 in the others. No run took longer than they said. The costs of the validation
+  have no part in P.
+- 1,136 of the 11,063 unit-arms are of arms that the validation did not have. For them the forecast takes the work
+  of the arm that is most like them: that of S0 for L and H0, of S1 for H1 and S1-nx, and of P for P-nx.
+- What no check can show: starts and streams that the benchmark does not have, how much those five arms really
+  differ from the ones they are taken from, and what changes in a run of a day.
 
-**The calendar.** H is 57.6 hours, rounded up from these parts: 15.5 used until the end of the benchmark; 4 for the review, the suite, CI and the
-report; 10 for decisions; 2 for the freeze; 15.5 for the live pass at its ceiling of 5,376 requests; 0.5 for the
-commit of its answers; 2 for interruptions; 8 for the verification, the audit, the report and CI at the end.
+**The calendar.** H is 57.6 hours, rounded up from these parts:
+
+| Part of H | Hours | Kind |
+|---|---|---|
+| used until the end of the benchmark | 15.5 | measured |
+| the live pass with 5,376 requests, the ceiling, without repeated attempts and pauses | 15.5 | calculated |
+| the review, the suite, CI and the report | 4 | assumed |
+| waiting for decisions | 10 | assumed |
+| the freeze and its checks | 2 | assumed |
+| the commit of the answers | 0.5 | assumed |
+| interruptions | 2 | assumed |
+| the verification, the audit, the report and CI at the end | 8 | assumed |
+
 **H + 3 P is 123.1 hours, and the rule asks for at most 138.** With the further 20 percent it is 136.2. At this P the
-rule holds while H is at most 72.5 hours. H is mostly an estimate, and it is calculated again before the
-freeze from the hours really used.
+rule holds while H is at most 72.5 hours. H is calculated again before the freeze from the hours really used. The
+evidence file says that both regenerations go ahead. That rests on this H, which was given to the program by hand and
+of which 42 hours are not measured.
+
+*The live pass may take longer than that* (a finding of the review). The 15.5 hours take 7.92 seconds for an answer,
+the mean of T14 with one attempt each. In the simulated live pass a request was open for 10.31 seconds on average,
+30 percent more, because some are asked again and some invented answers are slow. How often that happens with the real
+provider is not known. With 10.31 seconds the ceiling of 5,376 requests takes 19.0 hours and H + 3 P is 126.6, within
+the rule. With the further 20 percent on P as well it is 139.7, above it. The live pass comes after the freeze, so the
+freeze has to be decided with this uncertainty.
+
+**The checks of this section.** An audit computed its numbers again: 141 of 143 were right, and the two others and
+about ten sentences are corrected. The review of the results, by an independent reader, computed the choice, the eight
+errors, P₀, P and the calendar again with its own code and compared the evidence file with the stored measurements,
+without a difference. It found nothing that blocks. Its other points are named where they belong above.
+
+**The time of the new tests (K13).** The new test modules took 201 seconds in the default suite, and A.19 allows 120.
+They now try some cases of every kind by default, in 117 seconds, measured beside the full suite; with
+`MAAOS_T15_FULL=1` they try every case, and all of these passed. No test that was there before A.19 is changed by
+this. The full suite and CI run on the final commit; their results are in the pull request.
 
 **Not done, and not authorised:** the freeze, a real request, a study, a solve of validation unit 257, final data and
 the merge.
