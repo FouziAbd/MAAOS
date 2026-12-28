@@ -9800,7 +9800,7 @@ run and both complete regenerations. The decision and all conditions are in A.22
 | The three approved digests, made again in a new clone from the committed inputs | the same: manifest `b22b860004ed1a6cc302b1cbe70fda8115d4ccdfe63bd57490622776c546e948`, protocol `4c1c7e798ce8b0158f41c571f83a81cb762e4d24fa07dc0884d81635882b8a99`, study input `039117f1da81a30e20c8e5ce7758b6ecc3c60907eb78a2ab37eb50a7f1f8b4d6` |
 | What the manifest gives | 1,103 units, 11,063 unit-arms, 660 pairs of item 4, 896 live unit-arms |
 | Prices of the provider for `gemma4:31b-cloud` on 2026-12-28 | USD 0.14 and 0.40 for a million tokens, as assumed; no retirement of a cloud model is scheduled |
-| The calendar (B6) | H + 3 P is 108.2 hours (realistic) and 122.8 (adverse), of at most 138; with P 20 percent longer 121.3 and 135.9 |
+| The calendar (B6) | H + 3 P is 109.3 hours (realistic) and 123.9 (adverse), of at most 138; with P 20 percent longer 122.4 and 137.0 |
 | The largest raw file of the final run | about 60 MB, an estimate from 5.4 KB for a unit-arm in the validation run and in the benchmark; a file of the hosting service can have at most 100 MB |
 
 **The script of the descriptive analyses** (`tests/t15_descriptive.py`, 31 tests on made-up values and on a development
@@ -9821,4 +9821,8 @@ The commit gates passed (guard tests, the modules of the new script and of the s
 registered domain, the frozen paths). The code of a run has the same digest as at `f0c929e`. Three development models
 that the pinned solver solved again in the launch environment gave the policy files that the benchmark had stored.
 
-**What follows** is the order of A.22, 3. The first request is sent only after CI has passed on `f0c929e`.
+**CI had failed on `f0c929e`:** one error in 4,012 tests, in the module of the benchmark, which read the protocol file
+of the live sample as that of a run. No evidence, no code of a run and no result is concerned; the cause and the
+correction are in A.22, 7. The first request waits for a CI run that passes on the corrected commit.
+
+**What follows** is the order of A.22, 3.

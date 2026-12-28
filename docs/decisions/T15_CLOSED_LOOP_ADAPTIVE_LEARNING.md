@@ -1141,7 +1141,7 @@ The entries of before stay. New are `final`, the digest of the manifest, and `li
 
 | | Step | Rule |
 |---|---|---|
-| 1 | The freeze is committed. The CI run on `f0c929e` has passed before the first request | The project owner changed the time of this check: preparation and freeze did not wait for it. The code of a run (`RUN_CODE`) has no difference between `f0c929e` and the freeze |
+| 1 | The freeze is committed. A CI run that covers the reviewed implementation has passed before the first request | The project owner changed the time of this check: preparation and freeze did not wait for it. The run on `f0c929e` failed in one test, which read the protocol file of the development sample as that of a run (part 7). So the first request waits for the run on the commit with the correction. The code of a run (`RUN_CODE`) has no difference between `f0c929e` and that commit |
 | 2 | The live pass, once | command `collect`, in a clone that nothing else changes; the diagnostic file of A.20 stays outside of the repository |
 | 3 | The raw answers, the header and the ledger are committed | before anything reads them |
 | 4 | The original final pass: every arm of every unit, from empty caches, and the open loop of item 3; the raw files are committed; then the evaluation with the verifier | commands `replay` and `evaluate`; no request |
@@ -1184,14 +1184,14 @@ ones.
 | Hours | Realistic | Adverse |
 |---|---|---|
 | Used at the freeze | 19.3 | 19.3 |
-| Until the first request | 0.5 | 0.5 |
+| Until the first request, a second CI run included | 1.6 | 1.6 |
 | Live pass: 3.65 of our own work and the requests | 12.4 (3,421 at 9.22 seconds) | 20.5 (5,376 at 10.31 seconds, three pauses of half an hour) |
 | Commits of the evidence | 0.5 | 1 |
 | Interruptions | 2 | 4 |
 | Verification, audit, report, CI | 8 | 12 |
-| **H** | 42.7 | 57.3 |
-| **H + 3 P, at most 138** | **108.2** | **122.8** |
-| The same with P 20 percent longer | 121.3 | 135.9 |
+| **H** | 43.8 | 58.4 |
+| **H + 3 P, at most 138** | **109.3** | **123.9** |
+| The same with P 20 percent longer | 122.4 | 137.0 |
 
 **The rule holds, and both complete regenerations go ahead.** These are forecasts: none includes a second attempt at a
 pass that has to be made again as a whole.
@@ -1206,10 +1206,21 @@ pass that has to be made again as a whole.
 | Does the calibration of the selected design meet the standard for every null? | For item 4 yes. The items 5, 6, 11a and 12 miss it (A.17); the project owner kept the registered protocol (A.18, and part 1 here) |
 | Are the retry ceiling and the live budget those approved? | Yes, part 2 |
 
+#### 7. The failed CI run on `f0c929e`
+
+One of 4,012 tests ended in an error. `tests/test_t15_benchmark.py` checks that the benchmark shares no unit with another
+development run, and reads for it every `protocol.json` of a development folder. The file of the live sample (A.21) has
+the same name and states the number of its units and not their list. The sample had used units 0 to 8 and the benchmark
+300 to 347, so the rule that the test guards was never broken. The test now takes the units of the sample from its
+stored answers and compares their number with the stated one. No file of the evidence and no code of a run changes.
+The error was not seen before the push because the sample was committed with the gates for documents, which do not run
+this module; files that a test reads need the module too.
+
 *Scope*
 
 | Path | Change | Envelope line |
 |---|---|---|
+| `tests/test_t15_benchmark.py` | the one test of part 7 | 2 |
 | `tests/t15_descriptive.py`, `tests/test_t15_descriptive.py` | new; part 4 | 2 |
 | `docs/thesis/results/t15/protocol/benchmark_screened.json` | new; part 1 | 3 |
 | `docs/thesis/results/t15/protocol/approved.json` | the two entries of part 2 | 3 |

@@ -87,8 +87,17 @@ class TestUnits(Case):
     def test_no_seed_is_of_a_closed_set_or_of_another_development_run(self) -> None:
         mine = [u.unit for u in (*B.units(), *B.short_units())]
         self.assertEqual(len(set(mine)), 32)
-        used = {u["unit"] for path in D.PROTOCOL.parent.glob("development*/*/protocol.json")
-                for u in json.loads(path.read_bytes())["units"]}
+        used = set()
+        for path in D.PROTOCOL.parent.glob("development*/*/protocol.json"):
+            units = json.loads(path.read_bytes())["units"]
+            if type(units) is int:                        # the live sample (A.21) says how many: they are
+                of = {int(p.stem.removeprefix("unit_"))   # those of its stored answers
+                      for p in (path.parent / "live" / "answers").glob("unit_*.jsonl")}
+                self.assertEqual(len(of), units, path)
+            else:
+                of = {u["unit"] for u in units}
+            self.assertTrue(of, path)
+            used |= of
         self.assertTrue(used)
         self.assertFalse(used & set(mine))
         self.assertLess(max(mine), D.MOST_UNITS[D.DEVELOPMENT])
