@@ -11,6 +11,7 @@ import collections
 import contextlib
 import copy
 import dataclasses
+import functools
 import json
 import math
 import os
@@ -26,9 +27,12 @@ from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Set, 
 from unittest import mock
 
 from pomdp import deployment as DP
-from pomdp import hybrid
 from pomdp import patch as P
-from pomdp.repair import RepairRequest, repair_prompt_hash
+from pomdp.fit import Episode
+from pomdp.generation import accept
+from pomdp.ground import Grounding
+from pomdp.repair import AnyRepairRequest, RepairRequest, repair_prompt_hash
+from pomdp.score import Evidence, start_model
 from tests import t15_benchmark as B
 from tests import t15_data as D
 from tests import t15_integrity as I
@@ -677,9 +681,36 @@ class TestContent(unittest.TestCase):
 WRONG = {s.id: s for s in D.regression()}[B.units()[0].start]
 
 
+class Says:
+    """A writer that gives one answer to every request, and keeps the requests."""
+
+    def __init__(self, text: str) -> None:
+        self.text, self.asked = text, []                  # type: str, List[AnyRepairRequest]
+
+    def complete(self, request: AnyRepairRequest, sample: int, /) -> str:
+        self.asked.append(request)
+        return self.text
+
+
+def read(text: str) -> Tuple[Any, List[AnyRepairRequest]]:
+    """What the search of the arms that ask makes of an answer, and the requests that it sent."""
+    began = Grounding(*accept(WRONG.document, P.LOAD_STAMP)).initial_support()[0][0]
+    writer = Says(text)
+    found = R._searched(WRONG.document, Evidence(start_model(WRONG.document), [Episode(began, ())]),
+                        writer, 0, "L", 1)
+    return found.rounds[0].readings[0], writer.asked
+
+
+@functools.lru_cache(maxsize=None)
+def shown() -> str:
+    """The model as a request of that search shows it."""
+    asked = read("")[1][0]
+    assert isinstance(asked, RepairRequest)
+    return asked.model
+
+
 def request(text: str) -> RepairRequest:
-    model = hybrid.shown_model(P.open_lineage(WRONG.document))
-    return RepairRequest("what to do", "the interface", model, "arm", text, "the fit", "")
+    return RepairRequest("what to do", "the interface", shown(), "arm", text, "the fit", "")
 
 
 class TestStandIn(Case):
@@ -703,7 +734,7 @@ class TestStandIn(Case):
     def test_every_kind_is_what_it_says(self) -> None:
         """Three requests of every kind: the length and the seconds of stored answers, and what the reader
         of the answers makes of the text."""
-        stored, lineage = B._stored(), P.open_lineage(WRONG.document)
+        stored = B._stored()
         self.assertEqual(len(stored), 1_385)
         slowest, times = max(x.seconds for x in stored), {x.seconds for x in stored}
         found: Dict[str, List[B.Reply]] = collections.defaultdict(list)
@@ -718,14 +749,16 @@ class TestStandIn(Case):
                 self.assertEqual((said.kind, len(said.seconds)), (kind, 1))
                 self.assertTrue(said.seconds[0] in times and (kind != B.SLOWEST or said.seconds[0] == slowest))
                 assert said.text is not None
-                read = hybrid.read_answer(said.text, lineage)
+                reading, asked = read(said.text)
                 if kind in (B.CHANGES, B.SLOWEST):        # two alternatives, each another model
-                    self.assertEqual((len(read.alternatives), len(read.valid)), (2, 2))
-                    self.assertTrue(all(json.loads(a.document or "") != WRONG.document for a in read.valid))
+                    self.assertEqual((len(reading.alternatives), len(reading.valid)), (2, 2))
+                    self.assertTrue(all(json.loads(a.document or "") != WRONG.document for a in reading.valid))
                 elif kind == B.NOTHING:
-                    self.assertTrue(read.no_repair)
+                    self.assertTrue(reading.no_repair)
                 else:
-                    self.assertTrue(read.refusal is not None and hybrid.needs_revision(read))
+                    self.assertIsNotNone(reading.refusal)
+                # an answer without anything valid is asked for once more
+                self.assertEqual(len(asked), 2 if kind in (B.MALFORMED, B.TRUNCATED, B.EMPTY) else 1)
                 self.assertEqual(said.text == "", kind == B.EMPTY)
         lengths = [x.length for x in stored]
         for said in found[B.NOTHING]:                     # as long as a stored one, but for a whole sentence

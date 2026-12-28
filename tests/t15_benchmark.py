@@ -77,7 +77,6 @@ from pomdp import deployment as DP
 from pomdp import patch as P
 from pomdp import session as N
 from pomdp.candidates import candidates
-from pomdp.hybrid import alias
 from pomdp.repair import AnyRepairRequest, RepairReviseRequest, repair_prompt_hash
 from runtime.loop import ExecutiveLoopManager
 from shared.faults import FaultKind, InfrastructureFault
@@ -243,7 +242,7 @@ def reply(request: AnyRepairRequest, unit: int, never: Collection[int]) -> Reply
 
 def _patches(request: AnyRepairRequest, rng: random.Random) -> List[List[Json]]:
     """Two changes of the model that the request shows, drawn from the enumerated ones and written as the
-    prompt asks for it: a case by its alias."""
+    prompt asks for it: a case by its node and its position in the shown list."""
     shown = request.request if isinstance(request, RepairReviseRequest) else request
     lineage = P.open_lineage(_plain(json.loads(shown.model)))
     out = []
@@ -253,7 +252,7 @@ def _patches(request: AnyRepairRequest, rng: random.Random) -> List[List[Json]]:
             data = P.operation_to_json(op)
             for field in ("case", "keep", "drop"):
                 if field in data:
-                    data[field] = alias(data["node"], lineage.ids(data["node"]).index(data[field]))
+                    data[field] = f"{data['node']}#{lineage.ids(data['node']).index(data[field])}"
             operations.append(data)
         out.append(operations)
     return out
