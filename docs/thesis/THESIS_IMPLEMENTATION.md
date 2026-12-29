@@ -9826,3 +9826,43 @@ of the live sample as that of a run. No evidence, no code of a run and no result
 correction are in A.22, 7. The first request waits for a CI run that passes on the corrected commit.
 
 **What follows** is the order of A.22, 3.
+
+## T15, S9d: the final live pass and the original final pass (2026-12-28 and 2026-12-29)
+
+No result is stated here: a result is reported after both regenerations (research-integrity rule 6).
+
+| Step of A.22, 3 | Outcome | Commit |
+|---|---|---|
+| CI on the corrected commit | passed on `b3a9631`: 4,043 tests, 80 of them skipped, ruff, mypy; the first request was sent after it | `b3a9631` |
+| The final live pass, once | ended by itself: 5:43:13 hours, 392 live units, 385 of which put a request, 1,354 requests (1,294 first ones and 60 revisions) of at most 5,376; 1,354 attempts of at most 16,137; no attempt without an answer, no pause, no interruption; USD 2.6933 by the ledger, of at most 30 | raw evidence `0256e9c`, committed before anything read it |
+| The original pass, offline, with empty caches | ended by itself: 20:58:21 hours, 1,103 units, 11,063 unit-arms, arrangement 4; no stop of the watchdog, no swap | raw files `7966f29`, committed before the evaluation |
+| Its evaluation | ended by itself: 19:11 minutes | results `51ad332` |
+
+The ledger states what the token counts cost at the prices of 2026-12-28. It is not an invoice.
+
+**No answer of the live pass came from a store.** This was checked for all 1,354 answers with the ledger and the
+diagnostic file of A.20 alone, without reading an answer. The provider names one model in all of them; each has thinking
+of its own, 395 characters at least; the slowest and the fastest were written at 41 and 519 tokens a second. 902
+different prompts were sent, 89 of them more than once and one 82 times. No prompt was sent twice with the same sample
+number, and no two answers to one prompt have the same number of tokens and the same length of thinking. 1,352 answers
+ended by themselves and 2 at the registered limit of 32,768 tokens. Within a unit, arms that put the same request share
+its answer, as registered: 883 times.
+
+**Deviation of the machine, not of the protocol: a slow clock.** The monotonic clock of the Linux system ran up to about
+6 percent slow during the live pass, while its wall clock was set forward again about every half minute and stayed within
+about half a second of the clock of the host. The kernel had a tick of 9,419 instead of 10,000 microseconds; what set it is not
+established. The machine did not sleep. A read-only assessment gave:
+
+| Subject | Effect |
+|---|---|
+| Results, solver, reproducibility | none found. No raw file that is compared holds a time; every time limit of the solver is infinite; the raw files that all eight benchmark runs have are the same byte for byte, though the clock was 3.6 to 4.4 percent slow in them |
+| Limits of cost, requests, attempts and processor hours | none; they do not use this clock |
+| Memory watchdog | it looks about 6 percent less often; its limits are in bytes |
+| Choice of arrangement 4 | none: its time against the other three is 0.669, 0.771 and 0.683 as measured and 0.670, 0.772 and 0.684 corrected |
+| P of the forecast | 21.82 hours by that clock are 22.6 to 22.8 real hours. The table of A.22, 5 would have read 112.2 and 126.8 hours of at most 138, so the criterion held. Its row "P 20 percent longer" would have read 125.9 and 140.5, and its adverse end was therefore above 138 |
+
+From here on the calendar is read from the clock of the host, and a reported duration names its clock. The durations in
+the table above are of the wall clock. When the original pass was evaluated, 48.0 of the 138 hours were used.
+
+**What follows:** the two complete regenerations, one after the other; then the descriptive analyses of A.21, the
+independent check of the numbers, the full gates, the final report and the stop for the project owner.
