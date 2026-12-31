@@ -3328,7 +3328,9 @@ class TestPublication(Case):
 
         def copied(source: Path, target: Path) -> None:
             copy(source, target)
-            if {n: x for n, x in files(target.parent).items() if n in those} == those:
+            # the times are none of `those`, and may be the last file that the folder lists
+            if source.name in those and those == {
+                    n: x for n, x in files(target.parent).items() if n in those}:
                 I.check_seals(target.parent, I.RAW_KINDS)
                 self.put_there(self.before)
                 whole.append(target.parent)

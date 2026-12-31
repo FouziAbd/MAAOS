@@ -10064,7 +10064,8 @@ An audit computed the numbers of this section again; about 370 values and all ve
 (the LLM hypotheses among the adopted changes), two registered results that were missing (the runs without exploration
 and the known cases) and sentences that said too much. All are corrected above. The full gates passed on `f2b7a83`,
 which has all code, tests and results of the phase: 4,043 tests, 80 of them opt-in and skipped, ruff, mypy, both V1
-demos byte for byte, the four registered domains and the frozen paths. After it only documents changed.
+demos byte for byte, the four registered domains and the frozen paths. After it only documents changed, and one test
+(deviation 7 below).
 
 | | Live pass | Original | Regeneration 1 | Regeneration 2 |
 |---|---|---|---|---|
@@ -10093,6 +10094,13 @@ of the 138 hours were used, by the clock of the host.
 4. **Two of the 1,354 answers** ended at the registered limit of tokens. They were treated as registered.
 5. **The registered analyses beside item 4** are not in `results.json` (above).
 6. **Five looks failed,** all of the arm L. They were treated as registered, and the older model stayed in force.
+7. **CI failed on `60755d8` (2026-12-31)** in one of the 4,043 tests, `test_the_raw_files_change_while_they_are_copied`.
+   The fault is in the test. It exchanges the raw files while the evaluation copies them, and the evaluation has to
+   refuse them, which it did in the failed run as well. The test then counts how often it had exchanged them. It counted
+   twice when the file system lists the file of the clock times last, and that order differs between computers. With
+   each of the 15 files last in turn, only this one gives the failure. The test now counts only after a file that takes
+   part in the exchange. It passes in all 15 orders, and it fails, as it should, when the protection is taken out of the
+   evaluation. The test is none of the 131 files of the code of a run; no result, measure or gate is touched.
 
 ### Limits
 
