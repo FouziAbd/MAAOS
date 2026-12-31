@@ -231,7 +231,8 @@ made and two regenerations agree with it. Gate G-CN (a correct model is not chan
 evaluable, because the test of its second item is not calibrated; the primary item 4 is met; no benefit of the LLM's
 hypotheses was shown. The learner recovers less often than the historical rule at stricter factors, mostly on starts from
 which a condition was removed, and its gain needs the exploration episodes. The results are in
-`docs/thesis/THESIS_IMPLEMENTATION.md`, section "T15, S9e". The acceptance is the project owner's decision.
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "T15, S9e". The project owner accepted the phase as
+delivered on 2026-12-31, with these verdicts (section "Owner decisions (2026-12-31, acceptance of T15)").
 
 ### T16: restriction, expansion, new outcomes and state variables
 
@@ -241,6 +242,11 @@ environment already exports and the model left out, which the data can test; and
 variable, which sec. 16 lists as an open decision of the supervisor's own. Needs IR extensions
 (a distribution over more than two labels, new predicates) under the byte-identity gate.
 Effort: part of package X9 of the thesis plan (6 to 8 weeks for the whole package).
+
+Carried from T15 by the owner's decision of 2026-12-31: two logs that ADR T15 required were not written, and an evaluation
+was started before its pass had ended. The ADR of this phase names every record that a run has to keep, and it is verified
+before the experiment that each is being written (DEBT-T15-RUN-LOGS, and the lessons in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decisions (2026-12-31, acceptance of T15)").
 
 ### T17: learning from observations only
 
@@ -252,6 +258,8 @@ asks the domain owner whether full state is available only for debugging and eva
 kept on the roadmap, parameters first and structure after. Results from privileged states are
 never presented as results of learning from observations. No effort estimate exists in the
 thesis plan; the reviewer rates its research risk as the highest of the list.
+
+Carried from T15 by the owner's decision of 2026-12-31: the same requirement on the records of a run as for T16 above.
 
 ### T18: temporal and asynchronous execution
 

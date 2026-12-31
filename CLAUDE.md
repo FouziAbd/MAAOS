@@ -9,8 +9,8 @@ changing it.
 |---|---|---|
 | **Frozen reference** | Symbolic-Twin BoxPush V1, phases **P0-P4**: `domain/`, `symbolic/`, `nl/`, `domains/box_push/`, `domains/cooperative_grid/`, the V1 runner and the backends under `functional_layer/`, both demos, the acceptance traces, the PDDL artifacts | The regression baseline. No change without an explicit owner request (`.claude/hooks/frozen_paths.txt`) |
 | **Supported architecture** | Refactor **R0-R6** (audited PASS 2026-09-05) and the domain kit **DK0-DK5**: `shared/`, `runtime/`, `app/`, `kit/`, `domains/registry.py`, `maaos/` | Maintenance. Extended only by an opt-in seam an accepted ADR names |
-| **Delivered research** | Thesis phases **T0-T14**: `pomdp/`, `julia/`, the thesis domain packages, their harnesses, `docs/thesis/results/` | Results, gates and verdicts never change. Code changes only for a blocking correctness defect or a need the current phase has shown |
-| **Active research** | Thesis phase **T15**: closed-loop adaptive model learning in the real executive (the roadmap's basic sequential closure) | One phase at a time, under its accepted ADR. The purpose is the scientific result, not more infrastructure |
+| **Delivered research** | Thesis phases **T0-T15**: `pomdp/`, `julia/`, the thesis domain packages, their harnesses, `docs/thesis/results/` | Results, gates and verdicts never change. Code changes only for a blocking correctness defect or a need the current phase has shown |
+| **Active research** | None. T15, closed-loop adaptive model learning, was accepted on 2026-12-31; the next phase starts with the owner's decision | One phase at a time, under its accepted ADR. The purpose is the scientific result, not more infrastructure |
 | **Future work** | T16-T20; the supervisor's P7; the extension packages X1-X11 | On the roadmap; none removed, none started without the owner's decision |
 
 The rules behind the last three rows are in `.claude/rules/v1-scope.md` ("Thesis exception").

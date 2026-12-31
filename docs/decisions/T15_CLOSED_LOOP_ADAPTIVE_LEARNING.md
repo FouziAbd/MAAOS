@@ -31,7 +31,9 @@
   authorised, 2026-12-28 (project owner): Part A, A.22.** Not authorised: the merge
 - **The final run is made and both regenerations agree with it (2026-12-31): gate G-CN is met, gate G-CP is not
   evaluable, item 11b is missed.** Every verdict is in the running record, section "T15, S9e: the results of the final
-  run (2026-12-31)". The gate, its thresholds and its data are unchanged. The implementation acceptance is open
+  run (2026-12-31)". The gate, its thresholds and its data are unchanged
+- **Accepted as delivered 2026-12-31 (project owner): Part A, A.23.** The verdicts stay as registered. The merge is the
+  project owner's
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -1232,6 +1234,46 @@ this module; files that a test reads need the module too.
 
 **Not authorised:** the merge; more expenditure than part 2; new or repeated validation; a repeated study of stage 2; a
 change of the protocol; T16 and T17.
+
+### A.23 Acceptance of the phase as delivered (project owner, 2026-12-31)
+
+The project owner accepts the implementation and the scientific results of T15 as delivered, after the independent
+closing review of `9a91e7d` and with the clarifications of `1363b55`: all documented deviations, negative findings and
+limitations are included. This is the implementation acceptance. It changes no verdict, and it is not the merge.
+
+1. **Regeneration 1 is accepted as valid** although its evaluation was started once before its replay had ended
+   (2026-12-30). That stays recorded as a departure from the order of A.22, 3, with its circumstances and with the
+   evidence for the conclusion that no scientific result was affected.
+2. **The missing logs are accepted as documented gaps in the retention of evidence.** Of the logs that A.21, 5 names,
+   the single readings of the watchdog and the messages of the solver were not written. What cannot be reconstructed is
+   named in the record. Every record that exists is kept. Neither the experiment nor a regeneration is repeated.
+3. **The implementation and the scientific results are accepted,** with the registered verdicts as they are:
+
+| | Verdict, unchanged |
+|---|---|
+| Gate G-CN | met |
+| Gate G-CP | not evaluable |
+| Items 1 to 4 and 7 to 10 | met |
+| Items 5, 6, 11a and 12 | not evaluable; exploratory |
+| Item 11b | missed |
+| The hypotheses of the LLM (gemma4:31b) | no benefit demonstrated |
+| S1 against the stronger baselines, S0 at 100, 1,000 and 10,000 | no overall superiority demonstrated: S1 recovers less often and makes fewer incorrect additions |
+
+4. **Lessons for T16 and T17** are in the running record and in the roadmap. The first of them: before an experiment is
+   run, it is verified that the records it has to keep are being written.
+
+The full text, with what is kept until the submission of the thesis, is in the running record, section "Owner decisions
+(2026-12-31, acceptance of T15)".
+
+*Scope*
+
+| Path | Change | Envelope line |
+|---|---|---|
+| This ADR, the running record, the roadmap | records of the acceptance | none needed |
+| `CLAUDE.md`, the status table; `.claude/rules/v1-scope.md`, one heading | T15 stands with the delivered phases; no rule changes | none; project owner, 2026-12-31 |
+
+**Not authorised:** another run of the experiment or of a regeneration; a live request; more expenditure; a change of
+the registered procedure; T16 and T17. The merge is made by the project owner.
 
 ## Part B. The decisions
 
@@ -3325,7 +3367,10 @@ Decided by the owner on 2026-12-28 (A.22): the limit of the final live pass, the
 (the design of A.18), D7, the freeze, the final live expenditure, the final run and its regenerations. Item 10
 had been closed by A.19, which shows the registered arms beside its verdict.
 
-Still open: implementation acceptance, the merge.
+Decided by the owner on 2026-12-31 (A.23): the implementation acceptance, the early start of an evaluation of
+regeneration 1 and the logs that were not written.
+
+Still open: the merge.
 
 For the supervisor, unchanged and none blocking: whether the session-level episode-end step
 satisfies sec. 9 of the v5 document and how the arms map to the regimes of sec. 9.1; LLM-only
