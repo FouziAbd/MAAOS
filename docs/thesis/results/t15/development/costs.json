@@ -1,0 +1,212 @@
+{
+ "what": "Stage 9a: measured costs on development data, one machine. They are times, so they do not regenerate byte for byte.",
+ "solver, seconds of a process by its number of models": {
+  "jam": [
+   [
+    1,
+    5.81
+   ],
+   [
+    1,
+    6.0
+   ],
+   [
+    8,
+    6.29
+   ],
+   [
+    32,
+    11.86
+   ]
+  ],
+  "wedge": [
+   [
+    1,
+    5.41
+   ],
+   [
+    1,
+    5.71
+   ],
+   [
+    8,
+    9.27
+   ],
+   [
+    32,
+    19.85
+   ]
+  ]
+ },
+ "open loop, seconds of a unit to 640 episodes": {
+  "S1": [
+   0.179,
+   0.166,
+   0.087,
+   0.08,
+   0.115,
+   0.126
+  ],
+  "S0": [
+   0.232,
+   0.226,
+   0.217,
+   0.209,
+   0.336,
+   0.165
+  ],
+  "S0-100": [
+   0.222,
+   0.226,
+   0.153,
+   0.131,
+   0.32,
+   0.178
+  ],
+  "S0-1000": [
+   0.222,
+   0.231,
+   0.133,
+   0.145,
+   0.18,
+   0.178
+  ],
+  "S0-10000": [
+   0.221,
+   0.239,
+   0.148,
+   0.132,
+   0.18,
+   0.18
+  ]
+ },
+ "screen of a start": {
+  "jam": {
+   "start": "R1:Goto/outcome:agent=A",
+   "stratum": "E",
+   "wall": 41.6,
+   "solver seconds": 6.5,
+   "solves": 10,
+   "rss MB": 98,
+   "julia rss MB": 800
+  },
+  "wedge": {
+   "start": "R1:Goto/observation/status:at(agent,place)",
+   "stratum": "regression",
+   "wall": 41.9,
+   "solver seconds": 10.6,
+   "solves": 10,
+   "rss MB": 69,
+   "julia rss MB": 1308
+  }
+ },
+ "evaluator and verifier on synthetic files of the size of the final set": {
+  "resamples": 9999,
+  "synthetic files, s": 7.2,
+  "evaluation, s": 3.3,
+  "verifier, s": 3.9,
+  "rss MB": 243
+ },
+ "parts of a look": {
+  "jam": {
+   "domain": "jam",
+   "start": "R1:Goto/outcome:agent=A",
+   "exploration episode, ms": 5.27,
+   "pool enumeration, s": 0.04,
+   "candidates": 2471,
+   "first look with its sweep at 10, s": 0.1363,
+   "the same look again (caches), s": 0.1914,
+   "changes at 10": [
+    "F1"
+   ],
+   "first look with its sweep at 160, s": 0.3183,
+   "changes at 160": [
+    "F1",
+    "T"
+   ],
+   "first look with its sweep at 640, s": 0.354,
+   "changes at 640": [
+    "F1",
+    "T"
+   ],
+   "projection of a log on a new bench, s": 0.0124,
+   "a transaction: staged, checked, receipt, pointer, s": 0.0865,
+   "transactions": 6,
+   "max rss MB": 86
+  },
+  "wedge": {
+   "domain": "wedge",
+   "start": "R1:Goto/observation/status:at(agent,place)",
+   "exploration episode, ms": 2.64,
+   "pool enumeration, s": 0.0463,
+   "candidates": 2771,
+   "first look with its sweep at 10, s": 0.1632,
+   "the same look again (caches), s": 0.0583,
+   "changes at 10": [
+    "F1"
+   ],
+   "first look with its sweep at 160, s": 0.1718,
+   "changes at 160": [
+    "F1"
+   ],
+   "first look with its sweep at 640, s": 0.1691,
+   "changes at 640": [
+    "F1"
+   ],
+   "projection of a log on a new bench, s": 0.01,
+   "a transaction: staged, checked, receipt, pointer, s": 0.0944,
+   "transactions": 6,
+   "max rss MB": 113
+  }
+ },
+ "primitive steps of the learning and evaluation episodes of six units": [
+  {
+   "start": "true",
+   "unit": 0,
+   "episodes run": 13460,
+   "largest primitive step count": 112,
+   "largest resident memory of Python, MiB": 178,
+   "of Julia, MiB": 694
+  },
+  {
+   "start": "R1:Goto/outcome:agent=A",
+   "unit": 1,
+   "episodes run": 15160,
+   "largest primitive step count": 81,
+   "largest resident memory of Python, MiB": 183,
+   "of Julia, MiB": 799
+  },
+  {
+   "start": "R1:Goto/outcome:place=handle_right",
+   "unit": 2,
+   "episodes run": 13460,
+   "largest primitive step count": 89,
+   "largest resident memory of Python, MiB": 178,
+   "of Julia, MiB": 928
+  },
+  {
+   "start": "R1:Goto/outcome:at(agent,goal)",
+   "unit": 250,
+   "episodes run": 15760,
+   "largest primitive step count": 106,
+   "largest resident memory of Python, MiB": 260,
+   "of Julia, MiB": 1717
+  },
+  {
+   "start": "R1:Goto/observation/status:at(agent,place)",
+   "unit": 251,
+   "episodes run": 14460,
+   "largest primitive step count": 89,
+   "largest resident memory of Python, MiB": 233,
+   "of Julia, MiB": 1318
+  },
+  {
+   "start": "R1:CooperateOpen/outcome:jammed(door)",
+   "unit": 252,
+   "episodes run": 14060,
+   "largest primitive step count": 94,
+   "largest resident memory of Python, MiB": 363,
+   "of Julia, MiB": 965
+  }
+ ]
+}

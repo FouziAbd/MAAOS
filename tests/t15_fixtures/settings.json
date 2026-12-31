@@ -1,0 +1,1 @@
+{"format":"maaos-t15-solver-settings/1","julia":"1.10.13","manifest_sha256":"0f848dac9c6000f944780e00ab28cadc5628650cc155d8ff98aaa5d73ce46255","max_steps":500,"precision":1e-06,"prune_threshold":"Inf","solver":{"name":"NativeSARSOP","version":"0.1.4"},"stopping_rule":{"limit":2000,"name":"live_beliefs"}}

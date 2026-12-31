@@ -226,6 +226,14 @@ planning in the research evaluation: revised models are evaluated with the exist
 solver path (NativeSARSOP through the opt-in Julia bridge, policies committed and replayed
 offline).
 
+State (2026-12-31): the phase is built under ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, its final run is
+made and two regenerations agree with it. Gate G-CN (a correct model is not changed) is met; gate G-CP (planning) is not
+evaluable, because the test of its second item is not calibrated; the primary item 4 is met; no benefit of the LLM's
+hypotheses was shown. The learner recovers less often than the historical rule at stricter factors, mostly on starts from
+which a condition was removed, and its gain needs the exploration episodes. The results are in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "T15, S9e". The project owner accepted the phase as
+delivered on 2026-12-31, with these verdicts (section "Owner decisions (2026-12-31, acceptance of T15)").
+
 ### T16: restriction, expansion, new outcomes and state variables
 
 Sources: `add_outcome`, `add_state_variable` (sec. 4.4); the model restrictor and expander
@@ -234,6 +242,11 @@ environment already exports and the model left out, which the data can test; and
 variable, which sec. 16 lists as an open decision of the supervisor's own. Needs IR extensions
 (a distribution over more than two labels, new predicates) under the byte-identity gate.
 Effort: part of package X9 of the thesis plan (6 to 8 weeks for the whole package).
+
+Carried from T15 by the owner's decision of 2026-12-31: two logs that ADR T15 required were not written, and an evaluation
+was started before its pass had ended. The ADR of this phase names every record that a run has to keep, and it is verified
+before the experiment that each is being written (DEBT-T15-RUN-LOGS, and the lessons in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decisions (2026-12-31, acceptance of T15)").
 
 ### T17: learning from observations only
 
@@ -245,6 +258,8 @@ asks the domain owner whether full state is available only for debugging and eva
 kept on the roadmap, parameters first and structure after. Results from privileged states are
 never presented as results of learning from observations. No effort estimate exists in the
 thesis plan; the reviewer rates its research risk as the highest of the list.
+
+Carried from T15 by the owner's decision of 2026-12-31: the same requirement on the records of a run as for T16 above.
 
 ### T18: temporal and asynchronous execution
 
@@ -292,12 +307,12 @@ Each conflict gates the phase named. None is decided by this document.
 | ADR T1, decision 5, describes the DBN view by three rules; T12 amends it: the three rules become the definition of one projection of the canonical graph. `docs/thesis/HANDOFF.md`, decision 3, fixed that view as "derived from the IR (parent sets) for validation and fitting" | T12 | owner |
 | Sec. 12.1 asks V1 for "explicit declared dependencies"; the three BoxPush skills declare none and are frozen | none; recorded | owner |
 | A field that tells "dependencies not declared" from "declared, none" is an in-place change of `shared/skill_ir.py` beyond the list of exception (a) | T12 | owner |
-| A runtime seam for closure is not in the list of exception (c); the default suite must stay without Julia while a revised model needs a new policy | T15 | owner |
+| A runtime seam for closure is not in the list of exception (c); the default suite must stay without Julia while a revised model needs a new policy. Closed by the owner's decision of 2026-12-24 (ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, decisions 8 and 9): no runtime seam is added; the session sits above the executive with one loop per episode; default tests replay a committed policy or solve in Python, and Julia solves stay opt-in | T15 | owner; decided 2026-12-24 |
 | IR extensions for a third outcome in one case and for new state variables, under the byte-identity gate | T16 | owner |
 | ADR T8, decision 1: the fitter reads privileged states | T17 | owner and supervisor |
 | `.claude/rules/v1-scope.md`, "Still forbidden": temporal and duration models, concurrent executive execution; `docs/thesis/HANDOFF.md`, decisions 1 and 7; the supervisor's approval of 2026-11-07, which placed P7 in future work | T18, T19 | owner and supervisor |
 | The owner's decision of 2026-12-20 that the plan's fallback applies to BoxPush-PO-lite, against an evaluation on more than one domain and P7's deliverable of asynchronous stochastic BoxPush experiments | T19, T20 | owner |
-| The thesis schedule (results freeze in week 15, 17 to 23 January 2027) against the size of T15 to T20 | T15 onward | owner and supervisor |
+| The thesis schedule (results freeze in week 15, 17 to 23 January 2027) against the size of T15 to T20. Recorded by the owner on 2026-12-24: the development target is 2026-12-31 and the thesis is submitted on 2027-02-28 | T15 onward | owner and supervisor |
 
 ## 6. Questions for the supervisor
 

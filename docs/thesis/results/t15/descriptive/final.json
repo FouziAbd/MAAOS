@@ -1,0 +1,614 @@
+{
+ "by-stop": {
+  "F": {
+   "contrast": "S1 - P",
+   "estimate": 2.006273606954434,
+   "groups": {
+    "F": [
+     "R3:Enter:arrived:+:at(agent,goal)",
+     "R3:CooperateOpen:opened:+:open(door)",
+     "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)",
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)",
+     "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)",
+     "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)",
+     "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)",
+     "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)",
+     "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)",
+     "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)",
+     "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)"
+    ]
+   },
+   "incomplete": {
+    "P": {},
+    "S1": {}
+   },
+   "interval": [
+    2.003929124702591,
+    2.0085794165631286
+   ],
+   "interval not available": null,
+   "pairs": 330,
+   "pairs of each start": {
+    "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)": 30,
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)": 30,
+    "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)": 30,
+    "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)": 30,
+    "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)": 30,
+    "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)": 30,
+    "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)": 30,
+    "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)": 30,
+    "R3:CooperateOpen:opened:+:open(door)": 30,
+    "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+    "R3:Enter:arrived:+:at(agent,goal)": 30
+   },
+   "pairs with a fault": 0,
+   "registered units": 330,
+   "starts": 11,
+   "stream": "t15|descriptive|by-stop|F"
+  },
+  "G": {
+   "contrast": "S1 - P",
+   "estimate": 0.7306891464478665,
+   "groups": {
+    "G": [
+     "R3:CooperateOpen:wedge:+:wedged(door)",
+     "R3:ClearJam:freed:-:jammed(door)",
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)",
+     "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)",
+     "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)",
+     "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)",
+     "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)"
+    ]
+   },
+   "incomplete": {
+    "P": {},
+    "S1": {}
+   },
+   "interval": [
+    0.7240135415137027,
+    0.7372501170431475
+   ],
+   "interval not available": null,
+   "pairs": 210,
+   "pairs of each start": {
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+    "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 30,
+    "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 30,
+    "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+    "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 30,
+    "R3:ClearJam:freed:-:jammed(door)": 30,
+    "R3:CooperateOpen:wedge:+:wedged(door)": 30
+   },
+   "pairs with a fault": 0,
+   "registered units": 210,
+   "starts": 7,
+   "stream": "t15|descriptive|by-stop|G"
+  },
+  "N": {
+   "contrast": "S1 - P",
+   "estimate": 1.8207100205387217,
+   "groups": {
+    "N": [
+     "R3:Goto:arrived:+:at(agent,place)",
+     "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)",
+     "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)",
+     "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)"
+    ]
+   },
+   "incomplete": {
+    "P": {},
+    "S1": {}
+   },
+   "interval": [
+    1.6789158782650768,
+    1.9082373338700132
+   ],
+   "interval not available": null,
+   "pairs": 120,
+   "pairs of each start": {
+    "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 30,
+    "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 30,
+    "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 30,
+    "R3:Goto:arrived:+:at(agent,place)": 30
+   },
+   "pairs with a fault": 0,
+   "registered units": 120,
+   "starts": 4,
+   "stream": "t15|descriptive|by-stop|N"
+  },
+  "N and G": {
+   "contrast": "S1 - P",
+   "estimate": 1.1270603733899958,
+   "groups": {
+    "G": [
+     "R3:CooperateOpen:wedge:+:wedged(door)",
+     "R3:ClearJam:freed:-:jammed(door)",
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)",
+     "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)",
+     "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)",
+     "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)",
+     "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)"
+    ],
+    "N": [
+     "R3:Goto:arrived:+:at(agent,place)",
+     "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)",
+     "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)",
+     "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)"
+    ]
+   },
+   "incomplete": {
+    "P": {},
+    "S1": {}
+   },
+   "interval": [
+    1.0769190091976042,
+    1.1608720298902557
+   ],
+   "interval not available": null,
+   "pairs": 330,
+   "pairs of each start": {
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+    "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 30,
+    "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 30,
+    "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+    "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 30,
+    "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 30,
+    "R3:ClearJam:freed:-:jammed(door)": 30,
+    "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 30,
+    "R3:CooperateOpen:wedge:+:wedged(door)": 30,
+    "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 30,
+    "R3:Goto:arrived:+:at(agent,place)": 30
+   },
+   "pairs with a fault": 0,
+   "registered units": 330,
+   "starts": 11,
+   "stream": "t15|descriptive|by-stop|N and G"
+  }
+ },
+ "format": "maaos-t15-descriptive/1",
+ "h1-s1": {
+  "episodes to the first recovery, stratum E": {
+   "contrast": "H1 - S1",
+   "estimate": 14.0,
+   "incomplete": {
+    "H1": {},
+    "S1": {}
+   },
+   "interval": [
+    0.3614623680592475,
+    139.23355957747287
+   ],
+   "interval not available": null,
+   "pairs": 120,
+   "pairs of each start": {
+    "R1:Goto/outcome:agent=A": 4,
+    "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:agent=A & R3:ClearJam:freed:-:wedged(door)": 4,
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R1:Goto/outcome:agent=B": 4,
+    "R1:Goto/outcome:agent=B & R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R1:Goto/outcome:at(A,handle_right)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 4,
+    "R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R3:ClearJam:freed:-:jammed(door)": 4,
+    "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R3:ClearJam:freed:-:wedged(door)": 4,
+    "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R3:CooperateOpen:opened:+:open(door)": 4,
+    "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 4,
+    "R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 4,
+    "R3:Goto:arrived:+:at(agent,place)": 4
+   },
+   "pairs with a fault": 0,
+   "registered units": 120,
+   "starts": 30,
+   "stream": "t15|descriptive|h1-s1|first recovery"
+  },
+  "horizon return": {
+   "contrast": "H1 - S1",
+   "estimate": -7.649273309247202e-06,
+   "incomplete": {
+    "H1": {},
+    "S1": {}
+   },
+   "interval": [
+    null,
+    6.207229166666666e-06
+   ],
+   "interval not available": null,
+   "pairs": 192,
+   "pairs of each start": {
+    "R1:Goto/outcome:agent=A": 4,
+    "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:agent=A & R2:Goto:+:handle(place)": 4,
+    "R1:Goto/outcome:agent=A & R3:ClearJam:freed:-:wedged(door)": 4,
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R1:Goto/outcome:agent=B": 4,
+    "R1:Goto/outcome:agent=B & R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:agent=B & R2:ClearJam:-:open(door)": 4,
+    "R1:Goto/outcome:agent=B & R2:CooperateOpen:+:at(agent,handle_left)": 4,
+    "R1:Goto/outcome:agent=B & R2:Inspect:-:at(agent,*)": 4,
+    "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R1:Goto/outcome:at(A,handle_right)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 4,
+    "R1:Goto/outcome:at(B,handle_left)": 4,
+    "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R2:ClearJam:+:at(agent,place)": 4,
+    "R2:ClearJam:+:at(agent,place) & R3:ClearJam:freed:-:jammed(door)": 4,
+    "R2:ClearJam:+:at(agent,place) & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R2:ClearJam:-:open(door)": 4,
+    "R2:ClearJam:-:open(door) & R3:ClearJam:freed:-:wedged(door)": 4,
+    "R2:ClearJam:-:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R2:CooperateOpen:+:at(agent,handle_left)": 4,
+    "R2:CooperateOpen:+:at(agent,handle_left) & R2:Goto:+:handle(place)": 4,
+    "R2:CooperateOpen:-:open(door)": 4,
+    "R2:Enter:+:open(door)": 4,
+    "R2:Enter:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R2:Enter:-:at(agent,goal)": 4,
+    "R2:Goto:+:handle(place)": 4,
+    "R2:Inspect:-:at(agent,*)": 4,
+    "R3:ClearJam:freed:-:jammed(door)": 4,
+    "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R3:ClearJam:freed:-:wedged(door)": 4,
+    "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)": 4,
+    "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R3:CooperateOpen:opened:+:open(door)": 4,
+    "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 4,
+    "R3:CooperateOpen:wedge:+:wedged(door)": 4,
+    "R3:Enter:arrived:+:at(agent,goal)": 4,
+    "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 4,
+    "R3:Goto:arrived:+:at(agent,place)": 4
+   },
+   "pairs with a fault": 0,
+   "registered units": 192,
+   "starts": 48,
+   "stream": "t15|descriptive|h1-s1|horizon return"
+  }
+ },
+ "numpy": "2.4.0",
+ "python": "3.12.3",
+ "read": {
+  "manifest_deployments.json": "6f094392b235c4c20d7e7400d29990d35ddbb81c5631e0930d5602896f6c6060",
+  "manifest_metrics.json": "5bfc2a1b2a4eaed91bab3665571a7f46abe7700c753801f583e3491947dfdf97",
+  "manifest_protocol.json": "ffc297f3b8ff92ff6041899b6aecf3582b48368c291e6485e2b3b3116bb84dbd",
+  "manifest_raw.json": "af9aa4adeacd4dc4660e6d2991440ca3d3155f409dc746f716c7eb7f7f27ef72"
+ },
+ "resamples": 9999,
+ "set": "final",
+ "training": {
+  "arms": {
+   "H0": {
+    "complete units": 192,
+    "estimate": 746.8936458333334,
+    "estimate for one episode": 1.1670213216145835,
+    "interval": [
+     742.9569332270474,
+     750.8671331391105
+    ],
+    "interval not available": null,
+    "registered units": 192,
+    "starts": 48,
+    "stream": "t15|descriptive|training|H0"
+   },
+   "H1": {
+    "complete units": 192,
+    "estimate": 686.829375,
+    "estimate for one episode": 1.0731708984375001,
+    "interval": [
+     605.777685024068,
+     766.8093721091764
+    ],
+    "interval not available": null,
+    "registered units": 192,
+    "starts": 48,
+    "stream": "t15|descriptive|training|H1"
+   },
+   "L": {
+    "complete units": 192,
+    "estimate": 608.57515625,
+    "estimate for one episode": 0.950898681640625,
+    "interval": [
+     544.5027432068626,
+     655.0165507603713
+    ],
+    "interval not available": null,
+    "registered units": 192,
+    "starts": 48,
+    "stream": "t15|descriptive|training|L"
+   },
+   "P": {
+    "complete units": 870,
+    "estimate": -53.30454861111111,
+    "estimate for one episode": -0.08328835720486111,
+    "interval": [
+     -58.69548948287871,
+     -47.60798959746335
+    ],
+    "interval not available": null,
+    "registered units": 870,
+    "starts": 48,
+    "stream": "t15|descriptive|training|P"
+   },
+   "S0": {
+    "complete units": 870,
+    "estimate": 682.0720138888889,
+    "estimate for one episode": 1.065737521701389,
+    "interval": [
+     672.5356943286222,
+     689.280668510113
+    ],
+    "interval not available": null,
+    "registered units": 870,
+    "starts": 48,
+    "stream": "t15|descriptive|training|S0"
+   },
+   "S1": {
+    "complete units": 870,
+    "estimate": 686.9089375,
+    "estimate for one episode": 1.07329521484375,
+    "interval": [
+     678.4456001648562,
+     693.5103705963485
+    ],
+    "interval not available": null,
+    "registered units": 870,
+    "starts": 48,
+    "stream": "t15|descriptive|training|S1"
+   },
+   "S1h": {
+    "complete units": 870,
+    "estimate": 686.8932916666666,
+    "estimate for one episode": 1.0732707682291667,
+    "interval": [
+     678.3588716509198,
+     693.5856306548417
+    ],
+    "interval not available": null,
+    "registered units": 870,
+    "starts": 48,
+    "stream": "t15|descriptive|training|S1h"
+   }
+  },
+  "attempts without a record": {
+   "H0": 0,
+   "H1": 0,
+   "L": 0,
+   "P": 0,
+   "S0": 0,
+   "S1": 0,
+   "S1h": 0
+  },
+  "contrasts": {
+   "H1 - S1": {
+    "contrast": "H1 - S1",
+    "estimate": 0.01828125,
+    "estimate for one episode": 2.8564453124999998e-05,
+    "incomplete": {
+     "H1": {},
+     "S1": {}
+    },
+    "interval": [
+     -0.020260416666666666,
+     null
+    ],
+    "interval not available": null,
+    "pairs": 192,
+    "pairs of each start": {
+     "R1:Goto/outcome:agent=A": 4,
+     "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)": 4,
+     "R1:Goto/outcome:agent=A & R2:Goto:+:handle(place)": 4,
+     "R1:Goto/outcome:agent=A & R3:ClearJam:freed:-:wedged(door)": 4,
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)": 4,
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+     "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)": 4,
+     "R1:Goto/outcome:agent=B": 4,
+     "R1:Goto/outcome:agent=B & R1:Goto/outcome:at(B,handle_left)": 4,
+     "R1:Goto/outcome:agent=B & R2:ClearJam:-:open(door)": 4,
+     "R1:Goto/outcome:agent=B & R2:CooperateOpen:+:at(agent,handle_left)": 4,
+     "R1:Goto/outcome:agent=B & R2:Inspect:-:at(agent,*)": 4,
+     "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 4,
+     "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)": 4,
+     "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)": 4,
+     "R1:Goto/outcome:at(A,handle_right)": 4,
+     "R1:Goto/outcome:at(A,handle_right) & R1:Goto/outcome:at(B,handle_left)": 4,
+     "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 4,
+     "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+     "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 4,
+     "R1:Goto/outcome:at(B,handle_left)": 4,
+     "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 4,
+     "R2:ClearJam:+:at(agent,place)": 4,
+     "R2:ClearJam:+:at(agent,place) & R3:ClearJam:freed:-:jammed(door)": 4,
+     "R2:ClearJam:+:at(agent,place) & R3:CooperateOpen:opened:+:open(door)": 4,
+     "R2:ClearJam:-:open(door)": 4,
+     "R2:ClearJam:-:open(door) & R3:ClearJam:freed:-:wedged(door)": 4,
+     "R2:ClearJam:-:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+     "R2:CooperateOpen:+:at(agent,handle_left)": 4,
+     "R2:CooperateOpen:+:at(agent,handle_left) & R2:Goto:+:handle(place)": 4,
+     "R2:CooperateOpen:-:open(door)": 4,
+     "R2:Enter:+:open(door)": 4,
+     "R2:Enter:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+     "R2:Enter:-:at(agent,goal)": 4,
+     "R2:Goto:+:handle(place)": 4,
+     "R2:Inspect:-:at(agent,*)": 4,
+     "R3:ClearJam:freed:-:jammed(door)": 4,
+     "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)": 4,
+     "R3:ClearJam:freed:-:wedged(door)": 4,
+     "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)": 4,
+     "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)": 4,
+     "R3:CooperateOpen:opened:+:open(door)": 4,
+     "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 4,
+     "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 4,
+     "R3:CooperateOpen:wedge:+:wedged(door)": 4,
+     "R3:Enter:arrived:+:at(agent,goal)": 4,
+     "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 4,
+     "R3:Goto:arrived:+:at(agent,place)": 4
+    },
+    "pairs with a fault": 0,
+    "registered units": 192,
+    "starts": 48,
+    "stream": "t15|descriptive|training|H1 - S1"
+   },
+   "S1 - P": {
+    "contrast": "S1 - P",
+    "estimate": 740.2134861111111,
+    "estimate for one episode": 1.156583572048611,
+    "incomplete": {
+     "P": {},
+     "S1": {}
+    },
+    "interval": [
+     730.8832325863107,
+     747.7057737413973
+    ],
+    "interval not available": null,
+    "pairs": 870,
+    "pairs of each start": {
+     "R1:Goto/outcome:agent=A": 10,
+     "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)": 30,
+     "R1:Goto/outcome:agent=A & R2:Goto:+:handle(place)": 5,
+     "R1:Goto/outcome:agent=A & R3:ClearJam:freed:-:wedged(door)": 10,
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R1:Goto/outcome:agent=B": 10,
+     "R1:Goto/outcome:agent=B & R1:Goto/outcome:at(B,handle_left)": 10,
+     "R1:Goto/outcome:agent=B & R2:ClearJam:-:open(door)": 5,
+     "R1:Goto/outcome:agent=B & R2:CooperateOpen:+:at(agent,handle_left)": 5,
+     "R1:Goto/outcome:agent=B & R2:Inspect:-:at(agent,*)": 5,
+     "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 30,
+     "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R1:Goto/outcome:at(A,handle_right)": 10,
+     "R1:Goto/outcome:at(A,handle_right) & R1:Goto/outcome:at(B,handle_left)": 10,
+     "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 30,
+     "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 30,
+     "R1:Goto/outcome:at(B,handle_left)": 10,
+     "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 30,
+     "R2:ClearJam:+:at(agent,place)": 10,
+     "R2:ClearJam:+:at(agent,place) & R3:ClearJam:freed:-:jammed(door)": 5,
+     "R2:ClearJam:+:at(agent,place) & R3:CooperateOpen:opened:+:open(door)": 5,
+     "R2:ClearJam:-:open(door)": 10,
+     "R2:ClearJam:-:open(door) & R3:ClearJam:freed:-:wedged(door)": 5,
+     "R2:ClearJam:-:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 5,
+     "R2:CooperateOpen:+:at(agent,handle_left)": 10,
+     "R2:CooperateOpen:+:at(agent,handle_left) & R2:Goto:+:handle(place)": 5,
+     "R2:CooperateOpen:-:open(door)": 10,
+     "R2:Enter:+:open(door)": 10,
+     "R2:Enter:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 5,
+     "R2:Enter:-:at(agent,goal)": 10,
+     "R2:Goto:+:handle(place)": 10,
+     "R2:Inspect:-:at(agent,*)": 10,
+     "R3:ClearJam:freed:-:jammed(door)": 30,
+     "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R3:ClearJam:freed:-:wedged(door)": 10,
+     "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R3:CooperateOpen:opened:+:open(door)": 30,
+     "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 30,
+     "R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 30,
+     "R3:Goto:arrived:+:at(agent,place)": 30
+    },
+    "pairs with a fault": 0,
+    "registered units": 870,
+    "starts": 48,
+    "stream": "t15|descriptive|training|S1 - P"
+   },
+   "S1 - S0": {
+    "contrast": "S1 - S0",
+    "estimate": 4.836923611111111,
+    "estimate for one episode": 0.007557693142361111,
+    "incomplete": {
+     "S0": {},
+     "S1": {}
+    },
+    "interval": [
+     0.7972484490501416,
+     11.133848641808738
+    ],
+    "interval not available": null,
+    "pairs": 870,
+    "pairs of each start": {
+     "R1:Goto/outcome:agent=A": 10,
+     "R1:Goto/outcome:agent=A & R1:Goto/outcome:at(B,handle_left)": 30,
+     "R1:Goto/outcome:agent=A & R2:Goto:+:handle(place)": 5,
+     "R1:Goto/outcome:agent=A & R3:ClearJam:freed:-:wedged(door)": 10,
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R1:Goto/outcome:agent=A & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R1:Goto/outcome:agent=A & R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R1:Goto/outcome:agent=B": 10,
+     "R1:Goto/outcome:agent=B & R1:Goto/outcome:at(B,handle_left)": 10,
+     "R1:Goto/outcome:agent=B & R2:ClearJam:-:open(door)": 5,
+     "R1:Goto/outcome:agent=B & R2:CooperateOpen:+:at(agent,handle_left)": 5,
+     "R1:Goto/outcome:agent=B & R2:Inspect:-:at(agent,*)": 5,
+     "R1:Goto/outcome:agent=B & R3:ClearJam:freed:-:jammed(door)": 30,
+     "R1:Goto/outcome:agent=B & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R1:Goto/outcome:agent=B & R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R1:Goto/outcome:at(A,handle_right)": 10,
+     "R1:Goto/outcome:at(A,handle_right) & R1:Goto/outcome:at(B,handle_left)": 10,
+     "R1:Goto/outcome:at(A,handle_right) & R3:ClearJam:freed:-:jammed(door)": 30,
+     "R1:Goto/outcome:at(A,handle_right) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R1:Goto/outcome:at(A,handle_right) & R3:Goto:arrived:+:at(agent,place)": 30,
+     "R1:Goto/outcome:at(B,handle_left)": 10,
+     "R1:Goto/outcome:at(B,handle_left) & R3:ClearJam:freed:-:jammed(door)": 30,
+     "R2:ClearJam:+:at(agent,place)": 10,
+     "R2:ClearJam:+:at(agent,place) & R3:ClearJam:freed:-:jammed(door)": 5,
+     "R2:ClearJam:+:at(agent,place) & R3:CooperateOpen:opened:+:open(door)": 5,
+     "R2:ClearJam:-:open(door)": 10,
+     "R2:ClearJam:-:open(door) & R3:ClearJam:freed:-:wedged(door)": 5,
+     "R2:ClearJam:-:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 5,
+     "R2:CooperateOpen:+:at(agent,handle_left)": 10,
+     "R2:CooperateOpen:+:at(agent,handle_left) & R2:Goto:+:handle(place)": 5,
+     "R2:CooperateOpen:-:open(door)": 10,
+     "R2:Enter:+:open(door)": 10,
+     "R2:Enter:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 5,
+     "R2:Enter:-:at(agent,goal)": 10,
+     "R2:Goto:+:handle(place)": 10,
+     "R2:Inspect:-:at(agent,*)": 10,
+     "R3:ClearJam:freed:-:jammed(door)": 30,
+     "R3:ClearJam:freed:-:jammed(door) & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R3:ClearJam:freed:-:wedged(door)": 10,
+     "R3:ClearJam:freed:-:wedged(door) & R3:CooperateOpen:opened:+:open(door)": 30,
+     "R3:ClearJam:freed:-:wedged(door) & R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R3:CooperateOpen:opened:+:open(door)": 30,
+     "R3:CooperateOpen:opened:+:open(door) & R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R3:CooperateOpen:opened:+:open(door) & R3:Goto:arrived:+:at(agent,place)": 30,
+     "R3:CooperateOpen:wedge:+:wedged(door)": 30,
+     "R3:Enter:arrived:+:at(agent,goal)": 30,
+     "R3:Enter:arrived:+:at(agent,goal) & R3:Goto:arrived:+:at(agent,place)": 30,
+     "R3:Goto:arrived:+:at(agent,place)": 30
+    },
+    "pairs with a fault": 0,
+    "registered units": 870,
+    "starts": 48,
+    "stream": "t15|descriptive|training|S1 - S0"
+   }
+  },
+  "what": "totals of 640 learning episodes without discount. An attempt without a record is counted with its step; what a ClearJam would cost makes a range; whether it reached the goal is not known and not counted"
+ },
+ "what": "descriptive: no test, no threshold, no gate; the intervals are those of 13.2 at 95 percent, unadjusted and not calibrated for these contrasts"
+}

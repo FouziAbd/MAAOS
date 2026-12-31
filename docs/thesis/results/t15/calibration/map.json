@@ -1,0 +1,6066 @@
+{
+ "what": "stage 1 of ADR T15, decision 13.5: a diagnostic map; it selects nothing and the standard is judged on stage 2",
+ "seeds": "PCG64 seeded with the first 16 bytes of sha256('t15|calibration|stage=<stage>|item=<item>|null=<null>|design=<starts>x<units>|block=<k>|use=<use>'), a block being 100 replications; uses: data, resample-<B>",
+ "numpy": "2.4.0",
+ "nulls": {
+  "C1": "0 with probability 0.70; otherwise normal, mean 0, standard deviation 0.25",
+  "C2": "+0.01 with probability 0.99; -0.99 with 0.01",
+  "C3": "+0.009 with probability 0.495; +0.011 with 0.495; -0.99 with 0.01",
+  "C4": "0 with probability 0.90; +0.10 with 0.09; -0.90 with 0.01",
+  "C5": "0 with probability 0.900; +9/190 with 0.095; -0.90 with 0.005",
+  "C6": "0 with probability 0.90; +9/40 with 0.08; -0.90 with 0.02",
+  "C7": "in the first ceil(S/4) starts +0.05 with probability 0.90 and -0.45 with 0.10; in every other start 0",
+  "C8": "normal, standard deviation 0.25, start mean +0.05 in the first floor(S/2) starts, -0.05 in the next floor(S/2), 0 in the last when S is odd",
+  "C9": "0 with probability 0.95; +0.20 with 0.025; -0.20 with 0.025"
+ },
+ "largest count within 0.0375": 60,
+ "cells": [
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 65
+   },
+   "rate": {
+    "upper": 0.0325
+   },
+   "upper bound": {
+    "upper": 0.039804
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 745,
+    "the quantile of the test is infinite": 1223
+   },
+   "without a loss": 745,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 722
+   },
+   "rate": {
+    "upper": 0.361
+   },
+   "upper bound": {
+    "upper": 0.379058
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 722,
+   "without a loss, rejected": 722,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 739
+   },
+   "rate": {
+    "upper": 0.3695
+   },
+   "upper bound": {
+    "upper": 0.387636
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 3
+   },
+   "without a loss": 742,
+   "without a loss, rejected": 739,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 1208
+   },
+   "rate": {
+    "upper": 0.604
+   },
+   "upper bound": {
+    "upper": 0.622116
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 1
+   },
+   "without a loss": 1213,
+   "without a loss, rejected": 1208,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 254
+   },
+   "rate": {
+    "upper": 0.127
+   },
+   "upper bound": {
+    "upper": 0.139903
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 12
+   },
+   "without a loss": 255,
+   "without a loss, rejected": 254,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 21,
+    "the quantile of the test is infinite": 807
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 46
+   },
+   "rate": {
+    "upper": 0.023
+   },
+   "upper bound": {
+    "upper": 0.029313
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "5x20",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 108
+   },
+   "rate": {
+    "upper": 0.054
+   },
+   "upper bound": {
+    "upper": 0.063062
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 14,
+    "the quantile of the test is infinite": 219
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 57
+   },
+   "rate": {
+    "upper": 0.0285
+   },
+   "upper bound": {
+    "upper": 0.035409
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 442,
+    "the quantile of the test is infinite": 1425
+   },
+   "without a loss": 442,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 443
+   },
+   "rate": {
+    "upper": 0.2215
+   },
+   "upper bound": {
+    "upper": 0.237321
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 443,
+   "without a loss, rejected": 443,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 435
+   },
+   "rate": {
+    "upper": 0.2175
+   },
+   "upper bound": {
+    "upper": 0.233226
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 435,
+   "without a loss, rejected": 435,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 947
+   },
+   "rate": {
+    "upper": 0.4735
+   },
+   "upper bound": {
+    "upper": 0.492134
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 947,
+   "without a loss, rejected": 947,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 121
+   },
+   "rate": {
+    "upper": 0.0605
+   },
+   "upper bound": {
+    "upper": 0.070008
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 1
+   },
+   "without a loss": 96,
+   "without a loss, rejected": 95,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 8,
+    "the quantile of the test is infinite": 264
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 61
+   },
+   "rate": {
+    "upper": 0.0305
+   },
+   "upper bound": {
+    "upper": 0.03761
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "5x30",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 87
+   },
+   "rate": {
+    "upper": 0.0435
+   },
+   "upper bound": {
+    "upper": 0.051766
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 58
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 70
+   },
+   "rate": {
+    "upper": 0.035
+   },
+   "upper bound": {
+    "upper": 0.042537
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 280,
+    "the quantile of the test is infinite": 1458
+   },
+   "without a loss": 280,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 256
+   },
+   "rate": {
+    "upper": 0.128
+   },
+   "upper bound": {
+    "upper": 0.140943
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 256,
+   "without a loss, rejected": 256,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 256
+   },
+   "rate": {
+    "upper": 0.128
+   },
+   "upper bound": {
+    "upper": 0.140943
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 256,
+   "without a loss, rejected": 256,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 740
+   },
+   "rate": {
+    "upper": 0.37
+   },
+   "upper bound": {
+    "upper": 0.388141
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 740,
+   "without a loss, rejected": 740,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 101
+   },
+   "rate": {
+    "upper": 0.0505
+   },
+   "upper bound": {
+    "upper": 0.059307
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 34,
+   "without a loss, rejected": 34,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 64
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 45
+   },
+   "rate": {
+    "upper": 0.0225
+   },
+   "upper bound": {
+    "upper": 0.028756
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "5x40",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 80
+   },
+   "rate": {
+    "upper": 0.04
+   },
+   "upper bound": {
+    "upper": 0.047977
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 9
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 71
+   },
+   "rate": {
+    "upper": 0.0355
+   },
+   "upper bound": {
+    "upper": 0.043082
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 680,
+    "the quantile of the test is infinite": 1267
+   },
+   "without a loss": 680,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 670
+   },
+   "rate": {
+    "upper": 0.335
+   },
+   "upper bound": {
+    "upper": 0.352781
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 670,
+   "without a loss, rejected": 670,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 673
+   },
+   "rate": {
+    "upper": 0.3365
+   },
+   "upper bound": {
+    "upper": 0.354299
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 4
+   },
+   "without a loss": 678,
+   "without a loss, rejected": 673,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 1173
+   },
+   "rate": {
+    "upper": 0.5865
+   },
+   "upper bound": {
+    "upper": 0.60476
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 2
+   },
+   "without a loss": 1175,
+   "without a loss, rejected": 1173,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 245
+   },
+   "rate": {
+    "upper": 0.1225
+   },
+   "upper bound": {
+    "upper": 0.135221
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 3
+   },
+   "without a loss": 248,
+   "without a loss, rejected": 245,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 90,
+    "the quantile of the test is infinite": 1244
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "7x15",
+   "units": 105,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 90
+   },
+   "rate": {
+    "upper": 0.045
+   },
+   "upper bound": {
+    "upper": 0.053386
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 8,
+    "the quantile of the test is infinite": 203
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 65
+   },
+   "rate": {
+    "upper": 0.0325
+   },
+   "upper bound": {
+    "upper": 0.039804
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 486,
+    "the quantile of the test is infinite": 1420
+   },
+   "without a loss": 486,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 483
+   },
+   "rate": {
+    "upper": 0.2415
+   },
+   "upper bound": {
+    "upper": 0.257767
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 483,
+   "without a loss, rejected": 483,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 468
+   },
+   "rate": {
+    "upper": 0.234
+   },
+   "upper bound": {
+    "upper": 0.250106
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 468,
+   "without a loss, rejected": 468,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 995
+   },
+   "rate": {
+    "upper": 0.4975
+   },
+   "upper bound": {
+    "upper": 0.516134
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 995,
+   "without a loss, rejected": 995,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 146
+   },
+   "rate": {
+    "upper": 0.073
+   },
+   "upper bound": {
+    "upper": 0.083291
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 130,
+   "without a loss, rejected": 130,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 29,
+    "the quantile of the test is infinite": 841
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 56
+   },
+   "rate": {
+    "upper": 0.028
+   },
+   "upper bound": {
+    "upper": 0.034858
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "7x20",
+   "units": 140,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 91
+   },
+   "rate": {
+    "upper": 0.0455
+   },
+   "upper bound": {
+    "upper": 0.053926
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 64
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 69
+   },
+   "rate": {
+    "upper": 0.0345
+   },
+   "upper bound": {
+    "upper": 0.041991
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 256,
+    "the quantile of the test is infinite": 1421
+   },
+   "without a loss": 256,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 215
+   },
+   "rate": {
+    "upper": 0.1075
+   },
+   "upper bound": {
+    "upper": 0.119572
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 215,
+   "without a loss, rejected": 215,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 251
+   },
+   "rate": {
+    "upper": 0.1255
+   },
+   "upper bound": {
+    "upper": 0.138343
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 251,
+   "without a loss, rejected": 251,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 720
+   },
+   "rate": {
+    "upper": 0.36
+   },
+   "upper bound": {
+    "upper": 0.378049
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 720,
+   "without a loss, rejected": 720,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 109
+   },
+   "rate": {
+    "upper": 0.0545
+   },
+   "upper bound": {
+    "upper": 0.063597
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 20,
+   "without a loss, rejected": 20,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 5,
+    "the quantile of the test is infinite": 282
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 47
+   },
+   "rate": {
+    "upper": 0.0235
+   },
+   "upper bound": {
+    "upper": 0.02987
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "7x30",
+   "units": 210,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 66
+   },
+   "rate": {
+    "upper": 0.033
+   },
+   "upper bound": {
+    "upper": 0.040351
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 8
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 63
+   },
+   "rate": {
+    "upper": 0.0315
+   },
+   "upper bound": {
+    "upper": 0.038708
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 127,
+    "the quantile of the test is infinite": 1323
+   },
+   "without a loss": 127,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 122
+   },
+   "rate": {
+    "upper": 0.061
+   },
+   "upper bound": {
+    "upper": 0.070541
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 122,
+   "without a loss, rejected": 122,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 114
+   },
+   "rate": {
+    "upper": 0.057
+   },
+   "upper bound": {
+    "upper": 0.066272
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 113,
+   "without a loss, rejected": 113,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 484
+   },
+   "rate": {
+    "upper": 0.242
+   },
+   "upper bound": {
+    "upper": 0.258278
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 484,
+   "without a loss, rejected": 484,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 75
+   },
+   "rate": {
+    "upper": 0.0375
+   },
+   "upper bound": {
+    "upper": 0.045261
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 6,
+   "without a loss, rejected": 6,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the quantile of the test is infinite": 70
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 41
+   },
+   "rate": {
+    "upper": 0.0205
+   },
+   "upper bound": {
+    "upper": 0.026517
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "7x40",
+   "units": 280,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 76
+   },
+   "rate": {
+    "upper": 0.038
+   },
+   "upper bound": {
+    "upper": 0.045805
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 71
+   },
+   "rate": {
+    "upper": 0.0355
+   },
+   "upper bound": {
+    "upper": 0.043082
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 736,
+    "the quantile of the test is infinite": 1233
+   },
+   "without a loss": 736,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 749
+   },
+   "rate": {
+    "upper": 0.3745
+   },
+   "upper bound": {
+    "upper": 0.39268
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 749,
+   "without a loss, rejected": 749,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 721
+   },
+   "rate": {
+    "upper": 0.3605
+   },
+   "upper bound": {
+    "upper": 0.378553
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 5
+   },
+   "without a loss": 724,
+   "without a loss, rejected": 721,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 1224
+   },
+   "rate": {
+    "upper": 0.612
+   },
+   "upper bound": {
+    "upper": 0.630043
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 1231,
+   "without a loss, rejected": 1224,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 259
+   },
+   "rate": {
+    "upper": 0.1295
+   },
+   "upper bound": {
+    "upper": 0.142503
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 8
+   },
+   "without a loss": 262,
+   "without a loss, rejected": 259,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 98,
+    "the quantile of the test is infinite": 1204
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 56
+   },
+   "rate": {
+    "upper": 0.028
+   },
+   "upper bound": {
+    "upper": 0.034858
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "10x10",
+   "units": 100,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 94
+   },
+   "rate": {
+    "upper": 0.047
+   },
+   "upper bound": {
+    "upper": 0.055543
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 15,
+    "the quantile of the test is infinite": 225
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 48
+   },
+   "rate": {
+    "upper": 0.024
+   },
+   "upper bound": {
+    "upper": 0.030427
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 469,
+    "the quantile of the test is infinite": 1410
+   },
+   "without a loss": 469,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 440
+   },
+   "rate": {
+    "upper": 0.22
+   },
+   "upper bound": {
+    "upper": 0.235786
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 440,
+   "without a loss, rejected": 440,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 416
+   },
+   "rate": {
+    "upper": 0.208
+   },
+   "upper bound": {
+    "upper": 0.223491
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 416,
+   "without a loss, rejected": 416,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 972
+   },
+   "rate": {
+    "upper": 0.486
+   },
+   "upper bound": {
+    "upper": 0.504639
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 972,
+   "without a loss, rejected": 972,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 118
+   },
+   "rate": {
+    "upper": 0.059
+   },
+   "upper bound": {
+    "upper": 0.068408
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 91,
+   "without a loss, rejected": 91,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 14,
+    "the quantile of the test is infinite": 626
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 44
+   },
+   "rate": {
+    "upper": 0.022
+   },
+   "upper bound": {
+    "upper": 0.028197
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "10x15",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 84
+   },
+   "rate": {
+    "upper": 0.042
+   },
+   "upper bound": {
+    "upper": 0.050144
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 44
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 58
+   },
+   "rate": {
+    "upper": 0.029
+   },
+   "upper bound": {
+    "upper": 0.03596
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 278,
+    "the quantile of the test is infinite": 1456
+   },
+   "without a loss": 278,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 258
+   },
+   "rate": {
+    "upper": 0.129
+   },
+   "upper bound": {
+    "upper": 0.141983
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 258,
+   "without a loss, rejected": 258,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 280
+   },
+   "rate": {
+    "upper": 0.14
+   },
+   "upper bound": {
+    "upper": 0.153404
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 280,
+   "without a loss, rejected": 280,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 712
+   },
+   "rate": {
+    "upper": 0.356
+   },
+   "upper bound": {
+    "upper": 0.374009
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 712,
+   "without a loss, rejected": 712,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 102
+   },
+   "rate": {
+    "upper": 0.051
+   },
+   "upper bound": {
+    "upper": 0.059844
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 37,
+   "without a loss, rejected": 37,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 4,
+    "the quantile of the test is infinite": 286
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 41
+   },
+   "rate": {
+    "upper": 0.0205
+   },
+   "upper bound": {
+    "upper": 0.026517
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "10x20",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 76
+   },
+   "rate": {
+    "upper": 0.038
+   },
+   "upper bound": {
+    "upper": 0.045805
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 11
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 60
+   },
+   "rate": {
+    "upper": 0.03
+   },
+   "upper bound": {
+    "upper": 0.03706
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 100,
+    "the quantile of the test is infinite": 1156
+   },
+   "without a loss": 100,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 94
+   },
+   "rate": {
+    "upper": 0.047
+   },
+   "upper bound": {
+    "upper": 0.055543
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 94,
+   "without a loss, rejected": 94,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 111
+   },
+   "rate": {
+    "upper": 0.0555
+   },
+   "upper bound": {
+    "upper": 0.064667
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 106,
+   "without a loss, rejected": 106,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 460
+   },
+   "rate": {
+    "upper": 0.23
+   },
+   "upper bound": {
+    "upper": 0.246017
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 460,
+   "without a loss, rejected": 460,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 57
+   },
+   "rate": {
+    "upper": 0.0285
+   },
+   "upper bound": {
+    "upper": 0.035409
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 3,
+   "without a loss, rejected": 3,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 34
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "10x30",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 60
+   },
+   "rate": {
+    "upper": 0.03
+   },
+   "upper bound": {
+    "upper": 0.03706
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 1
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 58
+   },
+   "rate": {
+    "upper": 0.029
+   },
+   "upper bound": {
+    "upper": 0.03596
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 40,
+    "the quantile of the test is infinite": 857
+   },
+   "without a loss": 40,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 37
+   },
+   "rate": {
+    "upper": 0.0185
+   },
+   "upper bound": {
+    "upper": 0.024267
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 37,
+   "without a loss, rejected": 37,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 90
+   },
+   "rate": {
+    "upper": 0.045
+   },
+   "upper bound": {
+    "upper": 0.053386
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 38,
+   "without a loss, rejected": 38,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 286
+   },
+   "rate": {
+    "upper": 0.143
+   },
+   "upper bound": {
+    "upper": 0.156514
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 286,
+   "without a loss, rejected": 286,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 65
+   },
+   "rate": {
+    "upper": 0.0325
+   },
+   "upper bound": {
+    "upper": 0.039804
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 1,
+   "without a loss, rejected": 1,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 7
+   },
+   "rate": {
+    "upper": 0.0035
+   },
+   "upper bound": {
+    "upper": 0.006564
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the quantile of the test is infinite": 2
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 48
+   },
+   "rate": {
+    "upper": 0.024
+   },
+   "upper bound": {
+    "upper": 0.030427
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "10x40",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 413,
+    "the quantile of the test is infinite": 1449
+   },
+   "without a loss": 413,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 442
+   },
+   "rate": {
+    "upper": 0.221
+   },
+   "upper bound": {
+    "upper": 0.236809
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 442,
+   "without a loss, rejected": 442,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 414
+   },
+   "rate": {
+    "upper": 0.207
+   },
+   "upper bound": {
+    "upper": 0.222466
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 414,
+   "without a loss, rejected": 414,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 933
+   },
+   "rate": {
+    "upper": 0.4665
+   },
+   "upper bound": {
+    "upper": 0.485126
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 933,
+   "without a loss, rejected": 933,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 121
+   },
+   "rate": {
+    "upper": 0.0605
+   },
+   "upper bound": {
+    "upper": 0.070008
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 98,
+   "without a loss, rejected": 98,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 36,
+    "the quantile of the test is infinite": 811
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 52
+   },
+   "rate": {
+    "upper": 0.026
+   },
+   "upper bound": {
+    "upper": 0.032647
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "15x10",
+   "units": 150,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 94
+   },
+   "rate": {
+    "upper": 0.047
+   },
+   "upper bound": {
+    "upper": 0.055543
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 43
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 47
+   },
+   "rate": {
+    "upper": 0.0235
+   },
+   "upper bound": {
+    "upper": 0.02987
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 230,
+    "the quantile of the test is infinite": 1398
+   },
+   "without a loss": 230,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 192
+   },
+   "rate": {
+    "upper": 0.096
+   },
+   "upper bound": {
+    "upper": 0.107529
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 192,
+   "without a loss, rejected": 192,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 232
+   },
+   "rate": {
+    "upper": 0.116
+   },
+   "upper bound": {
+    "upper": 0.128448
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 232,
+   "without a loss, rejected": 232,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 659
+   },
+   "rate": {
+    "upper": 0.3295
+   },
+   "upper bound": {
+    "upper": 0.347216
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 659,
+   "without a loss, rejected": 659,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 77
+   },
+   "rate": {
+    "upper": 0.0385
+   },
+   "upper bound": {
+    "upper": 0.046348
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 14,
+   "without a loss, rejected": 14,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 4,
+    "the quantile of the test is infinite": 282
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 48
+   },
+   "rate": {
+    "upper": 0.024
+   },
+   "upper bound": {
+    "upper": 0.030427
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "15x15",
+   "units": 225,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 75
+   },
+   "rate": {
+    "upper": 0.0375
+   },
+   "upper bound": {
+    "upper": 0.045261
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 5
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 52
+   },
+   "rate": {
+    "upper": 0.026
+   },
+   "upper bound": {
+    "upper": 0.032647
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 108,
+    "the quantile of the test is infinite": 1213
+   },
+   "without a loss": 108,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 101
+   },
+   "rate": {
+    "upper": 0.0505
+   },
+   "upper bound": {
+    "upper": 0.059307
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 101,
+   "without a loss, rejected": 101,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 113
+   },
+   "rate": {
+    "upper": 0.0565
+   },
+   "upper bound": {
+    "upper": 0.065737
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 111,
+   "without a loss, rejected": 111,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 428
+   },
+   "rate": {
+    "upper": 0.214
+   },
+   "upper bound": {
+    "upper": 0.229641
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 428,
+   "without a loss, rejected": 428,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 66
+   },
+   "rate": {
+    "upper": 0.033
+   },
+   "upper bound": {
+    "upper": 0.040351
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 2,
+   "without a loss, rejected": 2,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 72
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 60
+   },
+   "rate": {
+    "upper": 0.03
+   },
+   "upper bound": {
+    "upper": 0.03706
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "15x20",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 68
+   },
+   "rate": {
+    "upper": 0.034
+   },
+   "upper bound": {
+    "upper": 0.041445
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 65
+   },
+   "rate": {
+    "upper": 0.0325
+   },
+   "upper bound": {
+    "upper": 0.039804
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 16,
+    "the quantile of the test is infinite": 677
+   },
+   "without a loss": 16,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 21
+   },
+   "rate": {
+    "upper": 0.0105
+   },
+   "upper bound": {
+    "upper": 0.015085
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 21,
+   "without a loss, rejected": 21,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 69
+   },
+   "rate": {
+    "upper": 0.0345
+   },
+   "upper bound": {
+    "upper": 0.041991
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 18,
+   "without a loss, rejected": 18,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 216
+   },
+   "rate": {
+    "upper": 0.108
+   },
+   "upper bound": {
+    "upper": 0.120095
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 216,
+   "without a loss, rejected": 216,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 63
+   },
+   "rate": {
+    "upper": 0.0315
+   },
+   "upper bound": {
+    "upper": 0.038708
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 1,
+   "without a loss, rejected": 1,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 4
+   },
+   "rate": {
+    "upper": 0.002
+   },
+   "upper bound": {
+    "upper": 0.004571
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the quantile of the test is infinite": 2
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 50
+   },
+   "rate": {
+    "upper": 0.025
+   },
+   "upper bound": {
+    "upper": 0.031538
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "15x30",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 61
+   },
+   "rate": {
+    "upper": 0.0305
+   },
+   "upper bound": {
+    "upper": 0.03761
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 50
+   },
+   "rate": {
+    "upper": 0.025
+   },
+   "upper bound": {
+    "upper": 0.031538
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 5,
+    "the quantile of the test is infinite": 311
+   },
+   "without a loss": 5,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 4
+   },
+   "rate": {
+    "upper": 0.002
+   },
+   "upper bound": {
+    "upper": 0.004571
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "without a loss": 4,
+   "without a loss, rejected": 4,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 46
+   },
+   "rate": {
+    "upper": 0.023
+   },
+   "upper bound": {
+    "upper": 0.029313
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 3,
+   "without a loss, rejected": 3,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 97
+   },
+   "rate": {
+    "upper": 0.0485
+   },
+   "upper bound": {
+    "upper": 0.057158
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 97,
+   "without a loss, rejected": 97,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 67
+   },
+   "rate": {
+    "upper": 0.0335
+   },
+   "upper bound": {
+    "upper": 0.040898
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 2
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 15
+   },
+   "rate": {
+    "upper": 0.0075
+   },
+   "upper bound": {
+    "upper": 0.011525
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 50
+   },
+   "rate": {
+    "upper": 0.025
+   },
+   "upper bound": {
+    "upper": 0.031538
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "15x40",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 66
+   },
+   "rate": {
+    "upper": 0.033
+   },
+   "upper bound": {
+    "upper": 0.040351
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 65
+   },
+   "rate": {
+    "upper": 0.0325
+   },
+   "upper bound": {
+    "upper": 0.039804
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 253,
+    "the quantile of the test is infinite": 1459
+   },
+   "without a loss": 253,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 275
+   },
+   "rate": {
+    "upper": 0.1375
+   },
+   "upper bound": {
+    "upper": 0.15081
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 275,
+   "without a loss, rejected": 275,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 266
+   },
+   "rate": {
+    "upper": 0.133
+   },
+   "upper bound": {
+    "upper": 0.146139
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 266,
+   "without a loss, rejected": 266,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 711
+   },
+   "rate": {
+    "upper": 0.3555
+   },
+   "upper bound": {
+    "upper": 0.373504
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 711,
+   "without a loss, rejected": 711,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 87
+   },
+   "rate": {
+    "upper": 0.0435
+   },
+   "upper bound": {
+    "upper": 0.051766
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 35,
+   "without a loss, rejected": 35,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 6,
+    "the quantile of the test is infinite": 496
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "20x10",
+   "units": 200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 70
+   },
+   "rate": {
+    "upper": 0.035
+   },
+   "upper bound": {
+    "upper": 0.042537
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 15
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 91,
+    "the quantile of the test is infinite": 1188
+   },
+   "without a loss": 91,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 99
+   },
+   "rate": {
+    "upper": 0.0495
+   },
+   "upper bound": {
+    "upper": 0.058233
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 99,
+   "without a loss, rejected": 99,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 95
+   },
+   "rate": {
+    "upper": 0.0475
+   },
+   "upper bound": {
+    "upper": 0.056081
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 93,
+   "without a loss, rejected": 93,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 408
+   },
+   "rate": {
+    "upper": 0.204
+   },
+   "upper bound": {
+    "upper": 0.219389
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 408,
+   "without a loss, rejected": 408,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 67
+   },
+   "rate": {
+    "upper": 0.0335
+   },
+   "upper bound": {
+    "upper": 0.040898
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 7,
+   "without a loss, rejected": 7,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 1
+   },
+   "rate": {
+    "upper": 0.0005
+   },
+   "upper bound": {
+    "upper": 0.00237
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 111
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 2
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "20x15",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 71
+   },
+   "rate": {
+    "upper": 0.0355
+   },
+   "upper bound": {
+    "upper": 0.043082
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 54
+   },
+   "rate": {
+    "upper": 0.027
+   },
+   "upper bound": {
+    "upper": 0.033753
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 32,
+    "the quantile of the test is infinite": 858
+   },
+   "without a loss": 32,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 39
+   },
+   "rate": {
+    "upper": 0.0195
+   },
+   "upper bound": {
+    "upper": 0.025394
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 39,
+   "without a loss, rejected": 39,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 69
+   },
+   "rate": {
+    "upper": 0.0345
+   },
+   "upper bound": {
+    "upper": 0.041991
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 27,
+   "without a loss, rejected": 27,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 270
+   },
+   "rate": {
+    "upper": 0.135
+   },
+   "upper bound": {
+    "upper": 0.148216
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 270,
+   "without a loss, rejected": 270,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 61
+   },
+   "rate": {
+    "upper": 0.0305
+   },
+   "upper bound": {
+    "upper": 0.03761
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 31
+   },
+   "rate": {
+    "upper": 0.0155
+   },
+   "upper bound": {
+    "upper": 0.020862
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {
+    "the quantile of the test is infinite": 15
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 45
+   },
+   "rate": {
+    "upper": 0.0225
+   },
+   "upper bound": {
+    "upper": 0.028756
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "20x20",
+   "units": 400,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 56
+   },
+   "rate": {
+    "upper": 0.028
+   },
+   "upper bound": {
+    "upper": 0.034858
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 62
+   },
+   "rate": {
+    "upper": 0.031
+   },
+   "upper bound": {
+    "upper": 0.038159
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 4,
+    "the quantile of the test is infinite": 301
+   },
+   "without a loss": 4,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 5
+   },
+   "rate": {
+    "upper": 0.0025
+   },
+   "upper bound": {
+    "upper": 0.005249
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "without a loss": 5,
+   "without a loss, rejected": 5,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 40
+   },
+   "rate": {
+    "upper": 0.02
+   },
+   "upper bound": {
+    "upper": 0.025956
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 3,
+   "without a loss, rejected": 3,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 97
+   },
+   "rate": {
+    "upper": 0.0485
+   },
+   "upper bound": {
+    "upper": 0.057158
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 97,
+   "without a loss, rejected": 97,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 39
+   },
+   "rate": {
+    "upper": 0.0195
+   },
+   "upper bound": {
+    "upper": 0.025394
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 15
+   },
+   "rate": {
+    "upper": 0.0075
+   },
+   "upper bound": {
+    "upper": 0.011525
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "20x30",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 56
+   },
+   "rate": {
+    "upper": 0.028
+   },
+   "upper bound": {
+    "upper": 0.034858
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 90
+   },
+   "without a loss": 1,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 1
+   },
+   "rate": {
+    "upper": 0.0005
+   },
+   "upper bound": {
+    "upper": 0.00237
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "without a loss": 1,
+   "without a loss, rejected": 1,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 32
+   },
+   "rate": {
+    "upper": 0.016
+   },
+   "upper bound": {
+    "upper": 0.021432
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 3,
+   "without a loss, rejected": 3,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 41
+   },
+   "rate": {
+    "upper": 0.0205
+   },
+   "upper bound": {
+    "upper": 0.026517
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 36,
+   "without a loss, rejected": 36,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 54
+   },
+   "rate": {
+    "upper": 0.027
+   },
+   "upper bound": {
+    "upper": 0.033753
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 34
+   },
+   "rate": {
+    "upper": 0.017
+   },
+   "upper bound": {
+    "upper": 0.022569
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "20x40",
+   "units": 800,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 53
+   },
+   "rate": {
+    "upper": 0.0265
+   },
+   "upper bound": {
+    "upper": 0.0332
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 93,
+    "the quantile of the test is infinite": 1175
+   },
+   "without a loss": 93,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 113
+   },
+   "rate": {
+    "upper": 0.0565
+   },
+   "upper bound": {
+    "upper": 0.065737
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 113,
+   "without a loss, rejected": 113,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 99
+   },
+   "rate": {
+    "upper": 0.0495
+   },
+   "upper bound": {
+    "upper": 0.058233
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 98,
+   "without a loss, rejected": 98,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 449
+   },
+   "rate": {
+    "upper": 0.2245
+   },
+   "upper bound": {
+    "upper": 0.240391
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 449,
+   "without a loss, rejected": 449,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 64
+   },
+   "rate": {
+    "upper": 0.032
+   },
+   "upper bound": {
+    "upper": 0.039256
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 8,
+   "without a loss, rejected": 8,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 1,
+    "the quantile of the test is infinite": 74
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 50
+   },
+   "rate": {
+    "upper": 0.025
+   },
+   "upper bound": {
+    "upper": 0.031538
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "30x10",
+   "units": 300,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 67
+   },
+   "rate": {
+    "upper": 0.0335
+   },
+   "upper bound": {
+    "upper": 0.040898
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 44
+   },
+   "rate": {
+    "upper": 0.022
+   },
+   "upper bound": {
+    "upper": 0.028197
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 23,
+    "the quantile of the test is infinite": 649
+   },
+   "without a loss": 23,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 22
+   },
+   "rate": {
+    "upper": 0.011
+   },
+   "upper bound": {
+    "upper": 0.01567
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 22,
+   "without a loss, rejected": 22,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 72
+   },
+   "rate": {
+    "upper": 0.036
+   },
+   "upper bound": {
+    "upper": 0.043628
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 17,
+   "without a loss, rejected": 17,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 207
+   },
+   "rate": {
+    "upper": 0.1035
+   },
+   "upper bound": {
+    "upper": 0.115388
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 207,
+   "without a loss, rejected": 207,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 55
+   },
+   "rate": {
+    "upper": 0.0275
+   },
+   "upper bound": {
+    "upper": 0.034306
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 15
+   },
+   "rate": {
+    "upper": 0.0075
+   },
+   "upper bound": {
+    "upper": 0.011525
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the quantile of the test is infinite": 1
+   },
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 47
+   },
+   "rate": {
+    "upper": 0.0235
+   },
+   "upper bound": {
+    "upper": 0.02987
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "30x15",
+   "units": 450,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 61
+   },
+   "rate": {
+    "upper": 0.0305
+   },
+   "upper bound": {
+    "upper": 0.03761
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 49
+   },
+   "rate": {
+    "upper": 0.0245
+   },
+   "upper bound": {
+    "upper": 0.030983
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the variance is zero": 8,
+    "the quantile of the test is infinite": 284
+   },
+   "without a loss": 8,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 3
+   },
+   "rate": {
+    "upper": 0.0015
+   },
+   "upper bound": {
+    "upper": 0.003872
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "without a loss": 3,
+   "without a loss, rejected": 3,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 39
+   },
+   "rate": {
+    "upper": 0.0195
+   },
+   "upper bound": {
+    "upper": 0.025394
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 6,
+   "without a loss, rejected": 6,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 98
+   },
+   "rate": {
+    "upper": 0.049
+   },
+   "upper bound": {
+    "upper": 0.057695
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 98,
+   "without a loss, rejected": 98,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 45
+   },
+   "rate": {
+    "upper": 0.0225
+   },
+   "upper bound": {
+    "upper": 0.028756
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 19
+   },
+   "rate": {
+    "upper": 0.0095
+   },
+   "upper bound": {
+    "upper": 0.013909
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 62
+   },
+   "rate": {
+    "upper": 0.031
+   },
+   "upper bound": {
+    "upper": 0.038159
+   },
+   "at most 0.0375": false,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "30x20",
+   "units": 600,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 60
+   },
+   "rate": {
+    "upper": 0.03
+   },
+   "upper bound": {
+    "upper": 0.03706
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 52
+   },
+   "rate": {
+    "upper": 0.026
+   },
+   "upper bound": {
+    "upper": 0.032647
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the quantile of the test is infinite": 50
+   },
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 0
+   },
+   "rate": {
+    "upper": 0.0
+   },
+   "upper bound": {
+    "upper": 0.001497
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 40
+   },
+   "rate": {
+    "upper": 0.02
+   },
+   "upper bound": {
+    "upper": 0.025956
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 4,
+   "without a loss, rejected": 4,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 47
+   },
+   "rate": {
+    "upper": 0.0235
+   },
+   "upper bound": {
+    "upper": 0.02987
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 23,
+   "without a loss, rejected": 23,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 35
+   },
+   "rate": {
+    "upper": 0.0175
+   },
+   "upper bound": {
+    "upper": 0.023136
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 48
+   },
+   "rate": {
+    "upper": 0.024
+   },
+   "upper bound": {
+    "upper": 0.030427
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "30x30",
+   "units": 900,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 55
+   },
+   "rate": {
+    "upper": 0.0275
+   },
+   "upper bound": {
+    "upper": 0.034306
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C1",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 59
+   },
+   "rate": {
+    "upper": 0.0295
+   },
+   "upper bound": {
+    "upper": 0.03651
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C2",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 12
+   },
+   "rate": {
+    "upper": 0.006
+   },
+   "upper bound": {
+    "upper": 0.009703
+   },
+   "at most 0.0375": true,
+   "very conservative": true,
+   "not evaluable": {
+    "the quantile of the test is infinite": 9
+   },
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C3",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 19
+   },
+   "rate": {
+    "upper": 0.0095
+   },
+   "upper bound": {
+    "upper": 0.013909
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C4",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 36
+   },
+   "rate": {
+    "upper": 0.018
+   },
+   "upper bound": {
+    "upper": 0.023702
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C5",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 51
+   },
+   "rate": {
+    "upper": 0.0255
+   },
+   "upper bound": {
+    "upper": 0.032093
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 8,
+   "without a loss, rejected": 8,
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C6",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 50
+   },
+   "rate": {
+    "upper": 0.025
+   },
+   "upper bound": {
+    "upper": 0.031538
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "without a loss": 0,
+   "without a loss, rejected": 0,
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C7",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 44
+   },
+   "rate": {
+    "upper": 0.022
+   },
+   "upper bound": {
+    "upper": 0.028197
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 0
+  },
+  {
+   "item": "4",
+   "null": "C8",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 56
+   },
+   "rate": {
+    "upper": 0.028
+   },
+   "upper bound": {
+    "upper": 0.034858
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  },
+  {
+   "item": "4",
+   "null": "C9",
+   "design": "30x40",
+   "units": 1200,
+   "stage": "map",
+   "replications": 2000,
+   "resamples": 999,
+   "rejections": {
+    "upper": 44
+   },
+   "rate": {
+    "upper": 0.022
+   },
+   "upper bound": {
+    "upper": 0.028197
+   },
+   "at most 0.0375": true,
+   "very conservative": false,
+   "not evaluable": {},
+   "checked at 9,999": 50,
+   "checked, differ": 1
+  }
+ ]
+}

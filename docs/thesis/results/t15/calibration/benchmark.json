@@ -1,0 +1,456 @@
+{
+ "what": "stage 0: the integer implementation itself, one process; measured once on this machine, not part of the byte-for-byte regeneration",
+ "seeds": "PCG64 seeded with the first 16 bytes of sha256('t15|benchmark|design=<starts>x<units>|resamples=<B>|use=<use>'); uses: data, resample",
+ "machine": {
+  "processor": "Intel(R) Core(TM) Ultra 9 275HX",
+  "logical processors": 24,
+  "python": "3.12.3",
+  "numpy": "2.4.0"
+ },
+ "rows": [
+  {
+   "design": "5x20",
+   "units": 100,
+   "resamples": 999,
+   "samples": 1769,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 1766537
+  },
+  {
+   "design": "5x20",
+   "units": 100,
+   "resamples": 9999,
+   "samples": 193,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 1925646
+  },
+  {
+   "design": "5x30",
+   "units": 150,
+   "resamples": 999,
+   "samples": 632,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 630791
+  },
+  {
+   "design": "5x30",
+   "units": 150,
+   "resamples": 9999,
+   "samples": 170,
+   "processor seconds": 1.003,
+   "resampled data sets per second": 1694496
+  },
+  {
+   "design": "5x40",
+   "units": 200,
+   "resamples": 999,
+   "samples": 1182,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 1180673
+  },
+  {
+   "design": "5x40",
+   "units": 200,
+   "resamples": 9999,
+   "samples": 129,
+   "processor seconds": 1.007,
+   "resampled data sets per second": 1281465
+  },
+  {
+   "design": "7x15",
+   "units": 105,
+   "resamples": 999,
+   "samples": 1593,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 1590778
+  },
+  {
+   "design": "7x15",
+   "units": 105,
+   "resamples": 9999,
+   "samples": 222,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 2219197
+  },
+  {
+   "design": "7x20",
+   "units": 140,
+   "resamples": 999,
+   "samples": 1365,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 1362770
+  },
+  {
+   "design": "7x20",
+   "units": 140,
+   "resamples": 9999,
+   "samples": 176,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 1755567
+  },
+  {
+   "design": "7x30",
+   "units": 210,
+   "resamples": 999,
+   "samples": 1099,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 1097022
+  },
+  {
+   "design": "7x30",
+   "units": 210,
+   "resamples": 9999,
+   "samples": 119,
+   "processor seconds": 1.003,
+   "resampled data sets per second": 1186830
+  },
+  {
+   "design": "7x40",
+   "units": 280,
+   "resamples": 999,
+   "samples": 894,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 892304
+  },
+  {
+   "design": "7x40",
+   "units": 280,
+   "resamples": 9999,
+   "samples": 92,
+   "processor seconds": 1.007,
+   "resampled data sets per second": 913138
+  },
+  {
+   "design": "10x10",
+   "units": 100,
+   "resamples": 999,
+   "samples": 1448,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 1446203
+  },
+  {
+   "design": "10x10",
+   "units": 100,
+   "resamples": 9999,
+   "samples": 220,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 2199084
+  },
+  {
+   "design": "10x15",
+   "units": 150,
+   "resamples": 999,
+   "samples": 1200,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 1197923
+  },
+  {
+   "design": "10x15",
+   "units": 150,
+   "resamples": 9999,
+   "samples": 166,
+   "processor seconds": 1.004,
+   "resampled data sets per second": 1653980
+  },
+  {
+   "design": "10x20",
+   "units": 200,
+   "resamples": 999,
+   "samples": 1044,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 1042954
+  },
+  {
+   "design": "10x20",
+   "units": 200,
+   "resamples": 9999,
+   "samples": 131,
+   "processor seconds": 1.004,
+   "resampled data sets per second": 1304139
+  },
+  {
+   "design": "10x30",
+   "units": 300,
+   "resamples": 999,
+   "samples": 786,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 784764
+  },
+  {
+   "design": "10x30",
+   "units": 300,
+   "resamples": 9999,
+   "samples": 88,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 878225
+  },
+  {
+   "design": "10x40",
+   "units": 400,
+   "resamples": 999,
+   "samples": 657,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 655471
+  },
+  {
+   "design": "10x40",
+   "units": 400,
+   "resamples": 9999,
+   "samples": 69,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 688550
+  },
+  {
+   "design": "15x10",
+   "units": 150,
+   "resamples": 999,
+   "samples": 1008,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 1006183
+  },
+  {
+   "design": "15x10",
+   "units": 150,
+   "resamples": 9999,
+   "samples": 146,
+   "processor seconds": 1.005,
+   "resampled data sets per second": 1451919
+  },
+  {
+   "design": "15x15",
+   "units": 225,
+   "resamples": 999,
+   "samples": 817,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 815362
+  },
+  {
+   "design": "15x15",
+   "units": 225,
+   "resamples": 9999,
+   "samples": 110,
+   "processor seconds": 1.01,
+   "resampled data sets per second": 1088724
+  },
+  {
+   "design": "15x20",
+   "units": 300,
+   "resamples": 999,
+   "samples": 716,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 714532
+  },
+  {
+   "design": "15x20",
+   "units": 300,
+   "resamples": 9999,
+   "samples": 87,
+   "processor seconds": 1.006,
+   "resampled data sets per second": 864752
+  },
+  {
+   "design": "15x30",
+   "units": 450,
+   "resamples": 999,
+   "samples": 548,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 546556
+  },
+  {
+   "design": "15x30",
+   "units": 450,
+   "resamples": 9999,
+   "samples": 63,
+   "processor seconds": 1.003,
+   "resampled data sets per second": 628222
+  },
+  {
+   "design": "15x40",
+   "units": 600,
+   "resamples": 999,
+   "samples": 444,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 442661
+  },
+  {
+   "design": "15x40",
+   "units": 600,
+   "resamples": 9999,
+   "samples": 47,
+   "processor seconds": 1.015,
+   "resampled data sets per second": 463035
+  },
+  {
+   "design": "20x10",
+   "units": 200,
+   "resamples": 999,
+   "samples": 803,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 801541
+  },
+  {
+   "design": "20x10",
+   "units": 200,
+   "resamples": 9999,
+   "samples": 109,
+   "processor seconds": 1.006,
+   "resampled data sets per second": 1083554
+  },
+  {
+   "design": "20x15",
+   "units": 300,
+   "resamples": 999,
+   "samples": 654,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 652915
+  },
+  {
+   "design": "20x15",
+   "units": 300,
+   "resamples": 9999,
+   "samples": 83,
+   "processor seconds": 1.013,
+   "resampled data sets per second": 819134
+  },
+  {
+   "design": "20x20",
+   "units": 400,
+   "resamples": 999,
+   "samples": 550,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 548577
+  },
+  {
+   "design": "20x20",
+   "units": 400,
+   "resamples": 9999,
+   "samples": 68,
+   "processor seconds": 1.006,
+   "resampled data sets per second": 676079
+  },
+  {
+   "design": "20x30",
+   "units": 600,
+   "resamples": 999,
+   "samples": 422,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 421147
+  },
+  {
+   "design": "20x30",
+   "units": 600,
+   "resamples": 9999,
+   "samples": 48,
+   "processor seconds": 1.003,
+   "resampled data sets per second": 478724
+  },
+  {
+   "design": "20x40",
+   "units": 800,
+   "resamples": 999,
+   "samples": 343,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 342530
+  },
+  {
+   "design": "20x40",
+   "units": 800,
+   "resamples": 9999,
+   "samples": 34,
+   "processor seconds": 1.021,
+   "resampled data sets per second": 332898
+  },
+  {
+   "design": "30x10",
+   "units": 300,
+   "resamples": 999,
+   "samples": 542,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 541268
+  },
+  {
+   "design": "30x10",
+   "units": 300,
+   "resamples": 9999,
+   "samples": 74,
+   "processor seconds": 1.006,
+   "resampled data sets per second": 735182
+  },
+  {
+   "design": "30x15",
+   "units": 450,
+   "resamples": 999,
+   "samples": 449,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 447744
+  },
+  {
+   "design": "30x15",
+   "units": 450,
+   "resamples": 9999,
+   "samples": 56,
+   "processor seconds": 1.012,
+   "resampled data sets per second": 553103
+  },
+  {
+   "design": "30x20",
+   "units": 600,
+   "resamples": 999,
+   "samples": 377,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 376316
+  },
+  {
+   "design": "30x20",
+   "units": 600,
+   "resamples": 9999,
+   "samples": 45,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 449943
+  },
+  {
+   "design": "30x30",
+   "units": 900,
+   "resamples": 999,
+   "samples": 287,
+   "processor seconds": 1.001,
+   "resampled data sets per second": 286439
+  },
+  {
+   "design": "30x30",
+   "units": 900,
+   "resamples": 9999,
+   "samples": 30,
+   "processor seconds": 1.018,
+   "resampled data sets per second": 294654
+  },
+  {
+   "design": "30x40",
+   "units": 1200,
+   "resamples": 999,
+   "samples": 235,
+   "processor seconds": 1.002,
+   "resampled data sets per second": 234303
+  },
+  {
+   "design": "30x40",
+   "units": 1200,
+   "resamples": 9999,
+   "samples": 23,
+   "processor seconds": 1.0,
+   "resampled data sets per second": 229963
+  }
+ ],
+ "forecast in processor-hours": {
+  "parts": {
+   "stage 1, the run and two regenerations": 0.8,
+   "stage 2, item 4, both candidates at 30 starts": 1.94,
+   "stage 2, the secondary endpoints at their largest sizes": 1.28,
+   "power, both candidates": 0.9,
+   "power of the rule at 9,999, if the agreement check asks for it": 1.72
+  },
+  "total": 6.63,
+  "ceiling": 8,
+  "within the ceiling": true
+ }
+}

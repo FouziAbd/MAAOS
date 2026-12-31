@@ -1,0 +1,146 @@
+{
+ "how it ended": "ended",
+ "logical requests": 30,
+ "by arm": {
+  "H0": 3,
+  "H1": 10,
+  "L": 17
+ },
+ "by kind": {
+  "request": 29,
+  "revise": 1
+ },
+ "attempts at the provider": 30,
+ "failed attempts": 0,
+ "pauses": 0,
+ "answers": {
+  "stored": 30,
+  "without an answer": 0,
+  "usable": 30,
+  "cut": 0,
+  "without a token count": 0,
+  "finish": {
+   "stop": 30
+  }
+ },
+ "bytes of a request": {
+  "number": 30,
+  "mean": 19316.6,
+  "median": 19136.5,
+  "95 of 100 at most": 21332,
+  "largest": 22228
+ },
+ "prompt tokens": {
+  "number": 30,
+  "mean": 6491.7,
+  "median": 6453.0,
+  "95 of 100 at most": 7215,
+  "largest": 7479
+ },
+ "completion tokens, thinking included": {
+  "number": 30,
+  "mean": 3667.6,
+  "median": 2680.5,
+  "95 of 100 at most": 8617,
+  "largest": 11065
+ },
+ "seconds of an answered attempt": {
+  "number": 30,
+  "mean": 9.225,
+  "median": 6.705,
+  "95 of 100 at most": 20.8,
+  "largest": 26.79
+ },
+ "US dollars": {
+  "known": 0.071276,
+  "set aside": 0.0,
+  "of an answer": {
+   "number": 30,
+   "mean": 0.002376,
+   "median": 0.001939,
+   "95 of 100 at most": 0.004381,
+   "largest": 0.005394
+  }
+ },
+ "the final live pass": {
+  "largest cost of one attempt": 0.0187072,
+  "of three attempts": 0.0561216,
+  "of every attempt of the ceiling": 301.88,
+  "mean cost of an answer": {
+   "T14 final (Wedge)": 0.002159,
+   "T14 validation": 0.002582,
+   "this sample (Jam)": 0.002376
+  },
+  "largest cost of an answer": 0.00631,
+  "5376 requests": {
+   "T14 final (Wedge)": {
+    "0% of the attempts fail": {
+     "limit needed, mean": 11.66,
+     "limit needed, 99 of 100": 11.8,
+     "answers alone, mean": 11.6
+    },
+    "1% of the attempts fail": {
+     "limit needed, mean": 12.67,
+     "limit needed, 99 of 100": 12.98,
+     "answers alone, mean": 11.6
+    },
+    "5% of the attempts fail": {
+     "limit needed, mean": 16.97,
+     "limit needed, 99 of 100": 17.74,
+     "answers alone, mean": 11.61
+    },
+    "10% of the attempts fail": {
+     "limit needed, mean": 22.81,
+     "limit needed, 99 of 100": 23.96,
+     "answers alone, mean": 11.6
+    }
+   },
+   "T14 validation": {
+    "0% of the attempts fail": {
+     "limit needed, mean": 13.94,
+     "limit needed, 99 of 100": 14.13,
+     "answers alone, mean": 13.88
+    },
+    "1% of the attempts fail": {
+     "limit needed, mean": 14.95,
+     "limit needed, 99 of 100": 15.28,
+     "answers alone, mean": 13.88
+    },
+    "5% of the attempts fail": {
+     "limit needed, mean": 19.25,
+     "limit needed, 99 of 100": 20.05,
+     "answers alone, mean": 13.89
+    },
+    "10% of the attempts fail": {
+     "limit needed, mean": 25.11,
+     "limit needed, 99 of 100": 26.26,
+     "answers alone, mean": 13.88
+    }
+   },
+   "this sample (Jam)": {
+    "0% of the attempts fail": {
+     "limit needed, mean": 12.83,
+     "limit needed, 99 of 100": 13.05,
+     "answers alone, mean": 12.77
+    },
+    "1% of the attempts fail": {
+     "limit needed, mean": 13.84,
+     "limit needed, 99 of 100": 14.23,
+     "answers alone, mean": 12.77
+    },
+    "5% of the attempts fail": {
+     "limit needed, mean": 18.16,
+     "limit needed, 99 of 100": 18.9,
+     "answers alone, mean": 12.77
+    },
+    "10% of the attempts fail": {
+     "limit needed, mean": 23.99,
+     "limit needed, 99 of 100": 25.08,
+     "answers alone, mean": 12.77
+    }
+   }
+  },
+  "limit needed when every answer costs the largest one": 33.98,
+  "limit needed when every answer has the longest length": 76.74
+ }
+}
