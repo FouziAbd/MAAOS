@@ -29,6 +29,9 @@
   2026-12-27 and 2026-12-28 (project owner): Part A, A.19, A.20 and A.21
 - **The protocol is frozen, and one final live pass of at most USD 30, the final run and both regenerations are
   authorised, 2026-12-28 (project owner): Part A, A.22.** Not authorised: the merge
+- **The final run is made and both regenerations agree with it (2026-12-31): gate G-CN is met, gate G-CP is not
+  evaluable, item 11b is missed.** Every verdict is in the running record, section "T15, S9e: the results of the final
+  run (2026-12-31)". The gate, its thresholds and its data are unchanged. The implementation acceptance is open
 - Phase: T15
 - Baseline: `main` at `b5ad347`
 
@@ -2579,6 +2582,10 @@ calibration and validation establish its suitability.
 | 10 | — | Every episode ran under a checked deployment | provenance | every run | 0 violations |
 | 11 | — | LLM hypotheses at equal weight (11a return, 11b time to recovery) | planning performance; sample efficiency | Final A, live injected units | 14.3 |
 | 12 | — | Behavioural approximation helps | planning performance | Final A, stratum B, planning-relevant | 14.3 |
+
+*Outcome (2026-12-31; the table above is as registered).* Missed: 11b. Not evaluable, as known at the freeze: 5, 6, 11a
+and 12, and with item 6 the gate G-CP. Met: 1, 2 and 3, and with them the gate G-CN; 4; 7; 8; 9; 10. The numbers are in
+the running record, section "T15, S9e".
 
 Hypotheses tested on the final data: one primary; a Holm family of seven; three bound items;
 items 6 and 10. Reported without a test: stratum O, S1h − S1, L, H0, the contrast without

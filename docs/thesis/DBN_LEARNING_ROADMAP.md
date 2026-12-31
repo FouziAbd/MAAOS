@@ -226,6 +226,13 @@ planning in the research evaluation: revised models are evaluated with the exist
 solver path (NativeSARSOP through the opt-in Julia bridge, policies committed and replayed
 offline).
 
+State (2026-12-31): the phase is built under ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`, its final run is
+made and two regenerations agree with it. Gate G-CN (a correct model is not changed) is met; gate G-CP (planning) is not
+evaluable, because the test of its second item is not calibrated; the primary item 4 is met; no benefit of the LLM's
+hypotheses was shown. The learner recovers less often than the historical rule at stricter factors, mostly on starts from
+which a condition was removed, and its gain needs the exploration episodes. The results are in
+`docs/thesis/THESIS_IMPLEMENTATION.md`, section "T15, S9e". The acceptance is the project owner's decision.
+
 ### T16: restriction, expansion, new outcomes and state variables
 
 Sources: `add_outcome`, `add_state_variable` (sec. 4.4); the model restrictor and expander
