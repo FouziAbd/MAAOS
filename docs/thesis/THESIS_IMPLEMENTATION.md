@@ -9846,7 +9846,8 @@ of its own, 395 characters at least; the slowest and the fastest were written at
 different prompts were sent, 89 of them more than once and one 82 times. No prompt was sent twice with the same sample
 number, and no two answers to one prompt have the same number of tokens and the same length of thinking. 1,352 answers
 ended by themselves and 2 at the registered limit of 32,768 tokens. Within a unit, arms that put the same request share
-its answer, as registered: 883 times.
+its answer, as registered: 883 times. *(This paragraph says more than its evidence: clarification 2 of 2026-12-31, at the
+end of this file.)*
 
 **Deviation of the machine, not of the protocol: a slow clock.** The monotonic clock of the Linux system ran up to about
 6 percent slow during the live pass, while its wall clock was set forward again about every half minute and stayed within
@@ -9874,7 +9875,8 @@ evaluable,** as was known at the freeze: item 6 has no calibrated test. Items 5,
 exploratory. **The gate G-CN, the control on correct start models, is met** without a qualification. Items 1 to 4 and 7
 to 10 are met. The gate, the thresholds, the seeds and the data are those of the freeze (`61863d5`). The original pass
 and both regenerations agree byte for byte in all evidence; only the file of the clock times differs. All learning is
-from simulator states and not from observations.
+from simulator states and not from observations. *(Clarified on 2026-12-31 in the section after this one: the four
+figures of C5 beside item 4, the words for the control units and for item 7, deviation 1, and which logs were kept.)*
 
 ### The items
 
@@ -10117,7 +10119,76 @@ of the 138 hours were used, by the clock of the host.
 
 **Kept until the submission of the thesis,** outside of the repository: for each pass its policies (1.3 GB), the parts
 of all units, and the logs of the solver, of the batches and of the watchdog, 4.4 GB in all; the account and the
-diagnostic file of the live pass. A second copy on another disk is recommended.
+diagnostic file of the live pass. A second copy on another disk is recommended. *(Corrected on 2026-12-31: the solver's
+own messages and the single readings of the watchdog were not written; clarification 5.)*
 
 **The phase stops here for the project owner.** The implementation acceptance and the merge are the owner's decisions.
 T16 and T17 are not started.
+
+## T15, S9e: clarifications after the independent closing review (2026-12-31)
+
+An independent closing review read the phase at `9a91e7d`. It found no defect that changes a result and no reason to
+repeat the live pass, the experiment or a regeneration. It asked for five corrections of the text. Each was checked
+against the files, and each holds; the check of the fifth found one more gap. **No result, measure, threshold, gate or
+verdict changes.** Where a text above says something else, this section holds.
+
+**1. C5 beside item 4.**
+
+| Figure at 22 × 30 | Value |
+|---|---|
+| Rejection rate in the simulation, 325 of 10,000 | 3.25 percent |
+| Registered one-sided 95 percent upper bound of it, which alone decides; the tolerance is 3.75 percent | 3.557 percent |
+| Probability of a sample without a loss | 3.657912 percent |
+| Analytical lower bound of the rejection probability; the nominal level is 2.5 percent | 3.657911 percent |
+
+The registered decision stands. The bound from the simulation can miss the true rate, and here it lies below the
+analytical one. The section on stage 2 had asked for the four figures wherever item 4 is reported; the results above
+gave none of them. Beside them belong two figures of 13.4 and 13.6, with one more digit: no loss below −0.05 in 660
+pairs gives an exact one-sided 95 percent upper bound of 0.453 percent for their share, and at that assumed share a loss
+would have to be about 340 units of return to bring the lower end of the interval to zero. The second one is a
+calculation of sensitivity and no bound. No gate reads either.
+
+**2. The live answers and stores.** The heading "No answer of the live pass came from a store" goes beyond its evidence.
+What the ledger and the diagnostic file show: the 1,354 requests had 1,354 different pairs of prompt and sample number;
+the harness reused an answer only between arms of one unit, as registered, 883 times; for every answer the provider
+reported thinking, and lengths, times and token counts give no sign of a stored answer. They cannot show what the
+provider does on its side, nor that a line of thought was new. The provider names the model and not its exact version.
+USD 2.6933 is an estimate from token counts and no invoice.
+
+**3. Deviation 1, the early start.** A.22, 3 asked for the end of the replay before the clone moves and before the
+evaluation begins. Both were done at 970 of 1,103 units: a departure from the registered order. What is known: the move
+changed documents and results alone; the evaluation was stopped after 19 seconds, and its log counts no output to the
+file system; the finished regeneration 1 and the undisturbed regeneration 2 agree with the original pass in every byte.
+The access times give no sign that a result of the original pass was read in that clone before the replay had ended.
+They support this account and do not prove it. No effect on a result was found.
+
+**4. Words.**
+
+1. *Items 1 and 2.* "0 of 200" counts units: 40 streams on each of five correct start models, the same units for S1 and
+   for H1. It is not 200 models. Item 3 counts 1,000 units on 100 generated models. The same holds for the counts of the
+   other arms: S0 changed the start in 88 of these 200 units at factor 19, in 5 at 100 and in none at 1,000 and 10,000.
+2. *S1 against S0 at factor 19, horizon return.* The two differ by more than 0.05 in 0 of the 660 pairs of item 4, and
+   in 2 of the 840 pairs of the strata E and B, one in each.
+3. *Item 7* is a test of non-inferiority with a margin of 10 percentage points, and it is passed. That S1 recovered more
+   often than S0 at factor 19 (0.754 against 0.670) is what was observed; no test of superiority was registered. At the
+   stricter factors S1 recovered less often, as the table above says.
+
+**5. What was kept, and what was not.** A.21, 5 names the logs of the solver, of its batches and of the watchdog, for
+each pass. Two of these do not exist as it says, and the list above was wrong to name them. The runner starts the
+watchdog without the file that would take a line for every look, and it discards what the solver prints. This was not
+seen before the passes, and it cannot be made up for.
+
+| | Kept for the live pass and for each of the three passes | Not written, and lost |
+|---|---|---|
+| The watchdog | the most of every measure over the whole step (memory in use, swap, resident memory, the least available), for the solver and for each worker; the exit code of the pass, 0 in all four: a limit that was passed would have ended it with an error | the single readings, one a second: when a peak was reached, and what the memory was at any other moment |
+| The solver | one line for each batch (614, 4,086, 4,062 and 4,084): begin, end, the models, the seconds for each, the policies, how the process ended (exit code 0 in all) and its most resident memory; one entry and one policy file for each model | the messages of the solver |
+
+The most memory in use was 6.07 GiB of 9, the most swap 150.4 MiB of 256. The passes differ in no byte, so there is no
+difference between them that the lost records would have to explain. No result depends on them. The records of the
+comparison of one broken batch (A.19) are kept too, in the folder of that benchmark and not with those of the final run.
+
+**Open, for the project owner:**
+
+1. the disposition of deviation 1, that is, whether regeneration 1 counts as it was finished after the early start;
+2. the disposition of the records that A.21, 5 names and that were not written;
+3. the implementation acceptance and the merge.
