@@ -1,5 +1,5 @@
-"""T16A, cards S5b and S8: the independent count of the structural preflight and the independent
-computation of D1, on constructed inputs and on results written by hand. No file of T14 or T15 is
+"""T16A, cards S5b, S8 and S12: the independent count of the structural preflight and the independent
+computation of D1, D2 and D3, on constructed inputs and on results written by hand. No file of T14 or T15 is
 opened."""
 from __future__ import annotations
 
@@ -7,14 +7,20 @@ import ast
 import contextlib
 import io
 import json
+import re
 import resource
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
+from pomdp import hybrid, patch
+from tests import t13_eval, t14_runs
 from tests import t16a_audit as A
+from tests.t13_runs import door_injections
 
 Json = Dict[str, Any]
 KEY = "preflight_audit"
@@ -619,10 +625,10 @@ class TheResultOfD1(unittest.TestCase):
     def wrong(self, change: Callable[[Json], Any], mine: Optional[Json] = None) -> List[Json]:
         result = d1_body()
         change(result)
-        return A.compare_d1(SIX, result, mine or d1_mine())[1]
+        return A.compare_result(SIX, "D1", result, mine or d1_mine())[1]
 
     def test_the_numbers_written_by_hand_agree(self) -> None:
-        compared, wrong = A.compare_d1(SIX, d1_body(), d1_mine())
+        compared, wrong = A.compare_result(SIX, "D1", d1_body(), d1_mine())
         self.assertEqual(wrong, [])
         self.assertGreater(compared, 30 * 25)
 
@@ -672,7 +678,7 @@ class TheResultOfD1(unittest.TestCase):
         for name, change in planted.items():
             with self.subTest(name):
                 self.assertTrue(self.wrong(change))
-        self.assertTrue(A.compare_d1(SIX, None, d1_mine())[1])
+        self.assertTrue(A.compare_result(SIX, "D1", None, d1_mine())[1])
 
     def test_a_wrong_compared_of_any_check_is_found(self) -> None:
         for n in range(9):
@@ -694,9 +700,9 @@ class TheResultOfD1(unittest.TestCase):
                 self.assertEqual([c["failed"] for c in mine["checks"]], [int(m == n) for m in range(9)])
                 self.assertEqual(mine["rows"]["unit-arm"][16]["i"], 20)
                 self.assertEqual(len(mine["rows"]["unit-arm"]), 30)
-                self.assertTrue(A.compare_d1(SIX, mine, mine)[1])
+                self.assertTrue(A.compare_result(SIX, "D1", mine, mine)[1])
         mine = d1_mine(lambda files: files["final/results.json"]["recovery"][1].update(relapsed=4))
-        self.assertTrue(A.compare_d1(SIX, mine, mine)[1])
+        self.assertTrue(A.compare_result(SIX, "D1", mine, mine)[1])
 
     def test_invalid_inputs_are_refused(self) -> None:
         def ends(files: Json, *new: int) -> None:
@@ -741,7 +747,7 @@ class TheResultOfD1(unittest.TestCase):
         root.mkdir()
         result = d1_body()
         change(result)
-        A.constructed(root, d1_files(), d1=result, change=six_units)
+        A.constructed(root, d1_files(), bodies={"d1": result}, change=six_units)
         return root
 
     def test_the_pass(self) -> None:
@@ -783,6 +789,600 @@ class TheResultOfD1(unittest.TestCase):
             A.started(root, "d1_audit")
 
 
+# ── D2 and D3 ───────────────────────────────────────────────────────────────────────────────
+#: 'R1:Goto/outcome:agent=A' and 'R1:Goto/outcome:at(B,handle_left)', and two streams whose order as
+#: texts is the other one.
+I1, I2 = SMALL["populations"]["D2"]["injections"]
+OPEN = "CooperateOpen/outcome"
+
+
+def bernoulli(name: str, then: str = "opened", other: str = "stuck") -> Json:
+    return {"bernoulli": {"p": {"parameter": name}, "then": then, "else": other}}
+
+
+def put(distribution: Json, case: str = OPEN + "#1") -> Json:
+    return {"op": "set_distribution", "node": case.split("#")[0], "case": case,
+            "distribution": distribution}
+
+
+def narrow(atom: Json, case: str = "Goto/outcome#0") -> Json:
+    return {"op": "narrow_case", "node": case.split("#")[0], "case": case, "atom": atom, "at": None}
+
+
+def split(atom: Json, distribution: Json) -> Json:
+    return {"op": "split_case", "node": OPEN, "case": OPEN + "#1", "atom": atom,
+            "distribution": distribution}
+
+
+def at(who: str, where: str) -> Json:
+    return {"literal": {"name": "at", "args": [who, where]}, "positive": True}
+
+
+def new(name: str) -> Json:
+    return {"op": "add_parameter", "name": name, "prior": {"beta": ["1", "1"]}, "at": None, "note": ""}
+
+
+CERTAIN = {"deterministic": "opened"}
+PATCHES: Dict[str, List[Json]] = {
+    "FIX1": [narrow({"equals": ["agent", "A"]})], "FIX2": [narrow(at("B", "handle_left"))],
+    "CUT": [put(CERTAIN)], "BACK": [put(bernoulli("pull_success"))],
+    "TIE": [put(bernoulli("shake_success"))], "CUTCUT": [put(CERTAIN), put({"deterministic": "stuck"})],
+    "TWO": [new("q"), put(bernoulli("q", "wedge"), OPEN + "#0")],
+    "SPLIT": [split(at("agent", "goal"), bernoulli("pull_success"))],
+    "MERGE": [{"op": "merge_cases", "node": OPEN, "keep": OPEN + "#1", "drop": "@1.0"}]}
+CONVERTS, TIES, FREE = REGISTERED["operation_kinds"]["derived"]
+DERIVED = {"CUT": [CONVERTS], "CUTCUT": [CONVERTS], "TIE": [TIES, FREE]}
+#: (injection, stream, arm): patches; statuses, the start first; step of first acquisition, losses,
+#: gains, returned after a loss, further edits; end; incomplete.
+HAND: Dict[Tuple[str, int, str], List[Any]] = {
+    (I1, 2, "S"): ["FIX1 TWO", "010", 1, 1, 1, False, 1, "nothing better", NA],
+    (I1, 2, "LS"): ["CUT BACK FIX1", "0001", 3, 0, 1, NA, 0, "no repair", NA],
+    (I1, 2, "H"): ["FIX1 CUT BACK", "0101", 1, 1, 2, True, 2, "rounds used", NA],
+    (I1, 10, "S"): ["FIX1 CUT BACK CUTCUT", "01010", 1, 2, 2, True, 3, "patch limit", NA],
+    (I1, 10, "LS"): ["FIX1", "01", 1, 0, 1, NA, 0, "rounds used", NA],
+    (I1, 10, "H"): ["", "0", NA, 0, 0, NA, NA, "incomplete", "no answer"],
+    (I2, 2, "S"): ["FIX2 SPLIT MERGE", "0111", 1, 0, 1, NA, 2, "nothing better", NA],
+    (I2, 2, "LS"): ["", "0", NA, 0, 0, NA, NA, "tests quiet", NA],
+    (I2, 2, "H"): ["FIX2 TIE", "010", 1, 1, 1, False, 1, "rounds used", NA],
+    (I2, 10, "S"): ["", "0", NA, 0, 0, NA, NA, "nothing better", NA],
+    (I2, 10, "LS"): ["TIE", "00", NA, 0, 0, NA, NA, "tests quiet", NA],
+    (I2, 10, "H"): ["CUT", "00", NA, 0, 0, NA, NA, "patch limit", NA]}
+ROWS21 = ["equivalent", "not equivalent", "no applied patch"]
+AT_END = ["equivalent at the end", "not equivalent at the end", "sum"]
+PANEL = ["first-equivalent", "end-equivalent", "endpoint losses", "endpoint gains"]
+#: The tables by arm. T2.5: over all four runs, over those equivalent at some step. T2.6: of the gains,
+#: the losses and the breaking patches, whose numbers are `sizes`; a kind that is not named has none.
+T14: Dict[str, Json] = {
+    "S": {"T2.1": [[1, 2, 3], [0, 0, 0], [0, 1, 1]], "T2.2": [[1, 2, 3], [0, 1, 1]],
+          "T2.3": {I1: [2, 0, 2, 0, 0], I2: [1, 1, 0, 0, 1]}, "[G]": [3, 1, 2, 0], "somewhere": 3,
+          "T2.5": {"step of first acquisition: 1": [3, 3], "step of first acquisition: n/a": [1, 0],
+                   "number of losses: 0": [2, 1], "number of losses: 1": [1, 1],
+                   "number of losses: 2": [1, 1], "number of gains: 0": [1, 0],
+                   "number of gains: 1": [2, 2], "number of gains: 2": [1, 1],
+                   "returned after a loss: n/a": [2, 1], "returned after a loss: no": [1, 1],
+                   "returned after a loss: yes": [1, 1], "equivalent at the end: no": [3, 2],
+                   "equivalent at the end: yes": [1, 1], "applied patches: 0": [1, 0],
+                   "applied patches: 2": [1, 1], "applied patches: 3": [1, 1],
+                   "applied patches: 4": [1, 1], "further edits: 1": [1, 1],
+                   "further edits: 2": [1, 1], "further edits: 3": [1, 1], "further edits: n/a": [1, 0]},
+          "sizes": [4, 3, 2],
+          "T2.6": {"group: narrow_case": [3, 0, 0], "group: set_distribution": [1, 1, 0],
+                   "group: add_parameter + set_distribution": [0, 1, 1],
+                   "group: set_distribution + set_distribution": [0, 1, 1],
+                   "kind: narrow_case": [3, 0, 0], "kind: set_distribution": [1, 3, 2],
+                   "kind: add_parameter": [0, 1, 1], f"derived kind: {CONVERTS}": [0, 2, 1]},
+          "ends": {"nothing better": 3, "patch limit": 1}, "proposers": {"statistical": 9},
+          "limits": [12, 0]},
+    "LS": {"T2.1": [[1, 0, 1], [1, 1, 2], [0, 1, 1]], "T2.2": [[1, 0, 1], [1, 2, 3]],
+           "T2.3": {I1: [1, 2, 0, 1, 0], I2: [0, 0, 0, 0, 1]}, "[G]": [1, 2, 0, 1], "somewhere": 2,
+           "T2.5": {"step of first acquisition: 1": [1, 1], "step of first acquisition: 3": [1, 1],
+                    "step of first acquisition: n/a": [2, 0], "number of losses: 0": [4, 2],
+                    "number of gains: 0": [2, 0], "number of gains: 1": [2, 2],
+                    "returned after a loss: n/a": [4, 2], "equivalent at the end: no": [2, 0],
+                    "equivalent at the end: yes": [2, 2], "applied patches: 0": [1, 0],
+                    "applied patches: 1": [2, 1], "applied patches: 3": [1, 1],
+                    "further edits: 0": [2, 2], "further edits: n/a": [2, 0]},
+           "sizes": [2, 0, 0], "T2.6": {"group: narrow_case": [2, 0, 0], "kind: narrow_case": [2, 0, 0]},
+           "ends": {"no repair": 1, "rounds used": 1, "tests quiet": 2}, "proposers": {"LLM": 5},
+           "limits": [3, 3]},
+    "H": {"T2.1": [[1, 1, 2], [0, 1, 1], [0, 1, 1]], "T2.2": [[1, 1, 2], [0, 2, 2]],
+          "T2.3": {I1: [1, 1, 0, 0, 1], I2: [1, 0, 1, 0, 0]}, "[G]": [2, 1, 1, 9], "somewhere": 2,
+          "T2.5": {"step of first acquisition: 1": [2, 2], "step of first acquisition: n/a": [2, 0],
+                   "number of losses: 0": [2, 0], "number of losses: 1": [2, 2],
+                   "number of gains: 0": [2, 0], "number of gains: 1": [1, 1],
+                   "number of gains: 2": [1, 1], "returned after a loss: n/a": [2, 0],
+                   "returned after a loss: no": [1, 1], "returned after a loss: yes": [1, 1],
+                   "equivalent at the end: no": [3, 1], "equivalent at the end: yes": [1, 1],
+                   "applied patches: 0": [1, 0], "applied patches: 1": [1, 0],
+                   "applied patches: 2": [1, 1], "applied patches: 3": [1, 1],
+                   "further edits: 1": [1, 1], "further edits: 2": [1, 1], "further edits: n/a": [2, 0]},
+          "sizes": [3, 2, 1],
+          "T2.6": {"group: narrow_case": [2, 0, 0], "group: set_distribution": [1, 2, 1],
+                   "kind: narrow_case": [2, 0, 0], "kind: set_distribution": [1, 2, 1],
+                   f"derived kind: {CONVERTS}": [0, 1, 0], f"derived kind: {TIES}": [0, 1, 1],
+                   f"derived kind: {FREE}": [0, 1, 1]},
+          "ends": {"incomplete": 1, "patch limit": 1, "rounds used": 2},
+          "proposers": {"statistical": 3, "LLM + statistical": 3}, "limits": [12, 3]}}
+DOCUMENTS = {x.start.id: x.document for x in door_injections("wedge")}
+
+
+def text_of(name: str) -> str:
+    return json.dumps(PATCHES[name], sort_keys=True, separators=(",", ":"))
+
+
+def proposers(arm: str, n: int) -> List[str]:
+    return ["LLM"] if arm == "LS" else ["statistical", "LLM"] if arm == "H" and n == 0 else ["statistical"]
+
+
+def t14_protocol(protocol: Json) -> None:
+    protocol["populations"]["D2"]["streams"] = [2, 10]
+    protocol["reconciliation"]["T14"]["values"] = {"S": 1, "LS": 2, "H": 1}
+    protocol["reconciliation"]["G"]["values"] = {a: T14[a]["[G]"] for a in T14}
+
+
+WEDGES = A.small(REGISTERED)
+t14_protocol(WEDGES)
+
+
+def t14_files(change: Callable[[Json], Any] = lambda raw: None,
+              hand: Optional[Dict[Any, List[Any]]] = None) -> Json:
+    """`example()` with the runs of `HAND`. The digests are those of `tests.t13_eval.rebuild`, which the
+    audit does not use."""
+    files = A.example()
+    texts, runs = [text_of(n) for n in PATCHES], []
+    documents: List[str] = []
+    keys = [(i, s) for i in (I1, I2) for s in (2, 10)]
+    for (injection, stream, arm), (names, _, _, _, _, _, _, end, incomplete) in (hand or HAND).items():
+        names = names.split()
+        own = [t13_eval.digest(t13_eval.rebuild(DOCUMENTS[injection], [text_of(x) for x in names[:n]]))
+               for n in range(1, len(names) + 1)]
+        where = [list(PATCHES).index(n) for n in names]
+        steps = [{"proposers": proposers(arm, n), "pool": 7, "preference": "canonical JSON", "tied": 4,
+                  "one class": False, "applied": 1, "group": [0, w]} for n, w in enumerate(where)]
+        runs.append([keys.index((injection, stream)), arm, where,
+                     list(range(len(documents), len(documents) + len(own))), steps, [], end, False,
+                     None if incomplete == NA else incomplete, 0])
+        documents += own
+    files[WEDGE]["raw"] = {"rows": [["mandatory, 20 episodes", i, f"stream {s}", 20, s, 20]
+                                    for i, s in keys], "run columns": A.COLUMNS, "runs": runs,
+                           "texts": texts, "documents": documents}
+    files = json.loads(json.dumps(files))
+    change(files[WEDGE]["raw"])
+    return files
+
+
+def rebuilt(key: Tuple[str, int, str]) -> List[str]:
+    """The digests of a run, the start first."""
+    names = HAND[key][0].split()
+    return [t13_eval.digest(t13_eval.rebuild(DOCUMENTS[key[0]], [text_of(x) for x in names[:n]]))
+            for n in range(len(names) + 1)]
+
+
+def cell(value: Any, among: int, **name: Any) -> Json:
+    return {**name, "value": value, "denominator": among}
+
+
+def covered(name: str, n: int) -> Json:
+    return {"original": n, "observed": n, "usable": dict.fromkeys(NEEDS[name], n), "omissions": []}
+
+
+def coverage_table(name: str, n: int) -> List[Json]:
+    return [cell(v, n, column=c, over="expected keys") for c, v in (
+        ("original", n), ("observed", n), *((f"usable: {x}", n) for x in NEEDS[name]),
+        *((f"omissions: {r}", 0) for r in A.ORDER))]
+
+
+def d2_body() -> Json:
+    """The result that `t14_files()` deserves, from the numbers written by hand above."""
+    runs, patches = [], []
+    for key, (said, marks, acquired, losses, gains, returned, further, end, incomplete) in HAND.items():
+        names, known = said.split(), [m == "1" for m in marks]
+        where = dict(zip(("injection", "stream", "arm"), key))
+        runs.append({
+            **where, "applied_patches": [PATCHES[n] for n in names],
+            "document_digests": rebuilt(key)[1:], "digests_checked": len(names),
+            "start_status": known[0], "status_after_every_patch": known[1:], "end_status": known[-1],
+            "first_status": known[1] if names else NA, "first_acquisition": acquired,
+            "number_of_losses": losses, "number_of_gains": gains, "returned_after_a_loss": returned,
+            "proposers_of_each_patch": [proposers(key[2], n) for n in range(len(names))] or NA,
+            "further_edits": further, "end_reason": end, "incomplete": incomplete})
+        for n, name in enumerate(names, 1):
+            change = {"01": "gain", "10": "loss"}.get(marks[n - 1:n + 1])
+            patches.append({**where, "step": n, "kinds_at_every_gain_and_loss": {
+                "change": change, "group": [x["op"] for x in PATCHES[name]]} if change else NA,
+                "derived_kinds_at_every_gain_and_loss": DERIVED.get(name, []) if change else NA})
+    tables: Dict[str, List[Json]] = {f"T2.{n}": [] for n in range(1, 8)}
+    levels = []
+    kinds = [*(f"kind: {k}" for k in REGISTERED["operation_kinds"]["closed_list"]),
+             *(f"derived kind: {k}" for k in (CONVERTS, TIES, FREE))]
+    for arm, t in T14.items():
+        for table in ("T2.1", "T2.2"):
+            tables[table] += [cell(v, 4, arm=arm, row=r, column=c, over="200 runs")
+                              for r, line in zip(ROWS21, t[table]) for c, v in zip(AT_END, line)]
+        tables["T2.3"] += [cell(v, 2, arm=arm, injection=i, column=c, over="20 runs")
+                           for i, line in t["T2.3"].items()
+                           for c, v in zip([*PANEL, "no applied patch"], line)]
+        first, end, losses, gains = (sum(t["T2.3"][i][n] for i in (I1, I2)) for n in range(4))
+        counts = [first, end, losses, gains]
+        for q, v, g in zip(PANEL, counts, t["[G]"]):
+            tables["T2.4"] += [cell(x, 4, arm=arm, row=q, column=c, over="200 runs") for c, x in (
+                ("computed", v), ("figure of [G]", g), ("equal", int((arm, q) != ("H", "endpoint gains"))))]
+        for row, pair in t["T2.5"].items():
+            tables["T2.5"] += [cell(v, n, arm=arm, row=row, column="runs", over=over) for v, n, over in zip(
+                pair, (4, t["somewhere"]), ("200 runs", "runs equivalent at any step"))]
+        for row in dict.fromkeys([*t["T2.6"], *kinds]):
+            tables["T2.6"] += [cell(v, n, arm=arm, row=row, column=c, over=over) for v, n, c, over in zip(
+                t["T2.6"].get(row, [0, 0, 0]), t["sizes"],
+                ("gains", "losses", "endpoint losses, by the breaking patch"),
+                ("the gains", "the losses", "the endpoint losses"))]
+        tables["T2.7"] += [cell(t["ends"].get(r, 0), 4, arm=arm, row=f"end: {r}", column="runs",
+                                over="200 runs") for r in hybrid.ENDS]
+        tables["T2.7"] += [cell(v, sum(t["proposers"].values()), arm=arm, row=f"proposers: {who}",
+                                column="applied patches", over="applied patches")
+                           for who, v in t["proposers"].items()]
+        tables["T2.7"] += [{"arm": arm, "row": f"at most: {what}", "column": "the limits of the arm",
+                            "value": v} for what, v in zip(("patches", "rounds"), t["limits"])]
+        same = {PANEL[0]: first, PANEL[2]: losses, PANEL[3]: gains,
+                "equivalent runs with no applied patch": 0, PANEL[1]: end, "holds": True}
+        levels.append({"arm": arm, "identity": {
+            "after the first applied patch": same, "first model = start": same}, "reconciliation": [
+            {"quantity": "verified count: end-equivalent", "computed": end, "registered": end,
+             "equal": True}, *({"quantity": f"[G]: {q}", "computed": v, "registered": g, "equal": v == g}
+                               for q, v, g in zip(PANEL, counts, t["[G]"]))]})
+    tables["T2.8"] = coverage_table("D2", 12)
+    whole: Json = json.loads(json.dumps({
+        "rows": {"run": runs, "patch": patches, "arm": levels}, "tables": tables,
+        "coverage": covered("D2", 12), "checks": [
+            {"check": c, "compared": n, "failed": 0} for c, n in zip(
+                REGISTERED["deliverables"]["D2"]["checks"], (12, 20, 12, 3, 3, 20))]}))
+    return whole
+
+
+def d3_body() -> Json:
+    """Stream 10 of the first injection matches the description in its fourth patch; stream 2, which
+    comes before it, is an endpoint loss that does not."""
+    names, digests = ["FIX1", "CUT", "BACK", "CUTCUT"], rebuilt((I1, 10, "S"))
+    twice = ["set_distribution", "set_distribution"]
+    lost: Json = {"over": "the endpoint losses of arm S", "denominator": 2}
+    runs = [{"row": r, "column": c, "value": v, **lost} for r, pair in (
+        ("step 1, match", (1, 1)), ("step 2, fallback", (0, 0)),
+        ("step 3, empty population", (0, 0)), ("step 4, missing histories", (0, 0)))
+        for c, v in zip(("runs", "chosen"), pair)]
+    runs += [{"injection": I1, "row": r, "column": c, "value": v, **lost} for r, line in (
+        ("stream 2, patch 2", (1, 1, 0)), ("stream 10, patch 4", (1, 1, 1)))
+        for c, v in zip(("runs", "competes", "chosen"), line)]
+    trace = [("start", digests[0], False, NA, NA, NA, False), *(
+        (f"patch {n}", digests[n], n in (1, 3), 2 if n == 4 else 1, ["narrow_case", "set_distribution", "set_distribution",
+                                 "set_distribution + set_distribution"][n - 1],
+         CONVERTS if n in (2, 4) else "none", n == 4) for n in range(1, 5))]
+    whole: Json = json.loads(json.dumps({
+        "rows": {
+            "selection": [{"which_case": "described case found", "population": 2,
+                           "matches_of_step_1": [[I1, 10]], "frequency_of_kinds": NA, "chosen_kind": NA,
+                           "selected_run": [I1, 10]}],
+            "run of the population": [
+                {"injection": I1, "stream": 2, "breaking_patch_of_every_run": {
+                    "step": 2, "group": ["add_parameter", "set_distribution"], "derived kinds": [],
+                    "earlier crossings": []}},
+                {"injection": I1, "stream": 10, "breaking_patch_of_every_run": {
+                    "step": 4, "group": twice, "derived kinds": [CONVERTS], "earlier crossings": [2]}}],
+            "step": [{"step": n, "chain_of_documents": digests[n], "applied_patches":
+                      PATCHES[names[n - 1]] if n else NA, "status_after_every_patch": n in (1, 3)}
+                     for n in range(5)],
+            "selected run": [{"injection": I1, "stream": 10, "breaking_patch": 4,
+                              "kinds_and_derived_kinds": {"group": twice, "derived kinds": [CONVERTS]},
+                              "earlier_crossings": [2], "end_reason": "patch limit"}],
+            "breaking step": [{
+                "step": 4, "tied": 4, "one_class": False, "tie_group": [
+                    PATCHES["FIX1"], PATCHES["CUTCUT"]], "applied_member": 1, "pool_size": 7,
+                "preference": "canonical JSON", "proposers": ["statistical"],
+                "scores_of_the_step": "U", "rank_among_the_candidates": "U"}]},
+        "tables": {"T3.1": runs, "T3.2": [
+            {"row": r, "column": c, "over": "the applied patches of the run", "value": v}
+            for r, *line in trace for c, v in zip(
+                ("digest", "status", "operations", "kinds", "derived kinds", "breaking"), line)],
+            "T3.3": coverage_table("D3", 4)},
+        "coverage": covered("D3", 4), "checks": [
+            {"check": c, "compared": n, "failed": 0} for c, n in zip(
+                REGISTERED["deliverables"]["D3"]["checks"], (2, 5, 2, 0))]}))
+    return whole
+
+
+def t14_mine(name: str, change: Callable[[Json], Any] = lambda raw: None) -> Json:
+    files = t14_files(change)
+    return {"D2": A.body_d2, "D3": A.body_d3}[name](WEDGES, lambda key: files[key])
+
+
+class TheResultsOfT14(unittest.TestCase):
+    mine: Dict[str, Json]
+    written: Dict[str, str]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mine = {name: t14_mine(name) for name in ("D2", "D3")}
+        cls.written = {"D2": json.dumps(d2_body()), "D3": json.dumps(d3_body())}
+
+    def body(self, name: str) -> Json:
+        found: Json = json.loads(self.written[name])
+        return found
+
+    def wrong(self, name: str, change: Callable[[Json], Any]) -> List[Json]:
+        result = self.body(name)
+        change(result)
+        return A.compare_result(WEDGES, name, result, self.mine[name])[1]
+
+    def test_the_numbers_written_by_hand_agree(self) -> None:
+        for name in self.mine:
+            with self.subTest(name):
+                self.assertEqual(self.wrong(name, lambda b: None), [])
+
+    def test_one_wrong_cell_in_each_table_is_found(self) -> None:
+        for name in self.mine:
+            for table in self.body(name)["tables"]:
+                def first(b: Json) -> Json:
+                    found: Json = b["tables"][table][0]
+                    return found
+                for change in (lambda b: first(b).update(value=99), lambda b: first(b).update(column="x"),
+                               lambda b: first(b).update(denominator=99), lambda b: first(b).update(unit=1),
+                               lambda b: b["tables"][table].pop(),
+                               lambda b: b["tables"][table].append(first(b))):
+                    with self.subTest(table):
+                        self.assertTrue(self.wrong(name, change))
+
+    def test_every_wrong_field_of_a_row_is_found(self) -> None:
+        for name in self.mine:
+            for level, rows in self.body(name)["rows"].items():
+                for field in rows[-1]:
+                    with self.subTest(level, field=field):
+                        self.assertTrue(self.wrong(
+                            name, lambda b: b["rows"][level][-1].update({field: "other"})))
+                        self.assertTrue(self.wrong(name, lambda b: b["rows"][level][-1].pop(field)))
+
+    def test_rows_coverage_and_checks(self) -> None:
+        for name in self.mine:
+            for level in self.body(name)["rows"]:
+                with self.subTest(level):
+                    self.assertTrue(self.wrong(name, lambda b: b["rows"][level].pop()))
+                    self.assertTrue(self.wrong(name, lambda b: b["rows"][level].append(
+                        {**b["rows"][level][0], "stream": 11, "step": 9, "arm": "L"})))
+                    self.assertTrue(self.wrong(name, lambda b: b["rows"].pop(level)))
+            for change in (lambda b: b["coverage"].update(observed=1),
+                           lambda b: b["coverage"]["usable"].update(coverage=1),
+                           lambda b: b["checks"][1].update(compared=1),
+                           lambda b: b["checks"][3].update(failed=1), lambda b: b["checks"].pop()):
+                with self.subTest(name):
+                    self.assertTrue(self.wrong(name, change))
+
+        def another(b: Json) -> None:                      # the endpoint loss that comes first
+            b["rows"]["selection"][0]["selected_run"] = [I1, 2]
+        self.assertEqual(len(self.wrong("D3", another)), 1)
+
+    def test_a_verified_count_that_differs_is_a_mismatch_and_a_figure_of_g_is_not(self) -> None:
+        files, other = t14_files(), json.loads(json.dumps(WEDGES))
+        other["reconciliation"]["T14"]["values"]["LS"] = 3
+        mine = A.body_d2(other, lambda key: files[key])
+        self.assertEqual([c["failed"] for c in mine["checks"]], [0, 0, 0, 0, 1, 0])
+        self.assertEqual(len(A.compare_result(other, "D2", mine, mine)[1]), 2)
+        self.assertEqual(A.compare_result(WEDGES, "D2", self.mine["D2"], self.mine["D2"])[1], [])
+
+    def test_rows_that_are_malformed(self) -> None:
+        for why, change in (
+                ("join missing", lambda raw: raw["runs"][0].__setitem__(2, [0, 99])),
+                ("join missing", lambda raw: raw["runs"][0].__setitem__(3, [0, -1])),
+                ("join missing", lambda raw: raw["runs"][0].__setitem__(3, [0])),
+                ("row twice", lambda raw: raw["runs"].append(raw["runs"][0])),
+                ("row twice", lambda raw: raw["runs"].append([0, "S"])),
+                ("row absent", lambda raw: raw["runs"].pop(0))):
+            for name in self.mine:
+                with self.subTest(why, name=name):
+                    mine = t14_mine(name, change)
+                    self.assertEqual(set(mine), {"coverage"})
+                    self.assertEqual([x["reason"] for x in mine["coverage"]["omissions"]], [why])
+                    record, wrong = A.result_audit(WEDGES, A.Given({}, "", "", {}, {}), name, mine)
+                    self.assertEqual(wrong, 1)
+
+        def operation(raw: Json) -> None:
+            raw["texts"][list(PATCHES).index("TWO")] = '[{"op":"add_everything"}]'
+        for why, change in (
+                ("names no row", lambda raw: raw["runs"].append([-1, *raw["runs"][0][1:]])),
+                ("unknown arm", lambda raw: raw["runs"].append([0, "X", *raw["runs"][0][2:]])),
+                ("stored digest", lambda raw: raw["documents"].__setitem__(1, A.mark("other"))),
+                ("closed list", operation),
+                ("not before it", lambda raw: raw["texts"].__setitem__(0, text_of("MERGE"))),
+                ("an end", lambda raw: raw["runs"][0].__setitem__(6, "no change"))):
+            with self.subTest(why), self.assertRaisesRegex(A.Refused, why):
+                t14_mine("D2", change)
+
+    def test_the_form_of_the_raw_file_is_that_of_its_writer(self) -> None:
+        which = next(k for k, file in t14_runs.RAW.items() if file == "final_wedge.json")
+        files = t14_files()
+        files[WEDGE].update(format=t14_runs.FORMAT, set=which)
+        self.assertEqual(A.body_d2(WEDGES, lambda key: files[key]), self.mine["D2"])
+        self.assertIn(A.STAGE, t14_runs.STAGES)
+        for other in ({"set": "A"}, {"set": "b"}, {"format": "t14"}):
+            wrong = {**files, WEDGE: {**files[WEDGE], **other}}
+            with self.assertRaisesRegex(A.Refused, "the format and the set"):
+                A.body_d2(WEDGES, lambda key: wrong[key])
+
+    def test_a_start_that_is_not_the_listed_one(self) -> None:
+        files = t14_files()
+        files["t14/protocol.json"]["starts"]["A"][0]["sha256"] = A.mark("other")
+        for name, body, failed in (("D2", A.body_d2, [6, 0, 0, 0, 0, 0]), ("D3", A.body_d3, [0, 1, 0, 0])):
+            mine = body(WEDGES, lambda key: files[key])
+            self.assertEqual([c["failed"] for c in mine["checks"]], failed)
+            self.assertTrue(A.compare_result(WEDGES, name, mine, mine)[1])
+
+    def test_the_derived_kinds(self) -> None:
+        lone = put(bernoulli("shake_success"))
+        widen = {"op": "widen_case", "node": "Goto/outcome", "case": "Goto/outcome#0",
+                 "atom": {"equals": ["place", "handle_right"]}}
+        put_back = narrow({"equals": ["place", "handle_right"]})
+        goal = split(at("agent", "goal"), bernoulli("shake_success"))
+        for before, last, expected in (
+                ([], [lone], [TIES, FREE]), ([], [put(CERTAIN)], [CONVERTS]),
+                ([], [put(bernoulli("pull_success"))], []),     # the case itself is no other one
+                ([], [new("q"), put(bernoulli("q")), put(bernoulli("q"), OPEN + "#0")], []),
+                ([[new("q")]], [put(bernoulli("q")), put(bernoulli("q"), OPEN + "#0")], [TIES, FREE]),
+                ([], [put(bernoulli("jam_prior"))], [TIES, FREE]),                  # the hidden prior
+                ([], [goal], [TIES]),                           # a dependency that is new
+                ([[widen]], [lone], [TIES, FREE]),
+                ([[widen]], [put_back, lone], [TIES, FREE]),     # one of the start, not of before
+                ([], [goal, put(CERTAIN, OPEN + "#1")], [CONVERTS, TIES]),
+                # By the letter of the rule: the operation ties, though its case is then made certain.
+                ([], [goal, {**put(CERTAIN), "case": "new:0"}], [CONVERTS, TIES]),
+                ([], [narrow({"equals": ["agent", "A"]})], [])):
+            with self.subTest(expected, last=last):
+                lineages = [patch.open_lineage(DOCUMENTS[I1])]
+                for operations in (*before, last):
+                    lineages.append(patch.commit(lineages[-1], patch.apply(
+                        lineages[-1], [patch.operation_from_json(x) for x in operations]),
+                        patch.PatchStamp("x", "x")))
+                self.assertEqual(A.derived_kinds(last, *lineages[-2:]), expected)
+
+    def test_an_equivalent_start(self) -> None:
+        runs = [made(I1, 2, "1"), made(I1, 10, "101", ["add_effect"], ["add_case"])]
+        level = A.arm_d2(WEDGES, "S", runs)
+        self.assertEqual([list(x.values()) for x in level["identity"].values()],
+                         [[0, 0, 1, 1, 2, True], [1, 0, 1, 0, 2, True]])
+        row = A.rows_d2(runs[1])[0]
+        self.assertEqual([row[k] for k in ("first_acquisition", "further_edits", "number_of_losses",
+                                           "returned_after_a_loss")], [0, 2, 1, True])
+
+    def make(self, last: str, change: Callable[[Json], Any] = lambda b: None) -> Path:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name) / "tree"
+        (Path(folder.name) / "scratch").mkdir()
+        root.mkdir()
+        bodies = {"d2": self.body("D2"), "d3": self.body("D3")}
+        change(bodies)
+        A.constructed(root, t14_files(), bodies=bodies, last=last, change=t14_protocol)
+        return root
+
+    def test_the_passes(self) -> None:
+        def nothing(bodies: Json) -> None:
+            pass
+        cases: List[Tuple[str, Callable[[Json], Any], int]] = [
+            ("d2", nothing, 0), ("d3", nothing, 0),
+            ("d2", lambda b: b["d2"]["tables"]["T2.6"][0].update(value=9), 1),
+            ("d3", lambda b: b["d3"]["rows"]["selection"][0].update(chosen_kind="add_case"), 1),
+            ("d3", lambda b: b["d2"]["tables"]["T2.1"][1].update(value=3), 1)]    # of S, T2.1
+        for last, change, code in cases:
+            with self.subTest(last, code=code):
+                root, key = self.make(last, change), f"{last}_audit"
+                self.assertEqual(A.perform(root, key, root.parent / "scratch"), code)
+                self.assertEqual((root / LOGS / f"{key}.completion.json").is_file(), code == 0)
+                record = json.loads((root / LOGS / f"{'failed-1.' * code}{key}.output.json").read_bytes())
+                self.assertEqual(record["values compared and mismatches"]["mismatches"], code)
+                self.assertEqual("selection agree" in record["what was compared"], last == "d3")
+                self.assertEqual(record["the sentence of the limit"],
+                                 REGISTERED["records"]["limit_sentence"])
+
+    def test_d3_waits_for_the_audit_of_d2(self) -> None:
+        root = self.make("d3")
+        (root / LOGS / "d2_audit.completion.json").unlink()
+        A.git(root, "-c", "user.name=x", "-c", "user.email=x", "-c", "commit.gpgsign=false",
+              "commit", "-qam", "x")
+        with mock.patch.object(A, "records_preflight", return_value=[]):
+            self.assertEqual(A.perform(root, "d3_audit", root.parent / "scratch"), 1)
+        run = json.loads((root / LOGS / "failed-1.d3_audit.run.json").read_bytes())
+        self.assertIn("d2_audit has no completion record", json.dumps(run))
+
+
+def made(injection: str, stream: int, marks: str, *groups: List[str], node: str = "Goto/outcome") -> A.Run:
+    """A run from its statuses, the start first, and the kinds of its patches; each operation is on
+    `node` and has a deterministic distribution."""
+    steps = [A.Step(json.dumps([{"op": k, "node": node, "distribution": CERTAIN} for k in g]), g, [],
+                    A.mark("x"), m == "1", {"proposers": []}) for g, m in zip(groups, marks[1:])]
+    return A.Run((injection, stream, "S"), marks[0] == "1", A.mark("x"), steps)
+
+
+FOUR = REGISTERED["selection_D3"]["step_1_match"]["injections"]
+OTHER_INJECTION = REGISTERED["populations"]["D2"]["injections"][5]
+Lost = Tuple[str, int, List[str]]
+
+
+class TheSelection(unittest.TestCase):
+    def chosen(self, *runs: Any, missing: Sequence[Any] = ()) -> A.Choice:
+        return A.select(REGISTERED, {**{r.key[:2]: r for r in runs}, **dict.fromkeys(missing)})
+
+    def lost(self, injection: str, stream: int, *group: str, node: str = "Goto/outcome") -> A.Run:
+        return made(injection, stream, "010", ["narrow_case"], list(group), node=node)
+
+    def test_a_match_is_taken_in_the_order_of_the_harness_and_of_the_numbers(self) -> None:
+        early = self.lost(FOUR[0], 1, "add_effect")          # of the population, without a match
+        for first, second in (((FOUR[1], 2), (FOUR[1], 10)), ((FOUR[1], 19), (FOUR[2], 0))):
+            runs = [self.lost(*where, "add_case", node=OPEN) for where in (second, first)]
+            found = self.chosen(*runs, early).row
+            self.assertEqual([found[k] for k in (
+                "which_case", "population", "matches_of_step_1", "frequency_of_kinds", "selected_run")],
+                ["described case found", 3, [list(first), list(second)], NA, list(first)])
+
+    def test_what_is_no_match(self) -> None:
+        for run in (self.lost(OTHER_INJECTION, 0, "add_case", node=OPEN), self.lost(FOUR[0], 0, "add_case"),
+                    self.lost(FOUR[0], 0, "restore_case", node=OPEN)):
+            self.assertEqual(self.chosen(run).row["which_case"], "no exact match, fallback used")
+
+    def test_the_fallback_counts_runs_and_breaks_a_tie_by_the_closed_list(self) -> None:
+        runs = [self.lost(OTHER_INJECTION, 3, "add_parameter", "add_effect", "add_effect", "add_effect"),
+                self.lost(OTHER_INJECTION, 2, "add_parameter", "add_case"),
+                self.lost(OTHER_INJECTION, 10, "add_parameter", "add_case", "add_effect")]
+        chosen = self.chosen(*runs)
+        frequency = chosen.row["frequency_of_kinds"]
+        self.assertEqual({k: list(x.values()) for k, x in frequency.items() if x["runs"]}, {
+            "add_case": [2, True], "add_effect": [2, True], "add_parameter": [3, False]})
+        self.assertEqual(len(frequency), 22)
+        self.assertEqual([chosen.row["chosen_kind"], chosen.row["selected_run"]],
+                         ["add_case", [OTHER_INJECTION, 2]])
+        cells = {(x["row"], x["column"]): x["value"] for x in A.tables_d3(
+            chosen, covered("D3", 200))["T3.1"]}
+        self.assertEqual(len(cells), 8 + 3 * 3 + 3 * 22)
+        for key, value in {("step 1, match", "runs"): 0, ("step 2, fallback", "runs"): 3,
+                           ("step 2, fallback", "chosen"): True, ("kind: add_case", "chosen"): True,
+                           ("kind: add_effect", "chosen"): False, ("kind: add_parameter", "runs"): 3,
+                           ("kind: add_parameter", "competes"): False,
+                           ("stream 2, patch 2", "chosen"): True}.items():
+            self.assertEqual(cells[key], value)
+
+    def test_two_crossings(self) -> None:
+        run = made(FOUR[0], 0, "0101001", *[["add_case"]] * 6)
+        self.assertFalse(run.endpoint_loss())
+        run = made(FOUR[0], 0, "0101000", *[["add_case"]] * 6)
+        self.assertEqual(A.at_break(run), {"step": 4, "group": ["add_case"], "derived kinds": [],
+                                           "earlier crossings": [2]})
+
+    def test_no_case(self) -> None:
+        late = made(FOUR[0], 0, "0010", *[["add_case"]] * 3)     # lost, and not after its first patch
+        chosen = self.chosen(late, made(FOUR[0], 1, "01", ["add_case"]), made(FOUR[0], 2, "1"))
+        self.assertEqual([chosen.row[k] for k in ("which_case", "population", "selected_run")],
+                         ["no case", 0, NA])
+        found = A.result_d3(WEDGES, chosen, covered("D3", 3), {})
+        self.assertEqual([len(x) for x in found["rows"].values()], [1, 0, 0, 0, 0])
+        self.assertEqual(found["tables"]["T3.2"], [])
+
+    def test_missing_histories(self) -> None:
+        self.assertEqual(self.chosen(missing=[(FOUR[0], 0), (FOUR[0], 1)]).row["which_case"], "defined gap")
+        match, other = self.lost(FOUR[1], 5, "add_case", node=OPEN), self.lost(FOUR[1], 5, "add_case")
+        none = made(FOUR[1], 5, "01", ["add_case"])
+        for run, missing, stands in (
+                (match, (FOUR[1], 6), True), (match, (FOUR[0], 19), False), (match, (FOUR[1], 4), False),
+                (other, (FOUR[1], 6), False), (none, (OTHER_INJECTION, 6), False)):
+            with self.subTest(missing=missing, stands=stands):
+                if stands:
+                    self.assertEqual(self.chosen(run, missing=[missing]).row["selected_run"], [FOUR[1], 5])
+                else:
+                    with self.assertRaisesRegex(A.Refused, "could change the selection"):
+                        self.chosen(run, missing=[missing])
+
+    def test_a_breaking_patch_of_parameters_alone_stops_the_selection(self) -> None:
+        match = self.lost(FOUR[0], 0, "add_case", node=OPEN)
+        for group in (["add_parameter"], ["remove_parameter", "add_parameter"]):
+            with self.assertRaisesRegex(A.Refused,
+                                        rf"no competing kind: \['{re.escape(FOUR[1])}', 3, 'S'\], patch 2, "
+                                        rf"{re.escape(str(group))}, statuses \[False, True, False\]$"):
+                self.chosen(match, self.lost(FOUR[1], 3, *group))
+
+
 class TheModule(unittest.TestCase):
     def test_it_imports_no_other_module_of_the_phase(self) -> None:
         names = []
@@ -792,7 +1392,26 @@ class TheModule(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 names += [f"{node.module}.{a.name}" for a in node.names]
         self.assertTrue(names)
-        self.assertEqual([n for n in names if "t16a" in n or n.startswith("tests")], [])
+        self.assertEqual([n for n in names if "t16a" in n], [])
+        # What gives a document its meaning (ADR 2.4), and nothing else of the repository.
+        self.assertEqual({n for n in names if n.split(".")[0] in (
+            "tests", "pomdp", "shared", "domains", "runtime", "app", "kit")}, {
+            "tests.t12_corpus.base_document", "tests.t13_eval.compare_families",
+            "tests.t13_runs.door_injections", "pomdp.patch"})
+
+    def test_it_loads_the_definition_layer_only_where_it_is_used(self) -> None:
+        code = "import sys, tests.t16a_audit; print([m for m in sys.modules if m.startswith('pomdp')])"
+        done = subprocess.run([sys.executable, "-B", "-c", code], cwd=A.ROOT, capture_output=True,
+                              text=True, check=True)
+        self.assertEqual(done.stdout.strip(), "[]")
+
+    def test_the_copied_names_are_those_of_the_source(self) -> None:
+        self.assertEqual(A.ENDS, hybrid.ENDS)
+        self.assertEqual(set(A.T14_ARMS), {t14_runs.S_ARM, *t14_runs.LLM_ARMS})
+        self.assertEqual(A.LIMITS, {"S": (hybrid.PATCHES, 0), "LS": (hybrid.ROUNDS, hybrid.ROUNDS),
+                                    "H": (hybrid.PATCHES, hybrid.ROUNDS)})
+        self.assertEqual(REGISTERED["operation_kinds"]["closed_list"],
+                         [c.NAME for c in patch.OPERATIONS])
 
     def test_it_knows_every_registered_type(self) -> None:
         for name in OBSERVED:

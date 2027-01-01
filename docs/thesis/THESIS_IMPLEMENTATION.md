@@ -10563,3 +10563,16 @@ Readings, fixed before any outcome of T14 is read: (1) the check of D3 that the 
 of the selection has a match, `frequency_of_kinds` is n/a and table T3.1 has no rows of kinds; the counts stand in T2.6.
 Recorded, F-S11-1: the derived kinds use two private names of `pomdp/patch.py`. F-S11-2: a search over the repository showed
 the author two lines of the structural audit; none of them concerns D2 or D3, and nothing was used.
+
+**S12, the independent recomputation of D2 and D3, on constructed inputs (2027-01-01).** The audits of `d2` and `d3` in
+`tests/t16a_audit.py`, written in a separate session that saw neither the primary code nor its tests, only the names of the
+table cells; 21 new tests; the suite pin moves to 4220. With the definition layer of decision 2.4 they share `pomdp.patch`,
+`compare_families` and the documents that `joins` names, and nothing else.
+
+Closing read F6, of S11 and S12 together: five blocking findings, all in the audit, fixed and read again; none open. The
+numbers agreed from the start (7,200 random runs, 3,000 selections). The audit asked for another label of the data set than
+T14's writer stores and would have refused the real file; four forms that the protocol leaves open differed. They are fixed
+here, before any outcome of T14 is read: a yes or no in a table of counts is 1 or 0; T2.5 has rows for the values that
+occur in the arm; the names of a set of proposers are joined in code-point order; T3.2 lists the status and the breaking
+patch as booleans, the number of operations, and "none" for an empty list. 32 planted errors were all found. Recorded,
+F-S12-1: neither computation authenticates the true document beyond its construction by the committed code.

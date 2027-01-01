@@ -1,6 +1,6 @@
 """T16A: the independent recomputation (ADR T16A, 2.4 and 2.9; `protocol.json`, "passes").
 
-    python -B -m tests.t16a_audit preflight_audit|d1_audit --scratch FOLDER
+    python -B -m tests.t16a_audit preflight_audit|d1_audit|d2_audit|d3_audit --scratch FOLDER
 
 It was written from the protocol and from the source of the writers of T14 and T15, without the code
 that it audits, and it imports no other module of T16A. Card S5b has the audit of the structural
@@ -9,13 +9,17 @@ every omission, the rows outside the populations, and the presence, the type and
 stored field, each counted here from the input files and only then compared with `schema.json`.
 Card S8 has the audit of D1: every row, cell, check, reconciled quantity and coverage count of
 `d1_final.json`, computed here from the input files before that file is opened.
+Card S12 has the audits of D2 and D3. They share what gives a document its meaning, and import it
+where it is used: the start documents and the true one, `open_lineage`, `operation_from_json`, `apply`
+and `commit` of `pomdp.patch`, and `compare_families` of `tests.t13_eval`. The reading of the raw
+block, the derived kinds, the flags, the selection and every count are computed here.
 
 Of an outcome the audit of the preflight asks whether it is there and of which
 type. No value of an input file stands in a message, an exception or a record of that audit. A pass that finds a mismatch, or breaks off, leaves its records
 under the prefix `failed-<n>.` and no completion record.
 
-Parts: 1 types and fields; 2 the count; 3 the comparison; 4 D1; 5 the records and the start of a
-pass; 6 the constructed input of the records preflight; 7 the command.
+Parts: 1 types and fields; 2 the count; 3 the comparison; 4 D1; 5 D2 and D3; 6 the records and the
+start of a pass; 7 the constructed input of the records preflight; 8 the command.
 """
 from __future__ import annotations
 
@@ -814,6 +818,14 @@ def reconciled(protocol: Json, arm: str, rows: Sequence[Json], table: Json) -> L
     return [{"quantity": n, "computed": a, "registered": b, "equal": a == b} for n, a, b in found]
 
 
+def coverage_cells(coverage: Json) -> List[Json]:
+    why = collections.Counter(o["reason"] for o in coverage["omissions"])
+    return [{"column": c, "over": "expected keys", "value": n, "denominator": coverage["original"]}
+            for c, n in (("original", coverage["original"]), ("observed", coverage["observed"]),
+                         *((f"usable: {need}", n) for need, n in coverage["usable"].items()),
+                         *((f"omissions: {r}", why[r]) for r in ORDER))]
+
+
 Measure = Callable[[Json], int]
 
 
@@ -906,12 +918,7 @@ def tables_d1(rows: Sequence[Json], levels: Sequence[Json], coverage: Json,
         out["T1.8"] += [{"arm": arm, "row": q["quantity"], "column": c, "over": ALL, "value": q[c],
                          "denominator": len(mine)} for q in level["reconciliation"]
                         if integer(q["computed"]) for c in ("computed", "registered")]
-    why = collections.Counter(o["reason"] for o in coverage["omissions"])
-    out["T1.9"] = [{"column": c, "over": "expected keys", "value": n, "denominator":
-                    coverage["original"]} for c, n in (
-        ("original", coverage["original"]), ("observed", coverage["observed"]),
-        *((f"usable: {need}", n) for need, n in coverage["usable"].items()),
-        *((f"omissions: {r}", why[r]) for r in ORDER))]
+    out["T1.9"] = coverage_cells(coverage)
     return out
 
 
@@ -937,8 +944,9 @@ def texts_in(value: Any) -> Set[str]:
     return {value} if text(value) else {t for p in parts for t in texts_in(p)}
 
 
-def compare_d1(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
-    """The whole body of `d1_final.json` with `mine`."""
+def compare_result(protocol: Json, which: str, body: Any, mine: Json) -> Tuple[int, List[Json]]:
+    """The whole body of the result file of a deliverable with `mine`."""
+    levels = {x["per"]: x["key"] for x in protocol["deliverables"][which]["rows"]}
     c = Comparison({*texts_in(mine), NEVER, KEPT, BACK, LOST})
 
     def part(value: Any, name: str) -> Any:
@@ -953,13 +961,13 @@ def compare_d1(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
         c.check([*at, "is a list"], int(isinstance(theirs, list)), 1)
         found: Dict[Key, Json] = {}
         for n, entry in enumerate(theirs if isinstance(theirs, list) else ()):
-            key = tuple(entry.get(b) for b in by) if thing(entry) else ()
+            key = (tuple(entry.get(b) for b in by) if by else (n,)) if thing(entry) else ()
             valid = bool(key) and all(x is None or integer(x) or text(x) for x in key)
             c.check([*at, n, "has a key"], int(valid), 1)
             if valid:
                 c.check([*at, *key, "entries"], 1 + (key in found), 1)
                 found[key] = entry
-        known = {tuple(x.get(b) for b in by): x for x in ours}
+        known = {tuple(x.get(b) for b in by) if by else (n,): x for n, x in enumerate(ours)}
         if ordered:
             c.check([*at, "is in order"], int(list(found) == list(known)), 1)
         for key in {**known, **found}:
@@ -975,11 +983,12 @@ def compare_d1(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
     names(["body"], body, mine)
     rows, tables, coverage = (part(body, n) for n in ("rows", "tables", "coverage"))
     names(["rows"], rows, mine["rows"])
-    listed(["unit-arm"], part(rows, "unit-arm"), mine["rows"]["unit-arm"], ["unit", "arm"])
-    listed(["arm"], part(rows, "arm"), mine["rows"]["arm"], ["arm"])
+    for level, ours in mine["rows"].items():
+        listed([level], part(rows, level), ours, levels[level])
     names(["tables"], tables, mine["tables"])
     for table, cells in mine["tables"].items():
-        listed([table], part(tables, table), cells, ["arm", "start", "row", "column", "over"], False)
+        listed([table], part(tables, table), cells, [
+            "arm", "start", "injection", "row", "column", "over"], False)
     names(["coverage"], coverage, mine["coverage"])
     for name in ("original", "observed", "omissions"):
         c.check(["coverage", name], part(coverage, name), mine["coverage"][name])
@@ -990,46 +999,566 @@ def compare_d1(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
     listed(["checks"], part(body, "checks"), mine["checks"], ["check"])
     # I4: with one of these the pass should have ended without a result, whatever the file says.
     c.check(["registered number of keys"], mine["coverage"]["original"],
-            protocol["populations"]["D1"]["expected"])
+            protocol["populations"][which]["expected"] or protocol["populations"][which][
+                "parent_expected"])
     for x in mine["checks"]:
         c.check([x["check"], "holds here"], x["failed"], 0)
-    for level in mine["rows"]["arm"]:
-        for q in level["reconciliation"]:
-            c.check([level["arm"], q["quantity"], "is equal here"], int(q["equal"]), 1)
+    for row in mine["rows"].get("arm", ()):
+        for q in row["reconciliation"]:                    # a difference from [G] is a finding
+            if not q["quantity"].startswith("[G]"):
+                c.check([row["arm"], q["quantity"], "is equal here"], int(q["equal"]), 1)
     return c.compared, c.wrong
 
 
-def d1_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
-    """As `preflight_audit`, for `d1_final.json`."""
-    mine = body_d1(protocol, load)
+def result_audit(protocol: Json, given: "Given", name: str, mine: Json, more: str = "",
+                 further: Callable[[], Mapping[str, bool]] = dict) -> Tuple[Json, int]:
+    """Compares the result file of a deliverable with `mine`, which is complete before the file is
+    opened. `further` gives the checks on another file, made after that."""
     if "rows" not in mine:
         return output_record(
             protocol, "nothing: expected keys are omitted, so there should be no result", 0, [
                 {"at": ["an omission"], "report": None, "count": o}
                 for o in mine["coverage"]["omissions"]], {}, mine["coverage"])
-    report: Any = json.loads(given.outputs["d1"].read_bytes())
-    compared, wrong = compare_d1(protocol, report.get("body") if thing(report) else None, mine)
-    checks = header_checks(protocol, report, "D1", given)
+    path = next(o["path"] for o in protocol["outputs"]["results"] if o["holds"] == name)
+    report: Any = json.loads(given.outputs[name.lower()].read_bytes())
+    compared, wrong = compare_result(
+        protocol, name, report.get("body") if thing(report) else None, mine)
+    checks = header_checks(protocol, report, name, given)
     head = report["header"] if checks["header: the names"] else {}
-    schema = next(o["path"] for o in protocol["outputs"]["results"] if o["holds"] == "preflight")
+    earlier = {p["writes"]: given.outputs[p["key"]] for p in protocol["passes"]
+               if p["writes"] in given.entry["reads_outputs"] and p["writes"] != path}
     checks["header: the inputs, in order, with their digests"] = same(head.get("inputs"), [
         *({"path": x["path"], "sha256": given.digests[x["path"]]}
           for x in opened(protocol, given.entry)),
-        {"path": schema, "sha256": hashes(given.outputs["preflight"])[0]}])
+        *({"path": o["path"], "sha256": hashes(earlier[o["path"]])[0]}
+          for o in protocol["outputs"]["results"] if o["path"] in earlier)])
     checks["header: commit"] = text(head.get("commit")) and re.fullmatch(
         "[0-9a-f]{40}", head["commit"]) is not None
     checks["header: tools"] = thing(head.get("tools")) and set(head["tools"]) == {"python"} and text(
         head["tools"]["python"])
     return output_record(
-        protocol, "the body of d1_final.json, whole, with the rows, cells, checks, reconciliation and "
-        "coverage computed from the input files before the result was opened, and its header",
-        compared, wrong, checks, mine["coverage"])
+        protocol, f"the body of {Path(path).name}, whole, with the rows, cells, checks, reconciliation "
+        "and coverage computed from the input files before the result was opened, and its header" + more,
+        compared, wrong, {**checks, **further()}, mine["coverage"])
 
 
-# ── 5. the records and the start of a pass ──────────────────────────────────────────────────
+def d1_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
+    """As `preflight_audit`, for `d1_final.json`."""
+    return result_audit(protocol, given, "D1", body_d1(protocol, load))
+
+
+# ── 5. D2 and D3 ────────────────────────────────────────────────────────────────────────────
+#: pomdp/hybrid.py::ENDS and tests/t14_runs.py::S_ARM with the keys of LLM_ARMS, copied.
+ENDS = ("incomplete", "patch limit", "nothing better", "no repair", "tests quiet", "rounds used")
+T14_ARMS = ("S", "L", "LS", "H", "HT")
+#: What tests/t14_runs.py::write_raw stores as the format and the set of final_wedge.json.
+WEDGE_FORM = ("maaos-t14/1", "a")
+#: definitions.D2.limits: patches, rounds. LS applies one patch a round.
+LIMITS = {"S": (12, 0), "LS": (3, 3), "H": (12, 3)}
+RUNS, EQUIVALENT, NOT = "200 runs", "equivalent", "not equivalent"
+AT_END = ("equivalent at the end", "not equivalent at the end", "sum")
+
+
+class Step(NamedTuple):
+    """An applied patch and the document after it."""
+    stored: str                                            # its text, in replay form
+    group: List[str]
+    derived: List[str]
+    digest: str
+    equivalent: bool
+    facts: Json                                            # of raw.runs[].steps[], ties read out
+
+
+class Run(NamedTuple):
+    key: Key
+    start: bool
+    start_digest: str
+    steps: List[Step]
+    end: str = "nothing better"
+    incomplete: Optional[str] = None
+
+    def statuses(self) -> List[bool]:
+        return [self.start, *(s.equivalent for s in self.steps)]
+
+    def changes(self) -> Dict[int, str]:
+        """step -> gain or loss"""
+        known = self.statuses()
+        return {n: "gain" if known[n] else "loss" for n in range(1, len(known))
+                if known[n] != known[n - 1]}
+
+    def steps_of(self, change: str) -> List[int]:
+        return [n for n, c in self.changes().items() if c == change]
+
+    def first(self) -> Optional[bool]:
+        return self.steps[0].equivalent if self.steps else None
+
+    def last(self) -> bool:
+        return self.statuses()[-1]
+
+    def endpoint_loss(self) -> bool:
+        return self.first() is True and not self.last()
+
+    def breaking(self) -> int:
+        """Of an endpoint loss. The last loss begins the final stretch, since the end is not
+        equivalent."""
+        return self.steps_of("loss")[-1]
+
+
+def decision_lists(document: Json) -> Iterator[Tuple[str, List[Json]]]:
+    """Every list of cases with its node."""
+    for s in document["domain"]["skills"]:
+        if s.get("outcome_cases"):
+            yield f"{s['name']}/outcome", s["outcome_cases"]
+        for channel, cases in (s.get("observation_cases") or {}).items():
+            yield f"{s['name']}/observation/{channel}", cases
+
+
+def priced(document: Json) -> Set[Key]:
+    """Every dependency, without its sign, and every effect that a document writes."""
+    found: Set[Key] = {(node, canonical(a["equals"] if "equals" in a else a["literal"]))
+                       for node, cases in decision_lists(document) for c in cases for a in c["when"]}
+    for s in document["domain"]["skills"]:
+        for o in s.get("outcomes") or [{"label": s["outcome_label"], "effects": s.get("effects", [])}]:
+            found |= {(s["name"], o["label"], e["positive"], canonical(e["predicate"]))
+                      for e in o["effects"]}
+    return found
+
+
+def named(distribution: Json) -> Optional[str]:
+    """The parameter that a distribution names."""
+    p = distribution.get("bernoulli", {}).get("p")
+    return p["parameter"] if thing(p) else None
+
+
+def derived_kinds(operations: Sequence[Json], before: Any, after: Any) -> List[str]:
+    """The flags of operation_kinds.derived, in its order, from the lineages before and after. What a
+    case has just before an operation is followed through the patch by its id."""
+    old, new = before.document(), after.document()
+    now = {t.id: json.loads(t.content)["distribution"] for t in before.retired}
+    for node, cases in decision_lists(old):
+        now.update(zip(before.ids(node), (c["distribution"] for c in cases)))
+    converts, written = False, []
+    for i, op in enumerate(operations):
+        kind = op["op"]
+        if kind == "replace_skill":                        # only its `ids` can be named again
+            body = {"domain": {"skills": [{**op["body"], "name": op["skill"]}]}}
+            for node, cases in decision_lists(body):
+                now.update(zip((op.get("ids") or {}).get(node, ()), (c["distribution"] for c in cases)))
+        if kind not in ("split_case", "set_distribution", "add_case"):
+            continue
+        case = op["case"] if kind == "set_distribution" else f"new:{i}"
+        if kind == "set_distribution" and "deterministic" in op["distribution"]:
+            converts |= "bernoulli" in now[case]
+        now[case] = op["distribution"]
+        written.append((case.replace("new:", f"{after.entries[-1].id}."), named(op["distribution"])))
+    added = {op["name"] for op in operations if op["op"] == "add_parameter"}
+    users = {case: named(c["distribution"]) for node, cases in decision_lists(new)
+             for case, c in zip(after.ids(node), cases)}
+    hidden = {h["p"]["parameter"] for h in new["problem"].get("hidden_prior") or () if thing(h["p"])}
+    ties = any(p is not None and p not in added and (
+        p in hidden or any(q == p and other != case for other, q in users.items()))
+        for case, p in written)
+    free = ties and priced(new) <= priced(old) | priced(before.origin())
+    return [name for name, holds in (("one_label_conversion", converts), ("parameter_tying", ties),
+                                     ("tying_at_no_cost", free)) if holds]
+
+
+class Meaning:
+    """The shared definition layer: what a stored patch does to a document, and whether the family of
+    a document is that of the true one, a privileged input that is read for this alone."""
+
+    def __init__(self, protocol: Json) -> None:
+        from pomdp import patch
+        from tests.t12_corpus import base_document
+        from tests.t13_eval import compare_families
+        from tests.t13_runs import door_injections
+        self.patch, self.compare, self.true = patch, compare_families, base_document("wedge")
+        self.starts = {x.start.id: x.document for x in door_injections("wedge")}
+        self.closed = protocol["operation_kinds"]["closed_list"]
+        self.known: Dict[str, bool] = {}
+
+    def family(self, lineage: Any) -> bool:
+        if lineage.text not in self.known:
+            self.known[lineage.text] = self.compare(self.true, lineage.document()).family
+        return self.known[lineage.text]
+
+    def run(self, key: Key, stored: Json) -> Run:
+        """A run with every document built again and its sha256 checked."""
+        now = self.patch.open_lineage(self.starts[key[0]])
+        start, steps = now, []
+        for n, (words, expected, facts) in enumerate(zip(
+                stored["patches"], stored["documents"], stored["steps"]), 1):
+            if any(int(k) >= n - 1 for k in re.findall(r"@(\d+)\.", words)):
+                raise Refused(f"patch {n} of {list(key)} names a patch that is not before it")
+            group = [op.get("op") for op in json.loads(words)]
+            if not set(group) <= set(self.closed):
+                raise Refused(f"patch {n} of {list(key)} has an operation outside the closed list")
+            operations = json.loads(re.sub(
+                r"@(\d+)\.", lambda m: now.entries[int(m[1])].id + ".", words))
+            after = self.patch.commit(now, self.patch.apply(now, [
+                self.patch.operation_from_json(op) for op in operations]),
+                self.patch.PatchStamp("replay", "tests.t16a_audit"))
+            found = hashlib.sha256(after.text.encode()).hexdigest()
+            if found != expected:
+                raise Refused(f"the document after patch {n} of {list(key)} has not the stored digest")
+            steps.append(Step(words, group, derived_kinds(operations, now, after), found,
+                              self.family(after), facts))
+            now = after
+        if stored["end"] not in ENDS:
+            raise Refused(f"{list(key)} has an end that pomdp/hybrid.py does not know")
+        return Run(key, self.family(start), hashlib.sha256(start.text.encode()).hexdigest(), steps,
+                   stored["end"], stored["incomplete"])
+
+
+def runs_t14(protocol: Json, load: Reader, arms: Sequence[str]) -> List[Run]:
+    """The runs of these arms in the order of populations.D2, each once; `count_t14` has shown that
+    every key is there with its fields."""
+    given, rule = load("t14/final_wedge.json"), protocol["populations"]["D2"]
+    if (given["format"], given["set"]) != WEDGE_FORM:
+        raise Refused("t14/final_wedge.json has not the format and the set of its writer")
+    raw = given["raw"]
+    rows, texts, documents = raw["rows"], raw["texts"], raw["documents"]
+    stored: Dict[Key, Json] = {}
+    for values in raw["runs"]:
+        run = dict(zip(COLUMNS, values))
+        if len(values) != len(COLUMNS) or not integer(run["row"]) or not 0 <= run["row"] < len(rows):
+            raise Refused("a run of the raw block is malformed or names no row")
+        stage, injection, _, _, stream, _ = rows[run["row"]]
+        if stage != STAGE or injection not in rule["injections"]:
+            continue
+        if run["arm"] not in T14_ARMS:
+            raise Refused("a run of the raw block has an unknown arm")
+        if run["arm"] in arms:
+            stored[injection, stream, run["arm"]] = {
+                **run, "patches": [texts[p] for p in run["patches"]],
+                "documents": [documents[p] for p in run["documents"]],
+                "steps": [{**s, "group": [texts[p] for p in s.get("group", ())]} for s in run["steps"]]}
+    meaning = Meaning(protocol)
+    return [meaning.run(key, stored[key]) for key in (
+        (i, s, a) for i in rule["injections"] for s in rule["streams"] for a in arms)]
+
+
+def rows_d2(r: Run) -> Tuple[Json, List[Json]]:
+    """The row of a run and the rows of its patches, by definitions.D2."""
+    key = dict(zip(("injection", "stream", "arm"), r.key))
+    acquired = next((n for n, good in enumerate(r.statuses()) if good), None)
+    gains, losses, changes = r.steps_of("gain"), r.steps_of("loss"), r.changes()
+    return {
+        **key, "applied_patches": [json.loads(s.stored) for s in r.steps],
+        "document_digests": [s.digest for s in r.steps], "digests_checked": len(r.steps),
+        "start_status": r.start, "status_after_every_patch": [s.equivalent for s in r.steps],
+        "end_status": r.last(), "first_status": NA if r.first() is None else r.first(),
+        "first_acquisition": NA if acquired is None else acquired, "number_of_losses": len(losses),
+        "number_of_gains": len(gains),
+        "returned_after_a_loss": any(g > losses[0] for g in gains) if losses else NA,
+        "proposers_of_each_patch": [s.facts["proposers"] for s in r.steps] or NA,
+        "further_edits": NA if acquired is None else len(r.steps) - acquired, "end_reason": r.end,
+        "incomplete": NA if r.incomplete is None else r.incomplete}, [{
+            **key, "step": n,
+            "kinds_at_every_gain_and_loss": {"change": changes[n], "group": s.group}
+            if n in changes else NA,
+            "derived_kinds_at_every_gain_and_loss": s.derived if n in changes else NA}
+            for n, s in enumerate(r.steps, 1)]
+
+
+FIRST, END, LOSSES, GAINS = "first-equivalent", "end-equivalent", "endpoint losses", "endpoint gains"
+
+
+def panel(runs: Sequence[Run]) -> Dict[str, int]:
+    return {FIRST: sum(r.first() is True for r in runs), END: sum(r.last() for r in runs),
+            LOSSES: sum(r.endpoint_loss() for r in runs),
+            GAINS: sum(r.first() is False and r.last() for r in runs),
+            "no applied patch": sum(not r.steps for r in runs)}
+
+
+def arm_d2(protocol: Json, arm: str, runs: Sequence[Run]) -> Json:
+    """The identity under both conventions, and the verified count and the figures of [G]."""
+    counts, rest = panel(runs), sum(not r.steps and r.start for r in runs)
+    known = protocol["reconciliation"]
+    identity = {}
+    for words, first, term in (("after the first applied patch", counts[FIRST], rest),
+                               ("first model = start", counts[FIRST] + rest, 0)):
+        identity[words] = {
+            FIRST: first, LOSSES: counts[LOSSES], GAINS: counts[GAINS],
+            "equivalent runs with no applied patch": term, END: counts[END],
+            "holds": first - counts[LOSSES] + counts[GAINS] + term == counts[END]}
+    return {"arm": arm, "identity": identity, "reconciliation": [
+        {"quantity": q, "computed": counts[n], "registered": v, "equal": counts[n] == v}
+        for q, n, v in ((f"verified count: {END}", END, known["T14"]["values"][arm]), *(
+            (f"[G]: {n}", n, v) for n, v in zip(known["G"]["quantity"], known["G"]["values"][arm])))]}
+
+
+def word(x: Any) -> str:
+    return x if text(x) else str(x) if integer(x) else "yes" if x else "no"
+
+
+def joined(names: Iterable[str]) -> str:
+    return " + ".join(names) or "none"
+
+
+def tables_d2(protocol: Json, runs: Sequence[Run], levels: Sequence[Json], coverage: Json
+              ) -> Dict[str, List[Json]]:
+    out: Dict[str, List[Json]] = {f"T2.{n}": [] for n in range(1, 8)}
+    for level in levels:
+        arm = level["arm"]
+        mine = [r for r in runs if r.key[2] == arm]
+        somewhere = [r for r in mine if any(r.statuses())]
+
+        def cell(table: str, name: Json, over: Optional[str], value: Any, among: int) -> None:
+            out[table].append({"arm": arm, **name, **(
+                {} if over is None else {"over": over, "denominator": among}), "value": value})
+
+        def crossed(table: str, row: str, here: Sequence[Run]) -> None:
+            good = sum(r.last() for r in here)
+            for column, value in zip(AT_END, (good, len(here) - good, len(here))):
+                cell(table, {"row": row, "column": column}, RUNS, value, len(mine))
+        for row, status in ((EQUIVALENT, True), (NOT, False)):
+            crossed("T2.1", row, [r for r in mine if r.first() is status])
+            crossed("T2.2", row, [r for r in mine if (r.first() if r.steps else r.start) is status])
+        crossed("T2.1", "no applied patch", [r for r in mine if not r.steps])
+        for injection in protocol["populations"]["D2"]["injections"]:
+            here = [r for r in mine if r.key[0] == injection]
+            for column, value in panel(here).items():
+                cell("T2.3", {"injection": injection, "column": column}, "20 runs", value, len(here))
+        for q in level["reconciliation"]:
+            if q["quantity"].startswith("[G]"):
+                for column, name in (("computed", "computed"), ("figure of [G]", "registered"),
+                                     ("equal", "equal")):
+                    cell("T2.4", {"row": q["quantity"][5:], "column": column}, RUNS, int(q[name]),
+                         len(mine))
+
+        for row, name in (                                 # each value that a run of the arm has
+                ("step of first acquisition", "first_acquisition"),
+                ("number of losses", "number_of_losses"), ("number of gains", "number_of_gains"),
+                ("returned after a loss", "returned_after_a_loss"),
+                ("equivalent at the end", "end_status"), ("applied patches", "digests_checked"),
+                ("further edits", "further_edits")):
+            has = [word(rows_d2(r)[0][name]) for r in mine]
+            among = [word(rows_d2(r)[0][name]) for r in somewhere]
+            for shown in sorted(set(has)):
+                for over, listed in ((RUNS, has), ("runs equivalent at any step", among)):
+                    cell("T2.5", {"row": f"{row}: {shown}", "column": "runs"}, over,
+                         listed.count(shown), len(listed))
+
+        columns = [("gains", "the gains", [r.steps[n - 1] for r in mine for n in r.steps_of("gain")]),
+                   ("losses", "the losses", [r.steps[n - 1] for r in mine for n in r.steps_of("loss")]),
+                   ("endpoint losses, by the breaking patch", "the endpoint losses",
+                    [r.steps[r.breaking() - 1] for r in mine if r.endpoint_loss()])]
+        for column, over, patches in columns:
+            groups = [joined(s.group) for s in patches]
+            for group in sorted({joined(s.group) for _, _, some in columns for s in some}):
+                cell("T2.6", {"row": f"group: {group}", "column": column}, over, groups.count(group),
+                     len(patches))
+            kinds = protocol["operation_kinds"]
+            for prefix, names, held in (
+                    ("kind", kinds["closed_list"], [set(s.group) for s in patches]),
+                    ("derived kind", kinds["derived"], [set(s.derived) for s in patches])):
+                for kind in names:
+                    cell("T2.6", {"row": f"{prefix}: {kind}", "column": column}, over,
+                         sum(kind in h for h in held), len(patches))
+
+        for reason in ENDS:
+            cell("T2.7", {"row": f"end: {reason}", "column": "runs"}, RUNS,
+                 sum(r.end == reason for r in mine), len(mine))
+        sets = [joined(sorted(set(s.facts["proposers"]))) for r in mine for s in r.steps]
+        for who in sorted(set(sets)):
+            cell("T2.7", {"row": f"proposers: {who}", "column": "applied patches"}, "applied patches",
+                 sets.count(who), len(sets))
+        for what, limit in zip(("patches", "rounds"), LIMITS[arm]):
+            cell("T2.7", {"row": f"at most: {what}", "column": "the limits of the arm"}, None, limit, 0)
+    return {**out, "T2.8": coverage_cells(coverage)}
+
+
+def checks_of(protocol: Json, name: str, found: Sequence[Tuple[int, int]]) -> List[Json]:
+    """(compared, failed) for each check of the protocol; `compared` as in `checks_d1`."""
+    names = protocol["deliverables"][name]["checks"]
+    if len(names) != len(found):
+        raise Refused(f"the protocol has other checks of {name} than this module")
+    return [{"check": n, "compared": t, "failed": f} for n, (t, f) in zip(names, found)]
+
+
+def listed_starts(load: Reader) -> Dict[str, str]:
+    return {x["id"]: x["sha256"] for x in load("t14/protocol.json")["starts"]["A"]}
+
+
+def coverage_t14(protocol: Json, load: Reader, name: str) -> Json:
+    found = next(c for c in count_t14(protocol, load, {}) if c.name == name).result()[0]
+    return {k: found[k] for k in ("original", "observed", "usable", "omissions")}
+
+
+def body_d2(protocol: Json, load: Reader) -> Json:
+    """As `body_d1`: with an omission, the coverage alone."""
+    coverage = coverage_t14(protocol, load, "D2")
+    if coverage["omissions"]:
+        return {"coverage": coverage}
+    arms = protocol["populations"]["D2"]["arms"]
+    runs, starts = runs_t14(protocol, load, arms), listed_starts(load)
+    made = [rows_d2(r) for r in runs]
+    levels = [arm_d2(protocol, a, [r for r in runs if r.key[2] == a]) for a in arms]
+    patches = [p for _, mine in made for p in mine]
+    # A digest that differs, lists of other lengths and an unknown operation were refused above.
+    checks = [(len(runs), sum(r.start_digest != starts[r.key[0]] for r in runs)), (len(patches), 0),
+              (len(runs), 0),
+              (len(arms), sum(not all(x["holds"] for x in v["identity"].values()) for v in levels)),
+              (len(arms), sum(not v["reconciliation"][0]["equal"] for v in levels)), (len(patches), 0)]
+    return {"rows": {"run": [row for row, _ in made], "patch": patches, "arm": levels},
+            "tables": tables_d2(protocol, runs, levels, coverage), "coverage": coverage,
+            "checks": checks_of(protocol, "D2", checks)}
+
+
+def d2_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
+    """As `preflight_audit`, for `d2_t14.json`."""
+    return result_audit(protocol, given, "D2", body_d2(protocol, load))
+
+
+class Choice(NamedTuple):
+    row: Json                                              # of the level 'selection'
+    population: List[Run]
+    run: Optional[Run]
+
+
+def select(protocol: Json, runs: Mapping[Key, Optional[Run]]) -> Choice:
+    """selection_D3 on the parent keys (injection, stream), None for a run without its history."""
+    rule, kinds = protocol["selection_D3"], protocol["operation_kinds"]["closed_list"]
+    order, one = protocol["populations"]["D2"]["injections"], rule["step_1_match"]
+    keys = sorted(runs, key=lambda k: (order.index(k[0]), k[1]))
+    missing = [k for k in keys if runs[k] is None]
+    found, fallback, none, gap = rule["which_case"]
+    names = ("which_case", "population", "matches_of_step_1", "frequency_of_kinds", "chosen_kind",
+             "selected_run")
+    if keys and len(missing) == len(keys):
+        return Choice(dict(zip(names, (gap, None, None, None, None, NA))), [], None)
+    population = [r for k in keys if (r := runs[k]) is not None and r.endpoint_loss()]
+    competing = [k for k in kinds if k not in rule["step_2_fallback"]["not_competing"]]
+    alone = [r for r in population if not set(r.steps[r.breaking() - 1].group) & set(competing)]
+    if alone:
+        raise Refused("a breaking patch holds no competing kind: " + "; ".join(
+            f"{list(r.key)}, patch {r.breaking()}, {r.steps[r.breaking() - 1].group}, statuses "
+            f"{r.statuses()}" for r in alone))
+
+    def described(r: Run) -> bool:
+        return r.key[0] in one["injections"] and any(
+            op["op"] in one["operations"] and op["node"] == one["node"]
+            and one["distribution"] in op["distribution"]
+            for op in json.loads(r.steps[r.breaking() - 1].stored))
+    matches = [r for r in population if described(r)]
+    first = keys.index(matches[0].key[:2]) if matches else len(keys)
+    if any(keys.index(k) < first and (not matches or k[0] in one["injections"]) for k in missing):
+        raise Refused("a run without its history could change the selection, and none is made")
+    here = [list(r.key[:2]) for r in matches]
+    if matches:
+        return Choice(dict(zip(names, (found, len(population), here, NA, NA, here[0]))), population,
+                      matches[0])
+    holds = {k: [r for r in population if k in r.steps[r.breaking() - 1].group] for k in kinds}
+    frequency = {k: {"runs": len(holds[k]), "competes": k in competing} for k in kinds}
+    if not population:
+        return Choice(dict(zip(names, (none, 0, here, frequency, NA, NA))), [], None)
+    kind = max(competing, key=lambda k: len(holds[k]))      # the first of the most frequent
+    run = holds[kind][0]
+    return Choice(dict(zip(names, (fallback, len(population), here, frequency, kind,
+                                   list(run.key[:2])))), population, run)
+
+
+def at_break(r: Run) -> Json:
+    """The breaking patch of an endpoint loss; a crossing is a loss, and the earlier ones are named."""
+    n = r.breaking()
+    return {"step": n, "group": r.steps[n - 1].group, "derived kinds": r.steps[n - 1].derived,
+            "earlier crossings": r.steps_of("loss")[:-1]}
+
+
+def tables_d3(chosen: Choice, coverage: Json) -> Dict[str, List[Json]]:
+    row, run, size = chosen.row, chosen.run, len(chosen.population)
+    out: Dict[str, List[Json]] = {"T3.1": [], "T3.2": [], "T3.3": coverage_cells(coverage)}
+
+    def cells(name: Json, **values: Any) -> None:
+        out["T3.1"].extend({**name, "column": c, "over": "the endpoint losses of arm S", "value": int(v),
+                            "denominator": size} for c, v in values.items())
+    matches = len(row["matches_of_step_1"])
+    cells({"row": "step 1, match"}, runs=matches, chosen=matches > 0)
+    cells({"row": "step 2, fallback"}, runs=0 if matches else size, chosen=not matches and size > 0)
+    cells({"row": "step 3, empty population"}, runs=0, chosen=size == 0)
+    cells({"row": "step 4, missing histories"}, runs=0, chosen=False)
+    for r in chosen.population:                            # `select` has refused one that does not compete
+        cells({"injection": r.key[0], "row": f"stream {r.key[1]}, patch {r.breaking()}"}, runs=1,
+              competes=True, chosen=r is run)
+    if not matches:
+        for kind, x in row["frequency_of_kinds"].items():
+            cells({"row": f"kind: {kind}"}, **x, chosen=kind == row["chosen_kind"])
+    if run is not None:
+        lines = [("start", run.start_digest, run.start, NA, NA, NA, False), *(
+            (f"patch {n}", s.digest, s.equivalent, len(s.group), joined(s.group), joined(s.derived),
+             n == run.breaking())
+            for n, s in enumerate(run.steps, 1))]
+        for name, *line in lines:
+            out["T3.2"] += [{"row": name, "column": c, "over": "the applied patches of the run",
+                             "value": v} for c, v in zip(
+                ("digest", "status", "operations", "kinds", "derived kinds", "breaking"), line)]
+    return out
+
+
+def body_d3(protocol: Json, load: Reader) -> Json:
+    """As `body_d1`: with an omission, the coverage alone. D2 needs every run and stops before."""
+    coverage = coverage_t14(protocol, load, "D3")
+    if coverage["omissions"]:
+        return {"coverage": coverage}
+    runs = runs_t14(protocol, load, ["S"])
+    return result_d3(protocol, select(protocol, {r.key[:2]: r for r in runs}), coverage,
+                     listed_starts(load))
+
+
+def result_d3(protocol: Json, chosen: Choice, coverage: Json, starts: Mapping[str, str]) -> Json:
+    run, rows = chosen.run, collections.defaultdict(list)
+    for r in chosen.population:
+        rows["run of the population"].append({
+            "injection": r.key[0], "stream": r.key[1], "breaking_patch_of_every_run": at_break(r)})
+    if run is not None:
+        broken, step = at_break(run), run.steps[run.breaking() - 1]
+        rows["step"] = [{"step": n, "chain_of_documents": d, "applied_patches": p,
+                         "status_after_every_patch": s} for n, (d, p, s) in enumerate((
+                             (run.start_digest, NA, run.start),
+                             *((x.digest, json.loads(x.stored), x.equivalent) for x in run.steps)))]
+        rows["selected run"] = [{
+            "injection": run.key[0], "stream": run.key[1], "breaking_patch": broken["step"],
+            "kinds_and_derived_kinds": {k: broken[k] for k in ("group", "derived kinds")},
+            "earlier_crossings": broken["earlier crossings"], "end_reason": run.end}]
+        rows["breaking step"] = [{
+            "step": broken["step"], "tied": step.facts["tied"], "one_class": step.facts["one class"],
+            "tie_group": [json.loads(x) for x in step.facts["group"]],
+            "applied_member": step.facts["applied"], "pool_size": step.facts["pool"],
+            "preference": step.facts["preference"], "proposers": step.facts["proposers"],
+            "scores_of_the_step": "U", "rank_among_the_candidates": "U"}]
+    size = len(chosen.population)
+    wrong = run is not None and run.start_digest != starts[run.key[0]]
+    # Two statements on the population; the digests after a patch and the competing kinds were refused
+    # above where they fail; the agreement of the two computations is this audit itself.
+    checks = [(2, 0), (len(rows["step"]), int(wrong)), (size, 0), (0, 0)]
+    return {"rows": {"selection": [chosen.row], **{n: rows[n] for n in (
+        "run of the population", "step", "selected run", "breaking step")}},
+        "tables": tables_d3(chosen, coverage), "coverage": coverage,
+        "checks": checks_of(protocol, "D3", checks)}
+
+
+def d3_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
+    """As `preflight_audit`, for `d3_trace.json`; and the first check of D3, on the file of D2."""
+    completed(given.root, protocol, "d2_audit")
+    mine = body_d3(protocol, load)
+
+    def further() -> Mapping[str, bool]:
+        tables = json.loads(given.outputs["d2"].read_bytes())["body"]["tables"]
+        lost = [x["value"] for x in tables["T2.1"] if (x["arm"], x["row"], x["column"]) == (
+            "S", EQUIVALENT, AT_END[1])]
+        return {"d2_t14.json: T2.1 has as many endpoint losses as the population of D3": same(
+            lost, [mine["rows"]["selection"][0]["population"]])}
+    return result_audit(protocol, given, "D3", mine, ". The result file has 'compared' 0 in the check "
+                        "that the two computations of the selection agree: this comparison makes that "
+                        "check, and they agree when it has no mismatch", further)
+
+
+# ── 6. the records and the start of a pass ──────────────────────────────────────────────────
 #: The audits of this module by the key of their pass. A later card adds its own.
 AUDITS: Dict[str, Callable[[Json, Reader, "Given"], Tuple[Json, int]]] = {
-    "preflight_audit": preflight_audit, "d1_audit": d1_audit}
+    "preflight_audit": preflight_audit, "d1_audit": d1_audit,
+    "d2_audit": d2_audit, "d3_audit": d3_audit}
 
 
 class Given(NamedTuple):
@@ -1039,6 +1568,7 @@ class Given(NamedTuple):
     commit: str
     digests: Dict[str, str]                                # path -> sha256 of every input
     outputs: Dict[str, Path]                               # pass -> the result file it wrote
+    root: Path = ROOT
 
 
 def canonical(value: Any) -> bytes:
@@ -1121,7 +1651,7 @@ def started(root: Path, key: str) -> Tuple[Json, Given]:
             raise Refused(f"{x['key']} is not the registered blob")
         digests[x["path"]] = found[0]
     return protocol, Given(entry, sha256, commit, digests,
-                           {k: p for k, p in outputs.items() if p is not None})
+                           {k: p for k, p in outputs.items() if p is not None}, root)
 
 
 def opened(protocol: Json, entry: Json) -> List[Json]:
@@ -1238,7 +1768,7 @@ def records_preflight(key: str, scratch: Path) -> List[Json]:
     """The same pass on a small constructed input in a scratch folder: every record is opened."""
     with tempfile.TemporaryDirectory(dir=scratch, prefix="t16a-records-") as folder:
         root = Path(folder)
-        constructed(root, example())
+        constructed(root, example(), last={"d2_audit": "d2", "d3_audit": "d3"}.get(key, "d1"))
         ended, out = perform(root, key, None), []
         protocol = json.loads((root / PROTOCOL).read_bytes())
         entry = next(p for p in protocol["passes"] if p["key"] == key)
@@ -1255,9 +1785,19 @@ def records_preflight(key: str, scratch: Path) -> List[Json]:
         return out
 
 
-# ── 6. the constructed input ────────────────────────────────────────────────────────────────
+# ── 7. the constructed input ────────────────────────────────────────────────────────────────
 def mark(name: str) -> str:
     return hashlib.sha256(name.encode()).hexdigest()
+
+
+#: One label of `CooperateOpen` made certain, in replay form; the sha256 of the start documents of the
+#: first two injections, and of each after this patch.
+CERTAIN = ('[{"case":"CooperateOpen/outcome#1","distribution":{"deterministic":"opened"},'
+           '"node":"CooperateOpen/outcome","op":"set_distribution"}]')
+WEDGE_STARTS = ["89b0531a61f07022a1512a091088733925b9009e6241f9c18fd458bb46f47d29",
+                "e81fe94212c23f3edbee1f79234686921b5dec21090a11275d808f74390c49f7"]
+WEDGE_AFTER = ["1ecafb29c0953fec43474640163c68423c3a47aa602628fc7029da85e5eb1b1b",
+                "ba4510ac37fd1446fbc0d01be8cd61f11e6405f4c5b6df584498c5f1fa69a495"]
 
 
 def example() -> Json:
@@ -1276,11 +1816,11 @@ def example() -> Json:
                  "at risk": 0, "relapsed": 0, "looks of relapses": []}
                 for a in (*arms, "P") for s in ("B", "E")]
     injections = ["R1:Goto/outcome:agent=A", "R1:Goto/outcome:at(B,handle_left)"]
-    step = {"proposers": ["statistics"], "pool": 3, "preference": "price", "tied": 1,
+    step = {"proposers": ["statistical"], "pool": 3, "preference": "canonical JSON", "tied": 1,
             "one class": True, "applied": 0, "group": [0]}
     rows = [[stage, i, f"stream {s}", 20, s, 20] for stage in (STAGE, "mandatory, 100 episodes")
             for i in injections for s in (0, 1)]
-    runs = [[k, arm, [0], [0], [step], [], "no change", False, None, 0]
+    runs = [[k, arm, [0], [k // 2 % 2], [step], [], "nothing better", False, None, 0]
             for k in range(len(rows)) for arm in ("S", "LS", "H")]
     event = {"previous_deployment": mark("d1"), "previous_root": mark("r1"), "number": 0,
              "kind": "change", "look": 1, "boundary": 0, "refers": None, "status": None,
@@ -1312,10 +1852,11 @@ def example() -> Json:
                                      for r in metrics],
         "final/results.json": {"recovery": recovery},
         "t14/protocol.json": {"starts": {"A": [
-            {"id": i, "role": "new", "sha256": mark(i)} for i in (*injections, "R9:other")]}},
-        "t14/final_wedge.json": {"format": "t14", "set": "A", "raw": {
-            "rows": rows, "run columns": COLUMNS, "runs": runs, "texts": ['[{"op":"add_effect"}]'],
-            "documents": [mark("after")]}},
+            {"id": i, "role": "new", "sha256": s} for i, s in (
+                *zip(injections, WEDGE_STARTS), ("R9:other", mark("other")))]}},
+        "t14/final_wedge.json": {"format": WEDGE_FORM[0], "set": WEDGE_FORM[1], "raw": {
+            "rows": rows, "run columns": COLUMNS, "runs": runs, "texts": [CERTAIN],
+            "documents": WEDGE_AFTER}},
         "validation/protocol.json": {
             "format": "raw", "set": "validation", "looks": [10, 20], "true": mark("true"),
             "units": [{"unit": u, "start": "a", "stream": u % 2, "arms": ["S1", "S0"]}
@@ -1341,18 +1882,20 @@ def small(protocol: Json) -> Json:
     p["D2"].update(injections=p["D2"]["injections"][:2], streams=[0, 1], expected=12)
     p["D3"].update(parent_expected=4)
     p["D8"].update(parent_expected=8)
+    out["reconciliation"]["T14"]["values"] = dict.fromkeys(p["D2"]["arms"], 0)
     known = out["reconciliation"]["T15_final"]
     known.update(units=2, recovered_at_the_horizon={"S1": 2}, values={
         a: [at_risk and 0, 0] for a, (at_risk, _) in known["values"].items()})
     return out
 
 
-def constructed(root: Path, files: Json, report: Optional[Json] = None, d1: Optional[Json] = None,
+def constructed(root: Path, files: Json, report: Optional[Json] = None,
+                bodies: Mapping[str, Json] = {}, last: str = "d1",
                 change: Callable[[Json], Any] = lambda protocol: None) -> None:
-    """A small repository with these input files, a report of the preflight and a result of D1 on them
-    and their records, committed. Without a `report` or the body `d1` it is what this module computes,
-    which is enough to see that the records are written and shows nothing about the numbers: the tests
-    bring their own. `change` is made to the small protocol."""
+    """A small repository with these input files, a report of the preflight and the results on them up
+    to the pass `last`, with their records, committed. Without a `report` or a body of the pass it is
+    what this module computes, which is enough to see that the records are written and shows nothing
+    about the numbers: the tests bring their own. `change` is made to the small protocol."""
     def put(path: str, data: bytes) -> Json:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_bytes(data)
@@ -1367,22 +1910,25 @@ def constructed(root: Path, files: Json, report: Optional[Json] = None, d1: Opti
         _, x["blob"], x["size"] = hashes(root / x["path"])
     stated = put(PROTOCOL, canonical(protocol))
     versions = {o["path"]: o["schema_version"] for o in protocol["outputs"]["results"]}
-    for key in ("preflight", "d1"):
+    made_by: Dict[str, Callable[[Json, Reader], Json]] = {
+        "preflight": count, "d1": body_d1, "d2": body_d2, "d3": body_d3}
+    chain = ("preflight", "d1", "d2", "d2_audit", "d3")
+    for key in chain[:chain.index(last) + 1]:
         entry = next(p for p in protocol["passes"] if p["key"] == key)
+        logs, names = protocol["outputs"]["logs"], entry["records"]
+        made = [put(logs + name, canonical({"exit code": 0} if kind == "run" else {}))
+                for kind, name in names.items() if kind != "completion"]
         whole = report if key == "preflight" else None
-        if whole is None:
+        if entry["writes"] and whole is None:
             read = [x["path"] for x in opened(protocol, entry)] + entry["reads_outputs"]
             load = reader(root, protocol, entry)
             whole = {"header": {
                 "schema_version": versions[entry["writes"]], "protocol_sha256": stated["sha256"],
                 "commit": "0" * 40, "tools": {"python": "3"},
                 "inputs": [{"path": p, "sha256": hashes(root / p)[0]} for p in read]},
-                "body": count(protocol, load) if key == "preflight" else d1 or body_d1(
-                    protocol, load)}
-        logs, names = protocol["outputs"]["logs"], entry["records"]
-        made = [put(entry["writes"], canonical(whole)),
-                put(logs + names["run"], canonical({"exit code": 0})),
-                put(logs + names["resources"], canonical({}))]
+                "body": bodies.get(key) or made_by[key](protocol, load)}
+        if entry["writes"]:
+            made.append(put(entry["writes"], canonical(whole)))
         put(logs + names["completion"], canonical({
             "pass": key, "attempt": 1,
             "every other file of the pass with its size and sha256": made}))
@@ -1392,7 +1938,7 @@ def constructed(root: Path, files: Json, report: Optional[Json] = None, d1: Opti
             raise Refused("the constructed repository cannot be made")
 
 
-# ── 7. the command ──────────────────────────────────────────────────────────────────────────
+# ── 8. the command ──────────────────────────────────────────────────────────────────────────
 def capped(protocol: Json) -> bool:
     limit = resource.getrlimit(resource.RLIMIT_AS)[0]
     return bool(limit != resource.RLIM_INFINITY
