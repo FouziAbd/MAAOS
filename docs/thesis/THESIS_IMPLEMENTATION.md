@@ -10458,3 +10458,25 @@ not compared. F-S8-2, on some invalid inputs both end without a result but name 
 refuses a repeated row and a start or stream that differs between the files, which the primary does not check; if that
 happened on the real files, the audit would fail on a D1 that is otherwise right. F-S8-4, the audit checks the commit in
 the header of a result file by its form alone.
+
+**M1, the scientific checkpoint before the first outcome (2027-01-01).** An independent adversarial read of the protocol,
+the populations, term A, the gate, the identity, the access and the limits of D1 against the accepted design. Verdict:
+clear, no blocking finding; no change of the protocol or of the decision record is needed before D1. By the commit order
+and the records, no outcome of T14 or T15 was read, shown or used in a choice.
+
+Readings of the accepted design, fixed here before any outcome is read. They change no number and no criterion.
+
+- **R1.** A result file holds numbers only. The D1 part of the summary states with them: that S0-100, S0-1000 and S0-10000
+  are secondary arms, with the standing decision 2.2 gives them; what the exploration reached, as 2.2 requires with every
+  conclusion; and the label of post hoc work.
+- **R2.** In table T1.4 "opportunities" counts successful looks that a unit entered with a recovered model deployed and no
+  loss yet. For S1 the routes open at such a look are U, so there the count is not a number of chances to lose. No ratio of
+  losses to opportunities is formed for any arm. T1.3 depends on the doubling schedule (after episode 320 one scheduled
+  look is left), so it is shown beside T1.2, the exposure in episodes.
+- **R3.** L1 gets no state out of the four of 2.2: as that decision says, its distributions are shown and no categorical
+  judgment is made. The summary writes that the state is withheld for lack of a standard, and not "not enough evidence".
+
+Open, each to be settled before the pass it concerns: which statement decides L3 and which operations count as a one-label
+conversion (D2); "one-sided" in K1, the change that K2 reads and the competing models of K5 (D4). For the project owner at
+STOP 2: the state of D4 if a unit has no such change, and the reserve of the forecast. To be named in the summary as a
+deviation: whole JSON files are parsed where 2.3 speaks of named rows; the unnamed blocks are never accessed (F-S5-2).
