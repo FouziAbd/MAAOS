@@ -3,6 +3,7 @@ here, worked out by hand, and what it refuses. No stored file of T14 or T15 is o
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import resource
@@ -325,6 +326,21 @@ class ThePass(unittest.TestCase):
         self.assertEqual(result["body"], self.made)
         self.assertEqual([Path(x["path"]).name for x in result["header"]["inputs"]], [
             "protocol.json", "unit_arms.jsonl.gz", "metrics.jsonl", "results.json", "schema.json"])
+
+
+class TheCommittedResult(unittest.TestCase):
+    """`d1_final.json`, as the pass wrote it: its bytes, whole coverage, and no failed check."""
+
+    def test_the_bytes_the_coverage_and_the_checks(self) -> None:
+        raw = (I.ROOT / I.HOLDS["D1"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "46815f58c198cd45fced2276ea1a1ab168e8e288e93d38bd5446d382754a067a")
+        body = json.loads(raw)["body"]
+        whole = body["coverage"]
+        self.assertEqual((whole["original"], whole["observed"], whole["omissions"]), (3700, 3700, []))
+        self.assertEqual(set(whole["usable"].values()), {3700})
+        self.assertEqual([c["failed"] for c in body["checks"]], [0] * 9)
+        self.assertTrue(all(x["equal"] for a in body["rows"]["arm"] for x in a["reconciliation"]))
 
 
 if __name__ == "__main__":

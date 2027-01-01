@@ -10480,3 +10480,63 @@ Open, each to be settled before the pass it concerns: which statement decides L3
 conversion (D2); "one-sided" in K1, the change that K2 reads and the competing models of K5 (D4). For the project owner at
 STOP 2: the state of D4 if a unit has no such change, and the reserve of the forecast. To be named in the summary as a
 deviation: whole JSON files are parsed where 2.3 speaks of named rows; the unnamed blocks are never accessed (F-S5-2).
+
+**S9 and S10, D1 on the final set of T15 (2027-01-01).** The pass ran once from `aea1984`, after M1;
+`docs/thesis/results/t16a/d1_final.json` (sha256 `46815f58...`, 3,361,230 bytes) with its records is `4f6540e`, the two
+regenerations `aa54adb` and `be30325`, the independent recomputation `626a8e6`. Each was committed before anything read
+it. Both regenerations are byte-equal. The recomputation compared 154,150 values: 0 mismatches. Coverage: 3,700 of 3,700
+unit-arms, no omission. All nine checks and the whole reconciliation with the verified counts of T15 hold (I4). Pin test
+added; the suite pin moves to 4161.
+
+D1 on T15 final, stratum E, 740 units in each arm, counts of units. Final-evaluation data of T15, read again after its
+verdict: post hoc, and it changes no verdict of T15. Each row is a statement inside one arm; no comparison between arms is
+made. S0-100, S0-1000 and S0-10000 are the secondary arms of ADR T15, added after its validation and because of it (A.16,
+row 4), outside every gate.
+
+| Arm | Never recovered | First recovered at the horizon | At risk | First losses | Losses by successful looks before them, 0 / 1 / 2 or more | At the horizon: never lost | returned | lost |
+|---|---|---|---|---|---|---|---|---|
+| S1 | 161 | 11 | 568 | 0 | 0 / 0 / 0 | 579 | 0 | 0 |
+| S0 | 59 | 8 | 673 | 191 | 33 / 30 / 128 | 490 | 9 | 182 |
+| S0-100 | 26 | 11 | 703 | 17 | 4 / 3 / 10 | 697 | 4 | 13 |
+| S0-1000 | 25 | 33 | 682 | 0 | 0 / 0 / 0 | 715 | 0 | 0 |
+| S0-10000 | 32 | 67 | 641 | 0 | 0 / 0 / 0 | 708 | 0 | 0 |
+
+As registered, for S0: in the stored units of the final set there were 191 first losses and 3,117 successful looks that a
+unit entered with a recovered model deployed and no loss yet; 33 of 740 units had 0 successful looks between the first
+recovery and the first loss. For S1 the routes open at such a look are U (reading R2): its count of looks is not a count
+of chances to lose. L1 is given no state (reading R3). No bin establishes that an opportunity was sufficient. In T15, 180
+of 640 episodes are exploration, uniform over what the derived gate offers, the same in every arm; what it reached is
+stated with the conclusions of the summary (S19).
+
+**Forecast for STOP 2 (term C, step 2).** Hours are session hours: agents, reviews and runs one after another, without
+waiting for the project owner, for Astra or for a usage limit.
+
+| Work | Hours | Basis |
+|---|---|---|
+| Done: S1 to S10, 18:22 to 22:05 | 3.7 | measured, from the commits; it includes a wait for a login |
+| of it D1: code, second computation and F4 | 0.7 | measured |
+| of it D1: pass, two regenerations, recomputation | 0.01 (37 s from the first start to the last end) | measured |
+| D2 and D3: code, second computation, F6 (S11, S12) | 1.5 to 2.5 | assumed: two to three and a half times D1 |
+| D2 and D3: two passes, four regenerations, two recomputations (S13, S14) | 0.25 to 0.75 | assumed: documents are rebuilt and compared; not timed |
+| D4: code, second computation, F7, pass and its checks (S15 to S17) | 1 to 2 | assumed: one and a half to three times D1 |
+| Full gates (S18) | 0.25 to 0.5 | assumed, from a suite recorded at about ten minutes |
+| Summary with D7, audit of the numbers, F8, M2 (S19) | 1.5 to 2.5 | assumed; M1 took 0.5, measured |
+| Pull request, CI and repairs | 0.5 to 1 | assumed |
+| **Mandatory remainder** | **5 to 9.25** | sum |
+| Reserve, as large as the remainder | 5 to 9.25 | assumed; its size is the project owner's |
+| **Mandatory remainder with reserve** | **10 to 18.5** | sum |
+| D8: readiness, two computations, limited check, scoring of 208 first losses, regenerations, recomputation, reads, audit of its numbers | 3 to 5 | assumed; 208 is measured (S0 191, S0-100 17); the scoring is not timed |
+| Reserve for D8 | 3 to 5 | assumed |
+| **With D8 and its reserve** | **16 to 28.5** | sum |
+
+The mandatory remainder fits before 23 January in its worst case: 18.5 session hours are 9.25 days of two such hours, and
+2.11 counts 10 to 13 research days from 4 January. With D8 the worst case, 28.5 hours, is 14.25 days of two hours: that is
+beyond those research days and needs either about three session hours a day (9.5 days) or work on more of the 22 calendar
+days; the best case, 16 hours, is 8 days. So D8 fits at three session hours a day and not surely at two. Not in the
+forecast: Astra's review, the decisions of the project owner, usage limits. By the estimates of 2.11, which are
+researcher-days and were not timed, D8 adds 1.5 to 2 days.
+
+Closing read F5: one blocking finding, a wrong count in the sentence on S0 of this entry, corrected and read again; none
+open. Recorded, F-S10-1: the run record of the audit lists 38 files as input paths of which it only takes digests. The
+standing of the secondary arms and what exploration reached are due in the summary. **STOP 2 applies**: no further outcome
+pass before the project owner decides.
