@@ -1097,6 +1097,13 @@ closing read of the protocol: on constructed populations, readings that all comp
 | Step (1), "sets one label as certain" | Any operation that writes such a distribution on an outcome of `CooperateOpen`: `split_case`, `set_distribution` or `add_case` | `set_distribution` alone |
 | "First by injection and stream" | The injections in the order of T14's harness; the streams in numeric order | The injections by the alphabetical order of their ids |
 
+Confirmed by the project owner on 2027-01-01, before the protocol was committed, with two clarifications:
+
+- The exclusion of `add_parameter` and `remove_parameter` holds for the frequency selection of step (2) and nowhere
+  else. Every original operation of every patch is kept and shown in the output of D2 and in the trace of D3.
+- A breaking patch of arm S that holds no other operation is an inconsistency. It is investigated and reported with its
+  run and its whole group. It is never dropped silently, and no selection is made over the remaining runs.
+
 Nothing else of A2 changes, and neither the Scope nor a gate item does.
 
 ## Verification of this record
