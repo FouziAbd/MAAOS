@@ -1,19 +1,21 @@
 """T16A: the independent recomputation (ADR T16A, 2.4 and 2.9; `protocol.json`, "passes").
 
-    python -B -m tests.t16a_audit preflight_audit --scratch FOLDER
+    python -B -m tests.t16a_audit preflight_audit|d1_audit --scratch FOLDER
 
 It was written from the protocol and from the source of the writers of T14 and T15, without the code
 that it audits, and it imports no other module of T16A. Card S5b has the audit of the structural
 preflight: the expected, the observed and the usable keys of every population, the one reason of
 every omission, the rows outside the populations, and the presence, the type and the gap of every
 stored field, each counted here from the input files and only then compared with `schema.json`.
+Card S8 has the audit of D1: every row, cell, check, reconciled quantity and coverage count of
+`d1_final.json`, computed here from the input files before that file is opened.
 
-Of an outcome it asks whether it is there and of which type. No value of an input file stands in a
-record, a message or an exception. A pass that finds a mismatch, or breaks off, leaves its records
+Of an outcome the audit of the preflight asks whether it is there and of which
+type. No value of an input file stands in a message, an exception or a record of that audit. A pass that finds a mismatch, or breaks off, leaves its records
 under the prefix `failed-<n>.` and no completion record.
 
-Parts: 1 types and fields; 2 the count; 3 the comparison; 4 the records and the start of a pass;
-5 the constructed input of the records preflight; 6 the command.
+Parts: 1 types and fields; 2 the count; 3 the comparison; 4 D1; 5 the records and the start of a
+pass; 6 the constructed input of the records preflight; 7 the command.
 """
 from __future__ import annotations
 
@@ -528,26 +530,34 @@ def same(a: Any, b: Any) -> bool:
     return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
+class Comparison:
+    """How many values were compared, and every mismatch. Of the report a count, or a text of `words`,
+    is shown, and nothing else."""
+
+    def __init__(self, words: Set[str]) -> None:
+        self.words, self.compared = words, 0
+        self.wrong: List[Json] = []
+
+    def shown(self, x: Any) -> Any:
+        if isinstance(x, (list, tuple)):
+            return [self.shown(y) for y in x]
+        return x if x is None or integer(x) or text(x) and x in self.words else OTHER
+
+    def check(self, at: Sequence[Any], report: Any, counted: Any) -> None:
+        self.compared += 1
+        if not same(report, counted):
+            self.wrong.append({"at": self.shown(at), "report": self.shown(report), "count": counted})
+
+
 def compare(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
-    """How many values were compared, and every mismatch. Of the report a count, a registered word or
-    an expected key is shown, and nothing else."""
-    compared, wrong = 0, []
+    """The report of the preflight with the count: the number of values compared, every mismatch."""
     allowed = protocol["preflight"]["may_report"]
     words = {*ORDER, *(r["file"] for r in mine["unexpected_rows"]), *(
         str(w) for p in mine["populations"] for w in (p["population"], p["parent"], *p["usable"])),
         *(str(f[k]) for f in mine["fields"] for k in ("deliverable", "file", "field")), *allowed,
         *(name for names in allowed.values() for name in names)}
-
-    def shown(x: Any) -> Any:
-        if isinstance(x, (list, tuple)):
-            return [shown(y) for y in x]
-        return x if x is None or integer(x) or text(x) and x in words else OTHER
-
-    def check(at: Sequence[Any], report: Any, counted: Any) -> None:
-        nonlocal compared
-        compared += 1
-        if not same(report, counted):
-            wrong.append({"at": shown(at), "report": shown(report), "count": counted})
+    comparison = Comparison(words)
+    check = comparison.check
 
     def entries(name: str, by: Sequence[str]) -> Dict[Key, Json]:
         """The entries of a list of the report by their name, each with exactly its keys."""
@@ -595,7 +605,7 @@ def compare(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
                        ("D4", "expected"), ("D8", "parent_expected")):
         check(["registered number of keys", name], protocol["populations"][name][key_], next(
             p["original"] for p in mine["populations"] if p["population"] == name))
-    return compared, wrong
+    return comparison.compared, comparison.wrong
 
 
 def spread(protocol: Json, name: str, omissions: Any) -> "collections.Counter[Key]":
@@ -621,42 +631,405 @@ def spread(protocol: Json, name: str, omissions: Any) -> "collections.Counter[Ke
     return out
 
 
+def header_checks(protocol: Json, report: Any, holds: str, given: "Given") -> Dict[str, bool]:
+    """The two parts of a result file, and of its header what does not depend on the pass."""
+    head: Any = report.get("header") if thing(report) else None
+    head = head if thing(head) else {}
+    version = next(o["schema_version"] for o in protocol["outputs"]["results"] if o["holds"] == holds)
+    return {
+        "the two parts of the file": thing(report) and set(report) == {"header", "body"},
+        "header: the names": set(head) == set(protocol["outputs"]["layout"]["header"]),
+        "header: schema_version": same(head.get("schema_version"), version),
+        "header: protocol_sha256": same(head.get("protocol_sha256"), given.protocol_sha256)}
+
+
+def output_record(protocol: Json, what: str, compared: int, wrong: List[Json],
+                  checks: Mapping[str, bool], counts: Any) -> Tuple[Json, int]:
+    wrong = wrong + [{"at": [name], "report": OTHER, "count": None}
+                     for name, ok in checks.items() if not ok]
+    return {
+        "what was compared": what,
+        "values compared and mismatches": {"compared": compared + len(checks),
+                                           "mismatches": len(wrong)},
+        "its own coverage counts and the mismatches with the result file": {
+            "counts": counts, "mismatches": wrong},
+        "the sentence of the limit": protocol["records"]["limit_sentence"]}, len(wrong)
+
+
 def preflight_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
     """The record of the output and the number of mismatches. The count is complete before the report
     is opened."""
     mine = count(protocol, load)
     report: Any = json.loads(given.outputs["preflight"].read_bytes())
-    head: Any = report.get("header") if thing(report) else None
-    head = head if thing(head) else {}
     compared, wrong = compare(protocol, report.get("body") if thing(report) else None, mine)
-    version = next(o["schema_version"] for o in protocol["outputs"]["results"]
-                   if o["holds"] == "preflight")
-    inputs: Any = head.get("inputs")
+    checks = header_checks(protocol, report, "preflight", given)
+    inputs: Any = report["header"].get("inputs") if checks["header: the names"] else None
     read = {x.get("path"): x.get("sha256") for x in inputs if thing(x) and text(x.get("path"))
             } if isinstance(inputs, list) else {}
-    checks = {
-        "the two parts of the file": thing(report) and set(report) == {"header", "body"},
-        "header: the names": set(head) == set(protocol["outputs"]["layout"]["header"]),
-        "header: schema_version": same(head.get("schema_version"), version),
-        "header: protocol_sha256": same(head.get("protocol_sha256"), given.protocol_sha256),
-        "header: the digests of the inputs": bool(read) and all(
-            given.digests.get(p) == s for p, s in read.items())}
-    wrong += [{"at": [name], "report": OTHER, "count": None} for name, ok in checks.items() if not ok]
-    return {
-        "what was compared": "the body of schema.json, whole, with a count made from the input files "
-                             "before the report was opened; of its header the names, the version, the "
-                             "digest of the protocol and those of the inputs",
-        "values compared and mismatches": {"compared": compared + len(checks),
-                                           "mismatches": len(wrong)},
-        "its own coverage counts and the mismatches with the result file": {
-            "counts": mine, "mismatches": wrong},
-        "the sentence of the limit": protocol["records"]["limit_sentence"]}, len(wrong)
+    checks["header: the digests of the inputs"] = bool(read) and all(
+        given.digests.get(p) == s for p, s in read.items())
+    return output_record(
+        protocol, "the body of schema.json, whole, with a count made from the input files before the "
+        "report was opened; of its header the names, the version, the digest of the protocol and "
+        "those of the inputs", compared, wrong, checks, mine)
 
 
-# ── 4. the records and the start of a pass ──────────────────────────────────────────────────
+# ── 4. D1 ───────────────────────────────────────────────────────────────────────────────────
+HORIZON, NA = 640, "n/a"
+NEVER, KEPT, BACK, LOST = ("never recovered", "recovered and never lost", "recovered after a return",
+                           "lost and not returned")
+ALL, RISK = "740 units", "at-risk units"
+
+
+class Seen(NamedTuple):
+    """What the input files store of a unit-arm."""
+    unit: Json                                             # its entry in protocol.units
+    stratum: str
+    metrics: Json
+    failed: List[bool]                                     # by look, of unit_arms
+
+
+def stored_d1(protocol: Json, load: Reader) -> Tuple[List[int], Dict[Key, Seen], Dict[str, Json]]:
+    """The schedule, the unit-arms in the order of the population, the registered rows by arm."""
+    run = load("final/protocol.json")
+    if run["set"] != "final":
+        raise Refused("final/protocol.json is not that of the final set")
+    arms = protocol["populations"]["D1"]["arms"]
+    stratum = {name: start["stratum"] for name, start in run["starts"].items()}
+    units = [u for u in run["units"] if stratum[u["start"]] == "E"]
+    keys = {(u["unit"], a) for u in units for a in arms}
+    metrics = {k: r for r in load("final/metrics.jsonl") if (k := route(r, "unit", "arm")) in keys}
+    failed = {k: [x["failed"] is not None for x in r["looks"]]
+              for r in load("final/unit_arms.jsonl.gz") if (k := route(r, "unit", "arm")) in keys}
+    table = {r["arm"]: r for r in load("final/results.json")["recovery"]
+             if r["stratum"] == "E" and r["arm"] in arms}
+    return run["looks"], {(u["unit"], a): Seen(u, "E", metrics[u["unit"], a], failed[u["unit"], a])
+                          for u in units for a in arms}, table
+
+
+def row_d1(key: Key, seen: Seen, schedule: Sequence[int]) -> Json:
+    """The row of a unit-arm by definitions.D1, from its looks alone."""
+    ends = [x["end"] for x in seen.metrics["looks"]]
+    good = [x["recovered"] for x in seen.metrics["looks"]]
+    if not ends or ends[-1] != HORIZON or any(a >= b for a, b in zip(ends, ends[1:])):
+        raise Refused("the ends of the looks of a unit-arm do not increase to 640")
+    if any(seen.metrics[n] != seen.unit[n] for n in ("start", "stream")):
+        raise Refused("a unit-arm has another start or stream in metrics than in the protocol")
+    before = [False, *good[:-1]]                           # what was in force when a look began
+    if any(f and a != b for f, a, b in zip(seen.failed, before, good)):
+        raise Refused("a failed look changes the deployment in force")
+    i = next((e for e, now in zip(ends, good) if now), None)
+    losses = [e for e, was, now in zip(ends, before, good) if was and not now]
+    gains = [e for e, was, now in zip(ends, before, good) if now and not was]
+    k = losses[0] if losses else None
+    row: Json = {
+        "unit": key[0], "arm": key[1], "start": seen.unit["start"], "stream": seen.unit["stream"],
+        "stratum": seen.stratum, "look_ends": ends, "recovered_at_look": good,
+        "i": NA if i is None else i, "k": NA if k is None else k, "at_risk": seen.metrics["at_risk"],
+        "recovered_episodes": sum(b - a for a, b, now in zip(ends, ends[1:], good) if now),
+        "losses": losses, "returns": gains[1:],
+        "status_at_the_horizon": NEVER if i is None else KEPT if k is None else
+        BACK if good[-1] else LOST,
+        "routes_open_at_a_look": "U" if key[1] == "S1" else NA,
+        "scheduled_look_also_triggered_by_an_event": "U",
+        "look_of_loss_on_schedule": NA if k is None else k in schedule}
+    names = ("exposure_episodes", "exposure_looks", "exposure_looks_on_schedule",
+             "exposure_looks_off_schedule", "failed_looks_in_the_stretch", "failed_looks_on_schedule",
+             "failed_looks_off_schedule", "failed_looks_that_had_decided", "opportunities")
+    if i is None:
+        return {**row, **dict.fromkeys(names, NA)}
+    stretch = [(e, f) for e, f in zip(ends, seen.failed) if e > i and (k is None or e < k)]
+    success, failure = [e for e, f in stretch if not f], [e for e, f in stretch if f]
+    decided = {d[0] for d in seen.metrics["failed_decisions"]}
+    # Counted on its own, from what each look began with, so that the check on the sum says something.
+    entered = sum(1 for e, f, was in zip(ends, seen.failed, before)
+                  if was and not f and e <= (k or HORIZON))
+    return {**row, **dict(zip(names, (
+        (k or HORIZON) - i, len(success), sum(e in schedule for e in success),
+        sum(e not in schedule for e in success), failure, sum(e in schedule for e in failure),
+        sum(e not in schedule for e in failure), [e for e in failure if e in decided], entered)))}
+
+
+def checks_d1(protocol: Json, rows: Sequence[Json], seen: Mapping[Key, Seen],
+              schedule: Sequence[int]) -> List[Json]:
+    """The nine checks. `compared` is the number of statements a check tests: one for each row of the
+    level it speaks of, whatever it says about the row, and one for each about the whole population."""
+    def failures(wrong: Callable[[Json, Json, Seen], bool]) -> int:
+        return sum(wrong(r, seen[r["unit"], r["arm"]].metrics, seen[r["unit"], r["arm"]])
+                   for r in rows)
+
+    def null(x: Any) -> Any:
+        return None if x == NA else x
+    rule = protocol["populations"]["D1"]
+    arms = [[r for r in rows if r["arm"] == a] for a in rule["arms"]]
+    failed = [
+        failures(lambda r, m, s: null(r["i"]) != m["first_recovery"] or r["losses"] != m["relapses"]),
+        failures(lambda r, m, s: any(r["recovered_at_look"][:-1]) != m["at_risk"]
+                 or r["recovered_at_look"][-1] != m["recovered"]),
+        failures(lambda r, m, s: (None if r["i"] == NA else HORIZON - r["i"]) != m["follow_up"]),
+        failures(lambda r, m, s: sum(s.failed) != m["failed_looks"] or sum(
+            e not in schedule for e in r["look_ends"]) != m["event_looks"]),
+        failures(lambda r, m, s: not {d[0] for d in m["failed_decisions"]} <= {
+            e for e, f in zip(r["look_ends"], s.failed) if f}),
+        failures(lambda r, m, s: r["i"] != NA and (
+            r["exposure_looks_on_schedule"] + r["exposure_looks_off_schedule"] != r["exposure_looks"]
+            or r["failed_looks_on_schedule"] + r["failed_looks_off_schedule"]
+            != len(r["failed_looks_in_the_stretch"]))),
+        sum(sum(r["status_at_the_horizon"] == s for r in mine for s in (NEVER, KEPT, BACK, LOST))
+            != rule["factors"]["units"] for mine in arms),
+        sum(total(mine, "opportunities") != total(mine, "exposure_looks") + sum(
+            r["k"] != NA for r in mine) for mine in arms),
+        failures(lambda r, m, s: not m["complete"])
+        + (len({r["start"] for r in rows}) != rule["starts"])]
+    # Six of each unit-arm; two of each arm; the number of starts and, of each unit-arm, `complete`.
+    tested = [len(rows)] * 6 + [len(arms)] * 2 + [1 + len(rows)]
+    names = protocol["deliverables"]["D1"]["checks"]
+    if len(names) != len(failed):
+        raise Refused("the protocol has other checks of D1 than this module")
+    return [{"check": n, "compared": t, "failed": f} for n, t, f in zip(names, tested, failed)]
+
+
+def total(rows: Iterable[Json], name: str) -> int:
+    return sum(r[name] for r in rows if r[name] != NA)
+
+
+def reconciled(protocol: Json, arm: str, rows: Sequence[Json], table: Json) -> List[Json]:
+    """The stored rows of the registered table, then the verified counts, of one arm."""
+    first = sorted(r["i"] for r in rows if r["i"] != NA)
+    risk = [r for r in rows if any(r["recovered_at_look"][:-1])]
+    lost = sum(r["losses"] != [] for r in risk)
+    horizon = sum(r["recovered_at_look"][-1] for r in rows)
+    known = protocol["reconciliation"]["T15_final"]
+    at_risk, with_loss = known["values"][arm]
+    found = [(f"results.json: {n}", mine, table[n]) for n, mine in (
+        ("units", len(rows)), ("recovered at the horizon", horizon),
+        ("recovered at some look", len(first)), ("first recovery", first),
+        ("follow-up", sorted(HORIZON - i for i in first)), ("at risk", len(risk)), ("relapsed", lost),
+        ("looks of relapses", sorted(e for r in risk for e in r["losses"])))]
+    found += [(f"verified count: {n}", mine, theirs) for n, mine, theirs in (
+        ("units", len(rows), known["units"]), ("at-risk units", len(risk), at_risk),
+        ("of them with a first loss", lost, with_loss),
+        ("recovered at the horizon", horizon, known["recovered_at_the_horizon"].get(arm)))
+        if theirs is not None]
+    return [{"quantity": n, "computed": a, "registered": b, "equal": a == b} for n, a, b in found]
+
+
+Measure = Callable[[Json], int]
+
+
+def tables_d1(rows: Sequence[Json], levels: Sequence[Json], coverage: Json,
+              schedule: Sequence[int]) -> Dict[str, List[Json]]:
+    """Every cell of T1.1 to T1.9. A cell is a sum over the units that its `over` names."""
+    out: Dict[str, List[Json]] = {f"T1.{n}": [] for n in range(1, 10)}
+    statuses = (NEVER, KEPT, BACK, LOST)
+
+    def status(name: str) -> Measure:
+        return lambda r: r["status_at_the_horizon"] == name
+
+    def equal(name: str, value: Any, lost: Optional[bool] = None) -> Measure:
+        return lambda r: r[name] == value and lost in (None, r["k"] != NA)
+
+    def bin_(low: int, lost: Optional[bool] = None) -> Measure:
+        return lambda r: r["i"] != NA and min(r["exposure_looks"], 2) == low and lost in (
+            None, r["k"] != NA)
+
+    def length(name: str, n: int) -> Measure:
+        return lambda r: len(r[name]) == n
+
+    def values(mine: Sequence[Json], name: str) -> List[int]:
+        return sorted({r[name] for r in mine} - {NA})
+    endings = ((True, "with a first loss"), (False, "without a first loss"))
+    bins = ((0, "0"), (1, "1"), (2, "2 or more"))
+    summed: List[Tuple[str, Measure]] = [
+        ("first losses", lambda r: r["k"] != NA), ("opportunities", lambda r: total([r], "opportunities"))]
+
+    for level in levels:
+        arm = level["arm"]
+        mine = [r for r in rows if r["arm"] == arm]
+
+        def cells(table: str, name: Json, measure: Measure, units: Sequence[Json] = mine,
+                  over: Sequence[str] = (ALL, RISK)) -> None:
+            for word, among in zip(over, (units, [r for r in units if r["at_risk"]])):
+                out[table].append({"arm": arm, **name, "over": word, "value": sum(map(measure, among)),
+                                   "denominator": len(among)})
+
+        def units_of(table: str, name: str, measure: Measure) -> None:
+            cells(table, {"row": name, "column": "units"}, measure)
+        for i in values(mine, "i"):
+            units_of("T1.1", str(i), equal("i", i))
+        units_of("T1.1", "never", status(NEVER))
+        for lost, words in endings:
+            for e in values(mine, "exposure_episodes"):
+                units_of("T1.2", f"{e}, {words}", equal("exposure_episodes", e, lost))
+            for low, name in bins:
+                units_of("T1.3", f"bin {name}, {words}", bin_(low, lost))
+            for n in values(mine, "exposure_looks"):
+                units_of("T1.3", f"value {n}, {words}", equal("exposure_looks", n, lost))
+        units_of("T1.3", "recovered at the horizon alone", equal("i", HORIZON))
+        for table in ("T1.2", "T1.3"):
+            units_of(table, NEVER, status(NEVER))
+        for column, measure in (*summed, ("exposure looks", lambda r: total([r], "exposure_looks"))):
+            cells("T1.4", {"column": column}, measure)
+        kinds: List[Tuple[str, Measure]] = [
+            ("successful and on the schedule", lambda r: total([r], "exposure_looks_on_schedule")),
+            ("successful and off it", lambda r: total([r], "exposure_looks_off_schedule")),
+            ("failed and on the schedule", lambda r: total([r], "failed_looks_on_schedule")),
+            ("failed and off it", lambda r: total([r], "failed_looks_off_schedule"))]
+        for on, words in ((True, "on the schedule"), (False, "off the schedule")):
+            def decided(r: Json, on: bool = on) -> int:
+                ends = r["failed_looks_that_had_decided"]
+                return 0 if ends == NA else sum((e in schedule) == on for e in ends)
+            kinds += [(f"failed and had decided a structural change, {words}", decided),
+                      (f"the look of the loss, {words}", equal("look_of_loss_on_schedule", on))]
+        for name, measure in kinds:
+            cells("T1.5", {"row": name, "column": "looks"}, measure)
+            cells("T1.5", {"row": name, "column": "units with one"},
+                  lambda r, m=measure: m(r) > 0)                     # type: ignore[misc]
+        for name in statuses:
+            units_of("T1.6", name, status(name))
+        for name in ("losses", "returns"):
+            for n in sorted({len(r[name]) for r in mine}):
+                units_of("T1.6", f"{name}: {n}", length(name, n))
+        for n in values(mine, "recovered_episodes"):
+            units_of("T1.6", f"recovered_episodes: {n}", equal("recovered_episodes", n))
+        for start in dict.fromkeys(r["start"] for r in rows):
+            here, own = [r for r in mine if r["start"] == start], ("the units of the start",
+                                                                   "its at-risk units")
+            columns: List[Tuple[str, Measure]] = [
+                ("units", lambda r: 1), ("recovered at some look", lambda r: r["i"] != NA),
+                (RISK, lambda r: r["at_risk"]), *summed, *((s, status(s)) for s in statuses)]
+            for column, measure in columns:
+                cells("T1.7", {"start": start, "column": column}, measure, here, own)
+            for low, name in bins:                         # over the at-risk units alone
+                cells("T1.7", {"start": start, "column": f"exposure looks, bin {name}"}, bin_(low),
+                      [r for r in here if r["at_risk"]], own[1:])
+        out["T1.8"] += [{"arm": arm, "row": q["quantity"], "column": c, "over": ALL, "value": q[c],
+                         "denominator": len(mine)} for q in level["reconciliation"]
+                        if integer(q["computed"]) for c in ("computed", "registered")]
+    why = collections.Counter(o["reason"] for o in coverage["omissions"])
+    out["T1.9"] = [{"column": c, "over": "expected keys", "value": n, "denominator":
+                    coverage["original"]} for c, n in (
+        ("original", coverage["original"]), ("observed", coverage["observed"]),
+        *((f"usable: {need}", n) for need, n in coverage["usable"].items()),
+        *((f"omissions: {r}", why[r]) for r in ORDER))]
+    return out
+
+
+def body_d1(protocol: Json, load: Reader) -> Json:
+    """The body that the input files give. With an omission it is the coverage alone: each stored
+    field is required, and the pass `d1` writes no result then."""
+    found = count_final(protocol, load, {})[0].result()[0]
+    coverage = {k: found[k] for k in ("original", "observed", "usable", "omissions")}
+    if coverage["omissions"]:
+        return {"coverage": coverage}
+    schedule, seen, table = stored_d1(protocol, load)
+    rows = [row_d1(key, s, schedule) for key, s in seen.items()]
+    levels = [{"arm": a, "reconciliation": reconciled(
+        protocol, a, [r for r in rows if r["arm"] == a], table[a])}
+        for a in protocol["populations"]["D1"]["arms"]]
+    return {"rows": {"unit-arm": rows, "arm": levels},
+            "tables": tables_d1(rows, levels, coverage, schedule), "coverage": coverage,
+            "checks": checks_d1(protocol, rows, seen, schedule)}
+
+
+def texts_in(value: Any) -> Set[str]:
+    parts = [*value, *value.values()] if thing(value) else value if isinstance(value, list) else []
+    return {value} if text(value) else {t for p in parts for t in texts_in(p)}
+
+
+def compare_d1(protocol: Json, body: Any, mine: Json) -> Tuple[int, List[Json]]:
+    """The whole body of `d1_final.json` with `mine`."""
+    c = Comparison({*texts_in(mine), NEVER, KEPT, BACK, LOST})
+
+    def part(value: Any, name: str) -> Any:
+        return value.get(name, OTHER) if thing(value) else OTHER
+
+    def names(at: Sequence[Any], theirs: Any, ours: Iterable[str]) -> None:
+        c.check([*at, "names"], sorted(theirs) if thing(theirs) else OTHER, sorted(ours))
+
+    def listed(at: Sequence[Any], theirs: Any, ours: Sequence[Json], by: Sequence[str],
+               ordered: bool = True) -> None:
+        """Objects matched by what they have under `by`; then each field of each."""
+        c.check([*at, "is a list"], int(isinstance(theirs, list)), 1)
+        found: Dict[Key, Json] = {}
+        for n, entry in enumerate(theirs if isinstance(theirs, list) else ()):
+            key = tuple(entry.get(b) for b in by) if thing(entry) else ()
+            valid = bool(key) and all(x is None or integer(x) or text(x) for x in key)
+            c.check([*at, n, "has a key"], int(valid), 1)
+            if valid:
+                c.check([*at, *key, "entries"], 1 + (key in found), 1)
+                found[key] = entry
+        known = {tuple(x.get(b) for b in by): x for x in ours}
+        if ordered:
+            c.check([*at, "is in order"], int(list(found) == list(known)), 1)
+        for key in {**known, **found}:
+            c.check([*at, *key, "is listed"], int(key in found), int(key in known))
+            if key in found and key in known:
+                names([*at, *key], found[key], known[key])
+                for field, value in known[key].items():
+                    if field == "reconciliation":
+                        listed([*at, *key, field], part(found[key], field), value, ["quantity"], False)
+                    else:
+                        c.check([*at, *key, field], part(found[key], field), value)
+
+    names(["body"], body, mine)
+    rows, tables, coverage = (part(body, n) for n in ("rows", "tables", "coverage"))
+    names(["rows"], rows, mine["rows"])
+    listed(["unit-arm"], part(rows, "unit-arm"), mine["rows"]["unit-arm"], ["unit", "arm"])
+    listed(["arm"], part(rows, "arm"), mine["rows"]["arm"], ["arm"])
+    names(["tables"], tables, mine["tables"])
+    for table, cells in mine["tables"].items():
+        listed([table], part(tables, table), cells, ["arm", "start", "row", "column", "over"], False)
+    names(["coverage"], coverage, mine["coverage"])
+    for name in ("original", "observed", "omissions"):
+        c.check(["coverage", name], part(coverage, name), mine["coverage"][name])
+    usable = part(coverage, "usable")
+    names(["coverage", "usable"], usable, mine["coverage"]["usable"])
+    for need, n in mine["coverage"]["usable"].items():
+        c.check(["coverage", "usable", need], part(usable, need), n)
+    listed(["checks"], part(body, "checks"), mine["checks"], ["check"])
+    # I4: with one of these the pass should have ended without a result, whatever the file says.
+    c.check(["registered number of keys"], mine["coverage"]["original"],
+            protocol["populations"]["D1"]["expected"])
+    for x in mine["checks"]:
+        c.check([x["check"], "holds here"], x["failed"], 0)
+    for level in mine["rows"]["arm"]:
+        for q in level["reconciliation"]:
+            c.check([level["arm"], q["quantity"], "is equal here"], int(q["equal"]), 1)
+    return c.compared, c.wrong
+
+
+def d1_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
+    """As `preflight_audit`, for `d1_final.json`."""
+    mine = body_d1(protocol, load)
+    if "rows" not in mine:
+        return output_record(
+            protocol, "nothing: expected keys are omitted, so there should be no result", 0, [
+                {"at": ["an omission"], "report": None, "count": o}
+                for o in mine["coverage"]["omissions"]], {}, mine["coverage"])
+    report: Any = json.loads(given.outputs["d1"].read_bytes())
+    compared, wrong = compare_d1(protocol, report.get("body") if thing(report) else None, mine)
+    checks = header_checks(protocol, report, "D1", given)
+    head = report["header"] if checks["header: the names"] else {}
+    schema = next(o["path"] for o in protocol["outputs"]["results"] if o["holds"] == "preflight")
+    checks["header: the inputs, in order, with their digests"] = same(head.get("inputs"), [
+        *({"path": x["path"], "sha256": given.digests[x["path"]]}
+          for x in opened(protocol, given.entry)),
+        {"path": schema, "sha256": hashes(given.outputs["preflight"])[0]}])
+    checks["header: commit"] = text(head.get("commit")) and re.fullmatch(
+        "[0-9a-f]{40}", head["commit"]) is not None
+    checks["header: tools"] = thing(head.get("tools")) and set(head["tools"]) == {"python"} and text(
+        head["tools"]["python"])
+    return output_record(
+        protocol, "the body of d1_final.json, whole, with the rows, cells, checks, reconciliation and "
+        "coverage computed from the input files before the result was opened, and its header",
+        compared, wrong, checks, mine["coverage"])
+
+
+# ── 5. the records and the start of a pass ──────────────────────────────────────────────────
 #: The audits of this module by the key of their pass. A later card adds its own.
 AUDITS: Dict[str, Callable[[Json, Reader, "Given"], Tuple[Json, int]]] = {
-    "preflight_audit": preflight_audit}
+    "preflight_audit": preflight_audit, "d1_audit": d1_audit}
 
 
 class Given(NamedTuple):
@@ -737,7 +1110,10 @@ def started(root: Path, key: str) -> Tuple[Json, Given]:
     for name in entry["records"].values():
         if (root / protocol["outputs"]["logs"] / name).exists():
             raise Refused(f"{name} is there already, and nothing is overwritten")
-    outputs = {need: completed(root, protocol, need) for need in entry["needs"]}
+    writers = [p["key"] for p in protocol["passes"]
+               if p["writes"] and p["writes"] in entry["reads_outputs"]]
+    outputs = {need: completed(root, protocol, need) for need in {
+        **dict.fromkeys(entry["needs"]), **dict.fromkeys(writers)}}
     digests = {}
     for x in protocol["inputs"]:
         found = hashes(root / x["path"])
@@ -748,11 +1124,16 @@ def started(root: Path, key: str) -> Tuple[Json, Given]:
                            {k: p for k, p in outputs.items() if p is not None})
 
 
+def opened(protocol: Json, entry: Json) -> List[Json]:
+    """The inputs that the permissions of a pass open, in the order of the protocol."""
+    return [x for x in protocol["inputs"]
+            if x["role"] == "parsed" and set(x["permissions"]) & set(entry["permissions"])]
+
+
 def reader(root: Path, protocol: Json, entry: Json) -> Reader:
     """Opens the input files that the permissions of a pass name, and no other: a document whole, a
     file of lines as a stream."""
-    paths = {x["key"]: x["path"] for x in protocol["inputs"]
-             if x["role"] == "parsed" and set(x["permissions"]) & set(entry["permissions"])}
+    paths = {x["key"]: x["path"] for x in opened(protocol, entry)}
 
     def lines(path: Path) -> Iterator[Any]:
         with gzip.open(path, "rb") if path.suffix == ".gz" else path.open("rb") as file:
@@ -874,7 +1255,7 @@ def records_preflight(key: str, scratch: Path) -> List[Json]:
         return out
 
 
-# ── 5. the constructed input ────────────────────────────────────────────────────────────────
+# ── 6. the constructed input ────────────────────────────────────────────────────────────────
 def mark(name: str) -> str:
     return hashlib.sha256(name.encode()).hexdigest()
 
@@ -956,22 +1337,28 @@ def small(protocol: Json) -> Json:
     """The registered protocol with the populations of the constructed files."""
     out: Json = json.loads(json.dumps(protocol))
     p = out["populations"]
-    p["D1"].update(factors={"units": 2, "arms": 5}, expected=10)
+    p["D1"].update(factors={"units": 2, "arms": 5}, expected=10, starts=1)
     p["D2"].update(injections=p["D2"]["injections"][:2], streams=[0, 1], expected=12)
     p["D3"].update(parent_expected=4)
     p["D8"].update(parent_expected=8)
+    known = out["reconciliation"]["T15_final"]
+    known.update(units=2, recovered_at_the_horizon={"S1": 2}, values={
+        a: [at_risk and 0, 0] for a, (at_risk, _) in known["values"].items()})
     return out
 
 
-def constructed(root: Path, files: Json, report: Optional[Json] = None) -> None:
-    """A small repository with these input files, a report of the preflight on them and its records,
-    committed. Without a `report` its body is the count of this module, which is enough to see that
-    the records are written and shows nothing about the count: the tests bring reports of their own."""
+def constructed(root: Path, files: Json, report: Optional[Json] = None, d1: Optional[Json] = None,
+                change: Callable[[Json], Any] = lambda protocol: None) -> None:
+    """A small repository with these input files, a report of the preflight and a result of D1 on them
+    and their records, committed. Without a `report` or the body `d1` it is what this module computes,
+    which is enough to see that the records are written and shows nothing about the numbers: the tests
+    bring their own. `change` is made to the small protocol."""
     def put(path: str, data: bytes) -> Json:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_bytes(data)
         return {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
     protocol = small(json.loads((ROOT / PROTOCOL).read_bytes()))
+    change(protocol)
     protocol["inputs"] = [x for x in protocol["inputs"] if x["key"] in files]
     for x in protocol["inputs"]:
         value = files[x["key"]]
@@ -979,28 +1366,33 @@ def constructed(root: Path, files: Json, report: Optional[Json] = None) -> None:
         put(x["path"], gzip.compress(data, mtime=0) if x["key"].endswith(".gz") else data)
         _, x["blob"], x["size"] = hashes(root / x["path"])
     stated = put(PROTOCOL, canonical(protocol))
-    entry = next(p for p in protocol["passes"] if p["key"] == "preflight")
-    if report is None:
-        report = {"header": {
-            "schema_version": protocol["outputs"]["results"][0]["schema_version"],
-            "protocol_sha256": stated["sha256"], "commit": "0" * 40, "tools": {"python": "3"},
-            "inputs": [{"path": x["path"], "sha256": hashes(root / x["path"])[0]}
-                       for x in protocol["inputs"]]},
-            "body": count(protocol, reader(root, protocol, entry))}
-    logs, names = protocol["outputs"]["logs"], entry["records"]
-    made = [put(entry["writes"], canonical(report)),
-            put(logs + names["run"], canonical({"exit code": 0})),
-            put(logs + names["resources"], canonical({}))]
-    put(logs + names["completion"], canonical({
-        "pass": "preflight", "attempt": 1,
-        "every other file of the pass with its size and sha256": made}))
+    versions = {o["path"]: o["schema_version"] for o in protocol["outputs"]["results"]}
+    for key in ("preflight", "d1"):
+        entry = next(p for p in protocol["passes"] if p["key"] == key)
+        whole = report if key == "preflight" else None
+        if whole is None:
+            read = [x["path"] for x in opened(protocol, entry)] + entry["reads_outputs"]
+            load = reader(root, protocol, entry)
+            whole = {"header": {
+                "schema_version": versions[entry["writes"]], "protocol_sha256": stated["sha256"],
+                "commit": "0" * 40, "tools": {"python": "3"},
+                "inputs": [{"path": p, "sha256": hashes(root / p)[0]} for p in read]},
+                "body": count(protocol, load) if key == "preflight" else d1 or body_d1(
+                    protocol, load)}
+        logs, names = protocol["outputs"]["logs"], entry["records"]
+        made = [put(entry["writes"], canonical(whole)),
+                put(logs + names["run"], canonical({"exit code": 0})),
+                put(logs + names["resources"], canonical({}))]
+        put(logs + names["completion"], canonical({
+            "pass": key, "attempt": 1,
+            "every other file of the pass with its size and sha256": made}))
     for command in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t16a", "-c", "user.email=t16a",
                     "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "x"]):
         if git(root, *command) is None:
             raise Refused("the constructed repository cannot be made")
 
 
-# ── 6. the command ──────────────────────────────────────────────────────────────────────────
+# ── 7. the command ──────────────────────────────────────────────────────────────────────────
 def capped(protocol: Json) -> bool:
     limit = resource.getrlimit(resource.RLIMIT_AS)[0]
     return bool(limit != resource.RLIM_INFINITY

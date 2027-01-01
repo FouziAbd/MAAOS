@@ -10441,3 +10441,20 @@ agree with the reviewer's own reference written from decision 2.5 (A5). Changed 
 holds counts alone, as its registered sentence asks; two stops name their check. Focused gate: every row passes.
 Recorded, F-S7-1: no test pins the keys of the table cells to the layout. F-S7-2: the layout of a result file has no
 place for the registered sentences; the summary renders them (S19).
+
+**S8, the independent recomputation of D1, on constructed inputs (2027-01-01).** The audit of the pass `d1` in
+`tests/t16a_audit.py`, written in a separate session that saw neither the primary code nor its tests, only the names of
+the table cells. 10 new tests; the suite pin moves to 4160. Focused gate: every row passes.
+
+One reading, fixed here before any outcome is read: the protocol names `compared` in the checks of a result file and does
+not define it. It is the number of statements that a check tests: one for each row of the level it speaks of (a
+unit-arm, an arm, a run, a unit) and one for each statement about the whole population; `failed` is how many of them do
+not hold. Only `failed` decides a pass. The rule holds for every deliverable.
+
+Closing read F4, of S7 and S8 together: none blocking. On 14 random constructed sets of the registered size the two
+computations give equal bodies; on 817,286 random courses they agree with each other and with the reviewer's own
+reference from decision 2.5 (A5); 4,572 planted errors were all found. Recorded: F-S8-1, the order of the table cells is
+not compared. F-S8-2, on some invalid inputs both end without a result but name different reasons. F-S8-3, the audit
+refuses a repeated row and a start or stream that differs between the files, which the primary does not check; if that
+happened on the real files, the audit would fail on a D1 that is otherwise right. F-S8-4, the audit checks the commit in
+the header of a result file by its form alone.
