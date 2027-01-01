@@ -1,17 +1,45 @@
-"""The protocol of T16A: its loader and its validator (ADR T16A, 2.4, step 1).
+"""T16A: the protocol with its validator (ADR T16A, 2.4, step 1), and the run of a pass (2.9).
 
 `load` reads `docs/thesis/results/t16a/protocol.json` and returns it only when it has the registered
 shape and is consistent in itself: closed keys at every level, counts that follow from their
 factors, inputs with an identity, two separate lists of input and output paths, the required fields
 of every deliverable, a reason for every unknown field, the operation kinds of `pomdp/patch.py`, and
 passes that read only what an earlier pass wrote. It opens no other file.
+
+`main` makes one pass or regeneration of the protocol, and is the only way to make one:
+
+    python -B -m tests.<script> <pass> --scratch <folder>
+
+It checks what must hold before the pass, makes the pass on a constructed input (the records
+preflight, `--constructed`), and leaves the records that `records` and `passes` name, the
+completion record last. `finished` and `gate` read and check those records. The process becomes the
+records preflight and then the pass, so that a regeneration has one other process and no third.
 """
 from __future__ import annotations
 
+import argparse
+import errno
+import fcntl
+import filecmp
+import getpass
+import hashlib
 import json
+import os
+import platform
 import re
+import resource
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import traceback
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, List, Mapping, Sequence, Set, Tuple
+from typing import (
+    Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NoReturn, Optional, Sequence, Set,
+    Tuple)
 
 from pomdp.patch import OPERATIONS
 from tests.t14_integrity import PUBLISHED
@@ -21,7 +49,8 @@ Json = Dict[str, Any]
 RESULTS = "docs/thesis/results/"
 FOLDER = RESULTS + "t16a/"
 LOGS = FOLDER + "logs/"
-PROTOCOL = Path(__file__).resolve().parents[1] / FOLDER / "protocol.json"
+ROOT = Path(__file__).resolve().parents[1]
+PROTOCOL = ROOT / FOLDER / "protocol.json"
 FORMAT = "maaos-t16a-protocol/1"
 
 #: The Scope section of the ADR: the result files a pass may write, and the code that writes.
@@ -542,3 +571,492 @@ def parsed(text: str) -> Json:
 def load(path: Path = PROTOCOL) -> Json:
     """The committed protocol, validated."""
     return parsed(path.read_text(encoding="utf-8"))
+
+
+# ── what is written ─────────────────────────────────────────────────────────────────────────
+#: Fields of the records, by their registered texts.
+CLEAN, INPUTS, CODE = "clean tree", "input paths with their digests", "exit code"
+COMMAND = "command, relative to the root of the repository"
+EXHAUSTED = "MemoryError: the pass needs more than the cap"
+REASON = "the reason of a failure, with the omissions that caused it"
+SHOWN = "the records preflight that was passed"
+FILES = "every other file of the pass with its size and sha256"
+FAILURES = "every failure with its key and kind"
+
+
+def _leaves(value: Any) -> Iterator[Any]:
+    if isinstance(value, dict):
+        for k, v in value.items():
+            require(isinstance(k, str), f"{k!r}: a key that is not a text")
+            yield k
+            yield from _leaves(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _leaves(v)
+    else:
+        yield value
+
+
+def _private(text: str) -> bool:
+    """Whether the text holds an absolute path, an address, or the name of the user or the host."""
+    host = socket.gethostname()
+    names = {getpass.getuser(), Path.home().name, host, host.split(".")[0]} - {"", "root"}
+    return (re.search(r"(?<![\w.)])/+\w|[A-Za-z]:\\|\\\\\w|\w@\w", text) is not None or any(
+        re.search(rf"(?<![^\W_]){re.escape(n)}(?![^\W_])", text, re.IGNORECASE) for n in names))
+
+
+def canonical(value: Any) -> bytes:
+    """The bytes of a result or a record. A float, a set or a name of the machine is refused."""
+    for text in {x for x in _leaves(value) if x is not None and not isinstance(x, int)}:
+        require(isinstance(text, str), f"a value of type {_kind(text)}")
+        require(not _private(text), "a text names a path, a user, a host or an address")
+    text = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return (text + "\n").encode("utf-8")
+
+
+def _put(path: Path, value: Any, again: bool = False) -> None:
+    """Write a whole file or none. Only a record that this pass began is written `again`."""
+    data = canonical(value)
+    require(again or not path.exists(), f"{path.name}: it exists and is not overwritten")
+    part = path.with_name(path.name + ".part")
+    with part.open("wb") as file:
+        file.write(data)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(part, path)
+
+
+def _record(p: Json, x: Json, root: Path, kind: str, value: Json, again: bool = False) -> None:
+    _fields(p, kind, value)
+    _put(root / LOGS / x["records"][kind], value, again)
+
+
+def _fields(p: Json, kind: str, value: Json) -> None:
+    require(set(value) == set(p["records"][kind]), f"not the fields of a {kind} record")
+
+
+# ── what is read and checked ────────────────────────────────────────────────────────────────
+def hashes(path: Path) -> Tuple[str, str, int]:
+    """The sha256, the blob identity of git and the size of a file, read as a stream."""
+    size = path.stat().st_size
+    sha, blob = hashlib.sha256(), hashlib.sha1(b"blob %d\0" % size)
+    with path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            sha.update(chunk)
+            blob.update(chunk)
+    return sha.hexdigest(), blob.hexdigest(), size
+
+
+def opened(path: Path) -> Json:
+    """A record or a result, when it is there, is not empty and can be read."""
+    try:
+        value = json.loads(path.read_bytes())
+    except (OSError, ValueError) as error:
+        raise Refused(f"{path.name}: missing, empty or unreadable") from error
+    require(isinstance(value, dict) and bool(value), f"{path.name}: empty")
+    return dict(value)
+
+
+def _pass(p: Json, key: str) -> Json:
+    found = [x for x in p["passes"] if x["key"] == key]
+    require(bool(found), f"{key}: not a registered pass")
+    return dict(found[0])
+
+
+def _files(x: Json) -> List[str]:
+    """Every file that a pass leaves beside its completion record."""
+    return sorted([LOGS + n for kind, n in x["records"].items() if kind != "completion"]
+                  + ([x["writes"]] if x["writes"] else []))
+
+
+def _listed(root: Path, paths: Sequence[str]) -> List[Json]:
+    found = []
+    for path in paths:
+        require((root / path).is_file(), f"{path}: missing")
+        sha, _, size = hashes(root / path)
+        found.append({"path": path, "size": size, "sha256": sha})
+    return found
+
+
+def _no_difference(p: Json, key: str, root: Path) -> None:
+    """Refuse when a regeneration of the pass, or the pass as one, differed: the session stopped."""
+    for x in p["passes"]:
+        if x["kind"] == "regeneration" and (x["key"] == key or key in x["needs"]):
+            for file in sorted((root / LOGS).glob(f"failed-*.{x['records']['comparison']}")):
+                require(opened(file)["equal or not"] is True,
+                        f"{key}: stopped, a regeneration differed: {file.name}")
+
+
+def finished(p: Json, key: str, root: Path = ROOT, constructed: bool = False) -> Json:
+    """The completion record of a pass, once it was read and every file it lists was opened."""
+    x = _pass(p, key)
+    _no_difference(p, key, root)
+    done = opened(root / LOGS / x["records"]["completion"])
+    _fields(p, "completion", done)
+    require(done[FILES] == _listed(root, _files(x)), f"{key}: not the files of its completion")
+    records = {kind: opened(root / LOGS / name) for kind, name in x["records"].items()}
+    for kind, record in records.items():
+        _fields(p, kind, record)
+    if x["writes"]:
+        opened(root / x["writes"])
+    run = records["run"]
+    require(run[CODE] == 0 and run["pass"] == done["pass"] == key
+            and run["attempt"] == done["attempt"], f"{key}: its run record and its completion")
+    require((run["commit"] == "constructed") is constructed and run[CLEAN] is (not constructed),
+            f"{key}: {'not ' if constructed else ''}a constructed run, or its tree was not clean")
+    return done
+
+
+def _git(*arguments: str) -> str:
+    done = subprocess.run(["git", *arguments], cwd=ROOT, capture_output=True, text=True)
+    require(done.returncode == 0, f"git {arguments[0]}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def gate(p: Json, key: str) -> None:
+    """Refuse unless every pass that this one needs, also through another, is finished and
+    committed."""
+    tree = set(_git("ls-tree", "-r", "--name-only", "HEAD", "--", FOLDER).splitlines())
+    due = list(_pass(p, key)["needs"])
+    for k in due:
+        finished(p, k, ROOT)
+        x = _pass(p, k)
+        for path in (*_files(x), LOGS + x["records"]["completion"]):
+            require(path in tree, f"{path}: not committed")
+        due += [n for n in x["needs"] if n not in due]
+
+
+# ── one pass ────────────────────────────────────────────────────────────────────────────────
+class Failed(Refused):
+    """A pass that cannot be finished, with the omissions that caused it."""
+
+    def __init__(self, reason: str, omissions: Sequence[Json] = ()) -> None:
+        super().__init__(reason)
+        self.omissions = list(omissions)
+
+
+class Run:
+    """What a computation is given: the protocol and the files that its pass may read."""
+
+    def __init__(self, protocol: Json, key: str, root: Path, files: Mapping[str, Optional[str]],
+                 ) -> None:
+        self.protocol, self.key, self.root = protocol, key, root
+        self.files = files                       # path -> sha256, None for an absent file
+        self.used: Set[str] = set()
+
+    def read(self, path: str) -> Path:
+        """Where the file stands. The header of the result names every file asked for here."""
+        require(path in self.files, f"{path}: not a file of pass {self.key}")
+        self.used.add(path)
+        return self.root / path
+
+
+@dataclass(frozen=True)
+class Work:
+    """The code of a pass. `compute` gives the body of the result file, or the check record of a
+    check; `construct` writes constructed files below a folder, at the paths that the pass reads."""
+    compute: Callable[[Run], Json]
+    construct: Callable[[Path], None]
+    budget: str
+
+
+def _inputs_of(p: Json, x: Json, root: Path, constructed: bool) -> Dict[str, Optional[str]]:
+    """The files of the pass with their digests: registered data, or constructed, never mixed.
+
+    The identity pass lists every input and reports itself what differs or is absent."""
+    found: Dict[str, Optional[str]] = {}
+    check = x["key"] == "identity"
+    for i in p["inputs"]:
+        if check or set(i["permissions"]) & set(x["permissions"]):
+            there = (root / i["path"]).is_file()
+            require(there or check, f"{i['path']}: absent")
+            sha, blob, _ = hashes(root / i["path"]) if there else (None, None, 0)
+            require(not constructed or blob != i["blob"], f"{i['path']}: registered data")
+            require(constructed or check or blob == i["blob"],
+                    f"{i['path']}: not the registered data")
+            found[i["path"]] = sha
+    for path in [r["path"] for r in p["outputs"]["results"] if r["path"] in x["reads_outputs"]]:
+        found[path] = _listed(root, [path])[0]["sha256"]
+    return found
+
+
+#: The Python processes of this pass that are alive, this one and those that wait for it, and the
+#: most there were. `_child` alone starts another, and none is started above the limit.
+_ALIVE = dict.fromkeys(("now", "most"), int(os.environ.get("T16A_ALIVE", "1")))
+
+
+def _python(x: Json, scratch: Path, *options: str) -> List[str]:
+    """The command of a pass."""
+    return [sys.executable, "-B", "-m", f"tests.{Path(x['script']).stem}", x["key"],
+            "--scratch", str(scratch), *options]
+
+
+def _become(x: Json, scratch: Path, back: Path, *options: str) -> NoReturn:
+    """Go on as another run of the same pass, in this process. `back` is told to that run alone."""
+    sys.stderr.flush()
+    os.chdir(ROOT)
+    os.execve(sys.executable, _python(x, scratch, *options),
+              {**os.environ, "T16A_BACK": str(back)})
+
+
+def _child(where: Path, x: Json, scratch: Path, *options: str, seed: str = "random") -> None:
+    """The command of a pass in a process of its own, with the code that stands in `where`."""
+    alive = _ALIVE["now"] + 1
+    require(alive <= load()["limits"]["processes"], f"{x['key']}: one process too many")
+    _ALIVE["most"] = max(_ALIVE["most"], alive)
+    done = subprocess.run(
+        _python(x, scratch, *options), cwd=where, stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE, text=True,
+        env={**os.environ, "PYTHONHASHSEED": seed, "T16A_ALIVE": str(alive)})
+    said = (done.stderr.strip().splitlines() or ["nothing said"])[-1]
+    require(done.returncode == 0, f"{x['key']}, in scratch: exit code {done.returncode}: {said}")
+
+
+def _regenerate(p: Json, x: Json, root: Path, scratch: Path, constructed: bool) -> None:
+    """Make the needed pass again from the revision that its result names, and compare the bytes."""
+    first = _pass(p, x["needs"][0])
+    path = first["writes"]
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        copy, inner = Path(folder) / "copy", Path(folder) / "scratch"
+        inner.mkdir()
+        if constructed:
+            copy.mkdir()
+            _child(ROOT, first, copy, "--constructed", seed=x["key"][-1])
+        else:
+            _git("clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(copy))
+            _git("-C", str(copy), "checkout", "--quiet", "--detach",
+                 opened(root / path)["header"]["commit"])
+            _child(copy, first, inner, seed=x["key"][-1])
+        (old,), (new,) = _listed(root, [path]), _listed(copy, [path])
+        equal = filecmp.cmp(root / path, copy / path, shallow=False)
+        _record(p, x, root, "comparison", {
+            "the committed path": path, "its sha256 and size": [old["sha256"], old["size"]],
+            "the sha256 and size of the regenerated file": [new["sha256"], new["size"]],
+            "equal or not": equal})
+        if not equal:
+            shutil.copyfile(copy / path, root / LOGS / f"{x['key']}.regenerated.json")
+        require(equal, "the regeneration differs: everything is kept and the session stops")
+
+
+def _make(p: Json, x: Json, run: Run, work: Work, commit: str) -> None:
+    made = work.compute(run)
+    if x["kind"] == "check":
+        _record(p, x, run.root, "check", made)
+        if made[FAILURES]:
+            raise Failed("the check found failures", made[FAILURES])
+        return
+    result = next(r for r in p["outputs"]["results"] if r["path"] == x["writes"])
+    layout = (p["preflight"]["may_report"] if result["holds"] == "preflight"
+              else p["outputs"]["layout"]["body_of_a_deliverable"])
+    require(set(made) == set(layout), f"{x['key']}: the body is not that of outputs.layout")
+    _put(run.root / x["writes"], {"body": made, "header": {
+        "schema_version": result["schema_version"], "protocol_sha256": hashes(PROTOCOL)[0],
+        "inputs": [{"path": f, "sha256": sha} for f, sha in run.files.items() if f in run.used],
+        "commit": commit, "tools": {"python": platform.python_version()}}})
+
+
+def _told(reason: str, omissions: Sequence[Any], *folders: Path) -> Json:
+    """What a record can say of a failure: a text that names the machine is withheld."""
+    for folder in folders:
+        reason = reason.replace(f"{folder}/", "")
+    for told in ({"reason": reason, "omissions": list(omissions)},
+                 {"reason": reason, "omissions": "withheld"}):
+        try:
+            canonical(told)
+            return told
+        except (Refused, TypeError, ValueError):
+            continue
+    return {"reason": reason.split(":")[0] if reason.split(":")[0].isidentifier() else "withheld",
+            "omissions": "withheld"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _measures(began: Optional[Tuple[float, ...]]) -> Json:
+    """The time since `began`, and the most memory and processes so far; no time at the start."""
+    processes = {"most Python processes alive": _ALIVE["most"]}
+    if began is None:
+        return {"wall time": None, "processor time": None, "peak memory": None,
+                "processes": processes}
+    now = tuple(os.times())
+    status = Path("/proc/self/status").read_text(encoding="utf-8")
+    kib = {k: int(v) for k, v in re.findall(r"^(Vm\w+):\s+(\d+) kB", status, re.MULTILINE)}
+    return {
+        "processes": processes, "wall time": {"ms": round(1000 * (now[4] - began[4]))},
+        "processor time": {"ms": round(1000 * (sum(now[:4]) - sum(began[:4])))},
+        "peak memory": {
+            "address_space_kib": kib["VmPeak"], "resident_kib": kib["VmHWM"],
+            "largest_child_resident_kib": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss}}
+
+
+def _left(x: Json, root: Path) -> List[str]:
+    """What stands of a pass, the run record last, so that a move that is cut off can go on."""
+    run = LOGS + x["records"]["run"]
+    names = [*(f for f in _files(x) if f != run), LOGS + x["records"]["completion"],
+             f"{LOGS}{x['key']}.regenerated.json", run]
+    return [n for name in names for n in (name + ".part", name) if (root / n).exists()]
+
+
+def _set_aside(x: Json, root: Path, attempt: int) -> None:
+    for name in _left(x, root):
+        to = root / LOGS / f"failed-{attempt}.{Path(name).name}"
+        require(not to.exists(), f"{to.name}: it exists and is not overwritten")
+        os.rename(root / name, to)
+
+
+def _attempt(x: Json, root: Path) -> int:
+    form = re.compile(rf"failed-(\d+)\.{x['key']}\..+")
+    made = (form.fullmatch(f.name) for f in (root / LOGS).iterdir())
+    return 1 + max((int(m[1]) for m in made if m), default=0)
+
+
+def _nothing_stands(p: Json, x: Json) -> None:
+    """Refuse when the pass was made. What a killed pass left is set aside first, with a reason."""
+    left, run = _left(x, ROOT), LOGS + x["records"]["run"]
+    if not left:
+        return
+    require(LOGS + x["records"]["completion"] not in left, f"{x['key']}: it is finished")
+    require(not _git("ls-files", "--", *left),
+            f"{x['key']}: files of it without a completion record are in the index of git")
+    record = opened(ROOT / run) if run in left else {
+        **dict.fromkeys(p["records"]["run"]), "pass": x["key"], "attempt": _attempt(x, ROOT)}
+    record[REASON] = _told("interrupted: the pass ended without a word", [])
+    _record(p, x, ROOT, "run", record, again=True)
+    _set_aside(x, ROOT, record["attempt"])
+    raise Refused(f"{x['key']}: attempt {record['attempt']} was interrupted; its files are set "
+                  "aside. Commit them and start again")
+
+
+def _not_stopped(p: Json, x: Json) -> None:
+    """Refuse another attempt after a difference or an exhausted cap: the owner decides."""
+    _no_difference(p, x["key"], ROOT)
+    for file in sorted((ROOT / LOGS).glob(f"failed-*.{x['records']['run']}")):
+        require("MemoryError" not in str(opened(file)[REASON]),
+                f"{x['key']}: stopped, the cap was exhausted: {file.name}")
+
+
+def _exhausted(error: Optional[BaseException]) -> bool:
+    """Whether the error is, or comes from, memory that could not be had."""
+    while error is not None:
+        if isinstance(error, MemoryError) or getattr(error, "errno", None) == errno.ENOMEM:
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+def _watch(run: Run, constructed: bool) -> None:
+    """From here on, whatever opens a file: one that the pass may read is listed as read, and any
+    other of T14 and T15 is refused. A constructed run opens none of them, and no file of T16A."""
+    shut = [ROOT / RESULTS / n for n in ("t14", "t15", *(["t16a"] if constructed else []))]
+
+    def hook(event: str, arguments: Tuple[Any, ...]) -> None:
+        if event == "open" and isinstance(arguments[0], (str, bytes, os.PathLike)):
+            path = Path(os.path.realpath(os.fsdecode(arguments[0])))
+            name = str(path.relative_to(run.root)) if path.is_relative_to(run.root) else ""
+            if name in run.files:
+                run.used.add(name)
+            else:
+                require(path == PROTOCOL or not any(path.is_relative_to(f) for f in shut),
+                        f"{run.key}: it opens registered data that it may not read: {path.name}")
+    sys.addaudithook(hook)
+
+
+def main(works: Mapping[str, Work], script: str) -> None:
+    """Make one pass: `works` holds the passes of the script, whose `__file__` is `script`."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument("key")
+    parser.add_argument("--scratch", required=True)
+    parser.add_argument("--constructed", action="store_true")
+    a, back = parser.parse_args(), os.environ.pop("T16A_BACK", None)
+    p, scratch, constructed = load(), Path(a.scratch).resolve(), bool(a.constructed)
+    x = _pass(p, a.key)
+    again = x["kind"] == "regeneration"
+    first = _pass(p, x["needs"][0]) if again else x
+    require(Path(script).resolve() == ROOT / x["script"] and first["key"] in works,
+            f"{a.key}: not a pass of this script")
+    require(not x["conditional"], f"{a.key}: {D8_STATUS}")
+    work, cap = works[first["key"]], p["limits"]["address_space_kib"]
+    require(resource.getrlimit(resource.RLIMIT_AS) == (cap * 1024, cap * 1024),
+            f"the address space is not limited to the registered cap: ulimit -v {cap}")
+    require(scratch.is_dir() and not any(
+        scratch.is_relative_to(f) for f in (ROOT, Path("/tmp").resolve())),
+        "the scratch folder stands outside the repository and outside /tmp")
+
+    root = scratch if constructed else ROOT
+    if constructed:
+        require(not any(root.iterdir()), "a constructed run starts in an empty folder")
+        _watch(Run(p, a.key, root, {}), constructed)
+        if again:
+            _child(ROOT, first, root, "--constructed")
+        else:
+            work.construct(root)
+    (root / LOGS).mkdir(parents=True, exist_ok=True)
+    lock = os.open(root / LOGS, os.O_RDONLY)     # held until the process ends
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise Refused("another pass is running") from error
+    commit, copy, shown = "constructed", 0, None
+    if not constructed:
+        _nothing_stands(p, x)
+        require(not _git("status", "--porcelain", "--untracked-files=all"), "the tree is not clean")
+        commit = _git("rev-parse", "HEAD")
+        _not_stopped(p, x)
+        gate(p, a.key)
+        copy = sum(int(size) for size in re.findall(
+            r"^\S+ blob \S+ +(\d+)\t", _git("ls-tree", "-r", "-l", "HEAD"), re.MULTILINE))
+    files = _inputs_of(p, x, root, constructed)
+    if not constructed:
+        mine = f"records-preflight-{os.getpid()}-"
+        if back is None:                         # become the records preflight, which comes back
+            _become(x, Path(tempfile.mkdtemp(dir=scratch, prefix=mine)), scratch, "--constructed")
+        folder = Path(back)
+        require(folder.parent == scratch and folder.name.startswith(mine),
+                "the records preflight was not made by this process")
+        shown = finished(p, a.key, folder, constructed=True)[FILES]
+        shutil.rmtree(folder)
+
+    attempt, began, free = _attempt(x, root), tuple(os.times()), shutil.disk_usage(scratch).free
+    command = " ".join(["python", *sys.orig_argv[1:]]).replace(a.scratch, "SCRATCH")
+    record: Json = {
+        "pass": a.key, "attempt": attempt, COMMAND: command, "commit": commit,
+        CLEAN: not constructed, "sha256 of the protocol": hashes(PROTOCOL)[0],
+        INPUTS: [{"path": f, "sha256": sha} for f, sha in files.items()],
+        "start": _now(), "end": None, CODE: None, REASON: None, SHOWN: shown}
+    used: Json = {
+        **_measures(None),
+        "the cap": {"address_space_kib": cap},
+        "total memory": {"bytes": os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")},
+        "free storage and the margin after two scratch copies": {
+            "free_bytes": free, "margin_bytes": free - 2 * copy},
+        "the budget recorded before the pass": work.budget}
+    _record(p, x, root, "run", record)
+    _record(p, x, root, "resources", used)
+    why: Optional[Json] = None
+    try:
+        if again:
+            _regenerate(p, x, root, scratch, constructed)
+        else:
+            run = Run(p, a.key, root, files)
+            _watch(run, constructed)
+            _make(p, x, run, work, commit)
+    except MemoryError:                          # nothing is printed: the memory is not free yet
+        why = {"reason": EXHAUSTED, "omissions": []}
+    except BaseException as error:
+        if _exhausted(error):
+            why = {"reason": EXHAUSTED, "omissions": []}
+        else:
+            traceback.print_exc()
+            why = _told(f"{_kind(error)}: {error}", getattr(error, "omissions", ()), ROOT, scratch)
+    record.update({"end": _now(), CODE: 0 if why is None else 1, REASON: why})
+    _record(p, x, root, "resources", {**used, **_measures(began)}, again=True)
+    _record(p, x, root, "run", record, again=True)
+    if why is not None:
+        _set_aside(x, root, attempt)
+        raise Refused(f"{a.key}: attempt {attempt} failed: {why['reason']}")
+    _record(p, x, root, "completion", {
+        "pass": a.key, "attempt": attempt, FILES: _listed(root, _files(x))})
+    if constructed and back is not None:
+        _become(x, Path(back), scratch)

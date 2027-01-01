@@ -1,23 +1,31 @@
-"""The protocol of T16A (`tests/t16a_inputs.py`): it loads, and every alteration is refused.
+"""`tests/t16a_inputs.py`: the protocol of T16A loads and every alteration of it is refused; a pass
+leaves its records, and nothing starts without them.
 
 Nothing here opens a file under `docs/thesis/results/t14` or `docs/thesis/results/t15`: the
-identities are compared with the tree of git, which holds them by name.
+identities are compared with the tree of git, which holds them by name. The passes are made in a
+temporary repository, which holds the code under test, a constructed script and constructed inputs.
 """
 from __future__ import annotations
 
 import copy
 import hashlib
 import json
+import os
 import re
+import resource
+import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Tuple
+from unittest import mock
 
 from pomdp.patch import OPERATIONS
 from tests import t16a_inputs as I
 from tests.t13_runs import door_injections
-from tests.t15_integrity import MANIFESTS
+from tests.t15_integrity import MANIFESTS, _sealed, manifest_name
 
 ROOT = Path(__file__).resolve().parents[1]
 #: The protocol is never edited after its commit: a correction is a new file beside it.
@@ -244,6 +252,484 @@ class Refusals(ProtocolTest):
             with self.subTest(text), self.assertRaises(I.Refused):
                 I.parsed(text)
         self.assertEqual(I.parsed(json.dumps(self.protocol)), self.protocol)
+
+
+# ── the run of a pass ───────────────────────────────────────────────────────────────────────
+#: The script of every pass of the temporary repository. What an input says is what the pass does.
+SCRIPT = """
+import functools, gzip, os, signal, time
+from pathlib import Path
+from tests import t15_integrity as T15
+from tests import t16a_inputs as I
+
+STEER = I.RESULTS + "t14/protocol.json"
+SAYS = os.environ.get("T16A_CONSTRUCTED", "nothing")
+record = I._record
+
+
+def count():
+    "How many processes of the script are alive when this one starts: it and those it came from."
+    pid, found = os.getpid(), 0
+    while pid > 1:
+        found += b"tests.t16a_t15" in Path(f"/proc/{pid}/cmdline").read_bytes().split(bytes(1))
+        pid = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+    with open(os.environ["T16A_COUNT"], "a") as file:
+        file.write(f"{found} ")
+
+
+def die():
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+def steered(run):
+    says = run.read(STEER).read_text()
+    if "raise" in says:
+        raise I.Failed(f"no row in {run.root}/x", [{"key": [1, "S"], "reason": "G1"}])
+    if "kill at the end" in says:
+        I._record = lambda *a, **k: die() if a[3] == "completion" else record(*a, **k)
+    elif "kill" in says:
+        die()
+    if "exhaust" in says:
+        try:
+            bytearray(5 * 10 ** 9)
+        except MemoryError as error:
+            raise I.Refused("another reason") from error
+    final = I.ROOT / I.RESULTS / "t15/final"
+    if "open" in says:
+        {"open": open, "open gzip": gzip.open, "open os": lambda f: os.open(f, os.O_RDONLY)}[says](
+            final / "texts.jsonl.gz")
+    if "unlisted" in says:
+        (final / "results.json").read_bytes()
+    return str(time.time_ns()) if "time" in says else str(run.root) if "path" in says else "n/a"
+
+
+def identity(run):
+    for name in I.T15_SETS:
+        T15.check_seals(run.root / I.RESULTS / "t15" / name, tuple(T15.MANIFESTS))
+    return {"what was checked": "inputs", "the keys checked": sorted(run.files),
+            "every failure with its key and kind": []}
+
+
+def preflight(run):
+    return {"populations": [steered(run)], "fields": [], "unexpected_rows": []}
+
+
+def d1(run):
+    run.read(I.HOLDS["preflight"])
+    return {"rows": {}, "tables": {}, "coverage": {}, "checks": []}
+
+
+def construct(key, folder):
+    if SAYS == "spoil":
+        I._record = lambda *a, **k: None if a[3] == "resources" else record(*a, **k)
+    for i in I.load()["inputs"]:
+        (folder / i["path"]).parent.mkdir(parents=True, exist_ok=True)
+        (folder / i["path"]).write_text("constructed")
+    for name in I.T15_SETS:
+        for kind in T15.MANIFESTS:
+            into = folder / I.RESULTS / "t15" / name
+            (into / T15.manifest_name(kind)).write_bytes(T15._sealed(into, kind))
+    if key == "d1":
+        (folder / I.HOLDS["preflight"]).parent.mkdir(parents=True, exist_ok=True)
+        (folder / I.HOLDS["preflight"]).write_text('{"constructed": 1}')
+    if SAYS == "link":
+        (folder / STEER).unlink()
+        os.symlink(I.ROOT / STEER, folder / STEER)
+    if SAYS == "copy":
+        os.link(I.ROOT / STEER, folder / "hard")
+        os.replace(folder / "hard", folder / STEER)
+
+
+if __name__ == "__main__":
+    if "T16A_COUNT" in os.environ:
+        count()
+    I.main({k: I.Work(c, functools.partial(construct, k), "one minute") for k, c in
+            (("identity", identity), ("preflight", preflight), ("d1", d1))}, __file__)
+"""
+SCHEMA, STEER = I.HOLDS["preflight"], I.RESULTS + "t14/protocol.json"
+
+
+def git(root: Path, *arguments: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", *arguments], cwd=root,
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(root: Path) -> None:
+    git(root, "add", "--all")
+    git(root, "commit", "--quiet", "--allow-empty", "-m", "a step")
+
+
+def steer(root: Path, says: str) -> None:
+    """Give the registered input that the preflight reads another text, and commit."""
+    (root / STEER).write_text(says)
+    protocol = json.loads((root / SCHEMA).with_name("protocol.json").read_text())
+    for i in protocol["inputs"]:
+        i["blob"] = I.hashes(root / i["path"])[1]
+    for x in protocol["passes"]:
+        if x["kind"] != "audit":
+            x["script"] = "tests/t16a_t15.py"
+    (root / SCHEMA).with_name("protocol.json").write_text(json.dumps(protocol))
+    commit(root)
+
+
+def begin(root: Path, key: str, scratch: Path, *options: str, cap: int = 4000000, says: str = "",
+          ) -> Tuple[int, str]:
+    """The command of a pass: its exit code and the last line it said."""
+    def limit() -> None:
+        resource.setrlimit(resource.RLIMIT_AS, (cap * 1024, cap * 1024))
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "tests.t16a_t15", key, "--scratch", str(scratch), *options],
+        cwd=root, capture_output=True, text=True, preexec_fn=limit,
+        env={**os.environ, "T16A_CONSTRUCTED": says, "OPENBLAS_NUM_THREADS": "1"})
+    return done.returncode, (done.stderr.strip().splitlines() or [""])[-1]
+
+
+class PassTest(unittest.TestCase):
+    """A repository in which the identity pass and the preflight are made and committed."""
+    top: Path
+    first: Path
+    base: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        folder = tempfile.TemporaryDirectory(dir="/var/tmp")     # /tmp is refused as scratch
+        cls.addClassCleanup(folder.cleanup)
+        cls.top = Path(folder.name).resolve()
+        cls.first, cls.base = cls.top / "first", cls.top / "base"
+        code = subprocess.run(
+            [sys.executable, "-B", "-c", "import sys, tests.t16a_inputs\n"
+             "for m in list(sys.modules.values()): print(getattr(m, '__file__', None) or '')"],
+            cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\n")
+        code = [f for f in code if Path(f).is_relative_to(ROOT) and "site-packages" not in f]
+        for file in (*code, str(I.PROTOCOL)):
+            to = cls.first / Path(file).relative_to(ROOT)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, to)
+        (cls.first / "tests/t16a_t15.py").write_text(SCRIPT)
+        for i in I.load()["inputs"]:
+            (cls.first / i["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (cls.first / i["path"]).write_text("registered " + i["key"])
+        for name in I.T15_SETS:
+            for kind in MANIFESTS:
+                into = cls.first / I.RESULTS / "t15" / name
+                (into / manifest_name(kind)).write_bytes(_sealed(into, kind))
+        git(cls.top, "init", "--quiet", str(cls.first))
+        steer(cls.first, "registered")
+        cls.made(cls.first, "identity")
+        shutil.copytree(cls.first, cls.base)
+        cls.made(cls.base, "preflight")
+
+    @classmethod
+    def made(cls, root: Path, key: str) -> None:
+        code, said = begin(root, key, cls.scratch())
+        if code:
+            raise AssertionError(f"{key}: {said}")
+        commit(root)
+
+    @classmethod
+    def scratch(cls) -> Path:
+        return Path(tempfile.mkdtemp(dir=cls.top, prefix="scratch"))
+
+    def copy(self, of: Path, says: str = "") -> Path:
+        root = self.scratch() / "repository"
+        shutil.copytree(of, root)
+        if says:
+            steer(root, says)
+        return root
+
+    def refuses(self, root: Path, key: str, reason: str, *options: str, **more: Any) -> None:
+        """The pass does not start, and nothing in the repository changes."""
+        before = git(root, "status", "--porcelain", "--untracked-files=all", "--ignored")
+        code, said = begin(root, key, more.pop("scratch", None) or self.scratch(), *options, **more)
+        self.assertEqual(code, 1)
+        self.assertRegex(said, reason)
+        self.assertEqual(
+            git(root, "status", "--porcelain", "--untracked-files=all", "--ignored"), before)
+
+    def log(self, root: Path, name: str) -> Dict[str, Any]:
+        return I.opened(root / I.LOGS / name)
+
+    def logs(self, root: Path) -> List[str]:
+        return sorted(f.name for f in (root / I.LOGS).iterdir()
+                      if not f.name.startswith("identity."))
+
+
+class APass(PassTest):
+    def test_it_leaves_its_result_and_every_named_record(self) -> None:
+        protocol = I.load()
+        self.assertEqual(self.logs(self.base), [
+            "preflight.completion.json", "preflight.resources.json", "preflight.run.json"])
+        for key in ("identity", "preflight"):
+            I.finished(protocol, key, self.base)
+        run = self.log(self.base, "preflight.run.json")
+        head = git(self.base, "rev-parse", "HEAD~1")
+        self.assertEqual([run["commit"], run["attempt"], run[I.CLEAN], run[I.CODE], run[I.REASON]],
+                         [head, 1, True, 0, None])
+        self.assertEqual(run[I.COMMAND], "python -B -m tests.t16a_t15 preflight --scratch SCRATCH")
+        self.assertEqual(len(run[I.SHOWN]), 3)
+        used = self.log(self.base, "preflight.resources.json")
+        self.assertGreater(used["peak memory"]["address_space_kib"], 0)
+        self.assertGreater(used["free storage and the margin after two scratch copies"]
+                           ["margin_bytes"], 0)
+        text = (self.base / SCHEMA).read_bytes()
+        result = json.loads(text)
+        self.assertEqual(text, I.canonical(result))
+        self.assertEqual(result["header"], {
+            "schema_version": "maaos-t16a-schema/1", "commit": head,
+            "protocol_sha256": I.hashes((self.base / SCHEMA).with_name("protocol.json"))[0],
+            "inputs": [{"path": STEER, "sha256": I.hashes(self.base / STEER)[0]}],
+            "tools": {"python": sys.version.split()[0]}})
+
+    def test_the_chain_to_the_next_pass(self) -> None:
+        root = self.copy(self.base)
+        self.refuses(root, "d1", "preflight_regeneration_1.completion.json: missing")
+        # The code changes after the pass: a regeneration runs the revision that the result names.
+        script = root / "tests/t16a_t15.py"
+        script.write_text(SCRIPT.replace("[steered(run)]", "[steered(run), 'more']"))
+        commit(root)
+        for key in ("preflight_regeneration_1", "preflight_regeneration_2"):
+            self.made(root, key)
+            compared = self.log(root, f"{key}.comparison.json")
+            self.assertTrue(compared["equal or not"])
+            self.assertEqual(compared["its sha256 and size"],
+                             compared["the sha256 and size of the regenerated file"])
+        self.refuses(root, "d1", "preflight_audit.completion.json: missing")
+        self.audit(root)
+        self.refuses(root, "d1", "the tree is not clean")
+        commit(root)
+        self.made(root, "d1")
+        header = I.opened(root / I.HOLDS["D1"])["header"]
+        self.assertEqual([x["path"] for x in header["inputs"]], [SCHEMA])
+        self.assertEqual([x["path"] for x in self.log(root, "d1.run.json")[I.INPUTS]],
+                         [I.RESULTS + "t15/final/" + n for n in (
+                             "protocol.json", "unit_arms.jsonl.gz", "metrics.jsonl",
+                             "results.json")] + [SCHEMA])
+        self.assertEqual(len(self.logs(root)), 3 + 2 * 4 + 4 + 3)
+
+    def audit(self, root: Path) -> None:
+        """The records of an audit, which its own script writes."""
+        protocol, key = I.load(), "preflight_audit"
+        records = next(x for x in protocol["passes"] if x["key"] == key)["records"]
+        for kind in ("run", "resources", "output"):
+            value = {**dict.fromkeys(protocol["records"][kind]), "pass": key, "attempt": 1,
+                     I.CODE: 0, "commit": "0" * 40, I.CLEAN: True}
+            (root / I.LOGS / records[kind]).write_text(json.dumps(
+                {k: value[k] for k in protocol["records"][kind]}))
+        paths = sorted(I.LOGS + records[k] for k in ("run", "resources", "output"))
+        (root / I.LOGS / records["completion"]).write_text(json.dumps({
+            "pass": key, "attempt": 1, I.FILES: [
+                {"path": f, "size": (root / f).stat().st_size, "sha256": I.hashes(root / f)[0]}
+                for f in paths]}))
+
+    def test_at_most_two_python_processes(self) -> None:
+        for key, most in (("preflight", 1), ("preflight_regeneration_1", 2)):
+            with self.subTest(key):
+                root = self.copy(self.first if most == 1 else self.base)
+                counts = self.scratch() / "counts"
+                with mock.patch.dict(os.environ, {"T16A_COUNT": str(counts)}):
+                    self.assertEqual(begin(root, key, self.scratch())[0], 0)
+                self.assertEqual(max(map(int, counts.read_text().split())), most)
+                self.assertEqual(self.log(root, f"{key}.resources.json")["processes"],
+                                 {"most Python processes alive": most})
+
+    def test_a_record_of_a_constructed_run_or_of_a_tree_that_was_not_clean(self) -> None:
+        protocol = I.load()
+        for change in ({"commit": "constructed"}, {I.CLEAN: False}, {I.CLEAN: None}):
+            root = self.copy(self.base)
+            run, done = (root / I.LOGS / f"preflight.{k}.json" for k in ("run", "completion"))
+            run.write_bytes(I.canonical({**I.opened(run), **change}))
+            files = [{"path": x["path"], "size": I.hashes(root / x["path"])[2],
+                      "sha256": I.hashes(root / x["path"])[0]} for x in I.opened(done)[I.FILES]]
+            done.write_bytes(I.canonical({**I.opened(done), I.FILES: files}))
+            commit(root)
+            with self.subTest(change), mock.patch.object(I, "ROOT", root):
+                with self.assertRaisesRegex(I.Refused, "a constructed run"):
+                    I.finished(protocol, "preflight", root)
+                with self.assertRaisesRegex(I.Refused, "a constructed run"):
+                    I.gate(protocol, "preflight_audit")
+
+    def test_each_record_deleted_emptied_or_corrupted(self) -> None:
+        protocol = I.load()
+        names = [n for k in ("identity", "preflight") for n in
+                 next(x for x in protocol["passes"] if x["key"] == k)["records"].values()]
+        root = self.copy(self.base)
+        with mock.patch.object(I, "ROOT", root):
+            I.gate(protocol, "preflight_audit")
+            for path in (*(I.LOGS + n for n in names), SCHEMA):
+                kept = (root / path).read_bytes()
+                for other in (None, b"", b"{}", b"{", kept.replace(b"1", b"2", 1)):
+                    with self.subTest((path, other)):
+                        (root / path).unlink()
+                        if other is not None:
+                            (root / path).write_bytes(other)
+                        with self.assertRaises(I.Refused):
+                            I.gate(protocol, "preflight_audit")
+                        (root / path).write_bytes(kept)
+            I.gate(protocol, "preflight_audit")
+            git(root, "rm", "--quiet", "--cached", SCHEMA)
+
+            git(root, "commit", "--quiet", "-m", "without the result")
+            with self.assertRaisesRegex(I.Refused, "schema.json: not committed"):
+                I.gate(protocol, "preflight_audit")
+
+
+class APassThatDoesNotStart(PassTest):
+    def test_what_must_hold_before_it(self) -> None:
+        root = self.first
+        self.refuses(root, "preflight", "ulimit -v 4000000", cap=3900000)
+        self.refuses(root, "preflight", "outside the repository", scratch=root / "docs")
+        self.refuses(root, "preflight", "outside /tmp", scratch=Path("/tmp"))
+        self.refuses(root, "preflight", "outside the repository", "--constructed", scratch=root)
+        self.refuses(root, "d8", "not a pass of this script")
+        self.refuses(root, "preflight_audit", "not a pass of this script")
+        self.refuses(root, "d9", "not a registered pass")
+        self.refuses(root, "identity", "it is finished")
+        self.refuses(self.base, "preflight", "it is finished")
+
+    def test_no_cap_and_a_pass_of_D8_that_is_not_released(self) -> None:
+        work = I.Work(lambda run: {}, lambda folder: None, "none")
+        unlimited = (resource.RLIM_INFINITY, resource.RLIM_INFINITY)
+        for key, script, reason in (("identity", "t16a_inputs", "ulimit -v 4000000"),
+                                    ("d8_readiness", "t16a_rescore", "not released")):
+            with self.subTest(key), mock.patch("resource.getrlimit", return_value=unlimited), \
+                    mock.patch.object(sys, "argv", ["x", key, "--scratch", "/var/tmp"]), \
+                    self.assertRaisesRegex(I.Refused, reason):
+                I.main({key: work}, str(ROOT / f"tests/{script}.py"))
+
+    def test_a_tree_that_is_not_clean_and_files_that_stand(self) -> None:
+        root = self.copy(self.first)
+        (root / "another").write_text("x")
+        self.refuses(root, "preflight", "the tree is not clean")
+        (root / "another").unlink()
+        (root / SCHEMA).write_text("{}")
+        commit(root)
+        self.refuses(root, "preflight", "without a completion record are in the index")
+        root = self.copy(self.base)
+        (root / I.LOGS / "preflight.completion.json").unlink()
+        self.refuses(root, "preflight", "without a completion record are in the index")
+
+    def test_another_input(self) -> None:
+        root = self.copy(self.first)
+        (root / STEER).write_text("constructed")
+        commit(root)
+        self.refuses(root, "preflight", "not the registered data")
+
+    def test_a_records_preflight_that_leaves_no_record(self) -> None:
+        self.refuses(self.first, "preflight", "resources.json", says="spoil")
+
+    def test_a_constructed_run_on_registered_data(self) -> None:
+        for says in ("link", "copy"):
+            with self.subTest(says):
+                self.refuses(self.first, "preflight", "registered data", says=says)
+        scratch = self.scratch()
+        (scratch / "x").write_text("x")
+        self.refuses(self.first, "preflight", "an empty folder", "--constructed", scratch=scratch)
+
+
+class APassThatDoesNotEnd(PassTest):
+    def fails(self, says: str, reason: str) -> Path:
+        """It leaves its run and its resource record under another name, and no step starts."""
+        root = self.copy(self.first, says)
+        code, said = begin(root, "preflight", self.scratch())
+        self.assertEqual(code, 1)
+        self.assertRegex(said, reason)
+        self.assertEqual(self.logs(root), [
+            "failed-1.preflight.resources.json", "failed-1.preflight.run.json"])
+        self.assertFalse((root / SCHEMA).exists())
+        run = self.log(root, "failed-1.preflight.run.json")
+        self.assertRegex(run[I.REASON]["reason"], reason)
+        self.assertEqual(run[I.CODE], 1)
+        self.assertIsNotNone(run["end"])
+        commit(root)
+        self.refuses(root, "preflight_regeneration_1", "preflight.completion.json: missing")
+        return root
+
+    def test_it_raises_and_is_made_again(self) -> None:
+        root = self.fails("raise", "Failed: no row in x")
+        run = self.log(root, "failed-1.preflight.run.json")
+        self.assertEqual(run[I.REASON]["omissions"], [{"key": [1, "S"], "reason": "G1"}])
+        steer(root, "registered")
+        self.made(root, "preflight")
+        self.assertEqual(self.log(root, "preflight.run.json")["attempt"], 2)
+
+    def test_it_needs_more_than_the_cap(self) -> None:
+        root = self.fails("exhaust", "MemoryError")
+        used = self.log(root, "failed-1.preflight.resources.json")
+        self.assertEqual(used["the cap"], {"address_space_kib": 4000000})
+        self.assertGreater(used["peak memory"]["resident_kib"], 0)
+        steer(root, "registered")
+        self.refuses(root, "preflight", "the cap was exhausted")
+
+    def test_what_it_may_not_read_and_what_it_does_not_say_it_read(self) -> None:
+        for says in ("open", "open gzip", "open os"):
+            with self.subTest(says):
+                self.fails(says, "registered data that it may not read: texts.jsonl.gz")
+        root = self.copy(self.first, "unlisted")
+        self.made(root, "preflight")
+        self.assertEqual([x["path"] for x in I.opened(root / SCHEMA)["header"]["inputs"]],
+                         [STEER, I.RESULTS + "t15/final/results.json"])
+
+    def test_a_path_in_its_result(self) -> None:
+        self.fails("path", "names a path")
+
+    def test_it_is_killed(self) -> None:
+        for says, left in (("kill", []), ("kill at the end", ["schema.json"])):
+            with self.subTest(says):
+                root = self.copy(self.first, says)
+                code, _ = begin(root, "preflight", self.scratch())
+                self.assertEqual(code, -9)
+                self.assertEqual(self.logs(root), ["preflight.resources.json", "preflight.run.json"])
+                code, said = begin(root, "preflight", self.scratch())
+                self.assertEqual(code, 1)
+                self.assertRegex(said, "attempt 1 was interrupted")
+                names = [*(f"preflight.{k}.json" for k in ("resources", "run")), *left]
+                self.assertEqual(self.logs(root), [f"failed-1.{n}" for n in names])
+                self.assertFalse((root / SCHEMA).exists())
+                run = self.log(root, "failed-1.preflight.run.json")
+                self.assertRegex(run[I.REASON]["reason"], "interrupted")
+                steer(root, "registered")
+                self.made(root, "preflight")
+
+    def test_a_time_in_a_result_is_a_regeneration_that_differs(self) -> None:
+        root = self.copy(self.first, "time")
+        self.made(root, "preflight")
+        key = "preflight_regeneration_1"
+        code, said = begin(root, key, self.scratch())
+        self.assertEqual(code, 1)
+        self.assertRegex(said, "the regeneration differs")
+        self.assertEqual([n for n in self.logs(root) if key in n], [
+            f"failed-1.{key}.{n}.json" for n in ("comparison", "regenerated", "resources", "run")])
+        self.assertFalse(self.log(root, f"failed-1.{key}.comparison.json")["equal or not"])
+        self.assertNotEqual((root / SCHEMA).read_bytes(),
+                            (root / I.LOGS / f"failed-1.{key}.regenerated.json").read_bytes())
+        commit(root)
+        for other in (key, "preflight_regeneration_2"):
+            self.refuses(root, other, "a regeneration differed")
+        with mock.patch.object(I, "ROOT", root):
+            for check in (lambda: I.finished(I.load(), "preflight", root),
+                          lambda: I.gate(I.load(), "preflight_audit")):
+                with self.assertRaisesRegex(I.Refused, "a regeneration differed"):
+                    check()
+
+
+class WhatIsWritten(unittest.TestCase):
+    def test_canonical_bytes(self) -> None:
+        self.assertEqual(I.canonical({"b": [True, None, "é p/q"], "a": 1}),
+                         '{"a":1,"b":[true,null,"é p/q"]}\n'.encode())
+        for value in (0.5, {1: "x"}, {"x": {"a"}}, [b"x"]):
+            with self.subTest(value), self.assertRaises((I.Refused, TypeError)):
+                I.canonical(value)
+
+    def test_nothing_of_the_machine(self) -> None:
+        with mock.patch("getpass.getuser", return_value="ada"), \
+                mock.patch("socket.gethostname", return_value="Tower-7.lan"):
+            for text in ("/home/x", "in /srv", "a\n/etc", "file:///x", "~/x", "C:\\x", "a@b.org",
+                         "by Ada.", "ada_x", "tower-7"):
+                with self.subTest(text):
+                    for value in ([text], {text: 1}):
+                        with self.assertRaises(I.Refused):
+                            I.canonical(value)
+            I.canonical(["docs/thesis/x.json", "1/2", "S0 / S1", "Adam", "the root"])
 
 
 if __name__ == "__main__":

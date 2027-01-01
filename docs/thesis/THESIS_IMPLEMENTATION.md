@@ -10355,3 +10355,18 @@ Findings recorded and not fixed:
 | F-S1-4 | `protocol.json`, `coverage.reasons` | An absence for the whole population (G2) is told from one for single keys by the words of the reason, not by the order | S5 tests the whole-population absence first and has a case for it |
 | F-S1-5 | `protocol.json`, `records.failed_attempts` | A pass that is killed cannot write its own run record | S2 writes the run record at the start of a pass and completes it at the end |
 | F-S1-6 | `protocol.json`, `definitions.D4` and D8's stored fields | The blocks are repeated | none; the file is not edited |
+
+**S2, the run records (2027-01-01).** In `tests/t16a_inputs.py`: the run, resource and completion records; the gate that
+reads the completion record of every needed pass; the records preflight on a constructed input; the writer of a result;
+the two regenerations at the generating revision; the refusal of an input that a pass's permissions do not grant. 19
+tests; the suite pin moves to 4089. Closing read: one blocking finding (three Python processes alive in a regeneration,
+where two are registered), fixed with three recorded gaps (a retry after a differing regeneration, permissions not
+enforced, a constructed record accepted), and read again: none open. Focused gate: every row passes.
+
+| # | Where | What | Proposed cleanup |
+|---|---|---|---|
+| F-S2-1 | `tests/t16a_inputs.py` | Deliberate circumvention is not prevented: two environment variables of the harness, an open relative to a directory handle, a hard link, files opened by a subprocess | the closing reads check each pass's code for opens outside `Run.read`; the runner sets no such variable |
+| F-S2-2 | the same | An exhausted cap in the first regeneration does not block the second. A later pass is blocked | the session stops by ADR 2.11, stop 4 |
+| F-S2-3 | the same | After a forced kill a child process and a clone can remain | the runner looks for them before a retry |
+| F-S2-4 | the same | `finished` does not read the mismatches of an audit | the audit writes no completion record when it has one (S5b, S8, S12, S16) |
+| F-S2-5 | `tests/test_t16a_inputs.py` | No test of the lock; the module takes about 60 s | none |
