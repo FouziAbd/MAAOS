@@ -10387,3 +10387,19 @@ comparison with `git hash-object`, `git ls-tree 7e6b1d1` and `sha256sum` gives 0
 only the manifests were interpreted; no outcome was read. 160 ms, one process. Closing check of the records: none
 blocking. Recorded, F-S4-1: the check record of the pass is byte-identical to that of its preflight on constructed
 input, so the run record, with its commit and input digests, is what shows the registered pass.
+
+**S5, the structural preflight, code (2027-01-01).** The pass `preflight` in `tests/t16a_inputs.py`, accepted on
+constructed inputs: every expected key is listed before any row is matched; presence, type, joins, counts and one reason
+for each omission; of an outcome field only presence and type are looked at. 9 tests; the suite pin moves to 4105.
+Closing read F3: none blocking; the output of the delivered T14 and T15 writers on their own test stand-ins passes
+without an omission. Focused gate: every row passes.
+
+A reading fixed here, before the independent count audit is written: the requirements of a deliverable for which usable
+keys are counted are the names under `requirement` of its output fields together with the names under `needed_for` of its
+stored fields that the preflight checks. So D4 has the requirement `joins`. It adds a count and removes none.
+
+| # | Where | What | Proposed cleanup |
+|---|---|---|---|
+| F-S5-1 | `tests/test_t16a_inputs.py`, the case on the keys of the report | It looks at the last row of each list only; the closing read looked at all | extend with S6's pin test |
+| F-S5-2 | `tests/t16a_inputs.py` | The whole of a JSON file is parsed, the blocks that no permission names included; they are never accessed | none |
+| F-S5-3 | the same | G3 cannot occur with the registered fields, since no stored field has an absence that the writer permits for an authorised key. A document value of a wrong kind can end the pass without a report; it then names the file, the line and the kind of error and no value | none; both fail closed |

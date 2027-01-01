@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Tuple
@@ -829,6 +830,314 @@ class TheIdentityOfTheInputs(unittest.TestCase):
         self.assertEqual(self.failures(), [
             *wrong, ("final/policies.jsonl.gz", "blob"), ("final/policies.jsonl.gz", "size"),
             ("final/manifest_deployments.json", "seal")])
+
+
+class ThePreflight(unittest.TestCase):
+    """On the constructed set: no row of a stored file is in it."""
+    text: str
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = json.dumps(I.constructed_set())
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root, self.protocol = Path(folder.name).resolve(), I.load()
+        self.files = json.loads(self.text)
+
+    def body(self) -> Any:
+        """The report on `files` as they are now, which a result file can hold."""
+        I.write_constructed(self.root, self.files)
+        paths = {i["path"]: None for i in self.protocol["inputs"]}
+        made = I.preflight_of(I.Run(self.protocol, "preflight", self.root, paths))
+        I.canonical(made)
+        return made
+
+    def trace(self) -> List[Any]:
+        """The omissions of D4 on `files` as they are now: the field and the reason of each."""
+        files = {k: v for k, v in self.files.items() if k.startswith("validation/")}
+        I.write_constructed(self.root, files)
+        paths = {i["path"]: None for i in self.protocol["inputs"]}
+        report, _ = I._validation(I.Run(self.protocol, "preflight", self.root, paths),
+                                  I.Counter()).report()
+        return self.omissions({"populations": [report]}).get("D4", [])
+
+    def omissions(self, body: Any) -> Dict[str, List[Any]]:
+        """By population, the key, the field and the reason of every omission; each once."""
+        return {x["population"]: list(dict.fromkeys(
+            (*o["key"], o["field"], o["reason"]) for o in x["omissions"]))
+            for x in body["populations"] if x["omissions"]}
+
+    def usable(self, body: Any, name: str) -> Any:
+        return next(x for x in body["populations"] if x["population"] == name)["usable"]
+
+    def field(self, body: Any, file: str, name: str) -> List[Any]:
+        x = next(x for x in body["fields"] if (x["file"], x["field"]) == (file, name))
+        return [x["present"], x["type_holds"], x["gap"]]
+
+    def run_of(self, key: Tuple[str, int, str]) -> List[Any]:
+        """The stored run of a key, as the list of its columns."""
+        raw = self.files[I.WEDGE]["raw"]
+        found: List[Any] = next(r for r in raw["runs"] if r[1] == key[2] and [
+            raw["rows"][r[0]][k] for k in (0, 1, 4)] == ["mandatory, 20 episodes", *key[:2]])
+        return found
+
+    def test_a_complete_set(self) -> None:
+        body = self.body()
+        self.assertEqual({k: set(x) for k, rows in body.items() for x in rows},
+                         {k: set(v) for k, v in self.protocol["preflight"]["may_report"].items()})
+        self.assertEqual([(x["population"], x["original"], x["observed"], x["omissions"])
+                          for x in body["populations"]],
+                         [(d, n, n, []) for d, n in (("D1", 3700), ("D2", 600), ("D3", 200),
+                                                     ("D4", 2), ("D8", 2960))])
+        for x in body["populations"]:
+            self.assertEqual(set(x["usable"].values()), set() if x["population"] == "D8"
+                             else {x["original"]})
+        due = [(x["deliverable"], x["file"], f["field"]) for x in self.protocol["stored_fields"]
+               if x["checked_by"] == "preflight" for f in x["fields"]]
+        self.assertEqual([(x["deliverable"], x["file"], x["field"]) for x in body["fields"]], due)
+        full = {"D1": 3700, "D2": 600, "D3": 200, "D4": 2}
+        for x in body["fields"]:
+            self.assertEqual([x["present"], x["type_holds"], x["gap"]],
+                             [full[x["deliverable"]]] * 2 + [None], x["field"])
+        self.assertEqual({x["file"]: x["count"] for x in body["unexpected_rows"]}, {
+            I.WEDGE: 1000, I.STARTS: 1, I.METRICS: 1, I.UNIT_ARMS: 1, I.RESULTS_T15: 5,
+            "final/protocol.json": 1, **{f"validation/{n}": 1 for n in (
+                "protocol.json", "texts.jsonl.gz", "records.jsonl.gz", "unit_arms.jsonl.gz")},
+            "validation/deployments.jsonl.gz": 2})
+        self.assertEqual(I.canonical(self.body()), I.canonical(body))
+
+    def test_rows_that_are_absent_or_there_twice_and_joins_that_are_missing(self) -> None:
+        metrics, arms = self.files[I.METRICS], self.files[I.UNIT_ARMS]
+        del metrics[0], arms[6]                                  # (0, S1), and the join of (1, S0)
+        metrics.append(metrics[10])                              # (2, S0)
+        arms.append(arms[19])                                    # (4, S1)
+        arms[30]["looks"][0]["end"] = 10                         # (6, S0): another end
+        self.files["final/protocol.json"]["units"][7]["arms"].remove("S0-1000")
+        self.run_of(("R3:Goto:arrived:+:at(agent,place)", 3, "S"))[1] = "gone"
+        runs = self.files[I.WEDGE]["raw"]["runs"]
+        runs.append(self.run_of(("R3:Goto:arrived:+:at(agent,place)", 4, "LS")))
+        self.run_of(("R3:Goto:arrived:+:at(agent,place)", 5, "S"))[2] = [9]
+        self.files["validation/texts.jsonl.gz"].pop(0)
+        body = self.body()
+        place = "R3:Goto:arrived:+:at(agent,place)"
+        self.assertEqual(self.omissions(body), {
+            "D1": [(0, "S1", None, "row absent"), (1, "S0", None, "join missing"),
+                   (2, "S0", None, "row twice"), (4, "S1", None, "row twice"),
+                   (6, "S0", None, "join missing"), (7, "S0-1000", None, "join missing")],
+            "D2": [(place, 3, "S", None, "row absent"), (place, 4, "LS", None, "row twice"),
+                   (place, 5, "S", None, "join missing")],
+            "D3": [(place, 3, None, "row absent"), (place, 5, None, "join missing")],
+            "D4": [(35, "S1", None, "join missing"), (36, "S1", None, "join missing")],
+            "D8": [(1, "S0", None, "row absent"), (7, "S0-1000", None, "join missing")]})
+        for x in body["populations"]:
+            self.assertEqual(x["original"] - x["observed"], len({*map(str, (
+                o["key"] for o in x["omissions"]))}))
+        self.assertEqual(self.usable(body, "D1")["counts"], 3694)
+        self.assertEqual(body["unexpected_rows"][0]["count"], 1001)
+
+    def test_every_join_of_the_trace(self) -> None:
+        name = "validation/"
+        for file, change, reason in (
+                ("unit_arms.jsonl.gz", lambda r: r[1]["looks"][1].update(sequence=5), "join missing"),
+                ("unit_arms.jsonl.gz", lambda r: r[1]["evidence"].pop(), "join missing"),
+                ("unit_arms.jsonl.gz", lambda r: r[1]["evidence"][0].append([7, 1]),
+                 "join missing"),
+                ("deployments.jsonl.gz", lambda r: r.append(r[3]), "row twice"),
+                ("deployments.jsonl.gz", lambda r: r.pop(3), "join missing"),
+                ("deployments.jsonl.gz", lambda r: r[3]["record"].update(lineage="e" * 64),
+                 "join missing"),
+                ("protocol.json", lambda r: r["units"].pop(1), "join missing"),
+                ("protocol.json", lambda r: r["units"].append(r["units"][1]), "row twice"),
+                ("unit_arms.jsonl.gz", lambda r: r.pop(1), "row absent")):
+            with self.subTest(f"{file}, {reason}"):
+                self.files = json.loads(self.text)
+                change(self.files[name + file])
+                self.assertEqual(self.trace(), [(35, "S1", None, reason)])
+        self.files = json.loads(self.text)
+        self.files["validation/texts.jsonl.gz"] *= 2
+        self.assertEqual({x[-1] for x in self.trace()}, {"row twice"})
+
+    def test_an_absence_for_the_population_and_for_single_keys(self) -> None:
+        """G2, G3, and what is no gap; a gap does not hide a failure of the same requirement."""
+        metrics = self.files[I.METRICS]
+        for row in metrics:
+            del row["event_looks"], row["relapses"]
+        metrics[3]["failed_looks"] = None                        # (0, S0-1000): exposure
+        del metrics[5]["looks"][1]["recovered"]                  # (1, S1)
+        metrics[6]["first_recovery"] = True                      # (1, S0)
+        for table in self.files[I.RESULTS_T15]["recovery"][4:5]:
+            del table["at risk"]                                 # S0-100, stratum E
+        place = "R3:Goto:arrived:+:at(agent,place)"
+        for step in self.run_of((place, 2, "S"))[4]:
+            step.update(tied="two")
+        for step in self.run_of((place, 3, "S"))[4]:
+            del step["tied"], step["group"]
+        body = self.body()
+        self.assertEqual(self.field(body, I.METRICS, "event_looks"), [0, 0, "G2"])
+        self.assertEqual(self.field(body, I.METRICS, "looks[].recovered"), [3699, 3699, None])
+        self.assertEqual(self.field(body, I.METRICS, "first_recovery"), [3700, 3699, None])
+        self.assertEqual(self.field(body, I.RESULTS_T15, "recovery[].at risk"), [2960, 2960, None])
+        self.assertEqual(self.field(body, I.WEDGE, "raw.runs[].steps[].tied"), [199, 198, None])
+        one = {(*o["key"], o["requirement"]): (o["field"], o["reason"])
+               for o in body["populations"][0]["omissions"]}
+        against, wrong = "field absent against the writer", "wrong type"
+        self.assertEqual(one[0, "S1", "exposure"], ("event_looks", "G2"))
+        self.assertEqual(one[0, "S0-1000", "exposure"], ("failed_looks", wrong))
+        self.assertEqual(one[1, "S1", "exposure"], ("looks[].recovered", against))
+        self.assertEqual(one[1, "S0", "acquisition"], ("first_recovery", wrong))
+        self.assertEqual(one[2, "S0-100", "reconciliation"], ("recovery[].at risk", against))
+        self.assertEqual(one[2, "S0", "reconciliation"], ("relapses", "G2"))
+        self.assertEqual(self.usable(body, "D1"), {
+            "joins": 3700, "acquisition": 3698, "losses_returns_status": 0, "counts": 3700,
+            "exposure": 0, "recovered_time": 3699, "arm_start": 3700, "reconciliation": 0,
+            "coverage": 3700})
+        self.assertEqual([x["observed"] for x in body["populations"]], [3700, 600, 200, 2, 2960])
+        self.assertEqual(self.omissions(body)["D3"], [
+            (place, 2, "raw.runs[].steps[].tied", wrong),
+            (place, 3, "raw.runs[].steps[].tied", against)])
+        # The same absence, when the writer permits it in this population.
+        for x in self.protocol["stored_fields"]:
+            for f in x["fields"]:
+                f["writer"] = f["writer"].replace(", which arm S does not use", "")
+        body = self.body()
+        self.assertEqual(self.field(body, I.WEDGE, "raw.runs[].steps[].tied"), [199, 198, "G3"])
+        self.assertEqual(self.omissions(body)["D3"], [
+            (place, 2, "raw.runs[].steps[].tied", wrong),
+            (place, 3, "raw.runs[].steps[].tied", "G3")])
+
+    def test_what_the_row_explains_and_what_it_does_not(self) -> None:
+        def named(change: Callable[[Any], Any]) -> List[Any]:
+            self.files = json.loads(self.text)
+            change(self.files["validation/deployments.jsonl.gz"][3])
+            return [x[2:] for x in self.trace()]
+        against, wrong = "field absent against the writer", "wrong type"
+        listed = [f["field"] for x in self.protocol["stored_fields"] for f in x["fields"]
+                  if " of a " in f["field"] and x["deliverable"] == "D4"]
+        for change, due in (
+                (lambda r: r["bodies"][3].update(head=None), []),
+                (lambda r: r["bodies"][0].update(head=None), [("bodies[].head", wrong)]),
+                (lambda r: r["bodies"][3].update(refers=None), [("bodies[].refers", wrong)]),
+                (lambda r: r["receipt"].update(previous_receipt=None),
+                 [("receipt.previous_receipt", wrong)]),
+                (lambda r: r.update(bodies=[]), [("bodies[]", wrong)]),
+                (lambda r: r["record"].pop("values"), [("record", wrong)]),
+                (lambda r: r["bodies"][1].pop("names"), [("bodies[].names", against)]),
+                (lambda r: r["bodies"][0]["details"]["entries"][0].pop("slot"),
+                 [(listed[0], against)]),
+                (lambda r: r["bodies"][1]["details"].pop("explains"), [(listed[1], against)]),
+                (lambda r: r["bodies"][2]["details"].pop("before"), [(listed[2], against)]),
+                (lambda r: r["bodies"][1].update(details={}), [(listed[0], against),
+                                                               (listed[1], against)])):
+            with self.subTest(due):
+                self.assertEqual(named(change), due)
+
+    def test_no_outcome_reaches_the_report(self) -> None:
+        """Every outcome field takes another value of its type. The body has the same bytes, and the
+        header changes in the digests of the inputs alone."""
+        other: Dict[str, List[Any]] = {
+            "text": ["zq"], "boolean": [True, False], "integer": [77], "integer or null": [None, 77],
+            "text or null": [None, "zq"], "list of integers": [[], [77, 78]],
+            "list of texts": [["zq"]], "list of objects": [[], [{"zq": 1}]],
+            "list of triples": [[], [["zq", "zr", "zs"]]], "list of positions in raw.texts": [[1]],
+            "list of [end, stage, number of changes]": [[], [[77, "zq", 9]]], "object": [{"zq": 1}],
+            "object (head, events, documents) or null": [
+                None, {"head": "zq", "events": [], "documents": []}]}
+
+        def put(value: Any, path: List[str], new: Any) -> None:
+            name = path[0].removesuffix("[]")
+            if len(path) == 1:
+                value[name] = new
+            else:
+                for v in value[name] if path[0].endswith("[]") else [value[name]]:
+                    if isinstance(v, dict):
+                        put(v, path[1:], new)
+
+        def made(name: str) -> Dict[str, Any]:
+            run = I.Run(self.protocol, "preflight", self.root, {})
+            self.body()
+            run.files = I._inputs_of(self.protocol, x, self.root, True)
+            (self.root / I.LOGS).mkdir(parents=True, exist_ok=True)
+            (self.root / SCHEMA).unlink(missing_ok=True)
+            I._make(self.protocol, x, run, I.WORKS["preflight"], name)
+            return I.opened(self.root / SCHEMA)
+        x = I._pass(self.protocol, "preflight")
+        before, columns = made("c"), list(I.RUN_COLUMNS)
+        for turn in (0, 1):
+            self.files = json.loads(self.text)
+            runs = self.files[I.WEDGE]["raw"]["runs"]
+            self.files[I.WEDGE]["raw"]["runs"] = [dict(zip(columns, r)) for r in runs]
+            for row in self.files["validation/deployments.jsonl.gz"]:
+                for body in row["bodies"][:2]:                   # a tested change becomes a forced one
+                    body["details"] = row["bodies"][1 - turn]["details"]
+            for stored in self.protocol["stored_fields"]:
+                for f in stored["fields"] if stored["checked_by"] == "preflight" else ():
+                    if f["nature"] == "outcome" and not f["field"].startswith("bodies[].details"):
+                        rows, new = self.files[stored["file"]], other[f["type"]]
+                        for row in rows if isinstance(rows, list) else [rows]:
+                            put(row, f["field"].split("."), new[turn % len(new)])
+            self.files[I.WEDGE]["raw"]["runs"] = [
+                [r[c] for c in columns] for r in self.files[I.WEDGE]["raw"]["runs"]]
+            after = made("c")
+            self.assertEqual(I.canonical(after["body"]), I.canonical(before["body"]))
+            old, new = before["header"].pop("inputs"), after["header"].pop("inputs")
+            self.assertEqual(after["header"], before["header"])
+            before["header"]["inputs"] = old
+            self.assertEqual([i["path"] for i in new], [i["path"] for i in old])
+            self.assertEqual({Path(i["path"]).name for i, j in zip(new, old) if i != j}, {
+                "final_wedge.json", "metrics.jsonl", "unit_arms.jsonl.gz", "results.json",
+                "deployments.jsonl.gz"})
+
+    def test_what_is_refused_says_no_value(self) -> None:
+        for file, text, reason in (
+                (I.METRICS, '{"unit": 1, "recovered": SECRET}\n', "not whole lines of valid JSON"),
+                (I.METRICS, '{"unit": 1, "recovered": "SECRET"}', "not whole lines of valid JSON"),
+                (I.RESULTS_T15, '{"recovery": "SECRET', "not valid JSON"),
+                (I.WEDGE, '{"SECRET": NaN}', "not valid JSON")):
+            with self.subTest(file):
+                I.write_constructed(self.root, self.files)
+                path = next(i["path"] for i in self.protocol["inputs"] if i["key"] == file)
+                (self.root / path).write_text(text)
+                run = I.Run(self.protocol, "preflight", self.root,
+                            {i["path"]: None for i in self.protocol["inputs"]})
+                with self.assertRaisesRegex(I.Refused, f"^{file}: {reason}$") as e:
+                    I.preflight_of(run)
+                self.assertNotIn("SECRET", "".join(traceback.format_exception(e.exception)))
+        with mock.patch.object(I, "_final", side_effect=KeyError("SECRET")):
+            with self.assertRaisesRegex(I.Failed, r"^preflight: KeyError at line \d+$") as f:
+                self.body()
+            self.assertNotIn("SECRET", "".join(traceback.format_exception(f.exception)))
+        with self.assertRaisesRegex(I.Refused, "not a file of pass preflight"):
+            I.Run(self.protocol, "preflight", self.root, {}).read("docs/other.json")
+        with self.assertRaisesRegex(I.Refused, "final/other.json: not an input"):
+            I._whole(I.Run(self.protocol, "preflight", self.root, {}), "final/other.json")
+        self.files["final/protocol.json"]["units"].pop(0)
+        with self.assertRaisesRegex(I.Refused, "D1: the protocol of the set does not give"):
+            self.body()
+
+    def test_rows_of_another_form_are_listed_and_not_read(self) -> None:
+        """A row whose keys cannot be read is counted, and the key it may have had is absent."""
+        self.files[I.METRICS][0] = ["a", "row"]
+        self.files[I.METRICS][1]["unit"] = [0]
+        self.files[I.UNIT_ARMS][2]["looks"] = {"end": 3}
+        self.files[I.WEDGE]["raw"]["runs"][0][0] = "first"
+        body = self.body()
+        self.assertEqual(self.omissions(body)["D1"], [
+            (0, "S1", None, "row absent"), (0, "S0", None, "row absent"),
+            (0, "S0-100", "looks[].end", "wrong type")])
+        self.assertEqual([x[3:] for x in self.omissions(body)["D2"]], [(None, "row absent")])
+        counts = {x["file"]: x["count"] for x in body["unexpected_rows"]}
+        self.assertEqual((counts[I.METRICS], counts[I.WEDGE]), (3, 1001))
+
+    def test_the_command_on_the_constructed_set(self) -> None:
+        made = []
+        for _ in range(2):
+            with tempfile.TemporaryDirectory(dir="/var/tmp") as folder:
+                self.assertEqual(begin(ROOT, "preflight", Path(folder), "--constructed",
+                                       script="t16a_inputs"), (0, ""))
+                made.append((Path(folder) / SCHEMA).read_bytes())
+        self.assertEqual(made[0], made[1])
 
 
 class WhatIsWritten(unittest.TestCase):

@@ -21,9 +21,12 @@ import argparse
 import errno
 import fcntl
 import filecmp
+import functools
 import getpass
+import gzip
 import hashlib
 import json
+import operator
 import os
 import platform
 import re
@@ -34,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import traceback
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,9 +45,11 @@ from typing import (
     Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NoReturn, Optional, Sequence, Set,
     Tuple)
 
+from pomdp.deployment import _DEPLOYMENT_KEYS
 from pomdp.patch import OPERATIONS
 from tests.t14_integrity import PUBLISHED
-from tests.t15_integrity import check_seals, manifest_name, seal
+from tests.t14_runs import RUN_COLUMNS, STAGES
+from tests.t15_integrity import Rows, check_seals, manifest_name, seal
 
 Json = Dict[str, Any]
 RESULTS = "docs/thesis/results/"
@@ -1120,9 +1126,573 @@ def _expected(run: Run) -> List[Json]:
              "published_sha256": i["published_sha256"] and found[i["key"]][0]} for i in inputs]
 
 
+# ── the structural preflight ────────────────────────────────────────────────────────────────
+# Of a field of nature 'outcome' the code looks at its presence and at its registered type, and at
+# nothing else: no message, no count and no reason is made from its value.
+METRICS, UNIT_ARMS, RESULTS_T15 = (f"final/{n}" for n in (
+    "metrics.jsonl", "unit_arms.jsonl.gz", "results.json"))
+WEDGE, STARTS = "t14/final_wedge.json", "t14/protocol.json"
+LINE = "the whole line, an array without keys"
+_ABSENT, _BROKEN = object(), object()            # no such key; a container of another type
+_MISSING, _THERE, _WRONG = 1, 2, 4               # seen of a field, over all its places in a row
+
+Holds = Callable[[Any], bool]
+
+
+def _is(kind: type) -> Holds:
+    return lambda v: type(v) is kind
+
+
+def _or_null(of: Holds) -> Holds:
+    return lambda v: v is None or of(v)
+
+
+def _list(of: Holds) -> Holds:
+    return lambda v: type(v) is list and all(map(of, v))
+
+
+def _row(*of: Holds) -> Holds:
+    return lambda v: type(v) is list and len(v) == len(of) and all(h(x) for h, x in zip(of, v))
+
+
+def _digest(v: Any) -> bool:
+    return isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) is not None
+
+
+_text, _integer, _dict = _is(str), _is(int), _is(dict)
+_state = _list(_row(_text, _list(_text)))
+_initial, _step = _row(_text, _state), _row(_text, _state, _text, _state, _list(_text))
+#: A test for every type of `stored_fields`. Positions are integers here; `_type_holds` and
+#: `_by_position` look them up.
+TYPES: Mapping[str, Holds] = {
+    "text": _text, "integer": _integer, "boolean": _is(bool), "digest": _digest, "object": _dict,
+    "list": _is(list), "list of texts": _list(_text), "list of integers": _list(_integer),
+    "list of digests": _list(_digest), "list of objects": _list(_dict),
+    "list of triples": _list(lambda v: type(v) is list and len(v) == 3),
+    "text or null": _or_null(_text), "integer or null": _or_null(_integer),
+    "digest or null": _or_null(_digest), "object or null": _or_null(_dict),
+    "list of [end, stage, number of changes]": _list(_row(_integer, _text, _integer)),
+    "list [stage, start, evidence, size, sample, episodes]": _row(
+        _text, _text, _text, _integer, _integer, _integer),
+    "list of texts equal to RUN_COLUMNS": lambda v: v == list(RUN_COLUMNS),
+    "list of positions in raw.texts": _list(_integer),
+    "list of positions in raw.texts, each a patch in its replay form (joins.D2)": _list(_integer),
+    "list of positions in raw.documents, as long as 'patches'": _list(_integer),
+    "object (head, events, documents) or null": _or_null(
+        lambda v: _dict(v) and {"head", "events", "documents"} <= set(v)),
+    "list of [record number, count] per look": _row(_integer, _integer),
+    "object with the keys of pomdp/deployment.py::Deployment.to_json, document and lineage as "
+    "digests": lambda v: (_dict(v) and set(v) == set(_DEPLOYMENT_KEYS)
+                          and _digest(v["document"]) and _digest(v["lineage"])),
+    "object for an event, digest for the record of the look": lambda v: _dict(v) or _digest(v),
+    "['initial', state] or ['step', pre, call, post, symbols]": lambda v: (
+        _initial(v) and v[0] == "initial" or _step(v) and v[0] == "step")}
+
+
+def _at(value: Any, *path: str) -> Any:
+    """What stands there, or None."""
+    for name in path:
+        value = value.get(name) if isinstance(value, dict) else None
+    return value
+
+
+def _items(value: Any, *path: str) -> List[Any]:
+    found = _at(value, *path)
+    return found if isinstance(found, list) else []
+
+
+def _values(value: Any, path: Sequence[str]) -> Iterator[Any]:
+    """Every value of a field: `name[]` stands for the items of a list, `name{id}` for the values of
+    an object. A body that is a digest has no fields, and a unit under an arm has a look."""
+    if not path:
+        yield value
+        return
+    name = path[0].rstrip("[]").removesuffix("{id}")
+    if not isinstance(value, dict) or name not in value:
+        yield _ABSENT if isinstance(value, dict) else _BROKEN
+        return
+    found, marks = [value[name]], path[0][len(name):]
+    for kind in [dict] if marks == "{id}" else [list] * (len(marks) // 2):
+        if not all(type(v) is kind for v in found):
+            yield _BROKEN
+            return
+        found = [x for v in found for x in (v.values() if isinstance(v, dict) else v)]
+    if path[0] == "looks[]" and not found:
+        yield _ABSENT
+    for v in found:
+        if not (path[0] == "bodies[]" and path[1:] and isinstance(v, str)):
+            yield from _values(v, path[1:])
+
+
+def _type_holds(kind: str, value: Any, root: Any) -> bool:
+    if not TYPES[kind](value):
+        return False
+    if not kind.startswith("list of positions in raw.texts"):
+        return True
+    texts = _items(root, "raw", "texts")
+    return all(0 <= i < len(texts) and ("patch" not in kind or _patch(texts[i])) for i in value)
+
+
+def _patch(text: Any) -> bool:
+    """Whether the text is the JSON of a list of operations. None is read."""
+    try:
+        operations = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    return bool(operations) and _list(_dict)(operations)
+
+
+def _unexplained(name: str, root: Any) -> bool:
+    """Whether a structural field has a null or an empty list where its writer, by the row, gives a
+    value. Of an outcome field a null is never compared with another field."""
+    if name in ("receipt.previous_receipt", "bodies[]"):
+        receipt = _at(root, "receipt")
+        return _at(receipt, "sequence") not in (1, None) and (
+            _at(root, "bodies") == [] if name == "bodies[]" else
+            isinstance(receipt, dict) and receipt.get("previous_receipt", "") is None)
+    if name in ("bodies[].refers", "bodies[].head", "bodies[].entry", "bodies[].id_map"):
+        key = name.removeprefix("bodies[].")
+        return any(b.get(key, "") is None and (b.get("kind") == "change") == (key != "refers")
+                   for b in _items(root, "bodies") if isinstance(b, dict))
+    return False
+
+
+#: The keys that only one form of the details of a change has.
+_TELLS = {"tested": {"ledger", "entries", "groups_needed", "equivalent"},
+          "forced": {"before", "after", "explains"}}
+
+
+def _details(body: Any, form: str) -> int:
+    """What is seen of `details of a <form>: <keys>` in one body. The form of a change is told by
+    the keys that stand there, since 'category' is an outcome. With no such key it lacks both."""
+    what, _, listed = form.partition(": ")
+    if _at(body, "kind") != what.split()[-1]:
+        return 0
+    details = body.get("details")
+    if not isinstance(details, dict):
+        return _WRONG if "details" in body else _MISSING
+    forms = {x for x, keys in _TELLS.items() if keys & set(details)}
+    if body["kind"] == "change" and forms and what.split()[0] not in forms:
+        return 0
+    seen = 0
+    for name, _, inner in re.findall(r"(\w+)(\[\] \(([^)]*)\))?", listed):
+        seen |= _THERE if name in details else _MISSING
+        if name in details and inner:
+            if not _list(_dict)(details[name]):
+                seen |= _WRONG
+            elif not all(set(inner.split(", ")) <= set(x) for x in details[name]):
+                seen |= _MISSING
+    return seen
+
+
+def _seen(field: Json, root: Any) -> int:
+    """What is seen of a stored field in one row. 0: nothing is due, which counts as there."""
+    name, _, form = field["field"].partition(" of a ")
+    if form:
+        return functools.reduce(
+            operator.or_, (_details(b, form) for b in _items(root, "bodies")), 0)
+    seen = _WRONG if field["nature"] == "structural" and _unexplained(name, root) else 0
+    for value in [root] if name == LINE else _values(root, name.split(".")):
+        if value is _ABSENT:
+            seen |= _MISSING
+        else:
+            holds = value is not _BROKEN and _type_holds(field["type"], value, root)
+            seen |= _THERE if holds else _WRONG
+    return seen
+
+
+def _permitted(writer: str) -> bool:
+    """Whether the writer leaves the key out in some rows of the population. The one absence that
+    `stored_fields` names is of a rule 'which arm S does not use', in fields of arm S alone."""
+    return "absent only" in writer and "which arm S does not use" not in writer
+
+
+class Census:
+    """The expected keys of a population, and what was found of each."""
+
+    def __init__(self, p: Json, name: str, keys: Sequence[Any], *once: str) -> None:
+        self.p, self.name, self.keys, self.known = p, name, list(keys), set(keys)
+        self.first = p["coverage"]["first_file"][name]
+        self.once = (self.first, *once)          # the files with one row for each key
+        self.fields = [(x["file"], f) for x in p["stored_fields"] if x["deliverable"] == name
+                       and x["checked_by"] == "preflight" for f in x["fields"]]
+        self.rows: Counter[Tuple[Any, str]] = Counter()
+        self.seen: Counter[Tuple[Any, int]] = Counter()      # (key, number of the field) -> bits
+        self.lost: Set[Any] = set()
+        self.twice: Set[Any] = set()
+
+    def add(self, key: Any, file: str, root: Any) -> None:
+        self.rows[key, file] += 1
+        for n, (of, field) in enumerate(self.fields):
+            if of == file:
+                self.seen[key, n] |= _seen(field, root)
+
+    def _of_the_row(self, key: Any) -> Optional[str]:
+        found = [self.rows[key, f] for f in self.once]
+        return ("row absent" if not found[0] else
+                "row twice" if max(found) > 1 or key in self.twice else
+                "join missing" if not min(found) or key in self.lost else None)
+
+    def report(self) -> Tuple[Json, List[Json]]:
+        """Its entry in 'populations', and the entries of its fields."""
+        order = self.p["coverage"]["order"]
+        needs = list(dict.fromkeys([
+            *(f["requirement"] for f in self.p["deliverables"][self.name]["fields"]),
+            *(r for _, f in self.fields for r in f["needed_for"])]))
+        rows = {k: self._of_the_row(k) for k in self.keys}
+        there = [k for k in self.keys if rows[k] is None]
+        found: Dict[Any, List[Tuple[int, int]]] = {k: [] for k in there}
+        fields = []
+        for n, (file, field) in enumerate(self.fields):
+            seen = {k: self.seen[k, n] for k in there}
+            missing = [k for k in there if seen[k] & _MISSING]
+            wrong = {k for k in there if seen[k] & _WRONG}
+            gap = (None if not missing else
+                   "G2" if all(s == _MISSING for s in seen.values()) else
+                   "G3" if _permitted(field["writer"]) else None)
+            for k in missing:
+                found[k].append((order.index(gap or "field absent against the writer"), n))
+            for k in wrong:
+                found[k].append((order.index("wrong type"), n))
+            fields.append({"deliverable": self.name, "file": file, "field": field["field"],
+                           "present": len(there) - len(missing),
+                           "type_holds": len(there) - len(wrong | set(missing)), "gap": gap})
+        omissions, usable = [], dict.fromkeys(needs, 0)
+        for k in self.keys:
+            for need in needs:
+                own = [x for x in found.get(k, ()) if need in self.fields[x[1]][1]["needed_for"]]
+                reason = rows[k] or (order[min(own)[0]] if own else None)
+                if reason is None:
+                    usable[need] += 1
+                else:
+                    omissions.append({
+                        "key": list(k), "requirement": need, "reason": reason,
+                        "field": None if rows[k] else self.fields[min(own)[1]][1]["field"]})
+        return {"population": self.name, "parent": self.p["populations"][self.name]["parent"],
+                "original": len(self.keys), "observed": len(there),
+                "usable": usable if self.fields else {}, "omissions": omissions}, fields
+
+
+def _whole(run: Run, file: str) -> Any:
+    """The value of a file that holds one."""
+    path = run.read(_path(run, file))
+    try:
+        return json.loads(path.read_bytes(), parse_constant=_constant)
+    except (Refused, ValueError, RecursionError):
+        raise Refused(f"{file}: not valid JSON") from None
+
+
+def _lines(run: Run, file: str) -> Iterator[Any]:
+    """The rows of a file, one in memory."""
+    path = run.read(_path(run, file))
+    try:
+        yield from Rows(path.parent, path.name.removesuffix(".gz"))
+    except (Refused, MemoryError):
+        raise
+    except Exception:                            # its text can quote the file
+        raise Refused(f"{file}: not whole lines of valid JSON") from None
+
+
+def _path(run: Run, file: str) -> str:
+    found = [str(i["path"]) for i in run.protocol["inputs"] if i["key"] == file]
+    require(bool(found), f"{file}: not an input")
+    return found[0]
+
+
+def _unit_arm(row: Any) -> Optional[Tuple[int, str]]:
+    unit, arm = _at(row, "unit"), _at(row, "arm")
+    return (unit, arm) if _integer(unit) and _text(arm) else None
+
+
+def _unit_of(c: Census, keys: Sequence[Any], unit: Json, protocol: Json, file: str) -> None:
+    """Add what the protocol of a T15 set says of a unit: its entry and its start."""
+    start, arms = _at(unit, "start"), _at(unit, "arms")
+    listed = _at(protocol, "starts", start) if _text(start) else None
+    for key in keys:
+        c.add(key, file, {**protocol, "units": [unit], "starts": {"": listed or {}}})
+        if listed is None or isinstance(arms, list) and key[1] not in arms:
+            c.lost.add(key)
+
+
+def _ends(row: Any) -> Optional[List[int]]:
+    """The ends of the looks, when they can be compared."""
+    ends = [_at(x, "end") for x in _items(row, "looks")]
+    return ends if ends and all(map(_integer, ends)) else None
+
+
+def _final(run: Run, other: Counter[str]) -> Tuple[Census, Census]:
+    """D1 in the files of P5a and O8, and the parent keys of D8 in those of P5a."""
+    p, file = run.protocol, "final/protocol.json"
+    rule, protocol = p["populations"]["D1"], _whole(run, file)
+    units = [u for u in _items(protocol, "units") if _text(_at(u, "start"))
+             and _at(protocol, "starts", u["start"], "stratum") == "E"]
+    keys = [(_at(u, "unit"), a) for u in units for a in rule["arms"]]
+    require(all(_integer(k[0]) for k in keys) and len(set(keys)) == len(keys) == rule["expected"]
+            and len({u["start"] for u in units}) == rule["starts"],
+            "D1: the protocol of the set does not give the registered number of keys and starts")
+    one = Census(p, "D1", keys, UNIT_ARMS, file)
+    eight = Census(p, "D8", [k for k in keys if k[1] in p["populations"]["D8"]["arms"]])
+    other[file] = len(_items(protocol, "units")) - len(units)
+    for n, u in enumerate(units):                # its keys stand together, in this order
+        _unit_of(one, keys[n * len(rule["arms"]):][:len(rule["arms"])], u, protocol, file)
+    eight.lost |= one.lost & eight.known
+    ends: Dict[Any, Optional[List[int]]] = {}
+    for name in (METRICS, UNIT_ARMS):
+        other[name] = 0
+        for row in _lines(run, name):
+            at = _unit_arm(row)
+            if at not in one.known:
+                other[name] += 1
+                continue
+            one.add(at, name, row)
+            if name == METRICS:
+                ends[at] = _ends(row)
+                continue
+            if at in eight.known:
+                eight.add(at, name, row)
+            here, there = _ends(row), ends.get(at)
+            if here is not None and there is not None and here != there:
+                one.lost.add(at)
+    arms, other[RESULTS_T15] = Counter[str](), 0
+    for row in _items(_whole(run, RESULTS_T15), "recovery"):
+        if _at(row, "stratum") != "E" or _at(row, "arm") not in rule["arms"]:
+            other[RESULTS_T15] += 1
+            continue
+        arms[row["arm"]] += 1
+        for key in (k for k in keys if k[1] == row["arm"]):
+            one.add(key, RESULTS_T15, {"recovery": [row]})
+    for key in keys:                             # an arm without a row lacks its fields
+        if not arms[key[1]]:
+            one.add(key, RESULTS_T15, {"recovery": [{}]})
+        elif arms[key[1]] > 1:
+            one.twice.add(key)
+    return one, eight
+
+
+def _by_position(raw: Any, run: Json) -> bool:
+    """Whether the patches, the documents and the steps of a run are found by position."""
+    patches, documents, steps = (run.get(n) for n in ("patches", "documents", "steps"))
+    for at, table in ((patches, "texts"), (documents, "documents")):
+        if at and _list(_integer)(at) and not all(0 <= i < len(_items(raw, table)) for i in at):
+            return False
+    return len({len(x) for x in (patches, documents, steps) if isinstance(x, list)}) < 2
+
+
+def _t14(run: Run, other: Counter[str]) -> Tuple[Census, Census]:
+    """D2, and the parent keys of D3, in the files of P1."""
+    p = run.protocol
+    rule = p["populations"]["D2"]
+    two = Census(p, "D2", [(i, s, a) for i in rule["injections"] for s in rule["streams"]
+                           for a in rule["arms"]], STARTS)
+    three = Census(p, "D3", [k[:2] for k in two.keys if k[2] == "S"], STARTS)
+    data = _whole(run, WEDGE)
+    raw = _at(data, "raw")
+    columns, rows, other[WEDGE] = _items(raw, "run columns"), _items(raw, "rows"), 0
+    for values in _items(raw, "runs"):
+        own = (dict(zip(columns, values)) if _list(_text)(columns) and isinstance(values, list)
+               else {})
+        n, arm = own.get("row"), own.get("arm")
+        row = rows[n] if isinstance(n, int) and 0 <= n < len(rows) else None
+        if not isinstance(row, list) or len(row) < 5 or row[0] != STAGES[1]:
+            row = [None] * 5                     # a row of no key
+        key = (str(row[1]), row[4] if _integer(row[4]) else None, str(arm))
+        if key not in two.known:
+            other[WEDGE] += 1
+            continue
+        small = {**{k: data[k] for k in ("format", "set") if k in data},
+                 "raw": {**raw, "rows": [row], "runs": [own]}}
+        for c, at in ((two, key), *(((three, key[:2]),) if arm == "S" else ())):
+            c.add(at, WEDGE, small)
+            if row[2] != f"stream {row[4]}" or not _by_position(raw, own):
+                c.lost.add(at)
+    other[STARTS] = 0
+    for x in _items(_whole(run, STARTS), "starts", "A"):
+        mine = [(c, k) for c in (two, three) for k in c.keys if k[0] == _at(x, "id")]
+        other[STARTS] += not mine
+        for c, k in mine:
+            c.add(k, STARTS, {"starts": {"A": [x]}})
+    return two, three
+
+
+def _validation(run: Run, other: Counter[str]) -> Census:
+    """D4 in the files of P4a. Every look names the deployment that is in force after it, a failed
+    one too, so that the join by sequence asks of no look whether it failed."""
+    p, rule = run.protocol, run.protocol["populations"]["D4"]
+    names = [f"validation/{n}" for n in ("protocol.json", *(f"{x}.jsonl.gz" for x in (
+        "unit_arms", "deployments", "texts", "records")))]
+    file, unit_arms, deployments, texts, records = names
+    c = Census(p, "D4", [(u, a) for u in rule["units"] for a in rule["arms"]], file)
+    other.update(dict.fromkeys(names, 0))
+    protocol = _whole(run, file)
+    digests: Dict[Any, Set[Any]] = {k: {_at(protocol, "true")} for k in c.keys}
+    numbers: Dict[Any, Set[int]] = {k: set() for k in c.keys}
+    after: Dict[Any, List[Any]] = {k: [] for k in c.keys}
+    made: Dict[Any, List[Any]] = {k: [] for k in c.keys}
+    for u in _items(protocol, "units"):
+        mine = [k for k in c.keys if _integer(_at(u, "unit")) and k[0] == u["unit"]]
+        other[file] += not mine
+        _unit_of(c, mine, u, protocol, file)
+        for k in mine if _text(_at(u, "start")) else ():
+            digests[k].add(_at(protocol, "starts", u["start"], "document"))
+    for name in (unit_arms, deployments):
+        for row in _lines(run, name):
+            at = _unit_arm(row)
+            if at not in c.known:
+                other[name] += 1
+                continue
+            c.add(at, name, row)
+            if name == unit_arms:
+                windows, looks = _items(row, "evidence"), _items(row, "looks")
+                after[at] = [_at(x, "sequence") for x in looks]
+                numbers[at] |= {x[0] for w in windows if isinstance(w, list) for x in w
+                                if _row(_integer, _integer)(x)}
+                if len(windows) != len(looks) and isinstance(_at(row, "evidence"), list):
+                    c.lost.add(at)
+            else:
+                made[at].append(_at(row, "receipt", "sequence"))
+                digests[at] |= {_at(row, "record", x) for x in ("document", "lineage")}
+    times: Counter[str] = Counter()
+    for row in _lines(run, texts):
+        digest = _at(row, "digest")
+        mine = [k for k in c.keys if _text(digest) and digest in digests[k]]
+        other[texts] += not mine
+        for k in mine:
+            c.add(k, texts, row)
+        times[digest if mine else ""] += 1
+    lines = 0
+    for lines, row in enumerate(_lines(run, records), 1):
+        mine = [k for k in c.keys if lines - 1 in numbers[k]]
+        other[records] += not mine
+        for k in mine:
+            c.add(k, records, row)
+    for k in c.keys:
+        due, named = {d for d in digests[k] if _text(d)}, list(filter(_integer, made[k]))
+        if len(set(named)) < len(named) or any(times[d] > 1 for d in due):
+            c.twice.add(k)
+        if (not made[k] or not all(times[d] for d in due)
+                or not all(0 <= n < lines for n in numbers[k])
+                or all(map(_integer, after[k])) and len(named) == len(made[k])
+                and {1, *after[k]} != set(named)):
+            c.lost.add(k)
+    return c
+
+
+def preflight_of(run: Run) -> Json:
+    """The body of schema.json. Whatever else goes wrong is told by its type and its place in this
+    code alone, since the text of an exception can quote a value."""
+    other: Counter[str] = Counter()
+    try:
+        one, eight = _final(run, other)
+        two, three = _t14(run, other)
+        reports = [c.report() for c in (one, two, three, _validation(run, other), eight)]
+    except (Refused, MemoryError):
+        raise
+    except Exception as error:
+        place = [f.lineno for f in traceback.extract_tb(error.__traceback__)
+                 if f.filename == __file__][-1]
+        raise Failed(f"preflight: {_kind(error)} at line {place}") from None
+    return {"populations": [r for r, _ in reports], "fields": [f for _, x in reports for f in x],
+            "unexpected_rows": [{"file": i["key"], "count": other[i["key"]]}
+                                for i in run.protocol["inputs"] if i["key"] in other]}
+
+
+def constructed_set() -> Json:
+    """A value for every file of the preflight, by its key: one, or the list of its lines. They are
+    written here by hand, with the registered number of keys and some rows outside them."""
+    p = load()
+    one, two, four = (p["populations"][d] for d in ("D1", "D2", "D4"))
+    a, b, c, true = (x * 64 for x in "abcd")
+    state = [["at", ["A", "x"]]]
+    units = [{"unit": n, "start": f"s{n % one['starts']}", "stream": n, "arms": one["arms"]}
+             for n in range(one["factors"]["units"])]
+    final = {"format": "constructed", "set": "final", "looks": [20, 40],
+             "units": [*units, {"unit": 740, "start": "n", "stream": 0, "arms": ["S1"]}],
+             "starts": {**{u["start"]: {"stratum": "E"} for u in units}, "n": {"stratum": "N"}}}
+    keys = [(u["unit"], u["start"], u["stream"], arm) for u in units for arm in one["arms"]]
+    keys.append((740, "n", 0, "S1"))
+    looks: List[Json] = [{"end": 20, "failed": "no", "stage": "fit"},
+                         {"end": 40, "failed": None, "stage": None}]
+    metrics = [{"unit": u, "arm": arm, "start": s, "stream": n, "complete": True,
+                "looks": [{"end": 20, "recovered": False}, {"end": 40, "recovered": True}],
+                "recovered": True, "first_recovery": 40, "follow_up": 0, "at_risk": False,
+                "relapses": [], "failed_looks": 1, "event_looks": 0,
+                "failed_decisions": [[20, "fit", 1]]} for u, s, n, arm in keys]
+    table = {"units": 740, "recovered at the horizon": 740, "recovered at some look": 740,
+             "first recovery": [40], "follow-up": [0], "at risk": 0, "relapsed": 0,
+             "looks of relapses": []}
+    step = {"proposers": ["sweep"], "pool": 3, "preference": "one", "tied": 2, "one class": False,
+            "applied": 0, "group": [0, 1]}
+    run = {"patches": [0], "documents": [0], "steps": [step], "rounds": [], "end": "no candidate",
+           "flagged at the end": False, "incomplete": None, "said": 0}
+    rows = [[stage, i, f"stream {s}", 20, s, 20] for stage in STAGES[1:3] for i in two["injections"]
+            for s in two["streams"]]
+    wedge = {"format": "constructed", "set": "a", "evaluation": {}, "raw": {
+        "rows": rows, "run columns": list(RUN_COLUMNS), "documents": [a],
+        "texts": ['[{"op":"one"}]', '[{"op":"two"}]'],
+        "runs": [[{**run, "row": n, "arm": arm}[x] for x in RUN_COLUMNS]
+                 for n in range(len(rows)) for arm in (*two["arms"], "L")]}}
+    event = {"previous_deployment": a, "previous_root": a, "number": 0, "kind": "change", "look": 1,
+             "boundary": 0, "refers": None, "status": None, "category": "T",
+             "operations": [{"op": "one"}], "head": "h", "entry": "e", "id_map": {}, "names": [],
+             "labels": []}
+    tested = {"ledger": a, "groups_needed": [], "tied": [], "document": b, "entries": [
+        {"weight": "1/3", "start": 0, "source": "sweep", "slot": None, "log_ratio": "3.0"}],
+        "equivalent": [{"operations": "[]", "document": b, "qualifies": True, "planning": None}]}
+    forced = {"before": 2, "after": 0, "explains": [], "tied": [], "document": b}
+    taken = {"document": a, "before": b, "status_before": "permanent", "warranted_by": [],
+             "explained_by_rest": True}
+    later: Json = {"head": None, "entry": None, "id_map": None, "operations": []}
+    bodies = [{**event, "details": tested},
+              {**event, "number": 1, "category": "F1", "labels": [["p", "x", "y"]],
+               "details": forced},
+              {**event, **later, "number": 2, "kind": "withdrawal", "refers": 1, "category": "W",
+               "details": taken},
+              {**event, **later, "number": 3, "kind": "status", "refers": 0, "category": None,
+               "status": "permanent", "details": {}}, c]
+    record = {**dict.fromkeys(_DEPLOYMENT_KEYS, c), "parent": None, "document": a, "lineage": c}
+    deployments = [{"unit": u, "arm": "S1", "record": record, "bodies": bodies if n > 1 else [],
+                    "receipt": {"sequence": n, "previous_receipt": a if n > 1 else None,
+                                "previous_root": a, "root": b, "events": [], "deployment": c}}
+                   for u in (34, *four["units"]) for n in (1, 2)]
+    decided = {"head": a, "events": [], "documents": []}
+    arms = [{"unit": u, "arm": "S1", "evidence": [[[0, 2], [1, 3]], [[1, 1]]], "looks": [
+        {**looks[0], "status": "consistent", "sequence": 1, "decided": decided},
+        {**looks[1], "status": "consistent", "sequence": 2, "decided": None}]}
+        for u in (34, *four["units"])]
+    return {
+        "final/protocol.json": final, METRICS: metrics,
+        UNIT_ARMS: [{"unit": u, "arm": arm, "looks": looks} for u, _, _, arm in keys],
+        RESULTS_T15: {"recovery": [{"arm": arm, "stratum": s, **table}
+                                   for arm in one["arms"] for s in "EN"]},
+        WEDGE: wedge, STARTS: {"starts": {"A": [
+            {"id": i, "role": "R", "sha256": a} for i in ("true", *two["injections"])]}},
+        "validation/protocol.json": {
+            "format": "constructed", "set": "validation", "looks": [20, 40], "true": true,
+            "units": [{"unit": u, "start": "s", "stream": u, "arms": ["S1"]}
+                      for u in (34, *four["units"])],
+            "starts": {"s": {"stratum": "E", "document": a}}},
+        "validation/unit_arms.jsonl.gz": arms, "validation/deployments.jsonl.gz": deployments,
+        "validation/texts.jsonl.gz": [{"digest": d, "text": {}} for d in (a, b, c, true)],
+        "validation/records.jsonl.gz": [["initial", state], ["step", state, "go", state, ["s"]],
+                                        ["initial", state]]}
+
+
+def write_constructed(folder: Path, files: Optional[Json] = None) -> None:
+    files = files or constructed_set()
+    for i in load()["inputs"]:
+        value = files.get(i["key"])
+        if value is not None:
+            rows = value if isinstance(value, list) else [value]
+            data = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode()
+            (folder / i["path"]).parent.mkdir(parents=True, exist_ok=True)
+            (folder / i["path"]).write_bytes(
+                gzip.compress(data, mtime=0) if i["path"].endswith(".gz") else data)
+
+
 WORKS: Mapping[str, Work] = {
     "identity": Work(lambda run: identity_of(run.root, _expected(run)), constructed_inputs,
-                     "ten minutes")}
+                     "ten minutes"),
+    "preflight": Work(preflight_of, write_constructed, "thirty minutes")}
 
 if __name__ == "__main__":
     main(WORKS, __file__)
