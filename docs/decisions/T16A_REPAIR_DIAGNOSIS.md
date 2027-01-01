@@ -1085,7 +1085,19 @@ T16A; O7; O12 to O15; O17; O20.
 
 ## Amendments
 
-None.
+### M1. The selection of D3, where decision 2.5 (A2) left a reading open (project owner, 2027-01-01)
+
+Decided before the protocol was committed and before any stored result of T14 or T15 was opened. The basis is the
+closing read of the protocol: on constructed populations, readings that all comply with A2 selected different runs.
+
+| Point of A2, "Selection" | Decided | Option not taken |
+|---|---|---|
+| Step (2), frequency | Runs are counted: a kind counts once for each run whose breaking patch holds it | Counting operations, repetitions included |
+| Step (2), kinds that compete | `add_parameter` and `remove_parameter` do not compete, since they accompany a change and do not say what it is. The other kinds of the closed list compete, in its order; the derived kinds do not. This narrows "the closed list" for the fallback only: a patch is still reported with its whole group | All kinds of the closed list |
+| Step (1), "sets one label as certain" | Any operation that writes such a distribution on an outcome of `CooperateOpen`: `split_case`, `set_distribution` or `add_case` | `set_distribution` alone |
+| "First by injection and stream" | The injections in the order of T14's harness; the streams in numeric order | The injections by the alphabetical order of their ids |
+
+Nothing else of A2 changes, and neither the Scope nor a gate item does.
 
 ## Verification of this record
 
