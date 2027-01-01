@@ -10616,3 +10616,31 @@ happen".
 
 Closing check of S13 and S14: the numbers and the records are clean; two sentences of this entry were corrected and read
 again; none open.
+
+**S15, the trace reader and the alignment of D4, on constructed inputs (2027-01-02).** The pass `d4` in
+`tests/t16a_t15.py`; the code of D1 is unchanged; 22 new tests; the suite pin moves to 4243. Closing read: two blocking
+findings in the readings below, as first drafted, and one in the code (the cut of a stored error text depended on the name of the
+machine); all corrected and read again, none open. A stored failure or planning text that holds an absolute path or an address is
+cut to its first part, with "withheld"; every other text stands as stored.
+
+Readings for K1, K2 and K5 in D4, fixed before any outcome of T15 validation is read (open since M1). They are applied in
+the summary to the stored fields and to the cells of T4.4 and change no cell.
+
+- K1, per relaxed case. "The head contradicts no record": the contradicted records of both blocks are 0. "One-sided": over the
+  two blocks together, pooled over all uses, exactly one of "kept label alone" and "added label alone" is above 0; "both" and
+  "neither" do not count. Supported: both hold, under both reference documents. Contradicted: at one and the same use both
+  labels are above 0, read under the first reference document (the one right after the repair), because under the second a name
+  of a use need not mean one case in both blocks. Anything else, no label at all included: not enough evidence. For unit 35 the
+  second block ends at its recovery, so K1 is said up to there and not through the horizon.
+- K2, per published tested change; forced repairs belong to K3. Supported: the stored event has another member tied or another
+  qualifying member of its class. Otherwise: not enough evidence, because a qualifying change of less wealth in another class is
+  stored nowhere. D4 can never contradict K2. An attempted change of a failed look is shown and gives no state.
+- K5, per relaxed case. The decision record does not name the competing models. Chosen here, and listed for the project owner:
+  the two that give the relaxed case the kept label with certainty, or the added label with certainty. Supported: in the block
+  after the repair at least one record selects the relaxed case at some use, and none has the kept label alone or the added
+  label alone there. Contradicted: at least one record has one of them alone. No selecting record, an empty block included: not
+  enough evidence. Under both reference documents; if they differ, not enough evidence, and both are shown.
+- Where K1 and K5 are both supported for a case they are reported as one class. A unit without a forced repair of category F1
+  has no case for K1 and K5 (amendment M2).
+- T4.4: one record can count at an outcome use and at an observation use. So the registered sentence "{n} of {N} records" is
+  written for the rows of one use only, with N the sum of the four counts of that row; a pooled row is called labels.
