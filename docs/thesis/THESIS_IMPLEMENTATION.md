@@ -10707,3 +10707,24 @@ D4 records nothing for K4 (D5a, outside the profile).
 
 Closing check of S17: every number agrees; two statements on K1 and K5 were corrected to what the fixed readings give and read
 again; none open. For the project owner's list: the competing models of K5, and any reading of K1 on the later block alone.
+
+**SX1, D8: the readiness check and the rescoring, primary computation, on constructed cases (2027-01-02).** New:
+`tests/t16a_rescore.py` and `tests/test_t16a_rescore.py` (31 tests); the suite pin moves to 4288. No stored file of T14 or T15 was
+opened and no pass was run. The locked protocol still calls D8 "conditional; not released". `tests/t16a_inputs.py` now reads the
+release from amendment M2 of the committed ADR: the readiness check opens on that text; a scoring pass needs also the sentence on
+the scores and, by its registered needs, the committed readiness check and the passes of D2, D3 and D4. Any later text of the ADR
+that names D8 or A6 closes every pass of D8.
+
+Closing read: the arithmetic agrees with the reviewer's own exact reference on 7,800 random constructed transactions, ties at 19, 100, 1000 and
+10000 included. One blocking finding, fixed: under a defined gap a table gave steps never compared as steps that did not qualify;
+the value is now null. Read again: none open, and 3,000 of the transactions agree after the fixes.
+
+Recorded:
+
+- The parameter rows, with their trials in ALL and POST, cover every applied step and not the scored crossings alone. The ground is
+  decision 2.5 (A6), "Beside each comparison". For the project owner's list.
+- The two computations of D8 share more than the registered sentence of the limit names: the reading of a stored state, the check of
+  the chain and the text table of `tests/t15_integrity.py`, and the replay of `pomdp/changes.py`. The record evaluators differ
+  (`RecordModel` here, `Model` in the audit). The summary must state this.
+- The release check can still be opened wrongly by a deferral written as prose inside M2, or later without the words D8 or A6.
+- The partition check finds a lost window but not a window put on the wrong side; that is the audit's to find.

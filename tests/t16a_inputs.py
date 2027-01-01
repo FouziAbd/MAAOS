@@ -684,6 +684,34 @@ def _listed(root: Path, paths: Sequence[str]) -> List[Json]:
     return found
 
 
+#: What amendment M2 of the ADR says of D8: how the decision on the readiness check opens, and the
+#: sentence on the historical scores.
+RELEASE = ("Released for **readiness**: ",
+           ". Historical scores under P6 only after that check has passed and the passes of D2, D3 "
+           "and D4 are made. ")
+
+
+def _released(p: Json, key: str) -> bool:
+    """Whether the committed ADR releases a pass of D8, by the one row of amendment M2 on it. What
+    a scoring pass needs beside that text is made and committed before it: `needs`, which `gate`
+    checks. Whatever a later amendment, or a text after M2, says of D8 closes every pass of D8: this
+    code does not read it."""
+    try:
+        text = _git("show", f"HEAD:{p['adr']['path']}")
+    except Refused:                              # no such file in the commit
+        return False
+    parts = re.split(r"^(?=#+ )", text, flags=re.MULTILINE)
+    mine = [n for n, part in enumerate(parts) if re.match(r"#+ M2\b", part)]
+    if len(mine) != 1 or any(
+            re.search(r"\b(D8|A6)\b", part) for n, part in enumerate(parts) if n > mine[0]
+            or re.match(r"#+ M(?![12]\b)\d", part)):
+        return False
+    rows = [x for x in parts[mine[0]].splitlines() if re.match(r"\s*\|[^|]*\b(D8|A6)\b", x)]
+    cells = rows[0].split("|") if len(rows) == 1 else []
+    return len(cells) == 5 and cells[2].strip().startswith(RELEASE[0]) and (
+        key == "d8_readiness" or RELEASE[1] in cells[2])
+
+
 def _no_difference(p: Json, key: str, root: Path) -> None:
     """Refuse when a regeneration of the pass, or the pass as one, differed: the session stopped."""
     for x in p["passes"]:
@@ -982,7 +1010,7 @@ def main(works: Mapping[str, Work], script: str) -> None:
     first = _pass(p, x["needs"][0]) if again else x
     require(Path(script).resolve() == ROOT / x["script"] and first["key"] in works,
             f"{a.key}: not a pass of this script")
-    require(not x["conditional"], f"{a.key}: {D8_STATUS}")
+    require(not x["conditional"] or _released(p, a.key), f"{a.key}: {D8_STATUS}")
     work, cap = works[first["key"]], p["limits"]["address_space_kib"]
     require(resource.getrlimit(resource.RLIMIT_AS) == (cap * 1024, cap * 1024),
             f"the address space is not limited to the registered cap: ulimit -v {cap}")

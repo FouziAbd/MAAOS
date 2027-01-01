@@ -596,8 +596,52 @@ class APassThatDoesNotStart(PassTest):
                                     ("d8_readiness", "t16a_rescore", "not released")):
             with self.subTest(key), mock.patch("resource.getrlimit", return_value=unlimited), \
                     mock.patch.object(sys, "argv", ["x", key, "--scratch", "/var/tmp"]), \
+                    mock.patch.object(I, "_git", return_value="no amendment"), \
                     self.assertRaisesRegex(I.Refused, reason):
                 I.main({key: work}, str(ROOT / f"tests/{script}.py"))
+
+    def test_what_the_committed_ADR_releases(self) -> None:
+        """The text of amendment M2 alone opens the passes of D8: of the readiness check by its
+        first part, of the scores by both. With it they go on to the next refusal."""
+        p = I.load()
+        adr = I._git("show", f"HEAD:{p['adr']['path']}")
+        row = next(x for x in adr.splitlines() if x.startswith("| D8 (term C"))
+        check, scores = ("d8_readiness",), ("d8", "d8_regeneration_1", "d8_regeneration_2")
+        work = I.Work(lambda run: {}, lambda folder: None, "none")
+        for what, text, released in (
+                ("as committed", adr, (*check, *scores)),
+                ("without the row", adr.replace(row, ""), ()),
+                ("the other option taken", adr.replace(row, "| D8 | Deferral | " + row), ()),
+                ("not yet", adr.replace("| Released for", "| Not yet Released for"), ()),
+                ("two rows", adr.replace(row, row + "\n" + row), ()),
+                ("a later row", adr + "\n### M3. Later\n\n| D8 | Deferral | none |\n", ()),
+                ("a later one of another depth", adr + "\n## M10. Later\n\nA6 is deferred\n", ()),
+                ("a later one before it", adr.replace(
+                    "### M2. ", "### M3. Later\n\n| D8 | Deferral | none |\n\n### M2. "), ()),
+                ("a later one on D3", adr + "\n### M3. Later\n\n| D3 | No | Yes |\n",
+                 (*check, *scores)),
+                ("in another section", adr.replace("### M2. ", "### M3. "), ()),
+                ("the scores are not named", adr.replace(I.RELEASE[1], "Later"), check),
+                ("no file", I.Refused("git show"), ())):
+            for key in (*check, *scores):
+                with self.subTest(what, key=key), \
+                        mock.patch.object(I, "_git", side_effect=[text]), \
+                        mock.patch("resource.getrlimit", return_value=(1, 1)), \
+                        mock.patch.object(sys, "argv", ["x", key, "--scratch", "/var/tmp"]), \
+                        self.assertRaisesRegex(
+                            I.Refused, "ulimit" if key in released else f"^{key}: {I.D8_STATUS}$"):
+                    I.main({"d8_readiness": work, "d8": work},
+                           str(ROOT / "tests/t16a_rescore.py"))
+
+    def test_a_score_needs_the_readiness_check_and_the_mandatory_passes(self) -> None:
+        p, asked = I.load(), []
+        tree = "\n".join(f for x in p["passes"] for f in (
+            *I._files(x), I.LOGS + x["records"]["completion"]))
+        with mock.patch.object(I, "_git", return_value=tree), \
+                mock.patch.object(I, "finished", lambda p, key, root: asked.append(key)):
+            I.gate(p, "d8")
+        self.assertLessEqual({"d8_readiness", *(f"{d}{x}" for d in ("d2", "d3", "d4") for x in (
+            "", "_regeneration_1", "_regeneration_2", "_audit"))}, set(asked))
 
     def test_a_tree_that_is_not_clean_and_files_that_stand(self) -> None:
         root = self.copy(self.first)
