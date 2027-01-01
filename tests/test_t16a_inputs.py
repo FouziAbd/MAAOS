@@ -31,6 +31,8 @@ from tests.t15_integrity import MANIFESTS, _sealed, manifest_name, seal
 ROOT = Path(__file__).resolve().parents[1]
 #: The protocol is never edited after its commit: a correction is a new file beside it.
 SHA256 = "912051eba2b76c8b022ccc9a6e71f5145a84052585acf89cd111c7a49d49b3b2"
+#: The committed report of the structural preflight (card S6).
+REPORT = "b37244f112bf08e5c3af5ed82558e1f29282f43e055594ca4301225312567bde"
 
 
 def objects(value: Any, where: Tuple[Any, ...] = ()) -> Iterator[Tuple[Any, ...]]:
@@ -1158,6 +1160,26 @@ class WhatIsWritten(unittest.TestCase):
                         with self.assertRaises(I.Refused):
                             I.canonical(value)
             I.canonical(["docs/thesis/x.json", "1/2", "S0 / S1", "Adam", "the root"])
+
+
+class TheCommittedReport(unittest.TestCase):
+    """`schema.json`, as the pass wrote it: its bytes, every key of its rows, and full coverage."""
+
+    def test_the_bytes_the_keys_and_the_coverage(self) -> None:
+        raw = (I.ROOT / I.HOLDS["preflight"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), REPORT)
+        body, may = json.loads(raw)["body"], I.load()["preflight"]["may_report"]
+        self.assertEqual(set(body), set(may))
+        for part, names in may.items():
+            for row in body[part]:
+                self.assertEqual(set(row), set(names), part)
+        self.assertEqual({x["population"]: (x["original"], x["observed"], len(x["omissions"]))
+                          for x in body["populations"]},
+                         {"D1": (3700, 3700, 0), "D2": (600, 600, 0), "D3": (200, 200, 0),
+                          "D4": (2, 2, 0), "D8": (2960, 2960, 0)})
+        for x in body["populations"]:
+            self.assertEqual(set(x["usable"].values()), {x["original"]} if x["usable"] else set())
+        self.assertEqual({x["gap"] for x in body["fields"]}, {None})
 
 
 if __name__ == "__main__":

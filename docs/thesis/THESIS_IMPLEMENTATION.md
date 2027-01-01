@@ -10416,3 +10416,21 @@ conform to its writer and the audit fails, so no wrong report passes. Focused ga
 |---|---|---|---|
 | F-S5b-1 | `tests/t16a_audit.py` | On malformed data the audit names another reason than the first count in seven kinds of case, and some of its type checks are looser | none; such data fails identity. A difference on the registered data is a stop |
 | F-S5b-2 | the same | Unexpected rows of six files are compared only if the report lists them; a repeated key in the raw JSON text is not seen | none; the writer of the report cannot produce the second |
+
+**S6, the structural preflight pass (2027-01-01).** Run once from `c2643ea`; `docs/thesis/results/t16a/schema.json`
+(sha256 `b37244f1...`) with its records is `0d95469`, the two regenerations `dc44c70` and `a19b7a2`, the independent count
+audit `22a4d95`; each was committed before the next step read it. Both regenerations equal the committed file byte for
+byte. The audit compared 962 values: 0 mismatches.
+
+| Population | Original | Observed | Usable, every requirement | Omissions |
+|---|---|---|---|---|
+| D1, unit-arms of T15 final | 3,700 | 3,700 | 3,700 | 0 |
+| D2, runs of T14 Final A | 600 | 600 | 600 | 0 |
+| D3, parent keys (the runs of arm S) | 200 | 200 | 200 | 0 |
+| D4, units 35 and 36 of T15 validation | 2 | 2 | 2 | 0 |
+| D8, parent keys | 2,960 | 2,960 | not claimed (term C) | 0 |
+
+118 field checks: every field is present with its type; no gap of kind G2 or G3. **STOP 1 does not apply.** This settles
+the two structural points that the ADR left open (its "Verification of this record"). No outcome value was read into a
+report or shown. One pin test; the suite pin moves to 4129. Closing check of the records and the pin: none blocking.
+The passes took 3.8 s, 6.7 s, 6.8 s and 3.7 s, with at most 105,396 KiB resident in one process.
