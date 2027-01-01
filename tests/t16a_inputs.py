@@ -43,7 +43,7 @@ from typing import (
 
 from pomdp.patch import OPERATIONS
 from tests.t14_integrity import PUBLISHED
-from tests.t15_integrity import manifest_name
+from tests.t15_integrity import check_seals, manifest_name, seal
 
 Json = Dict[str, Any]
 RESULTS = "docs/thesis/results/"
@@ -1060,3 +1060,69 @@ def main(works: Mapping[str, Work], script: str) -> None:
         "pass": a.key, "attempt": attempt, FILES: _listed(root, _files(x))})
     if constructed and back is not None:
         _become(x, Path(back), scratch)
+
+
+# ── the identity of the inputs (I1) ─────────────────────────────────────────────────────────
+def identity_of(root: Path, inputs: Sequence[Json]) -> Json:
+    """The check record: every input below `root` against its blob, its size and its published
+    sha256, and the chain of the manifests of both T15 sets. Only the manifests are interpreted.
+    That the bytes are the registered ones is all it shows; the production verification of T15 is
+    cited from its record and not repeated."""
+    failures: List[Json] = []
+    checked = [i["key"] for i in inputs]
+    for i in inputs:
+        if not (root / i["path"]).is_file():
+            failures.append({"key": i["key"], "kind": "absent"})
+            continue
+        sha, blob, size = hashes(root / i["path"])
+        for kind, holds in (("blob", blob == i["blob"]), ("size", size == i["size"]),
+                            ("published sha256", i["published_sha256"] in (None, sha))):
+            if not holds:
+                failures.append({"key": i["key"], "kind": kind})
+    for name in T15_SETS:
+        for kind in MEMBERS:
+            checked.append(f"{name}: seal {kind}")
+            try:
+                check_seals(root / RESULTS / "t15" / name, (kind,))
+            except MemoryError:
+                raise
+            except Exception as error:           # whatever a damaged manifest leads to
+                said = str(error)
+                failures.append({"key": f"{name}/{manifest_name(kind)}", "kind": "seal",
+                                 "said": _kind(error) if _private(said) else said})
+    return {"what was checked": "blob, size and published sha256 of every registered input, and "
+                                "the chain of the four manifests of each T15 set (check_seals)",
+            "the keys checked": checked, FAILURES: failures}
+
+
+def constructed_inputs(folder: Path) -> None:
+    """A small file at the path of every input, sealed by the delivered code."""
+    for i in load()["inputs"]:
+        path = folder / i["path"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if i["role"] != "manifest":
+            path.write_text(f"constructed {i['key']}", encoding="utf-8")
+    for name in T15_SETS:
+        for kind in MEMBERS:
+            seal(folder / RESULTS / "t15" / name, kind)
+
+
+def _expected(run: Run) -> List[Json]:
+    """The registered identities in the repository; anywhere else, those of the constructed files,
+    from a second construction. No registered file has one of these."""
+    inputs: List[Json] = run.protocol["inputs"]
+    if run.root == ROOT:
+        return inputs
+    with tempfile.TemporaryDirectory(dir=run.root) as folder:
+        constructed_inputs(Path(folder))
+        found = {i["key"]: hashes(Path(folder) / i["path"]) for i in inputs}
+    return [{**i, "blob": found[i["key"]][1], "size": found[i["key"]][2],
+             "published_sha256": i["published_sha256"] and found[i["key"]][0]} for i in inputs]
+
+
+WORKS: Mapping[str, Work] = {
+    "identity": Work(lambda run: identity_of(run.root, _expected(run)), constructed_inputs,
+                     "ten minutes")}
+
+if __name__ == "__main__":
+    main(WORKS, __file__)

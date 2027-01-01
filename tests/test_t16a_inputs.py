@@ -25,7 +25,7 @@ from unittest import mock
 from pomdp.patch import OPERATIONS
 from tests import t16a_inputs as I
 from tests.t13_runs import door_injections
-from tests.t15_integrity import MANIFESTS, _sealed, manifest_name
+from tests.t15_integrity import MANIFESTS, _sealed, manifest_name, seal
 
 ROOT = Path(__file__).resolve().parents[1]
 #: The protocol is never edited after its commit: a correction is a new file beside it.
@@ -364,7 +364,7 @@ def steer(root: Path, says: str) -> None:
     (root / STEER).write_text(says)
     protocol = json.loads((root / SCHEMA).with_name("protocol.json").read_text())
     for i in protocol["inputs"]:
-        i["blob"] = I.hashes(root / i["path"])[1]
+        _, i["blob"], i["size"] = I.hashes(root / i["path"])
     for x in protocol["passes"]:
         if x["kind"] != "audit":
             x["script"] = "tests/t16a_t15.py"
@@ -373,12 +373,12 @@ def steer(root: Path, says: str) -> None:
 
 
 def begin(root: Path, key: str, scratch: Path, *options: str, cap: int = 4000000, says: str = "",
-          ) -> Tuple[int, str]:
+          script: str = "t16a_t15") -> Tuple[int, str]:
     """The command of a pass: its exit code and the last line it said."""
     def limit() -> None:
         resource.setrlimit(resource.RLIMIT_AS, (cap * 1024, cap * 1024))
     done = subprocess.run(
-        [sys.executable, "-B", "-m", "tests.t16a_t15", key, "--scratch", str(scratch), *options],
+        [sys.executable, "-B", "-m", f"tests.{script}", key, "--scratch", str(scratch), *options],
         cwd=root, capture_output=True, text=True, preexec_fn=limit,
         env={**os.environ, "T16A_CONSTRUCTED": says, "OPENBLAS_NUM_THREADS": "1"})
     return done.returncode, (done.stderr.strip().splitlines() or [""])[-1]
@@ -710,6 +710,125 @@ class APassThatDoesNotEnd(PassTest):
                           lambda: I.gate(I.load(), "preflight_audit")):
                 with self.assertRaisesRegex(I.Refused, "a regeneration differed"):
                     check()
+
+
+class TheIdentityPass(PassTest):
+    def test_the_command(self) -> None:
+        """The small repository has not the published T14 files: both are reported. With their own
+        digests in its code and its protocol the pass is made."""
+        root = self.copy(self.first)
+        protocol = (root / SCHEMA).with_name("protocol.json")
+        p = json.loads(protocol.read_text())
+        next(x for x in p["passes"] if x["key"] == "identity")["script"] = "tests/t16a_inputs.py"
+        protocol.write_text(json.dumps(p))
+        for file in (root / I.LOGS).glob("identity.*"):
+            file.unlink()
+        commit(root)
+        code, said = begin(root, "identity", self.scratch(), script="t16a_inputs")
+        self.assertEqual(code, 1)
+        self.assertRegex(said, "the check found failures")
+        due = [{"key": f"t14/{n}", "kind": "published sha256"} for n in I.T14_FILES]
+        self.assertEqual(self.log(root, "failed-1.identity.check.json")[I.FAILURES], due)
+        self.assertEqual(
+            self.log(root, "failed-1.identity.run.json")[I.REASON]["omissions"], due)
+        self.assertFalse((root / I.LOGS / "identity.completion.json").exists())
+        for file in (protocol, root / "tests/t14_integrity.py"):
+            text = file.read_text()
+            for i in p["inputs"]:
+                if i["published_sha256"]:
+                    text = text.replace(i["published_sha256"], I.hashes(root / i["path"])[0])
+            file.write_text(text)
+        commit(root)
+        code, said = begin(root, "identity", self.scratch(), script="t16a_inputs")
+        self.assertEqual((code, said), (0, ""))
+        I.finished(I.load(), "identity", root)
+        check = self.log(root, "identity.check.json")
+        self.assertEqual(check["the keys checked"][:38], [i["key"] for i in p["inputs"]])
+        self.assertEqual([len(check["the keys checked"]), check[I.FAILURES]], [46, []])
+
+
+class TheIdentityOfTheInputs(unittest.TestCase):
+    """On the constructed set, with its own identities."""
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        I.constructed_inputs(self.root)
+        self.registered = json.loads(I.PROTOCOL.read_text(encoding="utf-8"))["inputs"]
+        self.expected = I._expected(I.Run(I.load(), "identity", self.root, {}))
+
+    def failures(self) -> List[Tuple[str, str]]:
+        return [(x["key"], x["kind"]) for x in I.identity_of(self.root, self.expected)[I.FAILURES]]
+
+    def change(self, key: str) -> Path:
+        """Another last byte."""
+        path = self.root / next(i["path"] for i in self.expected if i["key"] == key)
+        data = path.read_bytes()
+        path.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        return path
+
+    def test_an_intact_set_passes(self) -> None:
+        self.assertEqual(self.failures(), [])
+
+    def test_the_registered_expectations_are_those_of_the_protocol(self) -> None:
+        run = I.Run(I.load(), "identity", I.ROOT, {})
+        self.assertEqual(I._expected(run), self.registered)
+        self.assertEqual(len({i["path"] for i in self.registered}), 38)
+        self.assertEqual([i["path"] for i in self.expected], [i["path"] for i in self.registered])
+        self.assertFalse({i["blob"] for i in self.expected} & {i["blob"] for i in self.registered})
+        found = I.identity_of(self.root, self.registered)[I.FAILURES]
+        self.assertEqual([x["key"] for x in found if x["kind"] == "blob"],
+                         [i["key"] for i in self.registered])
+
+    def test_one_byte_of_each_file_of_a_set(self) -> None:
+        for name in I.T15_SETS:
+            for kind, members in I.MEMBERS.items():
+                for member in (*members, manifest_name(kind)):
+                    key = f"{name}/{member}"
+                    with self.subTest(key):
+                        self.change(key)
+                        found = self.failures()
+                        self.assertEqual(found[0], (key, "blob"))
+                        self.assertEqual(found[1], (f"{name}/{manifest_name(kind)}", "seal"))
+                        if member != manifest_name(kind):
+                            self.assertEqual(len(found), 2)
+                        self.change(key)         # back again
+        self.assertEqual(self.failures(), [])
+
+    def test_a_member_that_is_absent(self) -> None:
+        for key in ("final/requests.jsonl.gz", "validation/manifest_metrics.json"):
+            path = self.root / I.RESULTS / "t15" / key
+            data = path.read_bytes()
+            path.unlink()
+            kind = "raw" if "requests" in key else "metrics"
+            with self.subTest(key):
+                self.assertEqual(self.failures(), [
+                    (key, "absent"), (f"{key.split('/')[0]}/{manifest_name(kind)}", "seal")])
+                I.canonical(I.identity_of(self.root, self.expected))       # a record can hold it
+            path.write_bytes(data)
+
+    def test_a_member_and_its_manifests_changed_together(self) -> None:
+        self.change("final/held_out.jsonl.gz")
+        folder = self.root / I.RESULTS / "t15/final"
+        later = list(I.MEMBERS)[1:]
+        for kind in later:
+            (folder / manifest_name(kind)).unlink()
+        for kind in later:
+            seal(folder, kind)
+        found = self.failures()
+        self.assertEqual({kind for _, kind in found}, {"blob"})
+        self.assertEqual({key for key, _ in found}, {
+            "final/held_out.jsonl.gz", *(f"final/{manifest_name(k)}" for k in later)})
+
+    def test_a_T14_file_and_two_failures_at_once(self) -> None:
+        self.change("t14/protocol.json")
+        wrong = [("t14/protocol.json", "blob"), ("t14/protocol.json", "published sha256")]
+        self.assertEqual(self.failures(), wrong)
+        path = self.change("final/policies.jsonl.gz")
+        path.write_bytes(path.read_bytes() + b"x")
+        self.assertEqual(self.failures(), [
+            *wrong, ("final/policies.jsonl.gz", "blob"), ("final/policies.jsonl.gz", "size"),
+            ("final/manifest_deployments.json", "seal")])
 
 
 class WhatIsWritten(unittest.TestCase):

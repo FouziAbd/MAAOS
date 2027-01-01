@@ -10370,3 +10370,13 @@ enforced, a constructed record accepted), and read again: none open. Focused gat
 | F-S2-3 | the same | After a forced kill a child process and a clone can remain | the runner looks for them before a retry |
 | F-S2-4 | the same | `finished` does not read the mismatches of an audit | the audit writes no completion record when it has one (S5b, S8, S12, S16) |
 | F-S2-5 | `tests/test_t16a_inputs.py` | No test of the lock; the module takes about 60 s | none |
+
+**S3, input identity (2027-01-01).** The check `identity` in `tests/t16a_inputs.py`: presence, Git blob id, size and
+published sha256 of the 38 registered inputs, and the chain of the four manifests of each T15 set by the delivered
+`check_seals`; every failure is collected. 7 tests on constructed sealed sets; the suite pin moves to 4096. Closing read
+F2, for S2 and S3: none blocking. Focused gate: every row passes.
+
+| # | Where | What | Proposed cleanup |
+|---|---|---|---|
+| F-S3-1 | `tests/t16a_inputs.py`, `_inputs_of` | An input that is present and cannot be read stops the command without a record that names it | none; it fails closed |
+| F-S3-2 | `tests/test_t16a_inputs.py` | One assertion on the registered expectations compares the protocol with itself; the comparison with Git's tree is S1's test | none |
