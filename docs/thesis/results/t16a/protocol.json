@@ -1,0 +1,1962 @@
+{
+ "format": "maaos-t16a-protocol/1",
+ "adr": {
+  "path": "docs/decisions/T16A_REPAIR_DIAGNOSIS.md",
+  "commit": "f141e703f40bbfbd033226fd960ab0609f265fc6",
+  "amendments": ["M1: the selection of D3 (project owner, 2027-01-01)"],
+  "gate": "G-16A",
+  "profile": "Minimum"
+ },
+ "baselines": {"data": "7e6b1d1ab5ed0d13e66a4568081a4397037c6e0a", "planning_edition": "6b094565311e6cfba8cfebb6bb7c9fbb2da64181", "main": "a437452dc79cddd742cda80c913b7dbf1535052d"},
+ "classes": {
+  "V": "a figure of a committed result that its phase verified and audited",
+  "R": "computed here from authenticated stored inputs, and computed again independently",
+  "S": "read from an authenticated stored record and not recomputed",
+  "H": "a figure of a record without a regenerable committed source",
+  "U": "unknown, with a reason of coverage.reasons",
+  "n/a": "the field has no meaning for the row"
+ },
+ "inputs": [
+  {"key": "t14/final_wedge.json", "path": "docs/thesis/results/t14/final_wedge.json", "blob": "02aa10930497869cb77b858b7e8eb483d85f184b", "size": 3612731, "member_of": null, "role": "parsed", "permissions": ["P1"], "published_sha256": "46435d541a80fcc1518636954ecac230a6e9366bd28dc5380f04894c802709a2"},
+  {"key": "t14/protocol.json", "path": "docs/thesis/results/t14/protocol.json", "blob": "cc1b731e771abf02a0022adb6337576a7cec5065", "size": 51122, "member_of": null, "role": "parsed", "permissions": ["P1"], "published_sha256": "7d07cc73e5e56ab8e7516d8e8e9080f058708252ae9cdb130df5602b4b8b1b31"},
+  {"key": "validation/protocol.json", "path": "docs/thesis/results/t15/validation/protocol.json", "blob": "cabd4230151bcf70cc4b50693f3d0aeb44f12e55", "size": 57548, "member_of": "protocol", "role": "parsed", "permissions": ["P4a"], "published_sha256": null},
+  {"key": "validation/implementation.json", "path": "docs/thesis/results/t15/validation/implementation.json", "blob": "3dfe25d228624c46810c26308b9c7484a86072c7", "size": 3560, "member_of": "protocol", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/source.json.gz", "path": "docs/thesis/results/t15/validation/source.json.gz", "blob": "e6d4159272663d91de02e8f6a449efeb78c7c596", "size": 777282, "member_of": "protocol", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/texts.jsonl.gz", "path": "docs/thesis/results/t15/validation/texts.jsonl.gz", "blob": "e6ecb3e371f53ce46a94d3fbd6a4ffd0955acfc1", "size": 385618, "member_of": "raw", "role": "parsed", "permissions": ["P4a"], "published_sha256": null},
+  {"key": "validation/records.jsonl.gz", "path": "docs/thesis/results/t15/validation/records.jsonl.gz", "blob": "0b3c5263ac202f0002affb539fd50fdeaed8eaf6", "size": 1846, "member_of": "raw", "role": "parsed", "permissions": ["P4a"], "published_sha256": null},
+  {"key": "validation/unit_arms.jsonl.gz", "path": "docs/thesis/results/t15/validation/unit_arms.jsonl.gz", "blob": "18212b9f1bec0d39bdc413feb2bb7baf8b020db2", "size": 12301636, "member_of": "raw", "role": "parsed", "permissions": ["P4a"], "published_sha256": null},
+  {"key": "validation/requests.jsonl.gz", "path": "docs/thesis/results/t15/validation/requests.jsonl.gz", "blob": "d4b9926df0b7defceb6caf0b474c4a190c5ca8f0", "size": 20, "member_of": "raw", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/held_out.jsonl.gz", "path": "docs/thesis/results/t15/validation/held_out.jsonl.gz", "blob": "d4b9926df0b7defceb6caf0b474c4a190c5ca8f0", "size": 20, "member_of": "raw", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/open_loop.jsonl.gz", "path": "docs/thesis/results/t15/validation/open_loop.jsonl.gz", "blob": "13aa526402f5bf413c860599e554d8cf0254fe4a", "size": 91125, "member_of": "raw", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/deployments.jsonl.gz", "path": "docs/thesis/results/t15/validation/deployments.jsonl.gz", "blob": "399eb1fa1955640d573bd34b722ec34afdeb7457", "size": 4524283, "member_of": "deployments", "role": "parsed", "permissions": ["P4a"], "published_sha256": null},
+  {"key": "validation/policies.jsonl.gz", "path": "docs/thesis/results/t15/validation/policies.jsonl.gz", "blob": "55f687a235f23f76b9b970102ed2f0e76e2cd65f", "size": 791260, "member_of": "deployments", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/metrics.jsonl", "path": "docs/thesis/results/t15/validation/metrics.jsonl", "blob": "431808b1d7cf4d8326b036be43b3641d429e7178", "size": 6383304, "member_of": "metrics", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/held_out_metrics.jsonl", "path": "docs/thesis/results/t15/validation/held_out_metrics.jsonl", "blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "size": 0, "member_of": "metrics", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/results.json", "path": "docs/thesis/results/t15/validation/results.json", "blob": "ca0560b3eccf1164ceb9ae15c0a754038ebfb556", "size": 42129, "member_of": "metrics", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "validation/manifest_protocol.json", "path": "docs/thesis/results/t15/validation/manifest_protocol.json", "blob": "71fe321248fa83deb64053b17022bd02808ca7cf", "size": 301, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "validation/manifest_raw.json", "path": "docs/thesis/results/t15/validation/manifest_raw.json", "blob": "a7ddbf99ea2d33414b941ee0fd5cbe09ceb64148", "size": 637, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "validation/manifest_deployments.json", "path": "docs/thesis/results/t15/validation/manifest_deployments.json", "blob": "42b0b04ca6d47b37ea55e296738f4fdea55fea5c", "size": 375, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "validation/manifest_metrics.json", "path": "docs/thesis/results/t15/validation/manifest_metrics.json", "blob": "d99433f848881f4ce099a2753a526cc506dbb015", "size": 532, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "final/protocol.json", "path": "docs/thesis/results/t15/final/protocol.json", "blob": "cfe1846adda27812b193a00469af28a9b6126051", "size": 190032, "member_of": "protocol", "role": "parsed", "permissions": ["P5a", "P5b"], "published_sha256": null},
+  {"key": "final/implementation.json", "path": "docs/thesis/results/t15/final/implementation.json", "blob": "b639b071c5a4a6147bfd4b6f3e1e9fb997c4506e", "size": 3560, "member_of": "protocol", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/source.json.gz", "path": "docs/thesis/results/t15/final/source.json.gz", "blob": "e33090c16640aeb99e785b06649fd86c62ae3acf", "size": 793281, "member_of": "protocol", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/texts.jsonl.gz", "path": "docs/thesis/results/t15/final/texts.jsonl.gz", "blob": "f739594112425604d6df8762ab0eaf09209152a0", "size": 912473, "member_of": "raw", "role": "conditional", "permissions": ["P5b"], "published_sha256": null},
+  {"key": "final/records.jsonl.gz", "path": "docs/thesis/results/t15/final/records.jsonl.gz", "blob": "0953da18eb82716f5f617ac80ad98d95cbd330ca", "size": 1797, "member_of": "raw", "role": "conditional", "permissions": ["P5b"], "published_sha256": null},
+  {"key": "final/unit_arms.jsonl.gz", "path": "docs/thesis/results/t15/final/unit_arms.jsonl.gz", "blob": "96c2f11479a469b8fa099bba578c681c9527d2a2", "size": 59034116, "member_of": "raw", "role": "parsed", "permissions": ["P5a", "P5b"], "published_sha256": null},
+  {"key": "final/requests.jsonl.gz", "path": "docs/thesis/results/t15/final/requests.jsonl.gz", "blob": "21510d2d0a5b53055e1e5541d434859e336b86df", "size": 79539, "member_of": "raw", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/held_out.jsonl.gz", "path": "docs/thesis/results/t15/final/held_out.jsonl.gz", "blob": "8bff5354c9603a26922e5b5ece3e4c8437b882e8", "size": 1577939, "member_of": "raw", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/open_loop.jsonl.gz", "path": "docs/thesis/results/t15/final/open_loop.jsonl.gz", "blob": "6b3d83b899396d27a77d30683cfc0fac59aca6bf", "size": 316686, "member_of": "raw", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/deployments.jsonl.gz", "path": "docs/thesis/results/t15/final/deployments.jsonl.gz", "blob": "27e6915c3123b4f506dc4cb14cd5c28ccec4733e", "size": 18981675, "member_of": "deployments", "role": "conditional", "permissions": ["P5b"], "published_sha256": null},
+  {"key": "final/policies.jsonl.gz", "path": "docs/thesis/results/t15/final/policies.jsonl.gz", "blob": "288179b1cac60b560ad725de2e2277cc6856c306", "size": 2638357, "member_of": "deployments", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/metrics.jsonl", "path": "docs/thesis/results/t15/final/metrics.jsonl", "blob": "fccc846e26cbbf3d34a4bb331020abd8cb70c2d4", "size": 31152302, "member_of": "metrics", "role": "parsed", "permissions": ["P5a"], "published_sha256": null},
+  {"key": "final/held_out_metrics.jsonl", "path": "docs/thesis/results/t15/final/held_out_metrics.jsonl", "blob": "e36023cfd3c37d8f3ad1836601e78c24acfdf94d", "size": 109325, "member_of": "metrics", "role": "hashed", "permissions": [], "published_sha256": null},
+  {"key": "final/results.json", "path": "docs/thesis/results/t15/final/results.json", "blob": "3f8aa5fbf155d29692c53852f1d275c68caebad3", "size": 159363, "member_of": "metrics", "role": "parsed", "permissions": ["O8"], "published_sha256": null},
+  {"key": "final/manifest_protocol.json", "path": "docs/thesis/results/t15/final/manifest_protocol.json", "blob": "bd9e9c5438c9276dd4ca1d7b7ddf23b175f140af", "size": 301, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "final/manifest_raw.json", "path": "docs/thesis/results/t15/final/manifest_raw.json", "blob": "d3f89c67c9fe0558d9224c327914bdcdc1b200ea", "size": 637, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "final/manifest_deployments.json", "path": "docs/thesis/results/t15/final/manifest_deployments.json", "blob": "1937c443726ba6279c19f2ebc1d7d5ff2fbfaeb6", "size": 375, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null},
+  {"key": "final/manifest_metrics.json", "path": "docs/thesis/results/t15/final/manifest_metrics.json", "blob": "b28aca4e1c56f9e12c5278e384d0696237ff9381", "size": 532, "member_of": null, "role": "manifest", "permissions": [], "published_sha256": null}
+ ],
+ "permissions": [
+  {
+   "key": "P1",
+   "status": "granted",
+   "set": "T14 Final A, 20 episodes",
+   "for": ["D2", "D3"],
+   "purpose": "the raw block and the protocol, for the 600 runs; the start documents through the committed harness; the true document for the family comparison",
+   "rows": {
+    "t14/final_wedge.json": "format and set; raw.runs whose row has the stage 'mandatory, 20 episodes' and a start of populations.D2.injections, arms S, LS, H; the tables of the raw block as tests/t14_runs.py::read_raw reads them",
+    "t14/protocol.json": "starts.A, the entries of the ten injections"
+   },
+   "routing": ["raw.rows", "raw.run columns", "raw.runs[].row", "raw.runs[].arm"],
+   "not_opened": "the block 'evaluation', every reply file, every other T14 file; no stream is made again"
+  },
+  {
+   "key": "P4a",
+   "status": "granted",
+   "set": "T15 validation",
+   "for": ["D4"],
+   "purpose": "arm S1 of units 35 and 36 and what their rows refer to, with the joins of term B; the true document and the true states of the records as privileged inputs",
+   "rows": {
+    "validation/protocol.json": "format and set; units 35 and 36, their start with its stratum and document, 'looks', and the digest 'true'",
+    "validation/unit_arms.jsonl.gz": "the two rows (35, S1) and (36, S1)",
+    "validation/deployments.jsonl.gz": "the rows (35, S1) and (36, S1)",
+    "validation/texts.jsonl.gz": "the rows whose digest the two units refer to, and the true document",
+    "validation/records.jsonl.gz": "the lines whose number the evidence of the two units refers to"
+   },
+   "routing": ["unit", "arm", "digest", "line number"],
+   "not_opened": "metrics.jsonl, results.json and every row of another unit or arm"
+  },
+  {
+   "key": "P5a",
+   "status": "granted",
+   "set": "T15 final",
+   "for": ["D1"],
+   "purpose": "the stored metrics and the look metadata of the stratum-E rows of the five arms",
+   "rows": {
+    "final/protocol.json": "format and set; units, the stratum of their starts, and 'looks'",
+    "final/metrics.jsonl": "the rows of populations.D1",
+    "final/unit_arms.jsonl.gz": "the field 'looks' of the rows of populations.D1"
+   },
+   "routing": ["unit", "arm"],
+   "not_opened": "every other field of unit_arms.jsonl.gz; every row of another stratum or arm"
+  },
+  {
+   "key": "O8",
+   "status": "granted",
+   "set": "T15 final",
+   "for": ["D1"],
+   "purpose": "reconciliation with the registered recovery and relapse table",
+   "rows": {"final/results.json": "the rows of 'recovery' with stratum E and one of the five arms"},
+   "routing": ["arm", "stratum"],
+   "not_opened": "every other block of results.json"
+  },
+  {
+   "key": "P5b",
+   "status": "conditional",
+   "set": "T15 final",
+   "for": ["D8"],
+   "purpose": "the transactions of the S0 unit-arms with a first loss, up to the look of the loss, their evidence windows and what these refer to, with the joins of term B; the true document and the true states of the records as privileged inputs",
+   "rows": {
+    "final/protocol.json": "format and set; the units of populations.D8, their starts with stratum and document, 'looks', and the digest 'true'",
+    "final/unit_arms.jsonl.gz": "'looks' and 'evidence' of the rows of populations.D8, up to look k",
+    "final/deployments.jsonl.gz": "the rows of populations.D8, up to look k",
+    "final/texts.jsonl.gz": "the rows whose digest these transactions refer to, and the true document",
+    "final/records.jsonl.gz": "the lines whose number these windows refer to"
+   },
+   "routing": ["unit", "arm", "digest", "line number"],
+   "not_opened": "before step 3 of release_D8 these files are hashed only, except for what P5a opens"
+  },
+  {
+   "key": "P6",
+   "status": "conditional",
+   "set": "T15 final",
+   "for": ["D8"],
+   "purpose": "the pairwise comparison of two documents of a transaction on two multisets of stored records",
+   "rows": {},
+   "routing": [],
+   "not_opened": "a calculation; it opens no file of its own"
+  }
+ ],
+ "joins": {
+  "D1": "metrics, unit_arms and protocol.units by (unit, arm); starts by protocol.units[].start; the entries of 'looks' of metrics and of unit_arms by position, with equal ends",
+  "D2": "raw.runs[].row is the position in raw.rows; the injection is the 'start', the stream is the 'sample' of that row and its 'evidence' is 'stream <sample>'; patches, documents and steps by position. A stored patch is the canonical JSON of its operations in replay form: '@k.' stands for the id of the run's own patch k, from 0, in a case id, and tests/t13_eval.py::rebuild puts the id back. The members of a tie group have the same form",
+  "D4": "unit_arms and deployments by (unit, arm); a successful look by looks[].sequence = receipt.sequence; a window evidence[j] belongs to looks[j]; documents by digest; a record by the number of its line, from 0",
+  "D8": "as D4, with protocol.starts by protocol.units[].start",
+  "true_document": "a privileged input, named as such. It is read where a family status is computed, in D2, D3, D4 and D8, and in D8 it thereby selects the step; the statuses that D1 reads were computed with it by T15. T14: tests/t12_corpus.py::base_document('wedge'). T15: the text whose digest is protocol.true. It is read for the family comparison alone and enters no score",
+  "true_states": "the records of T15 hold the true states (ADR T15, decision 12), a privileged input, named as such. D4 reads them in tier C alone and D8 in every comparison; D1, D2 and D3 do not read them. Nothing here is presented as learning from observations",
+  "start_documents": "T14: tests/t13_runs.py::door_injections('wedge'), each with the sha256 that t14/protocol.json lists. T15: the text whose digest is starts{id}.document",
+  "no_other_payload": "a row of a shared file is located by the routing keys; of a row that is not authorised nothing but these keys is interpreted"
+ },
+ "outputs": {
+  "results": [
+   {"path": "docs/thesis/results/t16a/schema.json", "holds": "preflight", "schema_version": "maaos-t16a-schema/1", "conditional": false},
+   {"path": "docs/thesis/results/t16a/d1_final.json", "holds": "D1", "schema_version": "maaos-t16a-d1/1", "conditional": false},
+   {"path": "docs/thesis/results/t16a/d2_t14.json", "holds": "D2", "schema_version": "maaos-t16a-d2/1", "conditional": false},
+   {"path": "docs/thesis/results/t16a/d3_trace.json", "holds": "D3", "schema_version": "maaos-t16a-d3/1", "conditional": false},
+   {"path": "docs/thesis/results/t16a/d4_traces.json", "holds": "D4", "schema_version": "maaos-t16a-d4/1", "conditional": false},
+   {"path": "docs/thesis/results/t16a/d8_rescore.json", "holds": "D8", "schema_version": "maaos-t16a-d8/1", "conditional": true}
+  ],
+  "logs": "docs/thesis/results/t16a/logs/",
+  "layout": {
+   "top_level": "every result file is an object with the two keys 'header' and 'body', and no other",
+   "header": {
+    "schema_version": "text: outputs.results[].schema_version of the file",
+    "protocol_sha256": "digest: the sha256 of protocol.json",
+    "inputs": "list of {path, sha256}: first every authorised file that the pass read, in the order of 'inputs', then every earlier output it read, in the order of outputs.results",
+    "commit": "text: the commit of the generating script",
+    "tools": "object: {python: its version}"
+   },
+   "header_changes": "the header holds the digests of the inputs, so it changes whenever a byte of an input does. A rule on what a report may hold, or on its invariance, is a rule on the body",
+   "body_of_a_deliverable": {
+    "rows": "object: for each entry of deliverables.D.rows, under its 'per', the list of its rows, in the order in which populations.D.rule gives the keys; a further part of a key ascends, a text by code points and false before true. Where a level has no key at all (no run selected, no relaxed case) its list is empty. A row holds its key and every field of deliverables.D.fields with that 'per'. The coverage field is body.coverage, and a field whose type is 'cells of' a table stands in tables alone; a level without another field has no list",
+    "tables": "object: table id -> the list of its cells {arm, start, injection, unit, row, column, over, value, denominator}, a part that the table does not have being left out. A table that lists rows instead of counts has no denominator",
+    "coverage": "object: original, observed, usable {requirement: count}, omissions [{key, requirement, field, reason}]; the field is null for a reason about a whole row",
+    "checks": "list of {check, compared, failed}, one for each entry of deliverables.D.checks, in this order"
+   },
+   "body_of_the_preflight": "the three lists of preflight.may_report, each of objects with exactly the keys given there",
+   "values": "a count is an integer; an exact fraction is the text 'p/q'; a digest is 64 hexadecimal characters; 'n/a' is the text 'n/a'; a field of class U is the text 'U', with its reason in deliverables.D.fields; a value that an omission explains is null"
+  }
+ },
+ "populations": {
+  "D1": {
+   "set": "T15 final, stratum E",
+   "rule": "every unit of protocol.units, in file order, whose start has stratum E, with every arm of populations.D1.arms, in this order",
+   "key": ["unit", "arm"],
+   "factors": {"units": 740, "arms": 5},
+   "expected": 3700,
+   "arms": ["S1", "S0", "S0-100", "S0-1000", "S0-10000"],
+   "starts": 30,
+   "parent": null,
+   "parent_expected": null
+  },
+  "D2": {
+   "set": "T14 Final A, 20 episodes",
+   "rule": "every injection of populations.D2.injections, in this order, with every stream, ascending as a number, and every arm of populations.D2.arms, in this order",
+   "key": ["injection", "stream", "arm"],
+   "factors": {"injections": 10, "streams": 20, "arms": 3},
+   "expected": 600,
+   "arms": ["S", "LS", "H"],
+   "injections": [
+    "R1:Goto/outcome:agent=A",
+    "R1:Goto/outcome:at(B,handle_left)",
+    "R1:Goto/outcome:agent=B",
+    "R1:Goto/outcome:at(A,handle_right)",
+    "R3:Goto:arrived:+:at(agent,place)",
+    "R3:Enter:arrived:+:at(agent,goal)",
+    "R3:CooperateOpen:opened:+:open(door)",
+    "R3:CooperateOpen:wedge:+:wedged(door)",
+    "R3:ClearJam:freed:-:jammed(door)",
+    "R3:ClearJam:freed:-:wedged(door)"
+   ],
+   "streams": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+   "parent": null,
+   "parent_expected": null
+  },
+  "D3": {
+   "set": "T14 Final A, 20 episodes",
+   "rule": "the runs of arm S that are endpoint losses (definitions.D2.endpoint_loss)",
+   "key": ["injection", "stream"],
+   "factors": null,
+   "expected": null,
+   "parent": "the 200 runs of arm S of populations.D2",
+   "parent_expected": 200
+  },
+  "D4": {
+   "set": "T15 validation",
+   "rule": "units 35 and 36, both, under arm S1; they have one start and two streams",
+   "key": ["unit", "arm"],
+   "factors": {"units": 2, "arms": 1},
+   "expected": 2,
+   "arms": ["S1"],
+   "units": [35, 36],
+   "parent": null,
+   "parent_expected": null
+  },
+  "D8": {
+   "set": "T15 final, stratum E",
+   "rule": "the unit-arms of an S0 arm for which D1 gives an i and a k (definitions.D1), each factor apart; an indeterminate case stays in the denominator. In the order of the parent keys: the units in file order, the arms as listed",
+   "key": ["unit", "arm"],
+   "factors": null,
+   "expected": null,
+   "arms": ["S0", "S0-100", "S0-1000", "S0-10000"],
+   "parent": "the 740 x 4 unit-arms of the S0 arms of populations.D1",
+   "parent_expected": 2960
+  }
+ },
+ "stored_fields": [
+  {
+   "deliverable": "D1",
+   "file": "final/protocol.json",
+   "permission": "P5a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "format", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "set", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "looks", "type": "list of integers", "writer": "always", "nature": "structural", "needed_for": ["acquisition", "exposure"]},
+    {"field": "units[].unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].start", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].stream", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].arms", "type": "list of texts", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "starts{id}.stratum", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]}
+   ]
+  },
+  {
+   "deliverable": "D1",
+   "file": "final/metrics.jsonl",
+   "permission": "P5a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "start", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins", "arm_start"]},
+    {"field": "stream", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "complete", "type": "boolean", "writer": "always", "nature": "structural", "needed_for": ["joins", "reconciliation"]},
+    {"field": "looks[].end", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["acquisition", "exposure", "recovered_time"]},
+    {"field": "looks[].recovered", "type": "boolean", "writer": "always", "nature": "outcome", "needed_for": ["acquisition", "exposure", "recovered_time", "losses_returns_status"]},
+    {"field": "recovered", "type": "boolean", "writer": "always", "nature": "outcome", "needed_for": ["losses_returns_status", "reconciliation"]},
+    {"field": "first_recovery", "type": "integer or null", "writer": "null for a unit-arm that is recovered at no look", "nature": "outcome", "needed_for": ["acquisition", "reconciliation"]},
+    {"field": "follow_up", "type": "integer or null", "writer": "null for a unit-arm that is recovered at no look", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "at_risk", "type": "boolean", "writer": "always", "nature": "outcome", "needed_for": ["counts", "reconciliation"]},
+    {"field": "relapses", "type": "list of integers", "writer": "always; empty without a loss", "nature": "outcome", "needed_for": ["losses_returns_status", "reconciliation"]},
+    {"field": "failed_looks", "type": "integer", "writer": "always", "nature": "outcome", "needed_for": ["exposure"]},
+    {"field": "event_looks", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["exposure"]},
+    {"field": "failed_decisions", "type": "list of [end, stage, number of changes]", "writer": "always; it has an entry only for a failed look that had decided a structural change", "nature": "outcome", "needed_for": ["exposure"]}
+   ]
+  },
+  {
+   "deliverable": "D1",
+   "file": "final/unit_arms.jsonl.gz",
+   "permission": "P5a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "looks[].end", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["exposure"]},
+    {"field": "looks[].failed", "type": "text or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["exposure"]},
+    {"field": "looks[].stage", "type": "text or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["exposure"]}
+   ]
+  },
+  {
+   "deliverable": "D1",
+   "file": "final/results.json",
+   "permission": "O8",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "recovery[].arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].stratum", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].units", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].recovered at the horizon", "type": "integer", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].recovered at some look", "type": "integer", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].first recovery", "type": "list of integers", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].follow-up", "type": "list of integers", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].at risk", "type": "integer", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].relapsed", "type": "integer", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]},
+    {"field": "recovery[].looks of relapses", "type": "list of integers", "writer": "always", "nature": "outcome", "needed_for": ["reconciliation"]}
+   ]
+  },
+  {
+   "deliverable": "D2",
+   "file": "t14/protocol.json",
+   "permission": "P1",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "starts.A[].id", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "starts.A[].role", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "starts.A[].sha256", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]}
+   ]
+  },
+  {
+   "deliverable": "D2",
+   "file": "t14/final_wedge.json",
+   "permission": "P1",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "format", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "set", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.rows[]", "type": "list [stage, start, evidence, size, sample, episodes]", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.run columns", "type": "list of texts equal to RUN_COLUMNS", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.texts", "type": "list of texts", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.documents", "type": "list of digests", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.runs[].row", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.runs[].arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["rebuilt_chain"]},
+    {"field": "raw.runs[].patches", "type": "list of positions in raw.texts, each a patch in its replay form (joins.D2)", "writer": "always; empty for a run with no applied patch", "nature": "structural", "needed_for": ["rebuilt_chain", "panel_a", "panel_b", "operation_kinds", "further_edits"]},
+    {"field": "raw.runs[].documents", "type": "list of positions in raw.documents, as long as 'patches'", "writer": "always; empty for a run with no applied patch", "nature": "structural", "needed_for": ["rebuilt_chain", "family_flags"]},
+    {"field": "raw.runs[].steps[].proposers", "type": "list of texts", "writer": "always", "nature": "outcome", "needed_for": ["panel_b"]},
+    {"field": "raw.runs[].end", "type": "text", "writer": "always", "nature": "outcome", "needed_for": ["end_reason"]},
+    {"field": "raw.runs[].incomplete", "type": "text or null", "writer": "null for a run that is complete; always null for arm S", "nature": "outcome", "needed_for": ["end_reason"]}
+   ]
+  },
+  {
+   "deliverable": "D3",
+   "file": "t14/final_wedge.json",
+   "permission": "P1",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "raw.runs[].patches", "type": "list of positions in raw.texts, each a patch in its replay form (joins.D2)", "writer": "always; empty for a run with no applied patch", "nature": "structural", "needed_for": ["selection", "chain", "breaking_patch"]},
+    {"field": "raw.runs[].documents", "type": "list of positions in raw.documents, as long as 'patches'", "writer": "always; empty for a run with no applied patch", "nature": "structural", "needed_for": ["selection", "chain"]},
+    {"field": "raw.runs[].steps[].proposers", "type": "list of texts", "writer": "always", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].steps[].pool", "type": "integer", "writer": "always", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].steps[].preference", "type": "text or null", "writer": "null only under the rule 'first valid', which arm S does not use", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].steps[].tied", "type": "integer", "writer": "absent only under the rule 'first valid', which arm S does not use", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].steps[].one class", "type": "boolean", "writer": "absent only under the rule 'first valid', which arm S does not use", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].steps[].applied", "type": "integer", "writer": "absent only under the rule 'first valid', which arm S does not use", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].steps[].group", "type": "list of positions in raw.texts", "writer": "absent only under the rule 'first valid', which arm S does not use", "nature": "outcome", "needed_for": ["tie_facts"]},
+    {"field": "raw.runs[].end", "type": "text", "writer": "always", "nature": "outcome", "needed_for": ["tie_facts"]}
+   ]
+  },
+  {
+   "deliverable": "D4",
+   "file": "validation/protocol.json",
+   "permission": "P4a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "format", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "set", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "looks", "type": "list of integers", "writer": "always", "nature": "structural", "needed_for": ["alignment"]},
+    {"field": "units[].unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].start", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].stream", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].arms", "type": "list of texts", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "starts{id}.stratum", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "starts{id}.document", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "true", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]}
+   ]
+  },
+  {
+   "deliverable": "D4",
+   "file": "validation/unit_arms.jsonl.gz",
+   "permission": "P4a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "looks[].end", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace", "alignment"]},
+    {"field": "looks[].failed", "type": "text or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["trace", "alignment"]},
+    {"field": "looks[].stage", "type": "text or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["trace", "alignment"]},
+    {"field": "looks[].status", "type": "text", "writer": "always", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "looks[].sequence", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "looks[].decided", "type": "object (head, events, documents) or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "evidence[][]", "type": "list of [record number, count] per look", "writer": "always", "nature": "structural", "needed_for": ["tier_c"]}
+   ]
+  },
+  {
+   "deliverable": "D4",
+   "file": "validation/deployments.jsonl.gz",
+   "permission": "P4a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "receipt.sequence", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "receipt.previous_receipt", "type": "digest or null", "writer": "null for the first receipt", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "receipt.previous_root", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "receipt.root", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "receipt.events", "type": "list of digests", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "receipt.deployment", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "record", "type": "object with the keys of pomdp/deployment.py::Deployment.to_json, document and lineage as digests", "writer": "always; 'parent' null for the first and 'restores' null unless a withdrawal is taken back", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "record.document", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "record.lineage", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "record.status", "type": "text", "writer": "always", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "bodies[]", "type": "object for an event, digest for the record of the look", "writer": "always; empty for the first deployment", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].previous_deployment", "type": "digest", "writer": "always, in the body of an event", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].previous_root", "type": "digest", "writer": "always, in the body of an event", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].number", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].kind", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].look", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].boundary", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].refers", "type": "integer or null", "writer": "null for a change", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].status", "type": "text or null", "writer": "null unless the event is a status", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "bodies[].category", "type": "text or null", "writer": "null for a status", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "bodies[].operations", "type": "list of objects", "writer": "always; empty unless the event is a change", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "bodies[].head", "type": "text or null", "writer": "null unless the event is a change", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].entry", "type": "text or null", "writer": "null unless the event is a change", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].id_map", "type": "object or null", "writer": "null unless the event is a change", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].names", "type": "list", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "bodies[].labels", "type": "list of triples", "writer": "always; empty unless the event is a forced repair of category F1", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "bodies[].details", "type": "object", "writer": "always; {} for a historical change and its status", "nature": "outcome", "needed_for": ["trace"]},
+    {"field": "bodies[].details of a tested change: ledger, entries[] (weight, start, source, slot, log_ratio), groups_needed, tied, equivalent[] (operations, document, qualifies, planning), document", "type": "object", "writer": "always for category T; 'slot' null for a sweep entry; 'tied' empty without a tie; 'planning' null where no plan classes were asked for", "nature": "outcome", "needed_for": ["trace", "alignment"]},
+    {"field": "bodies[].details of a forced change: before, after, explains, tied, document", "type": "object", "writer": "always for category F1 or F2; 'tied' empty without a tie", "nature": "outcome", "needed_for": ["trace", "tier_c"]},
+    {"field": "bodies[].details of a withdrawal: document, before, status_before, warranted_by, explained_by_rest", "type": "object", "writer": "always for a withdrawal", "nature": "outcome", "needed_for": ["trace"]}
+   ]
+  },
+  {
+   "deliverable": "D4",
+   "file": "validation/texts.jsonl.gz",
+   "permission": "P4a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "digest", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["trace"]},
+    {"field": "text", "type": "object", "writer": "always", "nature": "structural", "needed_for": ["trace"]}
+   ]
+  },
+  {
+   "deliverable": "D4",
+   "file": "validation/records.jsonl.gz",
+   "permission": "P4a",
+   "checked_by": "preflight",
+   "fields": [
+    {"field": "the whole line, an array without keys", "type": "['initial', state] or ['step', pre, call, post, symbols]", "writer": "always", "nature": "structural", "needed_for": ["tier_c"]}
+   ]
+  },
+  {
+   "deliverable": "D8",
+   "file": "final/protocol.json",
+   "permission": "P5b",
+   "checked_by": "d8_readiness",
+   "fields": [
+    {"field": "format", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "set", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "looks", "type": "list of integers", "writer": "always", "nature": "structural", "needed_for": ["amount_coverage"]},
+    {"field": "units[].unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].start", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].stream", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "units[].arms", "type": "list of texts", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "starts{id}.stratum", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "starts{id}.document", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "true", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]}
+   ]
+  },
+  {
+   "deliverable": "D8",
+   "file": "final/unit_arms.jsonl.gz",
+   "permission": "P5b",
+   "checked_by": "d8_readiness",
+   "fields": [
+    {"field": "unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["joins"]},
+    {"field": "looks[].end", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "looks[].failed", "type": "text or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "looks[].stage", "type": "text or null", "writer": "null for a successful look", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "looks[].sequence", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "evidence[][]", "type": "list of [record number, count] per look", "writer": "always", "nature": "structural", "needed_for": ["reconciliation_all", "comparison_post", "amount_coverage"]}
+   ]
+  },
+  {
+   "deliverable": "D8",
+   "file": "final/deployments.jsonl.gz",
+   "permission": "P5b",
+   "checked_by": "d8_readiness",
+   "fields": [
+    {"field": "unit", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "arm", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "receipt.sequence", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "receipt.previous_receipt", "type": "digest or null", "writer": "null for the first receipt", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "receipt.previous_root", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "receipt.root", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "receipt.events", "type": "list of digests", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "receipt.deployment", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "record", "type": "object with the keys of pomdp/deployment.py::Deployment.to_json, document and lineage as digests", "writer": "always; 'parent' null for the first and 'restores' null unless a withdrawal is taken back", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "record.document", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "record.lineage", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "record.status", "type": "text", "writer": "always", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "bodies[]", "type": "object for an event, digest for the record of the look", "writer": "always; empty for the first deployment", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].previous_deployment", "type": "digest", "writer": "always, in the body of an event", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].previous_root", "type": "digest", "writer": "always, in the body of an event", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].number", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].kind", "type": "text", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].look", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].boundary", "type": "integer", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].refers", "type": "integer or null", "writer": "null for a change", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].status", "type": "text or null", "writer": "null unless the event is a status", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "bodies[].category", "type": "text or null", "writer": "null for a status", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "bodies[].operations", "type": "list of objects", "writer": "always; empty unless the event is a change", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "bodies[].head", "type": "text or null", "writer": "null unless the event is a change", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].entry", "type": "text or null", "writer": "null unless the event is a change", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].id_map", "type": "object or null", "writer": "null unless the event is a change", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].names", "type": "list", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "bodies[].labels", "type": "list of triples", "writer": "always; empty unless the event is a forced repair of category F1", "nature": "outcome", "needed_for": ["selected_step"]},
+    {"field": "bodies[].details", "type": "object", "writer": "always; {} for a historical change and its status", "nature": "outcome", "needed_for": ["selected_step"]}
+   ]
+  },
+  {
+   "deliverable": "D8",
+   "file": "final/texts.jsonl.gz",
+   "permission": "P5b",
+   "checked_by": "d8_readiness",
+   "fields": [
+    {"field": "digest", "type": "digest", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]},
+    {"field": "text", "type": "object", "writer": "always", "nature": "structural", "needed_for": ["selected_step"]}
+   ]
+  },
+  {
+   "deliverable": "D8",
+   "file": "final/records.jsonl.gz",
+   "permission": "P5b",
+   "checked_by": "d8_readiness",
+   "fields": [
+    {"field": "the whole line, an array without keys", "type": "['initial', state] or ['step', pre, call, post, symbols]", "writer": "always", "nature": "structural", "needed_for": ["reconciliation_all", "comparison_post"]}
+   ]
+  }
+ ],
+ "definitions": {
+  "use": {
+   "a_use": "a site at which a record can give the parameter a trial: (1) a case of an outcome list, and (2) a case of an observation list of a channel, whose distribution is a bernoulli that names the parameter; (3) a literal of the hidden prior whose probability is the parameter. A document has no other site",
+   "name": "(1) '<skill>/outcome[n]'; (2) '<skill>/obs:<channel>[n]', n being the position of the case in its list in that document, from 0; (3) 'hidden_prior:<predicate>(<arguments, separated by a comma alone>)'",
+   "list": "every site that names the parameter in the document, those without a trial included: the skills in the order of the document, in each the outcome list, then the channels in the order of the domain, the cases ascending; then the hidden prior in the order of the problem. The documents before and after a step each have their own list",
+   "trial": "only a record that is possible under the document as a whole gives trials, and one record can give one at several sites. (1) The first case that matches the state before is the site, and its two labels give different states: a success when the state after is that of the label 'then', otherwise a failure; labels that give one state give no trial. (2) The first case that matches the state after is the site: a success when the symbol is the label 'then', otherwise a failure. (3) An initial record: a success when the literal holds, otherwise a failure",
+   "sum": "for each parameter, the successes and the failures summed over its uses with multiplicity are its pooled trials"
+  },
+  "D1": {
+   "looks": "a unit-arm has the look ends e_1 < ... < e_m of metrics 'looks', e_m = 640 being the horizon; ends that do not increase, or an e_m that is not 640, are refused",
+   "deployment_at_a_look": "the deployment in force after the look; a failed look leaves the one before it in force. looks[].recovered is its family status",
+   "i": "the end of the first look whose deployment is recovered; absent when there is none",
+   "k": "the end of the first look after i whose deployment is not recovered; absent when there is none. The looks i and k are successful; a failed one there is an integrity stop",
+   "acquisition": "i, or 'never'",
+   "at_risk": "the stored flag at_risk: recovered at a look before the last. Unchanged",
+   "exposure_episodes": "k - i; 640 - i when i exists and k does not; 0 when i = 640; n/a when i is absent",
+   "exposure_looks": "the number of successful looks with i < end < k, or with i < end <= 640 when k is absent, so that the look at the horizon counts; 0 when i = 640; n/a when i is absent. The look k is the event and is not counted",
+   "failed_looks_in_the_stretch": "the failed looks with i < end < k, or with i < end <= 640 when k is absent; apart from exposure_looks. One that stands in failed_decisions with its end had decided a structural change and is marked. Each is on the schedule or off it, as a successful one is",
+   "schedule": "a look is on the schedule when its end is in protocol.looks (10, 20, 40, 80, 160, 320, 640), otherwise off it",
+   "bins": "exposure_looks is 0; is 1; is 2 or more. Integers, so no edge is shared. Recovery at the horizon alone is in the bin 0 and is also counted apart. Without an i the unit-arm is in the row 'never recovered', not in a bin",
+   "recovered_episodes": "the sum of e_(j+1) - e_j over the looks j < m whose deployment is recovered",
+   "losses": "the looks j > 1 that are not recovered while look j - 1 is; the first is k. Equal to the stored 'relapses'",
+   "returns": "the looks j > 1 that are recovered while look j - 1 is not, after k",
+   "status_at_the_horizon": "'never recovered' without an i; 'recovered and never lost' without a k; with a k, 'recovered after a return' when the last look is recovered and 'lost and not returned' when it is not",
+   "opportunities": "the successful looks that a unit-arm entered with a recovered model deployed and no loss yet: its exposure_looks, and the look k where there is one",
+   "over": "every count is given over all 740 units of an arm and over its at-risk units, also for an arm with no loss"
+  },
+  "D2": {
+   "start_status": "the family status of the injected start document, step 0",
+   "status_after": "the family status of the document after the n-th applied patch: tests/t13_eval.py::compare_families(true document, document).family",
+   "first_status": "the status after the first applied patch; n/a for a run with no applied patch",
+   "end_status": "the status after the last applied patch; the start status for a run with no applied patch. An incomplete run counts as it stands and is flagged",
+   "panel_a": "first_status crossed with end_status; the runs with no applied patch in a row of their own. A second table has the convention 'first model = start' for these runs",
+   "endpoint_loss": "a run that is equivalent after its first applied patch and not at its end",
+   "endpoint_gain": "a run with an applied patch that is not equivalent after its first and is at its end",
+   "identity": "first-equivalent - endpoint losses + endpoint gains + equivalent runs with no applied patch = end-equivalent. The last term is an addition to the check of the ADR: first-equivalent is counted over the runs with an applied patch, end-equivalent over all 200, so a run with no applied patch on an equivalent start would be in the second count alone. The term is shown; where it is 0 the check is the ADR's. Under the convention 'first model = start' it is inside first-equivalent",
+   "gain": "a patch whose document is equivalent while the one before it, or the start, is not",
+   "loss": "a patch whose document is not equivalent while the one before it, or the start, is",
+   "first_acquisition": "the smallest step whose document is equivalent, 0 for an equivalent start; n/a when there is none",
+   "returned_after_a_loss": "a gain comes after a loss",
+   "further_edits": "the applied patches after the step of first acquisition; n/a without an acquisition. It shows that editing went on, not how often a change was considered",
+   "trajectory_loss": "a run with at least one loss",
+   "limits": "S: at most 12 patches, no round. LS: at most 3 rounds, one patch a round. H: at most 12 patches and 3 rounds. The arms have no equal budgets"
+  },
+  "D4": {
+   "rows": "the row 0 with the start head, then one row for every end in the union of the look ends of the two units, ascending. Looks are never matched by their ordinal",
+   "carried_forward": "at a row where a unit has no look, or a failed one, its head is the last published one and the row says which of the two it is",
+   "head": "the document that the log of the published transactions gives: pomdp/changes.py::Bench(start).project(log)",
+   "link": "the digest of the head equals record.document at every successful look, a changed or an unchanged one; at a failed look decided.head equals the document in force and every decided.documents[n] is the document after n + 1 decided events; every text has its digest; every event body has its digest in receipt.events and names, as previous_deployment and previous_root, the receipt.deployment and the receipt.root of the transaction before it; the record with its texts put back has the digest receipt.deployment; the root of every receipt follows from the one before it and from receipt.events; the first deployment has the start document",
+   "look_body": "stored as a digest only. It enters the root as that digest and nothing is authenticated by its content",
+   "attempted_decision": "what a failed look had decided; shown as attempted, never as published, and in no difference",
+   "difference_structure": "the first row at which the structure digests of the two heads differ (pomdp/patch.py::structure_digest)",
+   "difference_family": "the first row at which the family statuses of the two heads differ",
+   "difference_change": "the first row at which the ordered lists of published changes up to it differ, two changes being equal when the canonical JSON of their operations is",
+   "no_difference": "a difference that is found at no row is reported as 'none up to the horizon'; it is a complete determination",
+   "relaxed_case": "every published change of category F1, and in it every triple of 'labels' (parameter, label kept, label added) with the case that its set_distribution names. Each is reported apart. A unit without one has no case for tier C",
+   "block_before": "the windows up to and including the look of the forced repair",
+   "block_after": "the windows after it: for unit 36 to the horizon; for unit 35 to the end of the first look, from that of the repair on, whose deployment is equivalent, and to the horizon when there is none, which is flagged",
+   "reference_documents": "the counts of a block are given under two documents: the one right after the forced repair in the log, and the head in force at the end of the block. A parameter that the second does not have gives n/a there",
+   "use": "the sites (1) and (2) of definitions.use, named as there; a hidden-prior literal has no label. The parameter and the case are followed through Projection.cases and Projection.renamed",
+   "labels_at_a_use": "the records, with multiplicity, whose call is one of the skill, applicable under the reference document and not from a goal state, and for which the case is the first that matches, split into: the kept label alone gives the record; the added label alone; both; neither. A label gives the record at an outcome case when it gives the state after, and at an observation case when it is the symbol of the channel. At another use than the relaxed case the kept label is the one on the side of the parameter, 'then' or 'else', on which the kept label stands at the relaxed case in the document right after the forced repair, whichever reference document is read. Shown for every window, for the block, for each use, and pooled over all uses",
+   "contradicted": "the records of a block that are impossible under the reference document, with multiplicity; shown beside the counts and not taken out of them",
+   "first_recorded_alternative": "the first look with a published change that has in its record another member tied, or another qualifying member of its class, or another tied repair. What is said of another choice stops there"
+  },
+  "D8": {
+   "i_and_k": "those of definitions.D1, read from d1_final.json",
+   "entry_document": "the document in force at the entry of look k. It is the start model from which every step of the transaction is priced, and it is not moved to the predecessor of a step",
+   "transaction": "the published transaction whose look has the end k",
+   "steps": "its change events in log order; the document after step n is Bench(start).project(log up to the status event of step n). The first predecessor is the entry document. The last document has the digest record.document; each event's head, entry and id_map equal the ones of the replay",
+   "crossing": "a step whose predecessor is family-equivalent and whose document is not",
+   "selected_step": "the last crossing",
+   "first_crossing": "where the transaction has more than one crossing it is flagged, and its first is scored on POST as well and shown apart; it enters no count of a class",
+   "ALL": "the records of every window with an end <= k, failed looks included, with multiplicity",
+   "POST": "those of the windows with i < end <= k",
+   "PREFIX": "those of the windows with end <= i",
+   "partition": "for every record number the multiplicity in ALL is the sum of those in PREFIX and POST",
+   "factor": "19, 100, 1000 or 10000 by the arm (release_D8.factors)"
+  }
+ },
+ "operation_kinds": {
+  "source": "pomdp/patch.py::OPERATIONS, the NAME of each class in the order of the tuple",
+  "closed_list": [
+   "split_case",
+   "merge_cases",
+   "narrow_case",
+   "widen_case",
+   "set_distribution",
+   "add_case",
+   "remove_case",
+   "restore_case",
+   "move_case",
+   "add_precondition",
+   "remove_precondition",
+   "add_outcome",
+   "remove_outcome",
+   "add_effect",
+   "remove_effect",
+   "set_nominal_outcome",
+   "add_parameter",
+   "remove_parameter",
+   "set_hidden_prior",
+   "declare_dependency",
+   "undeclare_dependency",
+   "replace_skill"
+  ],
+  "group": "a patch is coded as the list of the kinds of its operations in stored order, repetitions kept. The group is never divided or reduced to one kind",
+  "count_of_a_kind": "the number of patches whose group holds the kind, each patch once however often the group repeats it. Counts of whole groups stand beside it",
+  "derived": {
+   "one_label_conversion": "the patch has a set_distribution whose distribution is {deterministic: x} on a case whose distribution just before that operation is a bernoulli",
+   "parameter_tying": "the patch has a split_case, set_distribution or add_case whose distribution is a bernoulli that names a parameter which the patch does not add and which another case or a hidden prior also names in the document after the patch",
+   "tying_at_no_cost": "parameter_tying in a patch after which every dependency and effect of the document (pomdp/candidates.py::written_elements) is one of the document before the patch or of the start document of the run. The order prices a document against the run's start model, where an element costs nothing (pomdp/score.py), so such a patch raises the price of no element"
+  },
+  "derived_standing": "flags beside the group, not members of the closed list; a patch can have several or none",
+  "unknown": "an operation that is not in the closed list is refused and the pass stops"
+ },
+ "selection_D3": {
+  "decided": "ADR 2.5 (A2, selection) with amendment M1",
+  "breaking_patch": "of a run that is an endpoint loss, the applied patch n such that the document after n - 1 patches is equivalent and every later document is not. Crossings before it are flagged with their steps",
+  "order_of_runs": "by the place of the injection in populations.D2.injections, which is the order of T14's harness and not the alphabetical one, then by the stream as a number, ascending",
+  "step_1_match": {
+   "injections": ["R1:Goto/outcome:agent=A", "R1:Goto/outcome:at(B,handle_left)", "R1:Goto/outcome:agent=B", "R1:Goto/outcome:at(A,handle_right)"],
+   "node": "CooperateOpen/outcome",
+   "operations": ["split_case", "set_distribution", "add_case"],
+   "distribution": "deterministic",
+   "rule": "the run has one of these injections, and its breaking patch has at least one of these operations on this node with a deterministic distribution, of whatever label. The first such run in order_of_runs is selected"
+  },
+  "step_2_fallback": {
+   "when": "the population is not empty and no run matches step 1",
+   "population": "every run of populations.D3",
+   "unit_of_frequency": "runs: a kind is counted once for a run whose breaking patch holds it, however often",
+   "not_competing": ["add_parameter", "remove_parameter"],
+   "competing": "every other kind of operation_kinds.closed_list. The two of not_competing accompany a change and do not say what it is; their counts are shown and they are never chosen. Whole groups and derived kinds do not compete. A patch is still reported with its whole group",
+   "tie": "between equally frequent competing kinds, the one that comes first in operation_kinds.closed_list",
+   "no_competing_kind": "a breaking patch that holds no competing kind, in any run of the population and also when step 1 has a match, is an integrity stop (I4) and no case of the selection. The two kinds declare a parameter, or remove one that no probability names (pomdp/patch.py), and the family comparison reads only the parameters that occur in a probability (tests/t13_eval.py::compare_tables). So such a patch cannot change a family status, and one that seems to shows an error in the stored patch, the rebuilt document or the status. It is investigated and reported, never dropped (M1): the run record names every such run with its whole group of operations and its statuses, and no selection is made over the other runs",
+   "run": "the first run in order_of_runs whose breaking patch holds the chosen kind, alone or in a group",
+   "said": "no stored run matches the description in [G]"
+  },
+  "step_3_empty": "an empty population, after a complete scan of the 200 parent keys, is 'no case'",
+  "step_4_missing": {
+   "rule": "no selection is made over a population that a missing history could change. Histories absent for the whole population are G2, and D3 is 'Not evaluable (defined gap)'. The writer stores 'patches' and 'documents' for every run, so their absence for a single run is no G3: its reason is one of the coverage.reasons that are not a gap, and coverage.not_a_gap applies. D2 needs every run and stops first. 'Defined gap' for a single run would need an absence that the writer permits, and stored_fields names none. This reads step (4) of A2 under term A, which takes precedence",
+   "could_change_the_selection": "with a match under step 1 at run r: a run without its history that has an injection of step 1 and comes before r. Without a match, or with an empty population: every run without its history"
+  },
+  "which_case": ["described case found", "no exact match, fallback used", "no case", "defined gap"],
+  "standing": "an illustration chosen by rule, not a sample"
+ },
+ "deliverables": {
+  "D1": {
+   "analysis": "A5",
+   "mandatory": true,
+   "output": "docs/thesis/results/t16a/d1_final.json",
+   "rows": [{"per": "unit-arm", "key": ["unit", "arm"]}, {"per": "arm", "key": ["arm"]}, {"per": "arm and start", "key": ["arm", "start"]}, {"per": "population", "key": []}],
+   "fields": [
+    {"field": "start", "type": "text", "class": "S", "requirement": "joins", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "stream", "type": "integer", "class": "S", "requirement": "joins", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "stratum", "type": "text", "class": "S", "requirement": "joins", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "look_ends", "type": "list of integers", "class": "S", "requirement": "acquisition", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "recovered_at_look", "type": "list of booleans, by look", "class": "S", "requirement": "acquisition", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "i", "type": "integer", "class": "R", "requirement": "acquisition", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "k", "type": "integer", "class": "R", "requirement": "losses_returns_status", "per": "unit-arm", "na_when": "no loss", "reason": null},
+    {"field": "at_risk", "type": "boolean", "class": "S", "requirement": "counts", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "exposure_episodes", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "exposure_looks", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "exposure_looks_on_schedule", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "exposure_looks_off_schedule", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "look_of_loss_on_schedule", "type": "boolean", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "no loss", "reason": null},
+    {"field": "failed_looks_in_the_stretch", "type": "list of ends", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "failed_looks_on_schedule", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "failed_looks_off_schedule", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "failed_looks_that_had_decided", "type": "list of ends", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "opportunities", "type": "integer", "class": "R", "requirement": "exposure", "per": "unit-arm", "na_when": "recovered at no look", "reason": null},
+    {"field": "recovered_episodes", "type": "integer", "class": "R", "requirement": "recovered_time", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "losses", "type": "list of ends", "class": "R", "requirement": "losses_returns_status", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "returns", "type": "list of ends", "class": "R", "requirement": "losses_returns_status", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "status_at_the_horizon", "type": "text, one of the four of definitions.D1.status_at_the_horizon", "class": "R", "requirement": "losses_returns_status", "per": "unit-arm", "na_when": null, "reason": null},
+    {
+     "field": "routes_open_at_a_look",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "exposure",
+     "per": "unit-arm",
+     "na_when": "an S0 arm: each successful look runs the search again on all evidence",
+     "reason": {"gap": "G1", "why": "the closures and registrations of S1 are in no input in clear; unknown, not zero"}
+    },
+    {
+     "field": "scheduled_look_also_triggered_by_an_event",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "exposure",
+     "per": "unit-arm",
+     "na_when": null,
+     "reason": {"gap": "G1", "why": "the record of a look on the schedule does not say whether an event asked for it as well"}
+    },
+    {"field": "counts_by_arm", "type": "cells of T1.1 to T1.6, over all units and over the at-risk units", "class": "R", "requirement": "counts", "per": "arm", "na_when": null, "reason": null},
+    {"field": "counts_by_arm_and_start", "type": "cells of T1.7", "class": "R", "requirement": "arm_start", "per": "arm and start", "na_when": null, "reason": null},
+    {"field": "reconciliation", "type": "list of {quantity, computed, registered, equal}", "class": "R", "requirement": "reconciliation", "per": "arm", "na_when": null, "reason": null},
+    {"field": "coverage", "type": "body.coverage", "class": "R", "requirement": "coverage", "per": "population", "na_when": null, "reason": null}
+   ],
+   "denominators": ["740 units an arm", "the at-risk units of the arm", "the units of a start, per arm"],
+   "checks": [
+    "i equals first_recovery and the losses equal relapses, for every row",
+    "the recomputed at-risk condition equals at_risk, and recovered_at_look at e_m equals recovered",
+    "640 - i equals follow_up",
+    "the number of failed looks equals failed_looks and the number of looks off the schedule equals event_looks",
+    "every end in failed_decisions is the end of a failed look",
+    "the looks on and off the schedule sum to exposure_looks, and the failed ones to failed_looks_in_the_stretch",
+    "the four horizon statuses of an arm sum to 740",
+    "opportunities = exposure looks + first losses, per arm",
+    "30 starts; every row is complete"
+   ],
+   "tables": [
+    {
+     "id": "T1.1",
+     "title": "first deployed recovery",
+     "rows": "the values of i that occur, and 'never'",
+     "columns": ["units"],
+     "over": ["740 units", "at-risk units"],
+     "sentences": [
+      "In the stored units of the final set, arm {arm}, {n} of {N} units had their first deployed recovery at episode {i}.",
+      "In the stored units of the final set, arm {arm}, {n} of {N} units were recovered at no look."
+     ]
+    },
+    {
+     "id": "T1.2",
+     "title": "exposure in episodes before the first loss",
+     "rows": "the values that occur, with and without a first loss; 'never recovered'",
+     "columns": ["units"],
+     "over": ["740 units", "at-risk units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, {n} of {N} units had {e} episodes of exposure and {with_or_without} a first loss."]
+    },
+    {
+     "id": "T1.3",
+     "title": "exposure in successful looks before the first loss",
+     "rows": "the bins 0, 1, 2 or more, with and without a first loss; 'recovered at the horizon alone'; 'never recovered'; and the values that occur",
+     "columns": ["units"],
+     "over": ["740 units", "at-risk units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, {n} of {N} units had {bin} successful looks between the first recovery and {end}."]
+    },
+    {
+     "id": "T1.4",
+     "title": "first losses and the looks at which one could occur",
+     "rows": "one row",
+     "columns": ["first losses", "exposure looks", "opportunities"],
+     "over": ["740 units", "at-risk units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, there were {n} first losses and {m} successful looks that a unit entered with a recovered model deployed and no loss yet."]
+    },
+    {
+     "id": "T1.5",
+     "title": "looks in the stretch before the first loss",
+     "rows": "successful and on the schedule; successful and off it; failed and on the schedule; failed and off it; failed and had decided a structural change, on and off the schedule; the look of the loss, on and off the schedule",
+     "columns": ["looks", "units with one"],
+     "over": ["740 units", "at-risk units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, {n} looks in the stretch before the first loss were {kind}, in {u} of {N} units."]
+    },
+    {
+     "id": "T1.6",
+     "title": "losses, returns and the status at the horizon",
+     "rows": "the four statuses; the numbers of losses and of returns that occur; the values of recovered_episodes that occur",
+     "columns": ["units"],
+     "over": ["740 units", "at-risk units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, {n} of {N} units were {status} at the horizon."]
+    },
+    {
+     "id": "T1.7",
+     "title": "by arm and start",
+     "rows": "the 30 starts in the order of protocol.units",
+     "columns": [
+      "units",
+      "recovered at some look",
+      "at-risk units",
+      "first losses",
+      "the four statuses at the horizon",
+      "exposure looks in the bins 0, 1, 2 or more, over at-risk units",
+      "opportunities"
+     ],
+     "over": ["the units of the start", "its at-risk units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, start {start}, {n} of {N} units {state}."]
+    },
+    {
+     "id": "T1.8",
+     "title": "reconciliation",
+     "rows": "the five arms",
+     "columns": ["quantity", "computed", "registered"],
+     "over": ["740 units"],
+     "sentences": ["In the stored units of the final set, arm {arm}, the computed {quantity} is {n} and the registered one is {r}."]
+    },
+    {
+     "id": "T1.9",
+     "title": "coverage",
+     "rows": "the population",
+     "columns": ["original", "observed", "usable per requirement", "omissions by reason"],
+     "over": ["expected keys"],
+     "sentences": ["In the stored units of the final set, {n} of {N} expected keys were observed and {u} were usable for {requirement}; {m} omissions have the reason {reason}."]
+    }
+   ],
+   "permitted": "statements inside one arm, 'in the stored units of the final set'. It tells late acquisition from continued editing and from failure to return, and says how much exposure preceded a loss. It does not identify the effect of stopping or of the threshold. No bin establishes that opportunity was sufficient. For L1 the distributions are shown and no categorical judgement is made"
+  },
+  "D2": {
+   "analysis": "A1",
+   "mandatory": true,
+   "output": "docs/thesis/results/t16a/d2_t14.json",
+   "rows": [{"per": "run", "key": ["injection", "stream", "arm"]}, {"per": "patch", "key": ["injection", "stream", "arm", "step"]}, {"per": "arm", "key": ["arm"]}, {"per": "population", "key": []}],
+   "fields": [
+    {"field": "applied_patches", "type": "list of lists of operations, in replay form", "class": "S", "requirement": "rebuilt_chain", "per": "run", "na_when": null, "reason": null},
+    {"field": "document_digests", "type": "list of digests", "class": "S", "requirement": "rebuilt_chain", "per": "run", "na_when": null, "reason": null},
+    {"field": "digests_checked", "type": "integer: the number of digests found equal", "class": "R", "requirement": "rebuilt_chain", "per": "run", "na_when": null, "reason": null},
+    {"field": "start_status", "type": "boolean: equivalent", "class": "R", "requirement": "family_flags", "per": "run", "na_when": null, "reason": null},
+    {"field": "status_after_every_patch", "type": "list of booleans: equivalent, by patch", "class": "R", "requirement": "family_flags", "per": "run", "na_when": null, "reason": null},
+    {"field": "end_status", "type": "boolean: equivalent", "class": "R", "requirement": "family_flags", "per": "run", "na_when": null, "reason": null},
+    {"field": "first_status", "type": "boolean: equivalent", "class": "R", "requirement": "panel_a", "per": "run", "na_when": "no applied patch", "reason": null},
+    {"field": "panel_a", "type": "cells of T2.1 and T2.3", "class": "R", "requirement": "panel_a", "per": "arm", "na_when": null, "reason": null},
+    {"field": "panel_a_first_model_is_start", "type": "cells of T2.2", "class": "R", "requirement": "panel_a", "per": "arm", "na_when": null, "reason": null},
+    {"field": "identity", "type": "object: the four counts, the added term, the end count, and whether it holds, under each convention", "class": "R", "requirement": "panel_a", "per": "arm", "na_when": null, "reason": null},
+    {"field": "first_acquisition", "type": "integer: a step, 0 for the start", "class": "R", "requirement": "panel_b", "per": "run", "na_when": "never equivalent", "reason": null},
+    {"field": "number_of_losses", "type": "integer", "class": "R", "requirement": "panel_b", "per": "run", "na_when": null, "reason": null},
+    {"field": "number_of_gains", "type": "integer", "class": "R", "requirement": "panel_b", "per": "run", "na_when": null, "reason": null},
+    {"field": "returned_after_a_loss", "type": "boolean", "class": "R", "requirement": "panel_b", "per": "run", "na_when": "no loss", "reason": null},
+    {"field": "proposers_of_each_patch", "type": "list of lists of texts", "class": "S", "requirement": "panel_b", "per": "run", "na_when": "no applied patch", "reason": null},
+    {"field": "kinds_at_every_gain_and_loss", "type": "object: {change: 'gain' or 'loss', group: list of kinds in stored order}", "class": "R", "requirement": "operation_kinds", "per": "patch", "na_when": "no gain or loss", "reason": null},
+    {"field": "derived_kinds_at_every_gain_and_loss", "type": "list of the derived kinds that hold", "class": "R", "requirement": "operation_kinds", "per": "patch", "na_when": "no gain or loss", "reason": null},
+    {"field": "further_edits", "type": "integer", "class": "R", "requirement": "further_edits", "per": "run", "na_when": "never equivalent", "reason": null},
+    {"field": "end_reason", "type": "text", "class": "S", "requirement": "end_reason", "per": "run", "na_when": null, "reason": null},
+    {"field": "incomplete", "type": "text", "class": "S", "requirement": "end_reason", "per": "run", "na_when": "a complete run", "reason": null},
+    {"field": "reconciliation", "type": "list of {quantity, computed, registered, equal}", "class": "R", "requirement": "reconciliation", "per": "arm", "na_when": null, "reason": null},
+    {"field": "coverage", "type": "body.coverage", "class": "R", "requirement": "coverage", "per": "population", "na_when": null, "reason": null}
+   ],
+   "denominators": ["200 runs an arm", "the runs equivalent after the first applied patch", "the runs equivalent at any step", "the runs with an applied patch", "the losses or the gains of the arm"],
+   "checks": [
+    "the start document has the sha256 that t14/protocol.json lists",
+    "the sha256 of the document after every applied patch equals the stored one",
+    "patches, documents and steps have one length",
+    "the identity of definitions.D2 holds under both conventions",
+    "end-equivalent is 118, 163 and 118",
+    "no patch has an operation outside the closed list"
+   ],
+   "tables": [
+    {
+     "id": "T2.1",
+     "title": "Panel A: after the first applied patch and at the end",
+     "rows": "equivalent or not after the first applied patch; no applied patch",
+     "columns": ["equivalent at the end", "not equivalent at the end", "sum"],
+     "over": ["200 runs"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, {n} of {N} runs were {first} after the first applied patch and {end} at the end."]
+    },
+    {
+     "id": "T2.2",
+     "title": "Panel A with 'first model = start'",
+     "rows": "equivalent or not",
+     "columns": ["equivalent at the end", "not equivalent at the end", "sum"],
+     "over": ["200 runs"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, with the start as the first model of a run without a patch, {n} of {N} runs were {first} first and {end} at the end."]
+    },
+    {
+     "id": "T2.3",
+     "title": "Panel A by injection",
+     "rows": "the ten injections in the order of populations.D2",
+     "columns": ["first-equivalent", "end-equivalent", "endpoint losses", "endpoint gains", "no applied patch"],
+     "over": ["20 runs"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, injection {injection}, {n} of {N} runs were {state}."]
+    },
+    {
+     "id": "T2.4",
+     "title": "beside the table of [G]",
+     "rows": "first-equivalent after the first applied patch, as in T2.1 and not under 'first model = start'; end-equivalent, endpoint losses, endpoint gains",
+     "columns": ["computed", "figure of [G]", "equal"],
+     "over": ["200 runs"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, {quantity} is {n}; the figure of [G] is {g}."]
+    },
+    {
+     "id": "T2.5",
+     "title": "Panel B: trajectories",
+     "rows": "step of first acquisition; number of losses; number of gains; returned after a loss; equivalent at the end; applied patches; further edits",
+     "columns": ["value", "runs"],
+     "over": ["200 runs", "runs equivalent at any step"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, {n} of {N} runs had {value} {quantity}."]
+    },
+    {
+     "id": "T2.6",
+     "title": "operations at gains and losses",
+     "rows": "whole groups; kinds of the closed list; derived kinds",
+     "columns": ["gains", "losses", "endpoint losses, by the breaking patch"],
+     "over": ["the gains", "the losses", "the endpoint losses"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, {n} of {N} {gains_or_losses} came with a patch that holds {kind}."]
+    },
+    {
+     "id": "T2.7",
+     "title": "end of the run, and proposers",
+     "rows": "the reasons of pomdp/hybrid.py::ENDS; the sets of proposers",
+     "columns": ["runs", "applied patches", "the limits of the arm"],
+     "over": ["200 runs", "applied patches"],
+     "sentences": ["In the stored runs of T14 Final A, 20 episodes, arm {arm}, {n} of {N} runs ended with '{reason}'; the limits of the arm are {limits}."]
+    },
+    {
+     "id": "T2.8",
+     "title": "coverage",
+     "rows": "the population",
+     "columns": ["original", "observed", "usable per requirement", "omissions by reason"],
+     "over": ["expected keys"],
+     "sentences": ["In the stored units of T14 Final A, 20 episodes, {n} of {N} expected keys were observed and {u} were usable for {requirement}; {m} omissions have the reason {reason}."]
+    }
+   ],
+   "permitted": "'in the 600 stored runs', per arm; whether the stored runs give the table of [G]. A difference from [G] is a result and is not adjusted. Runs are clustered: the 20 streams are shared by all injections and arms"
+  },
+  "D3": {
+   "analysis": "A2, tier T0",
+   "mandatory": true,
+   "output": "docs/thesis/results/t16a/d3_trace.json",
+   "rows": [
+    {"per": "selection", "key": []},
+    {"per": "run of the population", "key": ["injection", "stream"]},
+    {"per": "step", "key": ["step"]},
+    {"per": "selected run", "key": ["injection", "stream"]},
+    {"per": "breaking step", "key": ["step"]},
+    {"per": "population", "key": []}
+   ],
+   "fields": [
+    {"field": "which_case", "type": "text, one of selection_D3.which_case", "class": "R", "requirement": "which_case", "per": "selection", "na_when": null, "reason": null},
+    {"field": "population", "type": "integer: its size, its runs being the rows of 'run of the population'", "class": "R", "requirement": "selection", "per": "selection", "na_when": null, "reason": null},
+    {"field": "breaking_patch_of_every_run", "type": "object: {step, group, derived kinds, earlier crossings}", "class": "R", "requirement": "selection", "per": "run of the population", "na_when": null, "reason": null},
+    {"field": "matches_of_step_1", "type": "list of [injection, stream]", "class": "R", "requirement": "selection", "per": "selection", "na_when": null, "reason": null},
+    {"field": "frequency_of_kinds", "type": "object: kind -> {runs, competes}, for every kind of the closed list, zeros included", "class": "R", "requirement": "selection", "per": "selection", "na_when": "step 1 matched", "reason": null},
+    {"field": "chosen_kind", "type": "text: a competing kind", "class": "R", "requirement": "selection", "per": "selection", "na_when": "step 1 matched", "reason": null},
+    {"field": "selected_run", "type": "[injection, stream]", "class": "R", "requirement": "selection", "per": "selection", "na_when": "no case or a defined gap", "reason": null},
+    {"field": "chain_of_documents", "type": "digest; step 0 is the start", "class": "R", "requirement": "chain", "per": "step", "na_when": "no run selected", "reason": null},
+    {"field": "applied_patches", "type": "list of operations in replay form; 'n/a' at step 0", "class": "S", "requirement": "chain", "per": "step", "na_when": "no run selected", "reason": null},
+    {"field": "status_after_every_patch", "type": "boolean: equivalent", "class": "R", "requirement": "chain", "per": "step", "na_when": "no run selected", "reason": null},
+    {"field": "breaking_patch", "type": "integer: its step, from 1", "class": "R", "requirement": "breaking_patch", "per": "selected run", "na_when": "no run selected", "reason": null},
+    {"field": "kinds_and_derived_kinds", "type": "object: {group, derived kinds}", "class": "R", "requirement": "breaking_patch", "per": "selected run", "na_when": "no run selected", "reason": null},
+    {"field": "earlier_crossings", "type": "list of steps", "class": "R", "requirement": "breaking_patch", "per": "selected run", "na_when": "no run selected", "reason": null},
+    {"field": "tied", "type": "integer", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "one_class", "type": "boolean", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "tie_group", "type": "list of lists of operations, in replay form", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "applied_member", "type": "integer: the position in tie_group, from 0", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "pool_size", "type": "integer", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "preference", "type": "text", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "proposers", "type": "list of texts", "class": "S", "requirement": "tie_facts", "per": "breaking step", "na_when": "no run selected", "reason": null},
+    {"field": "end_reason", "type": "text", "class": "S", "requirement": "tie_facts", "per": "selected run", "na_when": "no run selected", "reason": null},
+    {
+     "field": "scores_of_the_step",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "breaking_patch",
+     "per": "breaking step",
+     "na_when": "no run selected",
+     "reason": {"gap": "G1", "why": "the raw block stores no score, and the tier that computes one is not authorised"}
+    },
+    {
+     "field": "rank_among_the_candidates",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "breaking_patch",
+     "per": "breaking step",
+     "na_when": "no run selected",
+     "reason": {"gap": "G1", "why": "the candidates that were not applied are stored only where they tied"}
+    },
+    {"field": "coverage", "type": "body.coverage", "class": "R", "requirement": "coverage", "per": "population", "na_when": null, "reason": null}
+   ],
+   "denominators": ["the endpoint losses of arm S", "the 200 runs of arm S"],
+   "checks": [
+    "D3 reads d2_t14.json only after its completion record and its audit; its population equals the endpoint losses of T2.1",
+    "every digest of the chain holds",
+    "every breaking patch of the population holds a competing kind",
+    "the selection is made once by each computation and the two agree"
+   ],
+   "tables": [
+    {
+     "id": "T3.1",
+     "title": "the selection",
+     "rows": "steps 1 to 4; the runs of the population with their breaking patch; every kind of the closed list with the runs whose breaking patch holds it",
+     "columns": ["runs", "competes", "chosen"],
+     "over": ["the endpoint losses of arm S"],
+     "sentences": [
+      "In the stored runs of T14 Final A, 20 episodes, arm S, {n} of {N} endpoint losses match the description; {which_case}.",
+      "In the stored runs of T14 Final A, 20 episodes, arm S, no stored run matches the description in [G]; the most frequent of the competing kinds of the breaking patch is {kind}, in {n} of {N} endpoint losses."
+     ]
+    },
+    {
+     "id": "T3.2",
+     "title": "the trace",
+     "rows": "the start and every applied patch",
+     "columns": ["digest", "status", "operations", "kinds", "derived kinds", "breaking"],
+     "over": ["the applied patches of the run"],
+     "sentences": [
+      "In the stored run {injection}, stream {stream}, patch {n} of {N} is the breaking patch and has the operations {kinds}.",
+      "In the stored run {injection}, stream {stream}, the record of that step gives {tied} tied members, one class: {one_class}, and a pool of {pool}."
+     ]
+    },
+    {
+     "id": "T3.3",
+     "title": "coverage",
+     "rows": "the population",
+     "columns": ["original", "observed", "usable per requirement", "omissions by reason"],
+     "over": ["expected keys"],
+     "sentences": ["In the stored units of T14 Final A, 20 episodes, arm S, {n} of {N} expected keys were observed and {u} were usable for {requirement}; {m} omissions have the reason {reason}."]
+    }
+   ],
+   "permitted": "the mechanism of this run at tier T0: which patch, and what the record says of its ties. Not that the order preferred it with some score, nor that it outranked the others"
+  },
+  "D4": {
+   "analysis": "A3",
+   "mandatory": true,
+   "output": "docs/thesis/results/t16a/d4_traces.json",
+   "rows": [
+    {"per": "unit", "key": ["unit"]},
+    {"per": "look", "key": ["unit", "end"]},
+    {"per": "event", "key": ["unit", "end", "attempted", "number"]},
+    {"per": "transaction", "key": ["unit", "sequence"]},
+    {"per": "row", "key": ["end"]},
+    {"per": "pair", "key": []},
+    {"per": "relaxed case", "key": ["unit", "number", "position in labels"]},
+    {"per": "population", "key": []}
+   ],
+   "fields": [
+    {"field": "start_and_streams", "type": "object: {start, stream}", "class": "S", "requirement": "trace", "per": "unit", "na_when": null, "reason": null},
+    {"field": "start_head", "type": "digest", "class": "R", "requirement": "trace", "per": "unit", "na_when": null, "reason": null},
+    {"field": "looks", "type": "object: {failed, stage, sequence}", "class": "S", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "on_schedule", "type": "boolean", "class": "R", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "status", "type": "text", "class": "S", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "changes", "type": "object: {kind, category, operations}, as stored", "class": "S", "requirement": "trace", "per": "event", "na_when": null, "reason": null},
+    {"field": "entries_ties_and_class_of_a_tested_change", "type": "object: the fields of 'details' that stored_fields lists, as stored", "class": "S", "requirement": "trace", "per": "event", "na_when": "not a tested change", "reason": null},
+    {"field": "explained_and_tied_repairs_of_a_forced_change", "type": "object: the fields of 'details' that stored_fields lists, as stored", "class": "S", "requirement": "trace", "per": "event", "na_when": "not a forced change", "reason": null},
+    {"field": "statuses_and_withdrawals", "type": "object: {refers, status, details}, as stored", "class": "S", "requirement": "trace", "per": "event", "na_when": null, "reason": null},
+    {"field": "deployments_and_lineage", "type": "object: {receipt, document, lineage, status, parent, restores}, as stored", "class": "S", "requirement": "trace", "per": "transaction", "na_when": null, "reason": null},
+    {"field": "attempted_decision", "type": "object: {head, documents}, the events being rows with attempted = true", "class": "S", "requirement": "trace", "per": "look", "na_when": "a successful look", "reason": null},
+    {"field": "documents_from_the_events", "type": "digest of the head in force after the look", "class": "R", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "links_checked", "type": "object: link of definitions.D4.link -> whether it holds", "class": "R", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "family_status", "type": "boolean: equivalent", "class": "R", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "structure_digest", "type": "digest", "class": "R", "requirement": "trace", "per": "look", "na_when": null, "reason": null},
+    {"field": "aligned_rows", "type": "object: unit -> {look: 'successful', 'failed' or 'none', document, family status, changes}", "class": "R", "requirement": "alignment", "per": "row", "na_when": null, "reason": null},
+    {"field": "carried_forward", "type": "object: unit -> boolean", "class": "R", "requirement": "alignment", "per": "row", "na_when": null, "reason": null},
+    {"field": "first_difference_in_structure", "type": "integer: an end, or 'none up to the horizon'", "class": "R", "requirement": "first_differences", "per": "pair", "na_when": null, "reason": null},
+    {"field": "first_difference_in_family_status", "type": "integer: an end, or 'none up to the horizon'", "class": "R", "requirement": "first_differences", "per": "pair", "na_when": null, "reason": null},
+    {"field": "first_difference_in_recorded_change", "type": "integer: an end, or 'none up to the horizon'", "class": "R", "requirement": "first_differences", "per": "pair", "na_when": null, "reason": null},
+    {"field": "first_recorded_alternative", "type": "integer: an end", "class": "R", "requirement": "first_differences", "per": "unit", "na_when": "no recorded alternative", "reason": null},
+    {"field": "labels_at_each_use_before", "type": "object: reference document -> use -> window and block -> the four counts of definitions.D4.labels_at_a_use", "class": "R", "requirement": "tier_c", "per": "relaxed case", "na_when": "no relaxed case", "reason": null},
+    {"field": "labels_at_each_use_after", "type": "as labels_at_each_use_before", "class": "R", "requirement": "tier_c", "per": "relaxed case", "na_when": "no relaxed case", "reason": null},
+    {"field": "labels_pooled_over_uses", "type": "object: reference document -> block -> the four counts", "class": "R", "requirement": "tier_c", "per": "relaxed case", "na_when": "no relaxed case", "reason": null},
+    {"field": "contradicted_records", "type": "object: reference document -> window and block -> count", "class": "R", "requirement": "tier_c", "per": "relaxed case", "na_when": "no relaxed case", "reason": null},
+    {
+     "field": "margin_to_rivals_outside_the_ties_and_the_class",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "trace",
+     "per": "event",
+     "na_when": "not a tested change",
+     "reason": {"gap": "G1", "why": "the event stores the chosen entry, its ties and its class; 48.342 against 48.316 is cited beside it as class H"}
+    },
+    {
+     "field": "course_after_another_choice",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "first_differences",
+     "per": "unit",
+     "na_when": null,
+     "reason": {"gap": "G1", "why": "the stored tail shows nothing of a path that was not taken"}
+    },
+    {"field": "coverage", "type": "body.coverage", "class": "R", "requirement": "coverage", "per": "population", "na_when": null, "reason": null}
+   ],
+   "denominators": ["the looks of the unit", "the records of the block"],
+   "checks": [
+    "both units are there, with one start, stratum E and two streams",
+    "every link of definitions.D4 holds for both units",
+    "the looks and the transactions of a unit agree in number and sequence",
+    "the windows of a unit are as many as its looks",
+    "a stored log ratio is shown as stored, to 9 decimals, and is not recomputed"
+   ],
+   "tables": [
+    {
+     "id": "T4.1",
+     "title": "the two units, aligned by episode count",
+     "rows": "definitions.D4.rows",
+     "columns": ["unit 35: look, carried forward, status, changes, family status, document", "unit 36: the same"],
+     "over": ["the looks of the unit"],
+     "sentences": ["In the stored units 35 and 36 of the validation set, arm S1, at episode {end} unit {unit} {what}."]
+    },
+    {
+     "id": "T4.2",
+     "title": "the three first differences",
+     "rows": "structure of the head; family status; recorded change",
+     "columns": ["episode", "unit 35", "unit 36"],
+     "over": ["the aligned rows"],
+     "sentences": ["In the stored units 35 and 36 of the validation set, arm S1, the first difference in {what} is at episode {end}."]
+    },
+    {
+     "id": "T4.3",
+     "title": "the recorded changes",
+     "rows": "every change, tested or forced, attempted ones apart",
+     "columns": ["unit", "look", "operations", "entries", "ties", "class", "explains", "status events"],
+     "over": ["the changes of the unit"],
+     "sentences": ["In the stored unit {unit} of the validation set, arm S1, the change at episode {end} has {n} recorded rivals tied or qualifying in its class."]
+    },
+    {
+     "id": "T4.4",
+     "title": "labels on the relaxed case",
+     "rows": "unit, relaxed case, block, reference document, window, use; and pooled",
+     "columns": ["kept label alone", "added label alone", "both", "neither", "contradicted records"],
+     "over": ["the records of the block"],
+     "sentences": ["In the stored unit {unit} of the validation set, arm S1, {n} of {N} records {block} the forced repair that select the relaxed case give the {label} label."]
+    },
+    {
+     "id": "T4.5",
+     "title": "coverage",
+     "rows": "the population",
+     "columns": ["original", "observed", "usable per requirement", "omissions by reason"],
+     "over": ["expected keys"],
+     "sentences": ["In the stored units of the validation set, units 35 and 36, {n} of {N} expected keys were observed and {u} were usable for {requirement}; {m} omissions have the reason {reason}."]
+    }
+   ],
+   "permitted": "what happened in these two units, in the order of their evidence. No single mechanism is claimed, and nothing about what another choice would have led to. Not a sample of the 25 and not a randomised comparison. The true document (family status) and the true states of the records (tier C) are named as privileged inputs"
+  },
+  "D8": {
+   "analysis": "A6",
+   "mandatory": false,
+   "output": "docs/thesis/results/t16a/d8_rescore.json",
+   "rows": [
+    {"per": "unit-arm", "key": ["unit", "arm"]},
+    {"per": "factor", "key": ["arm"]},
+    {"per": "step", "key": ["unit", "arm", "step"]},
+    {"per": "crossing", "key": ["unit", "arm", "step"]},
+    {"per": "parameter", "key": ["unit", "arm", "step", "parameter"]},
+    {"per": "population", "key": []}
+   ],
+   "fields": [
+    {"field": "i_and_k", "type": "[i, k]", "class": "R", "requirement": "denominator", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "first_losses", "type": "integer", "class": "R", "requirement": "denominator", "per": "factor", "na_when": null, "reason": null},
+    {"field": "units_at_risk", "type": "integer", "class": "R", "requirement": "denominator", "per": "factor", "na_when": null, "reason": null},
+    {"field": "number_of_steps", "type": "integer", "class": "R", "requirement": "selected_step", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "crossings", "type": "list of steps, from 1", "class": "R", "requirement": "selected_step", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "selected_step", "type": "integer: a step, from 1", "class": "R", "requirement": "selected_step", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "more_than_one_crossing", "type": "boolean", "class": "R", "requirement": "selected_step", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "contradicted_before_and_after_on_ALL", "type": "[integer, integer]", "class": "R", "requirement": "reconciliation_all", "per": "step", "na_when": null, "reason": null},
+    {"field": "order_on_ALL", "type": "integer: 1, 0 or -1, as pomdp/order_c.py::order(after, before, factor)", "class": "R", "requirement": "reconciliation_all", "per": "step", "na_when": null, "reason": null},
+    {"field": "price_before_and_after", "type": "[integer, integer]", "class": "R", "requirement": "reconciliation_all", "per": "step", "na_when": null, "reason": null},
+    {"field": "contradicted_before_and_after_on_POST", "type": "[integer, integer]", "class": "R", "requirement": "comparison_post", "per": "crossing", "na_when": null, "reason": null},
+    {"field": "order_on_POST", "type": "as order_on_ALL", "class": "R", "requirement": "comparison_post", "per": "crossing", "na_when": null, "reason": null},
+    {"field": "condition_that_decided", "type": "text, one of the two of release_D8.arithmetic", "class": "R", "requirement": "comparison_post", "per": "crossing", "na_when": null, "reason": null},
+    {"field": "class_on_POST", "type": "text, one of release_D8.classes, with the field and the gap for 'indeterminate'", "class": "R", "requirement": "comparison_post", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "first_crossing_on_POST", "type": "text, as class_on_POST", "class": "R", "requirement": "comparison_post", "per": "unit-arm", "na_when": "one crossing", "reason": null},
+    {"field": "records_in_ALL_and_POST", "type": "[integer, integer], with multiplicity", "class": "R", "requirement": "amount_coverage", "per": "unit-arm", "na_when": null, "reason": null},
+    {"field": "trials_at_each_use_in_ALL_and_POST", "type": "object: 'before' and 'after' -> name of the use -> {ALL: [successes, failures], POST: [successes, failures]}", "class": "R", "requirement": "amount_coverage", "per": "parameter", "na_when": "the document of that side does not have the parameter", "reason": null},
+    {"field": "empty_factor", "type": "text: 'no first loss', beside units_at_risk", "class": "R", "requirement": "empty_factor", "per": "factor", "na_when": "the factor has a first loss", "reason": null},
+    {
+     "field": "step_another_rule_would_have_taken",
+     "type": "'U'",
+     "class": "U",
+     "requirement": "comparison_post",
+     "per": "unit-arm",
+     "na_when": null,
+     "reason": {"gap": "G1", "why": "another candidate can rank first on POST, and no search is run"}
+    },
+    {"field": "coverage", "type": "body.coverage", "class": "R", "requirement": "coverage", "per": "population", "na_when": null, "reason": null}
+   ],
+   "denominators": ["every first loss of the factor, the indeterminate ones included", "the units at risk of the factor"],
+   "checks": [
+    "every first loss of D1 under S0 is there",
+    "every applied step of the transaction beats its predecessor on ALL",
+    "definitions.D8.partition holds",
+    "the links of definitions.D8.steps hold",
+    "for both documents of every scored step and for ALL and POST, the successes and the failures at the uses of a parameter sum to its pooled trials",
+    "the two computations agree on the contradicted counts, the pooled trials, the list of uses, the trials at each use, the price, the sign of the order and the totals of ALL and POST"
+   ],
+   "tables": [
+    {
+     "id": "T8.1",
+     "title": "the selected step without the earlier records",
+     "rows": "qualifies on POST; does not, by contradicted records; does not, by weight; indeterminate, by reason; sum",
+     "columns": ["first losses"],
+     "over": ["every first loss of the factor"],
+     "sentences": [
+      "In the stored units of the final set, arm {arm}, for {n} of {N} first losses the recorded family-breaking step {class} its immediate predecessor on the records after the first deployed recovery.",
+      "In the stored units of the final set, arm {arm}, there is no first loss among {r} units at risk."
+     ]
+    },
+    {
+     "id": "T8.2",
+     "title": "reconciliation under ALL",
+     "rows": "the applied steps of the transactions at k",
+     "columns": ["steps", "qualify on ALL"],
+     "over": ["the applied steps"],
+     "sentences": ["In the stored units of the final set, arm {arm}, {n} of {N} applied steps qualify on all records up to the look of the loss."]
+    },
+    {
+     "id": "T8.3",
+     "title": "transactions with more than one crossing",
+     "rows": "the class of the first crossing on POST, by that of the last",
+     "columns": ["first losses"],
+     "over": ["the flagged transactions"],
+     "sentences": ["In the stored units of the final set, arm {arm}, {n} of {N} transactions have more than one crossing."]
+    },
+    {
+     "id": "T8.4",
+     "title": "amount and coverage",
+     "rows": "one row per first loss",
+     "columns": ["records in ALL", "records in POST", "per parameter and use the trials before and after, in ALL and POST"],
+     "over": ["every first loss of the factor"],
+     "sentences": ["In the stored units of the final set, arm {arm}, unit {unit}, the selected step has {n} records in POST of {N} in ALL."]
+    },
+    {
+     "id": "T8.5",
+     "title": "coverage",
+     "rows": "the population",
+     "columns": ["original", "observed", "usable per requirement", "omissions by reason"],
+     "over": ["expected keys"],
+     "sentences": [
+      "In the stored units of the final set, first losses under S0, {n} of {N} expected keys were observed and {u} were usable for {requirement}; {m} omissions have the reason {reason}."
+     ]
+    }
+   ],
+   "permitted": "for the selected pair, whether leaving out the prefix through first recovery changed qualification. Not that a rule on fresh evidence would have taken or refused the step; no count of preventable losses; nothing on power, an error bound or a comparison of policies. 'Does not' is in line with L2 and does not isolate the reuse of data. The true document (the selected step) and the true states of the records (every comparison) are named as privileged inputs"
+  }
+ },
+ "D7": {
+  "analysis": "2.8",
+  "mandatory": true,
+  "data": "none",
+  "delivered_when": "the statement of ADR 2.8 stands in the record and in the summary with every part of 'must_hold', whether or not a human has read the proofs",
+  "must_hold": [
+   "the abstract statement: epochs, allowances, routes, protected nulls, parts (i) and (ii)",
+   "its assumptions: P2, P3 and P5 of T15 and Assumption E",
+   "the forward construction and what its validity needs",
+   "the open exit R2 with its bound",
+   "the open exit W, which has none",
+   "what is not covered",
+   "that T15's S1 does not implement the rule, and that its 568 units at risk without a loss are no evidence about it",
+   "the review status"
+  ],
+  "review_status": "proposed; drafted and reviewed by AI systems; not independently verified",
+  "sentence": "Result C bounds routes under explicit assumptions; it is {review_status}, and no result of T16A rests on it."
+ },
+ "reconciliation": {
+  "rule": "a computed value that differs from a verified count or an authenticated stored value is an integrity stop (I4). One that differs from a historical figure or from [G] is a finding, shown with both values",
+  "T14": {"class": "V", "quantity": "end-equivalent of 200 runs", "values": {"S": 118, "LS": 163, "H": 118}},
+  "G": {
+   "class": "[G], not in the repository: no check",
+   "quantity": ["first-equivalent", "end-equivalent", "endpoint losses", "endpoint gains"],
+   "values": {"S": [187, 118, 69, 0], "LS": [112, 163, 0, 51], "H": [187, 118, 69, 0]}
+  },
+  "T15_final": {
+   "class": "V",
+   "quantity": ["at-risk units", "of them with a first loss"],
+   "values": {"S1": [568, 0], "S0": [673, 191], "S0-100": [703, 17], "S0-1000": [null, 0], "S0-10000": [null, 0]},
+   "recovered_at_the_horizon": {"S1": 579},
+   "units": 740,
+   "registered_table": "for each of the five arms, the fields of results.json 'recovery' that stored_fields lists, the at-risk units of S0-1000 and S0-10000 among them"
+  }
+ },
+ "statistics": {
+  "option": "D-stat (a): a census. A count with its denominator, no interval, worded 'in the stored units' or 'in the stored runs'",
+  "between_arms": "no difference between arms is computed, and no sentence compares arms",
+  "counts_of_hypotheses": "for each data set the summary gives the hypotheses that T14 or T15 tested on it and the comparisons added here",
+  "comparisons_added": 0,
+  "shared_streams": "T14's runs share 20 streams across injections and arms and are said to be clustered",
+  "unplanned": "a table made later from these outputs is marked 'unplanned'"
+ },
+ "coverage": {
+  "expected_first": "every expected key is listed from its rule before any row is filtered; the rows found are then matched to the keys. For D3 and D8 the parent keys are listed",
+  "original": "the number of expected keys",
+  "observed": "the expected keys for which none of the three reasons about the row holds",
+  "usable": "given for each requirement of a deliverable: the observed keys with every stored field that the requirement needs, of its type. n/a counts as there",
+  "a_gap_stays_local": "a gap in one field takes the row out of the requirements that need the field and of no other; the row stays in the population and is listed with its key, field and reason",
+  "first_file": {"D1": "final/metrics.jsonl", "D2": "t14/final_wedge.json", "D3": "t14/final_wedge.json", "D4": "validation/unit_arms.jsonl.gz", "D8": "final/unit_arms.jsonl.gz"},
+  "reasons": {
+   "row absent": "not a gap. The first file of the deliverable (first_file) has no row with the key",
+   "row twice": "not a gap. The first file, or another file that the joins need, has more than one row with the key",
+   "join missing": "not a gap. The first file has the row, and what the joins look up for it is nowhere: the row of another file, a digest in texts, a position in a table of T14, the number of a record",
+   "G1": "defined gap: a field that the writer does not store by design (ADR, 'What the stored records hold')",
+   "G2": "defined gap: a field that the structural check finds absent for every observed key of the population",
+   "G3": "defined gap: a field that is absent for single keys in a way that the writer permits (stored_fields[].writer), named in the report of the structural check",
+   "field absent against the writer": "not a gap. A field that is absent for single keys, and the writer always stores it there",
+   "wrong type": "not a gap. The field is there and its value has another type than stored_fields gives"
+  },
+  "order": ["row absent", "row twice", "join missing", "field absent against the writer", "wrong type", "G1", "G2", "G3"],
+  "one_reason": "the reasons are tested in this order, and the first that holds is the only one. The first three are about the row: one of them holds for every requirement. The others are about a field: for each requirement every field is tested, and the first in the order of stored_fields to which the reason applies is named. So a gap never hides a failure",
+  "absent": "the key of the field is not there. A null, an empty list or a missing key that stored_fields[].writer explains by the row is n/a and no omission",
+  "structural_check": "the preflight, and for D8 the readiness check of release_D8. The ADR's preflight does not open D8's transactions (term C), so the gaps G2 and G3 of D8 are named in the readiness record",
+  "not_a_gap": "a reason that is not a gap is listed by the preflight, which completes its report, and it stops every outcome pass that needs the row: the pass writes no result, and its run record lists the omissions. It is an integrity stop when a stored file is the cause, 'Not delivered' when the new code is",
+  "files": "a file that a manifest names, or a T14 file, that is absent or differs fails I1. It is no gap",
+  "unexpected_rows": "rows with a key outside a population are counted by their routing keys and not interpreted",
+  "not_applicable": "n/a only where deliverables.*.fields[].na_when holds. It is no missing value and no omission",
+  "no_case": "a population that is empty after a complete determination. A zero in a complete census is a result, and an empty cell is reported with its denominator and changes no other cell",
+  "effect_of_a_gap": "a partial table may be shown with its coverage. A required census, reproduction, selection or paired trace that the missing field could change is 'Not evaluable (defined gap)'",
+  "counted_twice": "the audit makes the original, observed and usable counts and the reasons on its own, and does not read them from the result file"
+ },
+ "states": {
+  "Delivered": "every required field is R or S, or n/a, for every key of the population; the checks hold; the coverage table is shown. Fields of class U are listed with their reason and are not among the required content",
+  "Not evaluable (defined gap)": "a required field is a gap G2, or a gap G1 or G3 that could change a required census, reproduction, selection or paired trace",
+  "Not evaluable (no case)": "the population is empty after a complete determination",
+  "Not delivered": "anything else"
+ },
+ "verdict": {
+  "mandatory": ["D1", "D2", "D3", "D4", "D7"],
+  "apart": ["D8"],
+  "integrity_items": {
+   "I1": "every input blob equals the one at the data baseline; check_seals holds for the four manifests and fourteen members of each T15 set; the published sha256 of the two T14 files hold; every reading finds these bytes",
+   "I2": "the protocol and the preflight report are committed before every pass they govern",
+   "I3": "the records preflight and the completion checks: 0 violations",
+   "I4": "every rebuilt object and every verified count derived again equals the stored one: 0 mismatches",
+   "I5": "two regenerations equal byte for byte; the audit finds 0 mismatches in values and in coverage counts",
+   "I6": "the full gates pass on the final tree; the evidence is the table in the running record"
+  },
+  "ordered_rule": [
+   "an integrity item that applies has failed and is unresolved, or a required check was omitted, or something was reported in breach of a check: not met",
+   "otherwise a mandatory deliverable is 'Not delivered': not met",
+   "otherwise a mandatory deliverable is 'Not evaluable': not evaluable",
+   "otherwise every mandatory deliverable is 'Delivered': met"
+  ],
+  "D8_apart": "the state of D8 enters no step of the rule. A failed check of D8 whose cause is in its own code withholds its results and is reported; a cause in a shared reader, a shared input, a stored file or delivered code is step 1 until it is resolved"
+ },
+ "passes": [
+  {
+   "key": "identity",
+   "kind": "check",
+   "script": "tests/t16a_inputs.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": [],
+   "permissions": [],
+   "reads_outputs": [],
+   "writes": null,
+   "conditional": false,
+   "records": {"run": "identity.run.json", "resources": "identity.resources.json", "completion": "identity.completion.json", "check": "identity.check.json"}
+  },
+  {
+   "key": "preflight",
+   "kind": "pass",
+   "script": "tests/t16a_inputs.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["identity"],
+   "permissions": ["P1", "P4a", "P5a", "O8"],
+   "reads_outputs": [],
+   "writes": "docs/thesis/results/t16a/schema.json",
+   "conditional": false,
+   "records": {"run": "preflight.run.json", "resources": "preflight.resources.json", "completion": "preflight.completion.json"}
+  },
+  {
+   "key": "preflight_regeneration_1",
+   "kind": "regeneration",
+   "script": "tests/t16a_inputs.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["preflight"],
+   "permissions": ["P1", "P4a", "P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "preflight_regeneration_1.run.json",
+    "resources": "preflight_regeneration_1.resources.json",
+    "completion": "preflight_regeneration_1.completion.json",
+    "comparison": "preflight_regeneration_1.comparison.json"
+   }
+  },
+  {
+   "key": "preflight_regeneration_2",
+   "kind": "regeneration",
+   "script": "tests/t16a_inputs.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["preflight"],
+   "permissions": ["P1", "P4a", "P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "preflight_regeneration_2.run.json",
+    "resources": "preflight_regeneration_2.resources.json",
+    "completion": "preflight_regeneration_2.completion.json",
+    "comparison": "preflight_regeneration_2.comparison.json"
+   }
+  },
+  {
+   "key": "preflight_audit",
+   "kind": "audit",
+   "script": "tests/t16a_audit.py",
+   "records_by": "tests/t16a_audit.py",
+   "needs": ["preflight"],
+   "permissions": ["P1", "P4a", "P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {"run": "preflight_audit.run.json", "resources": "preflight_audit.resources.json", "completion": "preflight_audit.completion.json", "output": "preflight_audit.output.json"}
+  },
+  {
+   "key": "d1",
+   "kind": "pass",
+   "script": "tests/t16a_t15.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["preflight_regeneration_1", "preflight_regeneration_2", "preflight_audit"],
+   "permissions": ["P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json"],
+   "writes": "docs/thesis/results/t16a/d1_final.json",
+   "conditional": false,
+   "records": {"run": "d1.run.json", "resources": "d1.resources.json", "completion": "d1.completion.json"}
+  },
+  {
+   "key": "d1_regeneration_1",
+   "kind": "regeneration",
+   "script": "tests/t16a_t15.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d1"],
+   "permissions": ["P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d1_final.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d1_regeneration_1.run.json",
+    "resources": "d1_regeneration_1.resources.json",
+    "completion": "d1_regeneration_1.completion.json",
+    "comparison": "d1_regeneration_1.comparison.json"
+   }
+  },
+  {
+   "key": "d1_regeneration_2",
+   "kind": "regeneration",
+   "script": "tests/t16a_t15.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d1"],
+   "permissions": ["P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d1_final.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d1_regeneration_2.run.json",
+    "resources": "d1_regeneration_2.resources.json",
+    "completion": "d1_regeneration_2.completion.json",
+    "comparison": "d1_regeneration_2.comparison.json"
+   }
+  },
+  {
+   "key": "d1_audit",
+   "kind": "audit",
+   "script": "tests/t16a_audit.py",
+   "records_by": "tests/t16a_audit.py",
+   "needs": ["d1"],
+   "permissions": ["P5a", "O8"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d1_final.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {"run": "d1_audit.run.json", "resources": "d1_audit.resources.json", "completion": "d1_audit.completion.json", "output": "d1_audit.output.json"}
+  },
+  {
+   "key": "d2",
+   "kind": "pass",
+   "script": "tests/t16a_t14.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d1_regeneration_1", "d1_regeneration_2", "d1_audit"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json"],
+   "writes": "docs/thesis/results/t16a/d2_t14.json",
+   "conditional": false,
+   "records": {"run": "d2.run.json", "resources": "d2.resources.json", "completion": "d2.completion.json"}
+  },
+  {
+   "key": "d2_regeneration_1",
+   "kind": "regeneration",
+   "script": "tests/t16a_t14.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d2"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d2_regeneration_1.run.json",
+    "resources": "d2_regeneration_1.resources.json",
+    "completion": "d2_regeneration_1.completion.json",
+    "comparison": "d2_regeneration_1.comparison.json"
+   }
+  },
+  {
+   "key": "d2_regeneration_2",
+   "kind": "regeneration",
+   "script": "tests/t16a_t14.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d2"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d2_regeneration_2.run.json",
+    "resources": "d2_regeneration_2.resources.json",
+    "completion": "d2_regeneration_2.completion.json",
+    "comparison": "d2_regeneration_2.comparison.json"
+   }
+  },
+  {
+   "key": "d2_audit",
+   "kind": "audit",
+   "script": "tests/t16a_audit.py",
+   "records_by": "tests/t16a_audit.py",
+   "needs": ["d2"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {"run": "d2_audit.run.json", "resources": "d2_audit.resources.json", "completion": "d2_audit.completion.json", "output": "d2_audit.output.json"}
+  },
+  {
+   "key": "d3",
+   "kind": "pass",
+   "script": "tests/t16a_t14.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d2_regeneration_1", "d2_regeneration_2", "d2_audit"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json"],
+   "writes": "docs/thesis/results/t16a/d3_trace.json",
+   "conditional": false,
+   "records": {"run": "d3.run.json", "resources": "d3.resources.json", "completion": "d3.completion.json"}
+  },
+  {
+   "key": "d3_regeneration_1",
+   "kind": "regeneration",
+   "script": "tests/t16a_t14.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d3"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json", "docs/thesis/results/t16a/d3_trace.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d3_regeneration_1.run.json",
+    "resources": "d3_regeneration_1.resources.json",
+    "completion": "d3_regeneration_1.completion.json",
+    "comparison": "d3_regeneration_1.comparison.json"
+   }
+  },
+  {
+   "key": "d3_regeneration_2",
+   "kind": "regeneration",
+   "script": "tests/t16a_t14.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d3"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json", "docs/thesis/results/t16a/d3_trace.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d3_regeneration_2.run.json",
+    "resources": "d3_regeneration_2.resources.json",
+    "completion": "d3_regeneration_2.completion.json",
+    "comparison": "d3_regeneration_2.comparison.json"
+   }
+  },
+  {
+   "key": "d3_audit",
+   "kind": "audit",
+   "script": "tests/t16a_audit.py",
+   "records_by": "tests/t16a_audit.py",
+   "needs": ["d3"],
+   "permissions": ["P1"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d2_t14.json", "docs/thesis/results/t16a/d3_trace.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {"run": "d3_audit.run.json", "resources": "d3_audit.resources.json", "completion": "d3_audit.completion.json", "output": "d3_audit.output.json"}
+  },
+  {
+   "key": "d4",
+   "kind": "pass",
+   "script": "tests/t16a_t15.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d3_regeneration_1", "d3_regeneration_2", "d3_audit"],
+   "permissions": ["P4a"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json"],
+   "writes": "docs/thesis/results/t16a/d4_traces.json",
+   "conditional": false,
+   "records": {"run": "d4.run.json", "resources": "d4.resources.json", "completion": "d4.completion.json"}
+  },
+  {
+   "key": "d4_regeneration_1",
+   "kind": "regeneration",
+   "script": "tests/t16a_t15.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d4"],
+   "permissions": ["P4a"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d4_traces.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d4_regeneration_1.run.json",
+    "resources": "d4_regeneration_1.resources.json",
+    "completion": "d4_regeneration_1.completion.json",
+    "comparison": "d4_regeneration_1.comparison.json"
+   }
+  },
+  {
+   "key": "d4_regeneration_2",
+   "kind": "regeneration",
+   "script": "tests/t16a_t15.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d4"],
+   "permissions": ["P4a"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d4_traces.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {
+    "run": "d4_regeneration_2.run.json",
+    "resources": "d4_regeneration_2.resources.json",
+    "completion": "d4_regeneration_2.completion.json",
+    "comparison": "d4_regeneration_2.comparison.json"
+   }
+  },
+  {
+   "key": "d4_audit",
+   "kind": "audit",
+   "script": "tests/t16a_audit.py",
+   "records_by": "tests/t16a_audit.py",
+   "needs": ["d4"],
+   "permissions": ["P4a"],
+   "reads_outputs": ["docs/thesis/results/t16a/schema.json", "docs/thesis/results/t16a/d4_traces.json"],
+   "writes": null,
+   "conditional": false,
+   "records": {"run": "d4_audit.run.json", "resources": "d4_audit.resources.json", "completion": "d4_audit.completion.json", "output": "d4_audit.output.json"}
+  },
+  {
+   "key": "d8_readiness",
+   "kind": "check",
+   "script": "tests/t16a_rescore.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d1_regeneration_1", "d1_regeneration_2", "d1_audit"],
+   "permissions": ["P5b"],
+   "reads_outputs": ["docs/thesis/results/t16a/d1_final.json"],
+   "writes": null,
+   "conditional": true,
+   "records": {"run": "d8_readiness.run.json", "resources": "d8_readiness.resources.json", "completion": "d8_readiness.completion.json", "check": "d8_readiness.check.json"}
+  },
+  {
+   "key": "d8",
+   "kind": "pass",
+   "script": "tests/t16a_rescore.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d4_regeneration_1", "d4_regeneration_2", "d4_audit", "d8_readiness"],
+   "permissions": ["P5b", "P6"],
+   "reads_outputs": ["docs/thesis/results/t16a/d1_final.json"],
+   "writes": "docs/thesis/results/t16a/d8_rescore.json",
+   "conditional": true,
+   "records": {"run": "d8.run.json", "resources": "d8.resources.json", "completion": "d8.completion.json"}
+  },
+  {
+   "key": "d8_regeneration_1",
+   "kind": "regeneration",
+   "script": "tests/t16a_rescore.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d8"],
+   "permissions": ["P5b", "P6"],
+   "reads_outputs": ["docs/thesis/results/t16a/d1_final.json", "docs/thesis/results/t16a/d8_rescore.json"],
+   "writes": null,
+   "conditional": true,
+   "records": {
+    "run": "d8_regeneration_1.run.json",
+    "resources": "d8_regeneration_1.resources.json",
+    "completion": "d8_regeneration_1.completion.json",
+    "comparison": "d8_regeneration_1.comparison.json"
+   }
+  },
+  {
+   "key": "d8_regeneration_2",
+   "kind": "regeneration",
+   "script": "tests/t16a_rescore.py",
+   "records_by": "tests/t16a_inputs.py",
+   "needs": ["d8"],
+   "permissions": ["P5b", "P6"],
+   "reads_outputs": ["docs/thesis/results/t16a/d1_final.json", "docs/thesis/results/t16a/d8_rescore.json"],
+   "writes": null,
+   "conditional": true,
+   "records": {
+    "run": "d8_regeneration_2.run.json",
+    "resources": "d8_regeneration_2.resources.json",
+    "completion": "d8_regeneration_2.completion.json",
+    "comparison": "d8_regeneration_2.comparison.json"
+   }
+  },
+  {
+   "key": "d8_audit",
+   "kind": "audit",
+   "script": "tests/t16a_audit.py",
+   "records_by": "tests/t16a_audit.py",
+   "needs": ["d8"],
+   "permissions": ["P5b", "P6"],
+   "reads_outputs": ["docs/thesis/results/t16a/d1_final.json", "docs/thesis/results/t16a/d8_rescore.json"],
+   "writes": null,
+   "conditional": true,
+   "records": {"run": "d8_audit.run.json", "resources": "d8_audit.resources.json", "completion": "d8_audit.completion.json", "output": "d8_audit.output.json"}
+  }
+ ],
+ "records": {
+  "run": [
+   "pass",
+   "attempt",
+   "command, relative to the root of the repository",
+   "commit",
+   "clean tree",
+   "sha256 of the protocol",
+   "input paths with their digests",
+   "start",
+   "end",
+   "exit code",
+   "the reason of a failure, with the omissions that caused it",
+   "the records preflight that was passed"
+  ],
+  "resources": ["wall time", "processor time", "peak memory", "processes", "the cap", "total memory", "free storage and the margin after two scratch copies", "the budget recorded before the pass"],
+  "completion": ["pass", "attempt", "every other file of the pass with its size and sha256"],
+  "comparison": ["the committed path", "its sha256 and size", "the sha256 and size of the regenerated file", "equal or not"],
+  "output": ["what was compared", "values compared and mismatches", "its own coverage counts and the mismatches with the result file", "the sentence of the limit"],
+  "check": ["what was checked", "the keys checked", "every failure with its key and kind"],
+  "where": "every name stands in outputs.logs; 'passes' gives the names and the script that writes them (records_by). An audit writes its own four",
+  "completion_rule": "the completion record is written last. A regeneration, an audit, a report or a later pass starts only through code that has read and checked it. A report names a record as kept only after the record was opened",
+  "records_preflight": "before a pass, the same command and options on a small constructed input in a scratch folder must leave every record of that pass; each is opened, and one that is missing, empty or unreadable refuses the start. Fixture mode is not used on registered data. Its result is in the run record of the pass",
+  "failed_attempts": "a failed or interrupted pass is kept with its reason; its files keep their names after the prefix 'failed-<n>.', n from 1, and the pass is made again from the committed inputs. Such a pass writes its run record and its resource record and no completion record, so no later step can start from it",
+  "privacy": "no absolute path, user name, host name or e-mail address in any record",
+  "limit_sentence": "The two computations share what defines the meaning of a document: the loader, the grounding, the reference evaluator, the application of a patch, the count of well-typed atoms and effects, and the family comparison. An error there would be in both."
+ },
+ "preflight": {
+  "checks": "exactly the lists of stored_fields with checked_by = preflight: presence, type, row counts, joins, and the coverage of every population",
+  "reads_no": "family flag, status, recovery field or ratio beyond whether it is there and its type; it compares no document and computes no score",
+  "may_report": {
+   "populations": ["population", "parent", "original", "observed", "usable", "omissions"],
+   "fields": ["deliverable", "file", "field", "present", "type_holds", "gap"],
+   "unexpected_rows": ["file", "count"]
+  },
+  "may_report_types": "'usable' and 'omissions' as in outputs.layout.body_of_a_deliverable.coverage; 'present' and 'type_holds' are numbers of observed keys; 'gap' is G2, G3 or null. This holds for the body of schema.json; its header is that of every result file",
+  "invariance": "the body of the report has the same bytes when every stored field of nature 'outcome' has another valid value. The header then differs in the digests of the inputs, and only there",
+  "D3_and_D8": "only the parent keys are listed; nothing is claimed about the selected rows or transactions. The parent keys of D8 are matched in the files that P5a opens, and their 'usable' is empty: the fields of D8 are checked by d8_readiness",
+  "audit": "tests/t16a_audit.py counts again the expected, observed and usable keys and the reasons of omissions; it reads no outcome, selects nothing, compares no document and scores nothing"
+ },
+ "limits": {
+  "processes": 2,
+  "address_space_kib": 4000000,
+  "scratch": "outside the repository and outside /tmp",
+  "large_files": "read as streams, one unit in memory",
+  "above_the_cap": "the pass stops and the project owner is told the numbers before anything changes",
+  "budget": "ADR 2.11, Minimum: 7.25 to 9.5 research days with the T15 account, D8 1.5 to 2 more; all assumptions. No solve, no call to a language model, no episode. D1 is the first outcome pass and is timed"
+ },
+ "stops": {
+  "STOP 1": "after the preflight: a mandatory deliverable would be not evaluable for its whole population. No outcome has been read",
+  "STOP 2": "after D1 with its regenerations and its audit: the forecast of the rest; the release or deferral of D8; if the mandatory rest does not fit 23 January 2027 with the reserve, a reduction. No other outcome pass starts before the owner decides",
+  "STOP 3": "an integrity stop whose cause is a stored file or delivered code: an input that differs or is absent, a verified count or stored value that is not reproduced, a delivered module that would have to change",
+  "STOP 4": "a process would need more than its cap",
+  "STOP 5": "24 January 2027: the check of capacity for work still open",
+  "STOP 6": "the research freeze: no new analysis starts",
+  "STOP 7": "the end: a dated summary, the gate judged as registered",
+  "regeneration_differs": "everything is kept and the session stops",
+  "history_missing": "no learner is run. A history that is a defined gap gives U with its reason; any other absence falls under coverage.not_a_gap",
+  "rule_undetermined": "a rule here that does not determine an answer is reported and not decided on the spot"
+ },
+ "versioning": {
+  "form": "the layout is outputs.layout; canonical JSON: sorted keys, UTF-8, one final newline. No clock, no path of the machine and no order of a set; times are in the logs only",
+  "tree": "a pass runs from a clean tree at the commit it records",
+  "commit_first": "outputs and completion records are committed before anything reads them",
+  "regenerations": "both run the generating revision that the result names, in scratch, and are compared byte for byte with the committed file",
+  "correction": "a committed protocol, report or result is never edited. A correction is a new version beside the old one with a dated note, after an amendment of the ADR that names its path",
+  "label": "added after registration; post hoc; changes no verdict"
+ },
+ "offline_cases": {
+  "rule": "constructed count tables and hand-written documents with known answers, built in the test code; never episodes and never derived from a stored file. They run in the default suite",
+  "every_audit": [
+   "agreement passes",
+   "one wrong cell in each table is found",
+   "one wrong coverage count is found",
+   "a missing row is found",
+   "the module imports no other t16a module",
+   "coverage is counted without reading it from the result file"
+  ],
+  "preflight": [
+   "a complete set",
+   "a field absent for the whole population: G2",
+   "a field absent for single units as the writer permits: G3",
+   "a field absent for single units against the writer, and one of a wrong type: listed, and no gap",
+   "a missing join",
+   "a row that is absent and one that is there twice, both listed",
+   "the body of the report does not change when outcome fields take other valid values, and its header changes in the input digests alone",
+   "the body holds the keys of preflight.may_report and no other"
+  ],
+  "preflight_refusals": ["a file that is not an input", "a text that is not valid JSON"],
+  "identity": ["an intact set passes", "one byte changed in a member that is never parsed", "a member absent", "a manifest altered", "a member and its manifest changed together: the blob differs"],
+  "records": [
+   "a constructed pass leaves every named record",
+   "each record deleted or emptied in turn",
+   "no completion record: the next step refuses",
+   "a wrong digest in the completion record",
+   "no path or name of the machine in a record"
+  ],
+  "D1": [
+   "never recovered",
+   "recovered at the horizon alone: exposure 0",
+   "lost at the next successful look: 0 looks",
+   "recovered without a loss: the look at the horizon counts",
+   "exposure of 1 and of 2 looks, the edges of the bins",
+   "a failed look between i and k, with and without a decided change, on and off the schedule",
+   "a look off the schedule",
+   "a loss and a return",
+   "two losses",
+   "at risk against recovered at the horizon",
+   "an arm with no loss, with its denominators",
+   "3,699 keys: the absent one is listed with its reason, and the pass ends without a result",
+   "a key that is absent from the first file and from another one: 'row absent', once",
+   "a key that is in the first file alone: 'join missing'",
+   "an incomplete unit-arm stays in the population and fails the check that every row is complete"
+  ],
+  "D1_refusals": ["an unknown arm", "look ends that do not increase", "an omission that is no gap", "a reconciliation that fails"],
+  "D2": [
+   "the four combinations of first and end status",
+   "a run with no applied patch",
+   "a run that gains, loses and returns",
+   "a patch of several operations stays one group",
+   "a kind repeated in one patch counts once",
+   "each derived kind, and a patch with none",
+   "an incomplete run counts as it stands",
+   "the identity under both conventions"
+  ],
+  "D2_refusals": ["an unknown arm", "an operation outside the closed list", "a malformed row", "a rebuilt digest that differs", "end counts that differ"],
+  "D3": [
+   "a match of step 1, and two: the first is taken",
+   "stream 2 comes before stream 10",
+   "two injections whose order in the harness is not the alphabetical one: 'R1:Goto/outcome:at(B,handle_left)' comes before 'R1:Goto/outcome:agent=B'",
+   "two crossings: the breaking patch starts the final stretch and the earlier one is flagged",
+   "the fallback with a breaking patch of several operations",
+   "a kind repeated in one patch counts once for its run",
+   "add_parameter is the most frequent kind and is not chosen, and its count is shown as not competing",
+   "two competing kinds equally frequent: the first of the closed list",
+   "the chosen kind in several runs",
+   "an empty population: no case",
+   "every history absent: a defined gap (G2)",
+   "a single run without its history that could change the choice: no selection, and no defined gap",
+   "one that comes after a match of step 1: the selection stands"
+  ],
+  "D3_refusals": ["d2_t14.json without its completion record", "a breaking patch of add_parameter and remove_parameter alone", "a selection over a reduced population"],
+  "D4": [
+   "two units with other look ends and the same ordinal at other episodes",
+   "a look off the schedule",
+   "a failed look, with an attempted decision",
+   "rows carried forward are flagged",
+   "an unchanged look is linked",
+   "a withdrawal and a rollback in the log",
+   "counts pooled over uses and by use",
+   "a forced repair and a split in one look",
+   "a recovery at the look of the repair: an empty block after it",
+   "no forced repair: no case for tier C",
+   "a rival outside the ties and the class is U"
+  ],
+  "D4_refusals": ["a link whose digest differs", "one unit alone: D4 is not delivered", "two units of different starts"],
+  "D8": [
+   "a repeated impossible record counts with its multiplicity and gives no trial",
+   "two sites of one parameter with opposite orientation pool correctly",
+   "a parameter at an outcome case, an observation case and a hidden-prior literal: three named uses, whose trials sum to the pooled ones in ALL and in POST",
+   "a use without a trial is listed with zeros",
+   "labels that give one state give no trial",
+   "a weight of exactly 100 times the other fails at factor 100",
+   "a step inside a transaction of several keeps the price from the entry document",
+   "the windows split ALL into PREFIX and POST with nothing counted twice",
+   "fewer contradicted records win against any weight",
+   "two crossings: the last is scored, the first apart",
+   "a factor without a first loss",
+   "a gap that the readiness record names: the row is indeterminate and stays in the denominator",
+   "the delivered scorer's price on an empty evidence set equals the product of the counts"
+  ],
+  "D8_refusals": [
+   "a factor that is not a positive integer",
+   "a record of another interface",
+   "an applied step that does not qualify on ALL",
+   "a score asked for before the readiness record",
+   "a readiness record with a key outside its list",
+   "a defined gap in a row that the readiness record does not name"
+  ]
+ },
+ "release_D8": {
+  "status": "conditional; not released",
+  "factors": {"S0": 19, "S0-100": 100, "S0-1000": 1000, "S0-10000": 10000},
+  "arithmetic": {
+   "record": "under a document a record is impossible, or a list of (parameter, successes, failures). The likelihood of a step is the outcome times one factor for every observation channel; where both labels give the post-state the factor is 1 and gives no trial. An initial record gives one factor for every literal of the hidden prior, and is impossible when its other literals are not the initial ones",
+   "contradicted": "the sum of the multiplicities of the impossible records. An impossible record gives no trial at any site",
+   "trials": "U and V of a parameter are its successes and failures summed with multiplicity over all its uses. What a use is, its name, the orientation and when a record gives a trial: definitions.use",
+   "marginal_likelihood": "the product over the parameters, each with its declared prior Beta(a, b), of (a)_U (b)_V / (a + b)_(U + V), (x)_n being the rising factorial; exact rationals. On POST the priors are the declared ones too: nothing of PREFIX enters",
+   "price": "the product over the elements that the document writes and the entry document does not: for a dependency (node, unsigned atom) the number of unsigned well-typed atoms of its skill, for an effect (skill, outcome, sign, literal) the number of well-typed triples of its skill (pomdp/candidates.py). An element that is taken away and a new parameter cost nothing",
+   "weight": "W = marginal likelihood / price",
+   "order": "step 1: fewer contradicted records qualify, more do not. Step 2, at equal counts: W(after) > factor x W(before), strictly and exactly; equality fails. No logarithm decides",
+   "condition_that_decided": "'contradicted records' for step 1, 'weight' for step 2"
+  },
+  "two_computations": {
+   "primary": "tests/t16a_rescore.py: the records by tests/t13_eval.py::RecordModel; the price by its own product over pomdp/candidates.py::written_elements and the counts of well-typed atoms and effects",
+   "audit": "tests/t16a_audit.py: the records by tests/t15_integrity.py::Model and trials; the price as pomdp/score.py::Scorer(start_model(entry), Evidence(entry, ()), lineage).cost. Should the offline case of that price fail, the audit counts the elements itself from the written JSON",
+   "site_counts": "neither evaluator keeps the sites apart. Each computation writes its own count by use, from definitions.use, and shares no function for it with the other",
+   "interface": "before a record is read, each computation checks that its call is a well-typed call of the interface, its states hold state literals of it, and its symbols are declared ones; otherwise it refuses. The two evaluators do not treat an unknown call alike"
+  },
+  "classes": {
+   "qualifies on POST": "the order holds for the selected step on POST",
+   "does not, by contradicted records": "step 1 decides against it",
+   "does not, by weight": "step 2 decides against it, equality included",
+   "indeterminate": "a stored field that the comparison needs is a defined gap that the readiness check has named, G2 or G3, with the field. No other reason exists: a mismatch is no class"
+  },
+  "failures": {
+   "technical_gap": "the row is indeterminate with its reason and stays in the denominator. D8 is then 'Not evaluable (defined gap)' as far as the field could change the census",
+   "failed_test": "no historical score is computed; D8 is 'Not delivered'",
+   "mismatch": "I4 for D8: an applied step that does not qualify on ALL, a link that does not hold, a D1 flag that the documents do not give, or two computations that differ. The results are withheld, the passes are kept and the shared reader is assessed. It is never relabelled as indeterminate"
+  },
+  "steps": [
+   "before D1: this protocol with the selection, the arithmetic, the failure rules and the table shells is committed. The preflight lists the parent keys and claims nothing about the transactions",
+   "after D1 is timed: a forecast of all remaining mandatory work, the checks of D8, both regenerations, the audit and the reserve, against 23 January 2027. If it does not fit, D8 is deferred before any further work on it. The release is the project owner's decision at STOP 2",
+   "after the release: the two computations are written and tested on constructed cases. Then P5b opens the selected transactions for the readiness check alone, and its record is committed before any historical score",
+   "after the readiness check has passed and the passes of D2, D3 and D4 are made: the d8 pass computes the historical scores"
+  ],
+  "release_reads": ["the resource records of the passes made", "the forecast", "the permissions", "the number of first losses per factor in d1_final.json, as an amount of work"],
+  "release_never_reads": ["a contradicted count, a trial, a price, a weight or an order of a historical step", "a class of D8", "a family status of a document inside a transaction"],
+  "readiness_record_holds": [
+   "key: unit and arm",
+   "links that hold",
+   "documents referred to and found",
+   "records referred to and found",
+   "number of change events",
+   "windows and looks agree in number and end",
+   "gaps: for each, the field, G2 or G3, and the requirements that need it",
+   "failure with its kind"
+  ],
+  "if_deferred": "the record says so and why; Minimum stays valid"
+ }
+}
