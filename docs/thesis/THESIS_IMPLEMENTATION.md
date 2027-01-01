@@ -10551,3 +10551,15 @@ of them it is supported for that run, with neither it is contradicted for that r
 statement. Step (1) of the selection of D3 asks another question and is wider (amendment M1: also `split_case` and
 `add_case`). So the run that D3 selects as the described case can have a breaking patch without either flag. Then both
 facts are reported side by side, and neither definition is changed.
+
+**S11, the reader, the arithmetic and the selection of D2 and D3, on constructed inputs (2027-01-01).** The passes `d2` and
+`d3` in `tests/t16a_t14.py`; 38 tests; the suite pin moves to 4199. Closing read: one blocking finding, fixed and read
+again, none open. A run with a negative row number was resolved from the end of the list and replaced another run, which
+the coverage did not see; such a row, and a key found twice, are now refused. The writer of T14 cannot produce one. 20,000
+random runs and 4,000 selections agree with the reviewer's own reference.
+
+Readings, fixed before any outcome of T14 is read: (1) the check of D3 that the two computations agree on the selection has
+`compared` 0 in the result file, because only the recomputation can test it; its verdict is the audit's. (2) When step (1)
+of the selection has a match, `frequency_of_kinds` is n/a and table T3.1 has no rows of kinds; the counts stand in T2.6.
+Recorded, F-S11-1: the derived kinds use two private names of `pomdp/patch.py`. F-S11-2: a search over the repository showed
+the author two lines of the structural audit; none of them concerns D2 or D3, and nothing was used.
