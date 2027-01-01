@@ -10403,3 +10403,16 @@ stored fields that the preflight checks. So D4 has the requirement `joins`. It a
 | F-S5-1 | `tests/test_t16a_inputs.py`, the case on the keys of the report | It looks at the last row of each list only; the closing read looked at all | extend with S6's pin test |
 | F-S5-2 | `tests/t16a_inputs.py` | The whole of a JSON file is parsed, the blocks that no permission names included; they are never accessed | none |
 | F-S5-3 | the same | G3 cannot occur with the registered fields, since no stored field has an absence that the writer permits for an authorised key. A document value of a wrong kind can end the pass without a report; it then names the file, the line and the kind of error and no value | none; both fail closed |
+
+**S5b, the independent structural count audit, code (2027-01-01).** `tests/t16a_audit.py`, written in a separate session
+from the ADR, the protocol and the writers' source; it imports no T16A module, and its author reports having seen no
+content of the first count (one search ran over the test folder with those files filtered out, and counting the suite
+imported them). 23 tests; the suite pin moves to 4128. Closing read: one blocking finding (an entry of the report
+without a text name was not compared), fixed by the same author and read again: none open. On constructed inputs the two
+counts agree on the clean set and on most of about 430 planted defects and pairs; where they differ the input does not
+conform to its writer and the audit fails, so no wrong report passes. Focused gate: every row passes.
+
+| # | Where | What | Proposed cleanup |
+|---|---|---|---|
+| F-S5b-1 | `tests/t16a_audit.py` | On malformed data the audit names another reason than the first count in seven kinds of case, and some of its type checks are looser | none; such data fails identity. A difference on the registered data is a stop |
+| F-S5b-2 | the same | Unexpected rows of six files are compared only if the report lists them; a repeated key in the raw JSON text is not seen | none; the writer of the report cannot produce the second |
