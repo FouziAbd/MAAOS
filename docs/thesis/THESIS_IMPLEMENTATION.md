@@ -10434,3 +10434,10 @@ byte. The audit compared 962 values: 0 mismatches.
 the two structural points that the ADR left open (its "Verification of this record"). No outcome value was read into a
 report or shown. One pin test; the suite pin moves to 4129. Closing check of the records and the pin: none blocking.
 The passes took 3.8 s, 6.7 s, 6.8 s and 3.7 s, with at most 105,396 KiB resident in one process.
+
+**S7, the reader and the arithmetic of D1, on constructed inputs (2027-01-01).** The pass `d1` in `tests/t16a_t15.py`.
+21 tests with answers worked out by hand; the suite pin moves to 4150. Closing read: none blocking; 40,000 random courses
+agree with the reviewer's own reference written from decision 2.5 (A5). Changed after it, before the commit: table T1.8
+holds counts alone, as its registered sentence asks; two stops name their check. Focused gate: every row passes.
+Recorded, F-S7-1: no test pins the keys of the table cells to the layout. F-S7-2: the layout of a result file has no
+place for the registered sentences; the summary renders them (S19).
