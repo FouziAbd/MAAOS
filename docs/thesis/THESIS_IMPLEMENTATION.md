@@ -10644,3 +10644,14 @@ the summary to the stored fields and to the cells of T4.4 and change no cell.
   has no case for K1 and K5 (amendment M2).
 - T4.4: one record can count at an outcome use and at an observation use. So the registered sentence "{n} of {N} records" is
   written for the rows of one use only, with N the sum of the four counts of that row; a pooled row is called labels.
+
+**S16, the independent recomputation of D4, on constructed inputs (2027-01-02).** The audit of `d4` in
+`tests/t16a_audit.py`, written in a separate session that saw neither the primary code nor its tests, only the names, the forms
+and the orders of the fields; 11 new tests; the suite pin moves to 4254.
+
+Closing read F7, of S15 and S16 together: one blocking finding, in the audit, fixed and read again; none open. It counted
+the statements of the check of the links per look, where the protocol speaks of the two units. Otherwise the two bodies agree on the
+constructed pairs, save F-S16-1; 28 broken links stop both; 75 planted errors were all found. Recorded: F-S16-1, if a later change
+wrote the relaxed case again with the sides of its parameter exchanged, the two would name the labels differently under the
+second reference document; the learner of T15 cannot make such a change. F-S16-2, the audit does not ask for a last look at the
+horizon nor for the numbering of events; the primary does.

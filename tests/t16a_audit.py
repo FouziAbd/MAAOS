@@ -1,6 +1,7 @@
 """T16A: the independent recomputation (ADR T16A, 2.4 and 2.9; `protocol.json`, "passes").
 
-    python -B -m tests.t16a_audit preflight_audit|d1_audit|d2_audit|d3_audit --scratch FOLDER
+    python -B -m tests.t16a_audit preflight_audit|d1_audit|d2_audit|d3_audit|d4_audit \
+        --scratch FOLDER
 
 It was written from the protocol and from the source of the writers of T14 and T15, without the code
 that it audits, and it imports no other module of T16A. Card S5b has the audit of the structural
@@ -13,18 +14,22 @@ Card S12 has the audits of D2 and D3. They share what gives a document its meani
 where it is used: the start documents and the true one, `open_lineage`, `operation_from_json`, `apply`
 and `commit` of `pomdp.patch`, and `compare_families` of `tests.t13_eval`. The reading of the raw
 block, the derived kinds, the flags, the selection and every count are computed here.
+Card S16 has the audit of D4. It shares the same layer, with the evaluator of `pomdp.ground` and
+`pomdp.reference` and the projection of a log of changes, `pomdp.changes.Bench`. The links, the
+alignment, the differences and the label that a record gives at a use are computed here.
 
 Of an outcome the audit of the preflight asks whether it is there and of which
 type. No value of an input file stands in a message, an exception or a record of that audit. A pass that finds a mismatch, or breaks off, leaves its records
 under the prefix `failed-<n>.` and no completion record.
 
-Parts: 1 types and fields; 2 the count; 3 the comparison; 4 D1; 5 D2 and D3; 6 the records and the
-start of a pass; 7 the constructed input of the records preflight; 8 the command.
+Parts: 1 types and fields; 2 the count; 3 the comparison; 4 D1; 5 D2 and D3; 6 D4; 7 the records
+and the start of a pass; 8 the constructed input of the records preflight; 9 the command.
 """
 from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import datetime
 import gzip
 import hashlib
@@ -37,6 +42,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from fractions import Fraction
 from pathlib import Path
 from typing import (Any, Callable, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
                     Sequence, Set, Tuple)
@@ -545,7 +551,8 @@ class Comparison:
     def shown(self, x: Any) -> Any:
         if isinstance(x, (list, tuple)):
             return [self.shown(y) for y in x]
-        return x if x is None or integer(x) or text(x) and x in self.words else OTHER
+        return x if x is None or integer(x) or isinstance(x, bool) or text(x) and x in self.words \
+            else OTHER
 
     def check(self, at: Sequence[Any], report: Any, counted: Any) -> None:
         self.compared += 1
@@ -962,7 +969,7 @@ def compare_result(protocol: Json, which: str, body: Any, mine: Json) -> Tuple[i
         found: Dict[Key, Json] = {}
         for n, entry in enumerate(theirs if isinstance(theirs, list) else ()):
             key = (tuple(entry.get(b) for b in by) if by else (n,)) if thing(entry) else ()
-            valid = bool(key) and all(x is None or integer(x) or text(x) for x in key)
+            valid = bool(key) and all(x is None or integer(x) or isinstance(x, (bool, str)) for x in key)
             c.check([*at, n, "has a key"], int(valid), 1)
             if valid:
                 c.check([*at, *key, "entries"], 1 + (key in found), 1)
@@ -988,7 +995,8 @@ def compare_result(protocol: Json, which: str, body: Any, mine: Json) -> Tuple[i
     names(["tables"], tables, mine["tables"])
     for table, cells in mine["tables"].items():
         listed([table], part(tables, table), cells, [
-            "arm", "start", "injection", "row", "column", "over"], False)
+            "arm", "start", "injection", *(["unit"] if which == "D4" else []), "row", "column", "over"],
+            which == "D4")
     names(["coverage"], coverage, mine["coverage"])
     for name in ("original", "observed", "omissions"):
         c.check(["coverage", name], part(coverage, name), mine["coverage"][name])
@@ -1554,11 +1562,530 @@ def d3_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
                         "check, and they agree when it has no mismatch", further)
 
 
-# ── 6. the records and the start of a pass ──────────────────────────────────────────────────
+# ── 6. D4 ───────────────────────────────────────────────────────────────────────────────────
+#: tests/t15_eval.py::RAW_FORMAT and the set of the folder; pomdp/changes.py and pomdp/admissible.py:
+#: the kinds of an event, the categories of a change and the status of a look's deployment.
+VALIDATION_FORM = ("maaos-t15-raw/4", "validation")
+CHANGE, WITHDRAW, STATUS = "change", "withdrawal", "status"
+TESTED_CHANGE, FORCED, RELAXED = "T", ("F1", "F2"), "F1"
+#: pomdp/deployment.py::EMPTY_ROOT.
+NO_LOG = hashlib.sha256(b"").hexdigest()
+SUCCESSFUL, FAILED, NO_LOOK = "successful", "failed", "none"
+NEVER_DIFFERS = "none up to the horizon"
+AFTER_REPAIR, AT_BLOCK_END = "right after the forced repair", "head at the end of the block"
+BEFORE, TO_HORIZON = "block before", "block after, to the horizon"
+TO_RECOVERY = "block after, to the recovery"
+NOT_RECOVERED = "block after, to the horizon without a recovery"
+#: The unit whose block after the repair ends at its recovery (definitions.D4.block_after).
+RECOVERS = 35
+LABELS = ("kept label alone", "added label alone", "both", "neither")
+GIVEN = dict(zip(((True, False), (False, True), (True, True), (False, False)), LABELS))
+HIDDEN = re.compile(r"(?<![\w.)])/+\w|[A-Za-z]:\\|\\\\\w|\w@\w")
+
+
+def sealed(value: Any) -> str:
+    """The digest under which the writer names a JSON value: `canonical` without the newline."""
+    return hashlib.sha256(canonical(value)[:-1]).hexdigest()
+
+
+def withheld(words: Optional[str]) -> Optional[str]:
+    """A stored text, cut at its first ': ' when it holds an absolute path or an address."""
+    return words if words is None or not HIDDEN.search(words) else words.split(": ")[0] + ": withheld"
+
+
+class Look(NamedTuple):
+    stored: Json
+    head: Any                                              # the Projection in force after it
+    bodies: List[Json]                                     # of its events, published or decided
+    window: List[Tuple[int, int]]                          # (number of a record, count)
+
+    def changes(self) -> List[Json]:
+        return [] if self.stored["failed"] is not None else [
+            b for b in self.bodies if b["kind"] == CHANGE]
+
+
+class Trace(NamedTuple):
+    """A unit with every link checked."""
+    unit: Json                                             # its row of validation/protocol.json
+    start: Any
+    looks: List[Look]
+    deployments: List[Json]
+    log: List[Json]                                        # the bodies of the published events
+
+
+def trace_of(unit: Json, row: Json, deployments: Sequence[Json], texts: Mapping[str, Json], bench: Any,
+             start: str, links: Sequence[str]) -> Trace:
+    """Rebuilds every head from the events and refuses at the first link that does not hold."""
+    from pomdp.changes import Event
+    where = ""
+
+    def holds(n: int, *statements: bool) -> None:
+        if not all(statements):
+            raise Refused(f"unit {unit['unit']}, {where}: a link does not hold: {links[n]}")
+
+    def head(bodies: Sequence[Json]) -> Any:
+        return bench.project(tuple(Event.from_json(b) for b in bodies))
+
+    def digest_(projection: Any) -> str:
+        return sealed(projection.document())
+    waiting = sorted(deployments, key=lambda d: int(d["receipt"]["sequence"]))
+    numbers = [d["receipt"]["sequence"] for d in waiting]
+    ends = [k["end"] for k in row["looks"]]
+    sequence, due = 1, []
+    for k in row["looks"]:
+        sequence += k["failed"] is None
+        due.append(sequence)
+    if numbers != list(range(1, sequence + 1)) or [k["sequence"] for k in row["looks"]] != due \
+            or ends != sorted(set(ends)) or len(row["evidence"]) != len(ends):
+        raise Refused(f"unit {unit['unit']}: its looks, transactions and windows do not fit")
+
+    # the transactions alone: texts, bodies, records and roots
+    before: Optional[Json] = None
+    for d in waiting:
+        receipt, record, bodies = d["receipt"], d["record"], d["bodies"]
+        where = f"transaction {receipt['sequence']}"
+        holds(2, *(sealed(texts[record[n]]) == record[n] for n in ("document", "lineage")))
+        last = (None, NO_LOG) if before is None else (before["deployment"], before["root"])
+        holds(3, [sealed(b) if thing(b) else b for b in bodies] == receipt["events"],
+              all(thing(b) and (b["previous_deployment"], b["previous_root"]) == last
+                  for b in bodies[:-1]), before is None and not bodies or before is not None
+              and bool(bodies) and digest(bodies[-1]))
+        holds(4, sealed({**record, **{n: texts[record[n]] for n in ("document", "lineage")}})
+              == receipt["deployment"], record["parent"] == last[0])
+        root = last[1]
+        for event in receipt["events"]:
+            root = hashlib.sha256(bytes.fromhex(root) + bytes.fromhex(event)).hexdigest()
+        holds(5, receipt["previous_root"] == last[1], receipt["root"] == root == record["log_root"],
+              receipt["previous_receipt"] == (None if before is None else sealed(before)))
+        before = receipt
+    where = "the start"
+    holds(6, waiting[0]["record"]["document"] == start)
+
+    log: List[Json] = []
+    now, looks = head(log), []
+    holds(0, digest_(now) == start)
+    for stored, window in zip(row["looks"], row["evidence"]):
+        where = f"the look at {stored['end']}"
+        if stored["failed"] is None:
+            d = waiting[stored["sequence"] - 1]
+            bodies = d["bodies"][:-1]
+            log = log + bodies
+            now = head(log)
+            holds(0, digest_(now) == d["record"]["document"], stored["decided"] is None)
+        else:
+            decided = stored["decided"]
+            bodies = decided["events"]
+            holds(1, decided["head"] == digest_(now), decided["documents"] == [
+                digest_(head(log + bodies[:n])) for n in range(1, len(bodies) + 1)])
+        looks.append(Look(stored, now, bodies, [(i, n) for i, n in window]))
+    return Trace(unit, head([]), looks, waiting, log)
+
+
+class Traced(NamedTuple):
+    schedule: List[int]
+    traces: List[Trace]
+    records: Dict[int, Any]
+    family: Callable[[Any], bool]                          # Projection -> equivalent to the true one
+    bench: Any
+    links: List[str]
+
+
+def traces_of(protocol: Json, load: Reader) -> Traced:
+    """Both units, read again; `count_validation` has shown that every key is there with its fields."""
+    from pomdp.changes import Bench
+    from tests.t13_eval import compare_families
+    run, rule = load("validation/protocol.json"), protocol["populations"]["D4"]
+    if (run["format"], run["set"]) != VALIDATION_FORM:
+        raise Refused("validation/protocol.json has not the format and the set of its writer")
+    links = protocol["definitions"]["D4"]["link"].split("; ")
+    if len(links) != 7:
+        raise Refused("the protocol has other links of D4 than this module")
+    arm, = rule["arms"]
+    units = [next(u for u in run["units"] if u["unit"] == n) for n in rule["units"]]
+    starts = [run["starts"][u["start"]] for u in units]
+    if len({u["start"] for u in units}) != 1 or starts[0]["stratum"] != "E" or len(
+            {u["stream"] for u in units}) != len(units):
+        raise Refused("the units of D4 have not one start, the stratum E and two streams")
+
+    def rows(file: str) -> Dict[int, List[Json]]:
+        out: Dict[int, List[Json]] = {n: [] for n in rule["units"]}
+        for x in load(file):
+            if route(x, "unit", "arm") is None:
+                raise Refused(f"{file} has a row without its unit or its arm")
+            if x["arm"] == arm and x["unit"] in out:
+                out[x["unit"]].append(x)
+        return out
+    arms, deployments = rows("validation/unit_arms.jsonl.gz"), rows("validation/deployments.jsonl.gz")
+    named = {run["true"], starts[0]["document"], *(
+        d["record"][n] for ds in deployments.values() for d in ds for n in ("document", "lineage"))}
+    texts = {x["digest"]: x["text"] for x in load("validation/texts.jsonl.gz") if x["digest"] in named}
+    if any(sealed(t) != d for d, t in texts.items()):
+        raise Refused(f"a link does not hold: {links[2]}")
+    wanted = {i for rs in arms.values() for w in rs[0]["evidence"] for i, _ in w}
+    records = {i: x for i, x in enumerate(load("validation/records.jsonl.gz")) if i in wanted}
+    bench, known = Bench(texts[starts[0]["document"]]), {}
+
+    def family(head: Any) -> bool:
+        if head.text not in known:
+            known[head.text] = compare_families(texts[run["true"]], head.document()).family
+        return bool(known[head.text])
+    return Traced(run["looks"], [
+        trace_of(u, arms[u["unit"]][0], deployments[u["unit"]], texts, bench, starts[0]["document"],
+                 links) for u in units], records, family, bench, links)
+
+
+class Site(NamedTuple):
+    """A use at which a record can give a parameter a trial: `channel` None for an outcome list."""
+    name: str
+    skill: str
+    channel: Optional[str]
+    place: int
+    labels: Tuple[str, str]                                # 'then' and 'else'
+
+
+class Reading:
+    """A reference document with the shared evaluator. A parameter lies strictly between 0 and 1, so
+    its value does not matter to what is possible."""
+
+    def __init__(self, projection: Any) -> None:
+        from pomdp.ground import Grounding
+        from pomdp.patch import LOAD_STAMP, accept
+        from pomdp.reference import ReferenceModel
+        self.projection = projection
+        domain, problem = accept(projection.document(), LOAD_STAMP)
+        self.names = {p.name for p in domain.parameters}
+        self.g = Grounding(dataclasses.replace(domain, parameters=tuple(
+            dataclasses.replace(p, value=Fraction(1, 2)) for p in domain.parameters)), problem)
+        self.model = ReferenceModel(self.g)
+        self.actions = {a.name: a for a in self.g.actions}
+        self.initial = {s for s, p in self.g.initial_support() if p}
+
+    @staticmethod
+    def state(stored: Any) -> Any:
+        return frozenset((name, tuple(args)) for name, args in stored)
+
+    def action(self, record: Any) -> Any:
+        """The call of a step that the document allows there, or None."""
+        if record[0] != "step":
+            return None
+        pre, action = self.state(record[1]), self.actions.get(record[2])
+        return action if action is not None and not self.g.is_goal(pre) and self.model.applicable(
+            pre, action) else None
+
+    def possible(self, record: Any) -> bool:
+        if record[0] == "initial":
+            return self.state(record[1]) in self.initial
+        action, post = self.action(record), self.state(record[3])
+        return action is not None and self.model.step(self.state(record[1]), action).get(
+            (post, (self.model.visible(post), tuple(record[4]))), 0) > 0
+
+    def cases(self, skill: Any, channel: Optional[str]) -> Sequence[Any]:
+        if channel is None:
+            return skill.outcome_cases or ()
+        return next((o.cases for o in skill.observation_cases if o.channel == channel), ())
+
+    def sites(self, parameter: str) -> List[Site]:
+        out = []
+        for skill in self.g.domain.skills:
+            for channel in (None, *(c.name for c in self.model.channels)):
+                for n, case in enumerate(self.cases(skill, channel)):
+                    d = case.distribution
+                    if getattr(d, "p", None) == parameter:
+                        kind = "outcome" if channel is None else f"obs:{channel}"
+                        out.append(Site(f"{skill.name}/{kind}[{n}]", str(skill.name), channel, n,
+                                        (d.then_label, d.else_label)))
+        return out
+
+    def gives(self, record: Any, site: Site, labels: Sequence[str]) -> Optional[List[bool]]:
+        """Which of the labels give the record at the site; None when it does not select the case."""
+        action = self.action(record)
+        if action is None or action.skill != site.skill:
+            return None
+        pre, post = self.state(record[1]), self.state(record[3])
+        cases = self.cases(self.g.skill_of(action), site.channel)
+        first = self.model.first_case(pre if site.channel is None else post, cases,
+                                      self.g.binding(action))
+        if first is not cases[site.place]:
+            return None
+        if site.channel is None:
+            return [self.model.apply(pre, action, x) == post for x in labels]
+        seen = record[4][[c.name for c in self.model.channels].index(site.channel)]
+        return [x == seen for x in labels]
+
+
+class Case(NamedTuple):
+    """A relaxed case in a projection: the parameter and the use there, if it still has them."""
+    parameter: Optional[str]
+    use: Optional[str]
+
+
+def followed(reading: Reading, number: int, position: int) -> Case:
+    """The case of the n-th `set_distribution` of an event, by the names the projection gives it."""
+    from pomdp.patch import SetDistribution
+    p = reading.projection
+    if number not in [n for n, _ in p.members]:
+        return Case(None, None)
+    op = [o for o in p.operations_of(number) if isinstance(o, SetDistribution)][position]
+    parameter = getattr(op.distribution, "p", None)
+    if parameter not in reading.names:
+        return Case(None, None)
+    skill, kind, *channel = op.node.split("/")
+    ids = p.lineage.ids(op.node)
+    return Case(parameter, None if op.case not in ids else
+                f"{skill}/{'outcome' if kind == 'outcome' else f'obs:{channel[0]}'}"
+                f"[{ids.index(op.case)}]")
+
+
+class Block(NamedTuple):
+    name: str
+    windows: List[Look]
+    head: Any                                              # in force at its end
+
+
+def blocks_of(t: Trace, at: int, family: Callable[[Any], bool]) -> List[Block]:
+    """The two blocks of the repair published at the look with the index `at`."""
+    stop, name = len(t.looks), TO_HORIZON
+    if t.unit["unit"] == RECOVERS:
+        found = [n for n, k in enumerate(t.looks) if n >= at and k.stored["failed"] is None
+                 and family(k.head)]
+        stop, name = (found[0] + 1, TO_RECOVERY) if found else (stop, NOT_RECOVERED)
+    return [Block(BEFORE, t.looks[:at + 1], t.looks[at].head),
+            Block(name, t.looks[at + 1:stop], t.looks[stop - 1].head)]
+
+
+def relaxed_case(x: Traced, t: Trace, at: int, body: Json, position: int
+                 ) -> Tuple[Json, List[Json]]:
+    """The row of a relaxed case and its cells of T4.4."""
+    number, (_, kept, added) = body["number"], body["labels"][position]
+    index = [b["number"] for b in t.log].index(number)
+    from pomdp.changes import Event
+    repaired = Reading(x.bench.project(tuple(Event.from_json(b) for b in t.log[:index + 1])))
+    own = followed(repaired, number, position)
+    first = next(s for s in repaired.sites(str(own.parameter)) if s.name == own.use)
+    flipped = first.labels.index(kept) == 1                # the kept label stands on 'else'
+    fields: Dict[str, Json] = {n: {AFTER_REPAIR: {}, AT_BLOCK_END: {}} for n in (
+        "labels_at_each_use_before", "labels_at_each_use_after", "labels_pooled_over_uses",
+        "contradicted_records")}
+    cells: List[Json] = []
+    for block, field in zip(blocks_of(t, at, x.family), fields):
+        size = sum(n for k in block.windows for _, n in k.window)
+        for reference, reading in ((AFTER_REPAIR, repaired), (AT_BLOCK_END, Reading(block.head))):
+            here = followed(reading, number, position)
+            sites = reading.sites(here.parameter) if here.parameter else []
+            by_use: Json = {s.name: {} for s in sites}
+            row = f"event {number}, label {position}; {block.name}; {reference}; "
+
+            def cell(rest: str, counts: Mapping[str, Any]) -> None:
+                cells.extend({"unit": t.unit["unit"], "row": row + rest, "column": c,
+                              "over": "the records of the block", "value": v, "denominator": size}
+                             for c, v in counts.items())
+            for name, words, looks in (
+                    *((f"window to {k.stored['end']}",) * 2 + ([k],) for k in block.windows),
+                    (block.name, "whole block", block.windows)):
+                window = [(x.records[i], n) for k in looks for i, n in k.window]
+                for s in sites:
+                    labels = (kept, added) if s.name == here.use else (
+                        s.labels[::-1] if flipped else s.labels)
+                    counts = dict.fromkeys(LABELS, 0)
+                    for record, n in window:
+                        found = reading.gives(record, s, labels)
+                        if found is not None:
+                            counts[GIVEN[found[0], found[1]]] += n
+                    by_use[s.name][name] = counts
+                    cell(f"{words}; {s.name}", counts)
+                against = sum(n for record, n in window if not reading.possible(record))
+                fields["contradicted_records"][reference][name] = against
+                cell(f"{words}; all records", {"contradicted records": against})
+            pooled = {c: sum(u[block.name][c] for u in by_use.values()) if here.parameter else NA
+                      for c in LABELS}
+            fields[field][reference] = by_use if here.parameter else NA
+            fields["labels_pooled_over_uses"][reference][block.name] = \
+                pooled if here.parameter else NA
+            cell("whole block; pooled", pooled)
+    return {"unit": t.unit["unit"], "number": number, "position in labels": position, **fields}, cells
+
+
+def event_row(unit: int, k: Look, body: Json) -> Json:
+    """An event of a look, attempted when the look failed."""
+    details, kind = dict(body["details"]), body["kind"]
+    if "equivalent" in details:
+        details["equivalent"] = [{**m, "planning": withheld(m["planning"])}
+                                 for m in details["equivalent"]]
+    tested = kind == CHANGE and body["category"] == TESTED_CHANGE
+    forced = kind == CHANGE and body["category"] in FORCED
+    if kind not in (CHANGE, WITHDRAW, STATUS) or kind == CHANGE and not (tested or forced):
+        raise Refused(f"unit {unit}, the look at {k.stored['end']}: an event of an unknown kind")
+    return {
+        "unit": unit, "end": k.stored["end"], "attempted": k.stored["failed"] is not None,
+        "number": body["number"], "changes": {n: body[n] for n in ("kind", "category", "operations")},
+        "entries_ties_and_class_of_a_tested_change":
+            {n: details[n] for n in sorted(TESTED)} if tested else NA,
+        "explained_and_tied_repairs_of_a_forced_change":
+            {n: details[n] for n in sorted(REPAIR)} if forced else NA,
+        "statuses_and_withdrawals": {"refers": body["refers"], "status": body["status"],
+                                     "details": details},
+        "margin_to_rivals_outside_the_ties_and_the_class": "U" if tested else NA}
+
+
+def another(body: Json) -> bool:
+    """Whether the record of a change has another member tied, another qualifying member of its class,
+    or another tied repair."""
+    chosen = canonical(body["operations"])[:-1].decode()
+    return any(key != chosen for key in body["details"]["tied"]) or any(
+        m["qualifies"] and m["operations"] != chosen for m in body["details"].get("equivalent", ()))
+
+
+def rows_d4(x: Traced) -> Tuple[Dict[str, List[Json]], List[Json]]:
+    """The rows of every level, and the cells of T4.4."""
+    rows: Dict[str, List[Json]] = {n: [] for n in (
+        "unit", "look", "event", "transaction", "row", "pair", "relaxed case")}
+    cells: List[Json] = []
+    from pomdp.patch import structure_digest
+    for t in x.traces:
+        unit = t.unit["unit"]
+        rows["unit"].append({
+            "unit": unit, "start_and_streams": {n: t.unit[n] for n in ("start", "stream")},
+            "start_head": sealed(t.start.document()), "first_recorded_alternative": next(
+                (k.stored["end"] for k in t.looks if any(map(another, k.changes()))), NA),
+            "course_after_another_choice": "U"})
+        rows["transaction"] += [{
+            "unit": unit, "sequence": d["receipt"]["sequence"], "deployments_and_lineage": {
+                "receipt": d["receipt"], **{n: d["record"][n] for n in (
+                    "document", "lineage", "status", "parent", "restores")}}} for d in t.deployments]
+        for at, k in enumerate(t.looks):
+            failed, decided = k.stored["failed"] is not None, k.stored["decided"]
+            rows["look"].append({
+                "unit": unit, "end": k.stored["end"],
+                "looks": {"failed": withheld(k.stored["failed"]), "stage": k.stored["stage"],
+                          "sequence": k.stored["sequence"]},
+                "on_schedule": k.stored["end"] in x.schedule, "status": k.stored["status"],
+                "attempted_decision": {n: decided[n] for n in ("head", "documents")} if failed else NA,
+                "documents_from_the_events": sealed(k.head.document()),
+                # `trace_of` has refused a unit at a link that does not hold
+                "links_checked": {**dict.fromkeys(x.links, True), x.links[0 if failed else 1]: NA},
+                "family_status": x.family(k.head),
+                "structure_digest": structure_digest(k.head.document())})
+            rows["event"] += [event_row(unit, k, b) for b in k.bodies]
+            for body in k.changes():
+                for position in range(len(body["labels"])) if body["category"] == RELAXED else ():
+                    row, more = relaxed_case(x, t, at, body, position)
+                    rows["relaxed case"].append(row)
+                    cells += more
+    return rows, cells
+
+
+class Aligned(NamedTuple):
+    """A unit at a row: its look there, or None, and its head."""
+    look: Optional[Look]
+    head: Any
+    changes: List[Json]                                    # published at the row
+
+    def word(self) -> str:
+        return NO_LOOK if self.look is None else \
+            SUCCESSFUL if self.look.stored["failed"] is None else FAILED
+
+
+def aligned(t: Trace, ends: Sequence[int]) -> List[Aligned]:
+    by, head, out = {k.stored["end"]: k for k in t.looks}, t.start, []
+    for end in ends:
+        k = by.get(end)
+        head = head if k is None else k.head               # of a failed look: the one before it
+        out.append(Aligned(k, head, [] if k is None else k.changes()))
+    return out
+
+
+def body_d4(protocol: Json, load: Reader) -> Json:
+    """As `body_d1`: with an omission, the coverage alone."""
+    from pomdp.patch import structure_digest
+    found = count_validation(protocol, load, {})[0].result()[0]
+    needs = ("trace", "alignment", "first_differences", "tier_c", "coverage", "joins")
+    if set(found["usable"]) != set(needs):
+        raise Refused("the protocol has other requirements of D4 than this module")
+    coverage = {**{k: found[k] for k in ("original", "observed", "omissions")},
+                "usable": {n: found["usable"][n] for n in needs}}
+    if coverage["omissions"]:
+        return {"coverage": coverage}
+    x = traces_of(protocol, load)
+    rows, labels = rows_d4(x)
+    ends = [0, *sorted({k.stored["end"] for t in x.traces for k in t.looks})]
+    units = [t.unit["unit"] for t in x.traces]
+    lines = [aligned(t, ends) for t in x.traces]
+    tables: Dict[str, List[Json]] = {f"T4.{n}": [] for n in range(1, 6)}
+
+    for end, *pair in zip(ends, *lines):
+        facts = {str(u): {"look": a.word(), "document": sealed(a.head.document()),
+                          "family status": x.family(a.head),
+                          "changes": [b["number"] for b in a.changes]} for u, a in zip(units, pair)}
+        rows["row"].append({"end": end, "aligned_rows": facts, "carried_forward": {
+            str(u): a.word() != SUCCESSFUL for u, a in zip(units, pair)}})
+        for u, a in zip(units, pair):
+            one = facts[str(u)]
+            tables["T4.1"] += [{"unit": u, "row": str(end), "column": c, "over": "the looks of the unit",
+                                "value": v} for c, v in (
+                ("look", one["look"]), ("carried forward", a.word() != SUCCESSFUL),
+                ("status", NA if a.look is None else a.look.stored["status"]),
+                ("changes", joined(b["category"] for b in a.changes)),
+                ("family status", one["family status"]), ("document", one["document"]))]
+
+    def operations(a: Aligned) -> List[str]:
+        return [canonical(b["operations"])[:-1].decode() for b in a.changes]
+    differences: List[Tuple[str, str, Callable[[Aligned], Any], Callable[[Aligned], Any]]] = [
+        ("first_difference_in_structure", "structure of the head",
+         *(lambda a: structure_digest(a.head.document()),) * 2),
+        ("first_difference_in_family_status", "family status", *(lambda a: x.family(a.head),) * 2),
+        # The first row at which the lists up to it differ is the first whose own changes do.
+        ("first_difference_in_recorded_change", "recorded change", operations,
+         lambda a: joined(operations(a)))]
+    rows["pair"] = [{}]
+    for field, name, value, shown in differences:
+        at = next((n for n, pair in enumerate(zip(*lines)) if value(pair[0]) != value(pair[1])), None)
+        rows["pair"][0][field] = NEVER_DIFFERS if at is None else ends[at]
+        tables["T4.2"] += [{"row": name, "column": c, "over": "the aligned rows", "value": v}
+                           for c, v in (("episode", rows["pair"][0][field]), *(
+                               (f"unit {u}", NA if at is None else shown(line[at]))
+                               for u, line in zip(units, lines)))]
+
+    ratios = []
+    for t in x.traces:
+        for k in t.looks:
+            attempted = k.stored["failed"] is not None
+            for b in (b for b in k.bodies if b["kind"] == CHANGE):
+                d, tested = b["details"], b["category"] == TESTED_CHANGE
+                if tested:
+                    ratios.append(all(re.fullmatch(r"-?(\d+\.\d{9}|inf)", e["log_ratio"])
+                                      for e in d["entries"]))
+                tables["T4.3"] += [{
+                    "unit": t.unit["unit"], "over": "the changes of the unit", "row":
+                        f"look at {k.stored['end']}, event {b['number']}, "
+                        f"{'attempted' if attempted else 'published'}", "column": c, "value": v}
+                    for c, v in (
+                        ("look", k.stored["end"]), ("operations", joined(o["op"] for o in b["operations"])),
+                        ("entries", joined(
+                            f"weight {e['weight']}, start {e['start']}, {e['source']}, log ratio "
+                            f"{e['log_ratio']}" for e in d["entries"]) if tested else NA),
+                        ("ties", len(d["tied"])), ("class", len(d["equivalent"]) if tested else NA),
+                        ("explains", NA if tested else len(d["explains"])),
+                        ("status events", joined(
+                            e["status"] if e["kind"] == STATUS else e["kind"]
+                            for e in (k.bodies if attempted else t.log) if e["refers"] == b["number"])))]
+    tables["T4.4"], tables["T4.5"] = labels, coverage_cells(coverage)
+    # The first check is one statement about the pair; then one of each unit (three times) and of each
+    # tested change. What fails in the first four was refused above.
+    checks = [(1, 0), *[(len(units), 0)] * 3, (len(ratios), ratios.count(False))]
+    return {"rows": rows, "tables": tables, "coverage": coverage,
+            "checks": checks_of(protocol, "D4", checks)}
+
+
+def d4_audit(protocol: Json, load: Reader, given: "Given") -> Tuple[Json, int]:
+    """As `preflight_audit`, for `d4_traces.json`."""
+    return result_audit(protocol, given, "D4", body_d4(protocol, load))
+
+
+# ── 7. the records and the start of a pass ──────────────────────────────────────────────────
 #: The audits of this module by the key of their pass. A later card adds its own.
 AUDITS: Dict[str, Callable[[Json, Reader, "Given"], Tuple[Json, int]]] = {
     "preflight_audit": preflight_audit, "d1_audit": d1_audit,
-    "d2_audit": d2_audit, "d3_audit": d3_audit}
+    "d2_audit": d2_audit, "d3_audit": d3_audit, "d4_audit": d4_audit}
 
 
 class Given(NamedTuple):
@@ -1768,7 +2295,8 @@ def records_preflight(key: str, scratch: Path) -> List[Json]:
     """The same pass on a small constructed input in a scratch folder: every record is opened."""
     with tempfile.TemporaryDirectory(dir=scratch, prefix="t16a-records-") as folder:
         root = Path(folder)
-        constructed(root, example(), last={"d2_audit": "d2", "d3_audit": "d3"}.get(key, "d1"))
+        constructed(root, traced() if key == "d4_audit" else example(),
+                    last={"d2_audit": "d2", "d3_audit": "d3", "d4_audit": "d4"}.get(key, "d1"))
         ended, out = perform(root, key, None), []
         protocol = json.loads((root / PROTOCOL).read_bytes())
         entry = next(p for p in protocol["passes"] if p["key"] == key)
@@ -1785,7 +2313,7 @@ def records_preflight(key: str, scratch: Path) -> List[Json]:
         return out
 
 
-# ── 7. the constructed input ────────────────────────────────────────────────────────────────
+# ── 8. the constructed input ────────────────────────────────────────────────────────────────
 def mark(name: str) -> str:
     return hashlib.sha256(name.encode()).hexdigest()
 
@@ -1874,6 +2402,64 @@ def example() -> Json:
     return whole
 
 
+def chained(unit: int, looks: Sequence[Json], start: Json) -> Tuple[Json, List[Json], List[Json]]:
+    """A unit under S1 as tests/t15_eval.py::RawWriter stores it: its row, its deployments and their
+    texts. A look has its stored fields, `window`, and when it succeeded `events`, the bodies without
+    the two names of what was in force, and `document`, the head after it."""
+    previous, rows, texts = None, [], []
+    for n, k in enumerate([{"document": start, "events": [], "status": "consistent"}, *(
+            k for k in looks if k["failed"] is None)], 1):
+        receipt: Json = previous or {"deployment": None, "root": NO_LOG}
+        bodies = [{**b, "previous_deployment": receipt["deployment"], "previous_root": receipt["root"]}
+                  for b in k["events"]] + [mark(f"look {n}")] * (n > 1)
+        events, root = [sealed(b) if thing(b) else str(b) for b in bodies], receipt["root"]
+        for e in events:
+            root = hashlib.sha256(bytes.fromhex(root) + bytes.fromhex(e)).hexdigest()
+        whole = {**dict.fromkeys(RECORD), "document": k["document"], "lineage": {"number": n},
+                 "log_root": root, "parent": receipt["deployment"], "status": k["status"]}
+        record = {**whole, "document": sealed(k["document"]), "lineage": sealed({"number": n})}
+        texts += [{"digest": record[x], "text": whole[x]} for x in ("document", "lineage")]
+        previous = {"format": "maaos-t15-receipt/1", "sequence": n, "events": events, "root": root,
+                    "previous_receipt": None if previous is None else sealed(previous),
+                    "previous_root": receipt["root"], "deployment": sealed(whole)}
+        rows.append({"unit": unit, "arm": "S1", "receipt": previous, "record": record,
+                     "bodies": bodies})
+    sequence, stored = 1, []
+    for k in looks:
+        sequence += k["failed"] is None
+        stored.append({**{n: k[n] for n in ("end", "failed", "stage", "status", "decided")},
+                       "sequence": sequence})
+    return {"unit": unit, "arm": "S1", "looks": stored, "evidence": [k["window"] for k in looks]}, \
+        rows, texts
+
+
+def traced(units: Optional[Mapping[int, Sequence[Json]]] = None, start: Optional[Json] = None,
+           true: Optional[Json] = None, records: Sequence[Any] = (["initial", []],),
+           schedule: Sequence[int] = (10, 20)) -> Json:
+    """`example` with the files of D4 for these looks of the units 35 and 36. Without them each unit
+    has an unchanged look and a failed one, and the document is that of the door domain."""
+    if start is None or units is None:
+        from tests.t12_corpus import base_document
+        start = base_document("wedge")
+        look = {"failed": None, "stage": None, "status": "consistent", "decided": None, "events": [],
+                "document": start, "window": [[0, 2]]}
+        units = {u: [{**look, "end": 10}, {**look, "end": 20, "failed": "solve: x", "stage": "solve",
+                                           "decided": {"head": sealed(start), "events": [],
+                                                       "documents": []}}] for u in (35, 36)}
+    files, true = example(), true or start
+    made = [chained(u, looks, start) for u, looks in units.items()]
+    texts = [*({"digest": sealed(d), "text": d} for d in (start, true)), *(t for m in made for t in m[2])]
+    files["validation/protocol.json"].update(
+        format=VALIDATION_FORM[0], looks=list(schedule), true=sealed(true),
+        starts={"a": {"stratum": "E", "document": sealed(start)}})
+    files["validation/unit_arms.jsonl.gz"] = [m[0] for m in made]
+    files["validation/deployments.jsonl.gz"] = [d for m in made for d in m[1]]
+    files["validation/texts.jsonl.gz"] = list({t["digest"]: t for t in texts}.values())
+    files["validation/records.jsonl.gz"] = list(records)
+    whole: Json = json.loads(json.dumps(files))
+    return whole
+
+
 def small(protocol: Json) -> Json:
     """The registered protocol with the populations of the constructed files."""
     out: Json = json.loads(json.dumps(protocol))
@@ -1911,8 +2497,8 @@ def constructed(root: Path, files: Json, report: Optional[Json] = None,
     stated = put(PROTOCOL, canonical(protocol))
     versions = {o["path"]: o["schema_version"] for o in protocol["outputs"]["results"]}
     made_by: Dict[str, Callable[[Json, Reader], Json]] = {
-        "preflight": count, "d1": body_d1, "d2": body_d2, "d3": body_d3}
-    chain = ("preflight", "d1", "d2", "d2_audit", "d3")
+        "preflight": count, "d1": body_d1, "d2": body_d2, "d3": body_d3, "d4": body_d4}
+    chain = ("preflight", "d4") if last == "d4" else ("preflight", "d1", "d2", "d2_audit", "d3")
     for key in chain[:chain.index(last) + 1]:
         entry = next(p for p in protocol["passes"] if p["key"] == key)
         logs, names = protocol["outputs"]["logs"], entry["records"]
@@ -1938,7 +2524,7 @@ def constructed(root: Path, files: Json, report: Optional[Json] = None,
             raise Refused("the constructed repository cannot be made")
 
 
-# ── 8. the command ──────────────────────────────────────────────────────────────────────────
+# ── 9. the command ──────────────────────────────────────────────────────────────────────────
 def capped(protocol: Json) -> bool:
     limit = resource.getrlimit(resource.RLIMIT_AS)[0]
     return bool(limit != resource.RLIM_INFINITY

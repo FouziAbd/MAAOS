@@ -1,5 +1,5 @@
-"""T16A, cards S5b, S8 and S12: the independent count of the structural preflight and the independent
-computation of D1, D2 and D3, on constructed inputs and on results written by hand. No file of T14 or T15 is
+"""T16A, cards S5b, S8, S12 and S16: the independent count of the structural preflight and the independent
+computation of D1 to D4, on constructed inputs and on results written by hand. No file of T14 or T15 is
 opened."""
 from __future__ import annotations
 
@@ -13,14 +13,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
-from pomdp import hybrid, patch
-from tests import t13_eval, t14_runs
+from pomdp import admissible, changes, deployment, hybrid, patch
+from shared.skill_ir import BetaPrior, Bernoulli, Deterministic, LiftedLiteral, Predicate, \
+    PredicateName
+from tests import t13_eval, t14_runs, t15_eval
 from tests import t16a_audit as A
 from tests.t13_runs import door_injections
+from tests.test_t13_score import one, toy
 
 Json = Dict[str, Any]
 KEY = "preflight_audit"
@@ -1383,6 +1387,408 @@ class TheSelection(unittest.TestCase):
                 self.chosen(match, self.lost(FOUR[1], 3, *group))
 
 
+# ── D4 ──────────────────────────────────────────────────────────────────────────────────────
+#: `Press(x)` does nothing at the start; the repair adds `up`, so the label kept stands on 'else'.
+DARK = toy([([], one("down"))], [([], one("lo"))], {"h": ("1", "1")}, "h")
+NODE, SIGNAL = "Press/outcome", "Press/observation/signal"
+RELAX = (patch.AddParameter("learned_1", BetaPrior(Fraction(1), Fraction(1))),
+         patch.SetDistribution(NODE, NODE + "#0", Bernoulli("learned_1", "up", "down")))
+SPLIT = (patch.SplitCase(NODE, NODE + "#0", LiftedLiteral(Predicate(PredicateName("soft"), ("x",))),
+                         Deterministic("up")),)
+TIE = (patch.SetDistribution(SIGNAL, SIGNAL + "#0", Bernoulli("learned_1", "hi", "lo")),)
+SOFT_I, LIT_I, LIT_J = ["soft", ["i"]], ["lit", ["i"]], ["lit", ["j"]]
+
+
+def pressed(pre: List[Any], post: List[Any], symbol: str = "lo") -> List[Any]:
+    return ["step", pre, "Press(i)", post, [symbol]]
+
+
+#: 2 gives the label kept, 3 and 5 the one added, 4 both, 6 neither; 5 says `hi`, 7 is from a goal
+#: state, 8 is no initial state.
+RECORDS = [["initial", [SOFT_I]], ["initial", []], pressed([], []), pressed([], [LIT_I]),
+           pressed([LIT_I], [LIT_I]), pressed([SOFT_I], [LIT_I, SOFT_I], "hi"), pressed([], [LIT_J]),
+           pressed([LIT_I, LIT_J], [LIT_I, LIT_J]), ["initial", [LIT_I]]]
+HOME = "OSError: /" + "home/x"
+Step = Tuple[Any, ...]
+
+
+def key_of(operations: Sequence[Any]) -> str:
+    return json.dumps([patch.operation_to_json(o) for o in operations], sort_keys=True,
+                      separators=(",", ":"))
+
+
+class Looks:
+    """The looks of a unit from what each publishes or, when it fails, had decided."""
+
+    def __init__(self) -> None:
+        self.bench = changes.Bench(DARK)
+        self.log: Tuple[changes.Event, ...] = ()
+        self.made: List[Json] = []
+
+    def head(self, more: Sequence[changes.Event] = ()) -> Any:
+        return self.bench.project(self.log + tuple(more))
+
+    def event(self, before: Sequence[changes.Event], step: Step) -> changes.Event:
+        number, (what, *rest) = len(self.log) + len(before), step
+        if what in ("status", "withdrawal"):
+            if what == "status":
+                return changes.Event(number, what, 0, 0, refers=rest[0], status=rest[1])
+            return changes.Event(number, what, 0, 0, refers=rest[0], category="W", details=json.dumps(
+                dict.fromkeys(("document", "before", "status_before", "warranted_by",
+                               "explained_by_rest"))))
+        operations, others = rest
+        head = self.head(before)
+        mine, document = key_of(operations), A.mark("after")
+        details = {"before": 2, "after": 0, "explains": ["r"], "tied": others and [mine, *others],
+                   "document": document} if what != "T" else {
+            "ledger": A.mark("ledger"), "groups_needed": [], "document": document, "tied": [],
+            "entries": [{"weight": "1/7", "start": 0, "source": "sweep", "slot": None,
+                         "log_ratio": "4.500000000"}],
+            "equivalent": [{"operations": k, "document": document, "qualifies": q,
+                            "planning": "refused: " + HOME} for k, q in [(mine, True), *others]]}
+        return changes.Event(number, "change", 0, 0, details=json.dumps(details), **changes.stated(
+            head, what, operations, patch.apply(head.lineage, operations)))
+
+    def look(self, end: int, window: List[List[int]], *steps: Step, failed: bool = False) -> "Looks":
+        before = self.head()
+        events: List[changes.Event] = []
+        for step in steps:
+            events.append(self.event(events, step))
+        documents = [self.head(events[:n + 1]).document() for n in range(len(events))]
+        bodies = [e.to_json() for e in events]
+        if not failed:
+            self.log += tuple(events)
+        self.made.append({
+            "end": end, "window": window, "status": "consistent", "events": bodies,
+            "document": self.head().document(), "failed": "solve: " + HOME if failed else None,
+            "stage": "solve" if failed else None, "decided": {
+                "head": A.sealed(before.document()), "events": bodies,
+                "documents": [A.sealed(d) for d in documents]} if failed else None})
+        return self
+
+
+def unit_35() -> Looks:
+    """An attempted repair off the schedule; the repair with a split; the split taken back, which is
+    the recovery."""
+    return Looks().look(10, [[0, 1], [2, 2]]).look(30, [[3, 1]], ("F1", RELAX, ["x"]), failed=True) \
+        .look(40, [[4, 1], [5, 3], [6, 1]], ("F1", RELAX, ["x"]), ("T", SPLIT, [])) \
+        .look(80, [[1, 1], [2, 1], [8, 1]], ("status", 1, "rolled back")) \
+        .look(160, [[3, 2]], ("status", 0, "permanent"))
+
+
+def unit_36() -> Looks:
+    """The repair alone; then its parameter at a second use, whose 'else' is `lo`."""
+    return Looks().look(10, [[2, 1]]).look(20, [[3, 2]], ("F1", RELAX, [])) \
+        .look(80, [[5, 2], [2, 1], [7, 1]], ("T", TIE, [("y", False)])).look(160, [[4, 1], [5, 1]])
+
+
+def traced(first: Optional[Looks] = None, second: Optional[Looks] = None) -> Json:
+    repaired = Looks().look(10, [], ("F1", RELAX, [])).head().document()
+    return A.traced({35: (first or unit_35()).made, 36: (second or unit_36()).made}, DARK, repaired,
+                    RECORDS, [10, 20, 40, 80, 160])
+
+
+def d4(files: Json) -> Json:
+    found: Json = A.body_d4(SMALL, lambda key: files[key])
+    return found
+
+
+def four(counts: Json) -> List[int]:
+    return [counts[n] for n in ("kept label alone", "added label alone", "both", "neither")]
+
+
+class TheTracesOfD4(unittest.TestCase):
+    files: Json
+    mine: Json
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.files = traced()
+        cls.mine = d4(cls.files)
+
+    def copy(self, value: Json) -> Json:
+        found: Json = json.loads(json.dumps(value))
+        return found
+
+    def level(self, name: str, found: Optional[Json] = None) -> List[Json]:
+        rows: List[Json] = (found or self.mine)["rows"][name]
+        return rows
+
+    def test_the_alignment_by_episode_count(self) -> None:
+        """The second look is at 30 in one unit and at 20 in the other."""
+        rows = {r["end"]: r for r in self.level("row")}
+        self.assertEqual(list(rows), [0, 10, 20, 30, 40, 80, 160])
+        for unit, looks, status, numbers in (
+                ("35", "none successful none failed successful successful successful", "0000011",
+                 [[], [], [], [], [0, 1], [], []]),
+                ("36", "none successful successful none none successful successful", "0011100",
+                 [[], [], [0], [], [], [1], []])):
+            mine = [r["aligned_rows"][unit] for r in rows.values()]
+            self.assertEqual([x["look"] for x in mine], looks.split())
+            self.assertEqual([x["family status"] for x in mine], [s == "1" for s in status])
+            self.assertEqual([x["changes"] for x in mine], numbers)
+            self.assertEqual([r["carried_forward"][unit] for r in rows.values()],
+                             [x != "successful" for x in looks.split()])
+        documents = [rows[e]["aligned_rows"]["35"]["document"] for e in (0, 10, 30, 80)]
+        self.assertEqual(documents[:3], [A.sealed(DARK)] * 3)
+        self.assertEqual(documents[3], rows[20]["aligned_rows"]["36"]["document"])
+        self.assertEqual(list(self.level("pair")[0].values()), [20, 20, 20])
+        self.assertEqual([r["first_recorded_alternative"] for r in self.level("unit")], [40, "n/a"])
+        change = [c["value"] for c in self.mine["tables"]["T4.2"][6:]]
+        self.assertEqual(change, [20, "none", key_of(RELAX)])
+        self.assertEqual([c["value"] for c in self.mine["tables"]["T4.1"] if c["column"] == "changes"
+                          and c["value"] != "none"], ["F1", "F1 + T", "T"])
+
+    def test_the_events_and_the_looks(self) -> None:
+        events = self.level("event")
+        self.assertEqual([(r["unit"], r["end"], r["attempted"], r["number"]) for r in events], [
+            (35, 30, True, 0), (35, 40, False, 0), (35, 40, False, 1), (35, 80, False, 2),
+            (35, 160, False, 3), (36, 20, False, 0), (36, 80, False, 1)])
+        self.assertEqual([r["margin_to_rivals_outside_the_ties_and_the_class"] for r in events],
+                         ["n/a", "n/a", "U", "n/a", "n/a", "n/a", "U"])
+        planning = [m["planning"] for name in ("entries_ties_and_class_of_a_tested_change", "details")
+                    for m in {**events[6], **events[6]["statuses_and_withdrawals"]}[name]["equivalent"]]
+        self.assertEqual(planning, ["refused: withheld"] * 4)
+        looks = {(r["unit"], r["end"]): r for r in self.level("look")}
+        failed = looks[35, 30]
+        self.assertEqual(failed["looks"], {"failed": "solve: withheld", "stage": "solve",
+                                           "sequence": 2})
+        self.assertEqual((failed["on_schedule"], looks[35, 40]["on_schedule"]), (False, True))
+        self.assertEqual(list(failed["links_checked"].values()), ["n/a"] + [True] * 6)
+        self.assertEqual(list(looks[35, 40]["links_checked"].values()), [True, "n/a"] + [True] * 5)
+        self.assertEqual(len(failed["attempted_decision"]["documents"]), 1)
+        self.assertEqual(looks[35, 40]["attempted_decision"], "n/a")
+        self.assertEqual([r["sequence"] for r in self.level("transaction")], [1, 2, 3, 4, 5] * 2)
+        lines: Dict[str, List[Any]] = {}
+        for c in self.mine["tables"]["T4.3"]:
+            lines.setdefault(f"{c['unit']}: {c['row']}", []).append(c["value"])
+        forced = ["add_parameter + set_distribution", "n/a"]
+        entry = "weight 1/7, start 0, sweep, log ratio 4.500000000"
+        self.assertEqual(lines, {
+            "35: look at 30, event 0, attempted": [30, *forced, 2, "n/a", 1, "none"],
+            "35: look at 40, event 0, published": [40, *forced, 2, "n/a", 1, "permanent"],
+            "35: look at 40, event 1, published": [40, "split_case", entry, 0, 1, "n/a", "rolled back"],
+            "36: look at 20, event 0, published": [20, *forced, 0, "n/a", 1, "none"],
+            "36: look at 80, event 1, published": [80, "set_distribution", entry, 0, 2, "n/a", "none"]})
+
+    def test_the_labels_at_each_use(self) -> None:
+        """Worked out by hand from RECORDS. After the split a record with `soft` selects it; at the
+        second use the label kept is `lo`, on the side on which `down` stands at the relaxed case."""
+        first, second = self.level("relaxed case")
+        now, end = A.AFTER_REPAIR, A.AT_BLOCK_END
+        recovery, horizon = "block after, to the recovery", "block after, to the horizon"
+        w = "window to {}".format
+        expected: List[Tuple[Json, str, str, str, Dict[str, List[int]]]] = [
+            (first, "before", now, "Press/outcome[0]", {
+                w(10): [2, 0, 0, 0], w(30): [0, 1, 0, 0], w(40): [0, 3, 1, 1],
+                "block before": [2, 4, 1, 1]}),
+            (first, "before", end, "Press/outcome[1]", {
+                w(10): [2, 0, 0, 0], w(30): [0, 1, 0, 0], w(40): [0, 0, 1, 1],
+                "block before": [2, 1, 1, 1]}),
+            *((first, "after", r, "Press/outcome[0]", {w(80): [1, 0, 0, 0], recovery: [1, 0, 0, 0]})
+              for r in (now, end)),
+            *((second, "before", r, "Press/outcome[0]", {
+                w(10): [1, 0, 0, 0], w(20): [0, 2, 0, 0], "block before": [1, 2, 0, 0]})
+              for r in (now, end)),
+            *((second, "after", r, "Press/outcome[0]", {
+                w(80): [1, 2, 0, 0], w(160): [0, 1, 1, 0], horizon: [1, 3, 1, 0]})
+              for r in (now, end)),
+            (second, "after", end, "Press/obs:signal[0]", {
+                w(80): [1, 2, 0, 0], w(160): [1, 1, 0, 0], horizon: [2, 3, 0, 0]})]
+        for row, side, reference, use, counts in expected:
+            with self.subTest(row["unit"], side=side, reference=reference, use=use):
+                found = row[f"labels_at_each_use_{side}"][reference]
+                self.assertEqual({n: four(c) for n, c in found[use].items()}, counts)
+        self.assertEqual(set(second["labels_at_each_use_after"][now]), {"Press/outcome[0]"})
+        self.assertEqual([four(x) for r in (first, second) for b in (
+            r["labels_pooled_over_uses"][end].values()) for x in [b]],
+            [[2, 1, 1, 1], [1, 0, 0, 0], [1, 2, 0, 0], [3, 6, 1, 0]])
+        self.assertEqual([r["contradicted_records"] for r in (first, second)], [
+            dict.fromkeys((now, end), {w(10): 0, w(30): 0, w(40): 4, "block before": 4, w(80): 1,
+                                       recovery: 1}),
+            {now: {w(10): 0, w(20): 0, "block before": 0, w(80): 3, w(160): 1, horizon: 4},
+             end: {w(10): 0, w(20): 0, "block before": 0, w(80): 1, w(160): 0, horizon: 1}}])
+        cells = self.mine["tables"]["T4.4"]
+        self.assertEqual(len(cells), 48 + 28 + 38 + 19 + 31)
+        self.assertEqual(list(dict.fromkeys(c["row"] for c in cells))[-4:], [
+            f"event 0, label 0; {horizon}; {end}; whole block; {rest}" for rest in (
+                "Press/outcome[0]", "Press/obs:signal[0]", "all records", "pooled")])
+        self.assertEqual([(c["value"], c["denominator"]) for c in cells[-5:]],
+                         [(1, 6), (3, 6), (6, 6), (1, 6), (0, 6)])
+
+    def test_the_blocks(self) -> None:
+        """A recovery at the look of the repair; no recovery; a withdrawal; a window without a record."""
+        repair: Step = ("F1", RELAX, [])
+        once = d4(traced(Looks().look(10, [[2, 1]], repair).look(20, [[2, 1]])))
+        row = self.level("relaxed case", once)[0]
+        name = "block after, to the recovery"
+        self.assertEqual(row["labels_at_each_use_after"][A.AFTER_REPAIR],
+                         {"Press/outcome[0]": {name: dict.fromkeys(A.LABELS, 0)}})
+        self.assertEqual(row["contradicted_records"][A.AT_BLOCK_END][name], 0)
+        never = d4(traced(Looks().look(10, [], repair, ("T", SPLIT, [])).look(20, [[2, 1]])))
+        self.assertIn("block after, to the horizon without a recovery", self.level(
+            "relaxed case", never)[0]["labels_pooled_over_uses"][A.AFTER_REPAIR])
+        gone = d4(traced(second=Looks().look(10, [[2, 1]], repair).look(
+            20, [[5, 2], [7, 1]], ("withdrawal", 0)).look(40, [[3, 1]])))
+        row = self.level("relaxed case", gone)[1]
+        self.assertEqual(row["labels_at_each_use_after"][A.AT_BLOCK_END], "n/a")
+        self.assertEqual(row["contradicted_records"][A.AT_BLOCK_END], {
+            "window to 10": 0, "block before": 0, "window to 20": 3, "window to 40": 1,
+            "block after, to the horizon": 4})
+        self.assertEqual([c["value"] for c in gone["tables"]["T4.4"][-4:]], ["n/a"] * 4)
+        self.assertEqual([c["value"] for c in gone["tables"]["T4.3"] if c["unit"] == 36][-1],
+                         "withdrawal")
+
+    def test_no_relaxed_case_and_no_difference(self) -> None:
+        plain = [Looks().look(10, []).look(20, [[0, 1]]) for _ in range(2)]
+        found = d4(traced(*plain))
+        self.assertEqual((self.level("relaxed case", found), found["tables"]["T4.4"]), ([], []))
+        self.assertEqual(set(self.level("pair", found)[0].values()), {"none up to the horizon"})
+        self.assertEqual([c["value"] for c in found["tables"]["T4.2"]],
+                         ["none up to the horizon", "n/a", "n/a"] * 3)
+        one = d4(traced(second=plain[0]))
+        self.assertEqual([r["unit"] for r in self.level("relaxed case", one)], [35])
+
+    def test_three_differences_at_three_rows(self) -> None:
+        """A change taken back in its look; the split alone, which has not the true family; the
+        repair, which has."""
+        found = d4(traced(Looks().look(10, []).look(20, []).look(40, []), Looks().look(
+            10, [], ("T", SPLIT, []), ("status", 0, "rolled back")).look(20, [], ("T", SPLIT, [])).look(
+                40, [], ("status", 2, "rolled back"), ("F1", RELAX, []))))
+        self.assertEqual(self.level("pair", found)[0], {
+            "first_difference_in_structure": 20, "first_difference_in_family_status": 40,
+            "first_difference_in_recorded_change": 10})
+
+    def wrong(self, change: Callable[[Json], Any]) -> List[Json]:
+        result = self.copy(self.mine)
+        change(result)
+        return A.compare_result(SMALL, "D4", result, self.mine)[1]
+
+    def test_agreement_and_every_planted_error(self) -> None:
+        self.assertEqual(self.wrong(lambda b: None), [])
+        for table in self.mine["tables"]:
+            for change in (lambda c: c[1].update(value=99), lambda c: c[1].update(column="x"),
+                           lambda c: c[1].update(over="x"), lambda c: c[1].update(unit=1),
+                           lambda c: c.pop(), lambda c: c.append(c[0]), lambda c: c.reverse()):
+                with self.subTest(table):
+                    self.assertTrue(self.wrong(lambda b: change(b["tables"][table])))
+        for level, rows in self.mine["rows"].items():
+            for field in rows[-1]:
+                with self.subTest(level, field=field):
+                    self.assertTrue(self.wrong(
+                        lambda b: b["rows"][level][-1].update({field: "other"})))
+                    self.assertTrue(self.wrong(lambda b: b["rows"][level][-1].pop(field)))
+            with self.subTest(level):
+                self.assertTrue(self.wrong(lambda b: b["rows"][level].pop()))
+                self.assertTrue(self.wrong(lambda b: b["rows"][level].append(
+                    {**b["rows"][level][0], "unit": 37, "end": 7})))
+        for name in ("original", "observed"):
+            self.assertTrue(self.wrong(lambda b: b["coverage"].update({name: 1})))
+        for need in self.mine["coverage"]["usable"]:
+            self.assertTrue(self.wrong(lambda b: b["coverage"]["usable"].update({need: 1})))
+        for n, compared in enumerate((1, 2, 2, 2, 2)):
+            self.assertEqual((self.mine["checks"][n]["compared"], self.mine["checks"][n]["failed"]),
+                             (compared, 0))
+            self.assertTrue(self.wrong(lambda b: b["checks"][n].update(compared=7)))
+        # 1 and true are two values, in a row, in a key and in a cell
+        self.assertTrue(self.wrong(lambda b: b["rows"]["look"][0].update(on_schedule=1)))
+        self.assertTrue(self.wrong(lambda b: b["rows"]["event"][0].update(attempted=1)))
+        cell = next(n for n, c in enumerate(self.mine["tables"]["T4.1"]) if c["value"] is True)
+        self.assertTrue(self.wrong(lambda b: b["tables"]["T4.1"][cell].update(value=1)))
+
+    def test_each_link_that_does_not_hold(self) -> None:
+        links = REGISTERED["definitions"]["D4"]["link"].split("; ")
+        arms, texts = "validation/unit_arms.jsonl.gz", "validation/texts.jsonl.gz"
+
+        def rows(f: Json) -> List[Json]:
+            found: List[Json] = f[DEPLOYMENTS]
+            return found
+
+        def names(f: Json) -> None:                        # the digest of the changed body is right
+            d = rows(f)[2]
+            d["bodies"][0]["previous_root"] = A.mark("x")
+            d["receipt"]["events"][0] = A.sealed(d["bodies"][0])
+
+        def a_text(f: Json) -> None:
+            f[texts][0]["text"]["problem"]["name"] = "x"
+
+        def start(f: Json) -> None:
+            f["validation/protocol.json"]["starts"]["a"]["document"] = f["validation/protocol.json"]["true"]
+        cases: List[Tuple[int, Callable[[Json], Any]]] = [
+            (1, lambda f: f[arms][0]["looks"][1]["decided"]["documents"].__setitem__(0, A.mark("x"))),
+            (1, lambda f: f[arms][0]["looks"][1]["decided"].update(head=A.mark("x"))),
+            (1, lambda f: f[arms][0]["looks"][1]["decided"]["documents"].pop()),
+            (2, a_text), (3, lambda f: rows(f)[2]["bodies"][0].update(look=9)), (3, names),
+            (3, lambda f: rows(f)[2]["bodies"].reverse()),
+            (4, lambda f: rows(f)[1]["record"].update(status="other")),
+            (4, lambda f: rows(f)[1]["receipt"].update(deployment=A.mark("x"))),
+            (5, lambda f: rows(f)[4]["receipt"].update(root=A.mark("x"))),
+            (5, lambda f: rows(f)[3]["receipt"].update(previous_root=A.mark("x"))), (6, start)]
+        for n, change in cases:
+            with self.subTest(links[n][:40]):
+                files = self.copy(self.files)
+                change(files)
+                with self.assertRaisesRegex(A.Refused, re.escape(links[n])):
+                    d4(files)
+        for at in (0, 2):                                  # an unchanged look and a changed one
+            unit = unit_35()
+            unit.made[at]["document"] = unit.made[3]["document"]
+            with self.assertRaisesRegex(A.Refused, re.escape(links[0])):
+                d4(traced(unit))
+
+    def test_units_that_are_refused(self) -> None:
+        def start(f: Json) -> None:
+            p = f["validation/protocol.json"]
+            p["starts"]["b"] = p["starts"]["a"]
+            next(u for u in p["units"] if u["unit"] == 36)["start"] = "b"
+
+        def stream(f: Json) -> None:
+            for u in f["validation/protocol.json"]["units"]:
+                u["stream"] = 0
+        arms = "validation/unit_arms.jsonl.gz"
+        for why, change in (
+                ("one start", start), ("two streams", stream),
+                ("stratum E", lambda f: f["validation/protocol.json"]["starts"]["a"].update(
+                    stratum="B")),
+                ("format", lambda f: f["validation/protocol.json"].update(format="raw")),
+                ("unit_arms.jsonl.gz has a row without", lambda f: f[arms].append({"unit": 1})),
+                ("deployments.jsonl.gz has a row without", lambda f: f[DEPLOYMENTS].append(
+                    {"arm": "S0"})),
+                ("do not fit", lambda f: f[arms][0]["looks"][1].update(end=10)),
+                ("do not fit", lambda f: f[arms][0]["looks"][1].update(sequence=3))):
+            with self.subTest(why):
+                files = self.copy(self.files)
+                change(files)
+                with self.assertRaisesRegex(A.Refused, why):
+                    d4(files)
+        files = self.copy(self.files)
+        files[arms].pop()
+        found = d4(files)
+        self.assertEqual(list(found), ["coverage"])
+        self.assertEqual([(o["key"], o["reason"]) for o in found["coverage"]["omissions"]],
+                         [((36, "S1"), "row absent")])
+
+    def test_the_pass(self) -> None:
+        def cell(body: Json) -> None:
+            body["tables"]["T4.4"][0]["value"] += 1
+        one: Json = {**self.files, "validation/unit_arms.jsonl.gz": self.files[
+            "validation/unit_arms.jsonl.gz"][:1]}
+        for files, change, code in ((self.files, lambda b: None, 0), (self.files, cell, 1),
+                                    (one, lambda b: None, 1)):
+            with tempfile.TemporaryDirectory() as folder, self.subTest(code=code):
+                root, scratch = Path(folder) / "tree", Path(folder) / "scratch"
+                root.mkdir()
+                scratch.mkdir()
+                written = self.copy(self.mine)
+                change(written)
+                A.constructed(root, files, bodies={"d4": written}, last="d4")
+                self.assertEqual(A.perform(root, "d4_audit", scratch), code)
+                self.assertEqual((root / LOGS / "d4_audit.completion.json").is_file(), code == 0)
+                record = json.loads((root / LOGS / (
+                    f"{'failed-1.' * code}d4_audit.output.json")).read_bytes())
+                self.assertEqual(record["values compared and mismatches"]["mismatches"], code)
+
+
 class TheModule(unittest.TestCase):
     def test_it_imports_no_other_module_of_the_phase(self) -> None:
         names = []
@@ -1397,7 +1803,10 @@ class TheModule(unittest.TestCase):
         self.assertEqual({n for n in names if n.split(".")[0] in (
             "tests", "pomdp", "shared", "domains", "runtime", "app", "kit")}, {
             "tests.t12_corpus.base_document", "tests.t13_eval.compare_families",
-            "tests.t13_runs.door_injections", "pomdp.patch"})
+            "tests.t13_runs.door_injections", "pomdp.patch", "pomdp.patch.LOAD_STAMP",
+            "pomdp.patch.accept", "pomdp.patch.structure_digest", "pomdp.patch.SetDistribution",
+            "pomdp.changes.Bench", "pomdp.changes.Event", "pomdp.ground.Grounding",
+            "pomdp.reference.ReferenceModel"})
 
     def test_it_loads_the_definition_layer_only_where_it_is_used(self) -> None:
         code = "import sys, tests.t16a_audit; print([m for m in sys.modules if m.startswith('pomdp')])"
@@ -1412,6 +1821,15 @@ class TheModule(unittest.TestCase):
                                     "H": (hybrid.PATCHES, hybrid.ROUNDS)})
         self.assertEqual(REGISTERED["operation_kinds"]["closed_list"],
                          [c.NAME for c in patch.OPERATIONS])
+
+    def test_the_copied_literals_of_t15_are_those_of_the_writer(self) -> None:
+        self.assertEqual(A.VALIDATION_FORM[0], t15_eval.RAW_FORMAT)
+        self.assertEqual((A.CHANGE, A.WITHDRAW, A.STATUS),
+                         (changes.CHANGE, changes.WITHDRAW, changes.STATUS))
+        self.assertEqual((A.TESTED_CHANGE, *A.FORCED, A.RELAXED),
+                         (admissible.TESTED, admissible.F1, admissible.F2, admissible.F1))
+        self.assertEqual(A.NO_LOG, deployment.EMPTY_ROOT)
+        self.assertEqual(A.sealed(DARK), deployment.sha256(deployment.canonical(DARK)))
 
     def test_it_knows_every_registered_type(self) -> None:
         for name in OBSERVED:
