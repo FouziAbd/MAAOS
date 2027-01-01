@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import hashlib
 import json
 import os
 import resource
@@ -635,6 +636,23 @@ class D3(APass):
 
     def test_the_command(self) -> None:
         self.command("final_wedge.json", "protocol.json", "schema.json", "d2_t14.json")
+
+
+class TheCommittedResults(unittest.TestCase):
+    """`d2_t14.json` and `d3_trace.json`, as the passes wrote them: bytes, coverage, checks."""
+
+    def test_the_bytes_the_coverage_and_the_checks(self) -> None:
+        for name, digest, keys in (
+                ("D2", "2aa04d450843c5787b04879b7a47ad3ebcef4f51bf1992ae679d757f9ac6a849", 600),
+                ("D3", "6553c7b3940901b7266fe8a9b3da42129a56b581ee7c155cdaeaa1a71e420a92", 200)):
+            raw = (I.ROOT / I.HOLDS[name]).read_bytes()
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), digest, name)
+            body = json.loads(raw)["body"]
+            whole = body["coverage"]
+            self.assertEqual((whole["original"], whole["observed"], whole["omissions"]),
+                             (keys, keys, []), name)
+            self.assertEqual(set(whole["usable"].values()), {keys}, name)
+            self.assertEqual({c["failed"] for c in body["checks"]}, {0}, name)
 
 
 if __name__ == "__main__":

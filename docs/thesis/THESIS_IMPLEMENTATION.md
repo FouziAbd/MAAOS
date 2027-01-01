@@ -10576,3 +10576,43 @@ here, before any outcome of T14 is read: a yes or no in a table of counts is 1 o
 occur in the arm; the names of a set of proposers are joined in code-point order; T3.2 lists the status and the breaking
 patch as booleans, the number of operations, and "none" for an empty list. 32 planted errors were all found. Recorded,
 F-S12-1: neither computation authenticates the true document beyond its construction by the committed code.
+
+**S13 and S14, D2 and D3 on Final A of T14 (2027-01-01).** Each pass ran once, D3 after the audit of D2. D2:
+`docs/thesis/results/t16a/d2_t14.json` (sha256 `2aa04d45...`) is `5beba9a`, its regenerations `53b0081` and `b95723a`, its
+recomputation `886e025` (27,233 values, 0 mismatches). D3: `d3_trace.json` (sha256 `6553c7b3...`) is `1b34177`, then
+`3e07710`, `be909a6` and `6c27dc4` (3,025 values, 0 mismatches; the two computations select the same run). All four
+regenerations are byte-equal. Coverage 600 of 600 and 200 of 200, no omission, no failed check; the end counts 118, 163 and
+118 are reproduced (I4). One pin test; the suite pin moves to 4221.
+
+D2, in the stored runs of T14 Final A, 20 episodes, 200 runs in each arm. Final-evaluation data of T14, read again after its
+verdict: post hoc, and it changes no verdict of T14. Each row is a statement inside one arm; no comparison between arms is
+made, and the arms have no equal budgets. Runs are clustered: the 20 streams are shared by all injections and arms.
+
+| Arm | Equivalent after the first applied patch | Equivalent at the end | Endpoint losses | Endpoint gains | No applied patch | Returned after a loss |
+|---|---|---|---|---|---|---|
+| S | 187 | 118 | 69 | 0 | 12 | 0 of 69 |
+| LS | 112 | 163 | 0 | 51 | 32 | no loss |
+| H | 187 | 118 | 69 | 0 | 12 | 0 of 69 |
+
+The identity holds under both conventions; its added term is 0 in every arm, so it is the check of the decision record. All
+twelve figures of the table in [G] are reproduced (T2.4). In the stored runs of arm S every endpoint loss came with the second
+applied patch. Unplanned, in no registered table: all 69 lie in 7 of the 20 streams (1, 3, 5, 7, 8, 9 and 15), and within
+each of these streams the breaking patch is one and the same for every endpoint loss. So they are not 69 separate cases.
+Whole groups of the breaking patches in arm S: `set_distribution` with `remove_parameter` 30, `set_distribution` 20,
+`split_case` 19.
+
+L3, by the reading of STOP 2, in the stored runs of arm S: supported for 50 of the 69 endpoint losses (40 with a one-label conversion, 10 with a
+tying at no cost) and contradicted for 19. It is a statement on the kind of the patch and not on why it was applied.
+
+D3, in the stored runs of T14 Final A, 20 episodes: the described case was found. 12 of the 69 endpoint losses of arm S match step (1); the first is injection
+`R1:Goto/outcome:agent=A`, stream 1. The start is not family-equivalent. Patch 1 (`split_case` on the outcome of `Goto`) makes
+it equivalent. Patch 2 is the breaking patch: `set_distribution` makes one outcome case of `CooperateOpen` certain
+(`opened`), and `remove_parameter` takes away `pull_success`, which no probability then names. It carries the flag
+`one_label_conversion`. The record of that step gives 1 tied member, one class, and a pool of 18,655; its proposer is
+statistical. The run ended with "nothing better". The scores of the step and its rank among the candidates are U: this does
+not say that the order preferred the patch with some score, nor that it outranked the others. The run is an illustration
+chosen by rule and not a sample. T14's evidence is fixed explorer streams outside the loop: "not seen here" is not "cannot
+happen".
+
+Closing check of S13 and S14: the numbers and the records are clean; two sentences of this entry were corrected and read
+again; none open.
