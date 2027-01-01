@@ -10380,3 +10380,10 @@ F2, for S2 and S3: none blocking. Focused gate: every row passes.
 |---|---|---|---|
 | F-S3-1 | `tests/t16a_inputs.py`, `_inputs_of` | An input that is present and cannot be read stops the command without a record that names it | none; it fails closed |
 | F-S3-2 | `tests/test_t16a_inputs.py` | One assertion on the registered expectations compares the protocol with itself; the comparison with Git's tree is S1's test | none |
+
+**S4, the identity pass (2027-01-01).** Run once at `ced9f40`, exit code 0; its four records are `63a9975`, committed
+before they were read. 38 inputs (144,977,619 bytes) and the eight seals of the two T15 sets: 0 failures. A second
+comparison with `git hash-object`, `git ls-tree 7e6b1d1` and `sha256sum` gives 0 mismatches. Every file was hashed and
+only the manifests were interpreted; no outcome was read. 160 ms, one process. Closing check of the records: none
+blocking. Recorded, F-S4-1: the check record of the pass is byte-identical to that of its preflight on constructed
+input, so the run record, with its commit and input digests, is what shows the registered pass.
