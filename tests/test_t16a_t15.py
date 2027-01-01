@@ -342,6 +342,16 @@ class TheCommittedResult(unittest.TestCase):
         self.assertEqual([c["failed"] for c in body["checks"]], [0] * 9)
         self.assertTrue(all(x["equal"] for a in body["rows"]["arm"] for x in a["reconciliation"]))
 
+    def test_the_traces(self) -> None:
+        raw = (I.ROOT / I.HOLDS["D4"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "7a1172acdeb6075cc277f3796740e418ea19659828968c0059266a0201c5222c")
+        body = json.loads(raw)["body"]
+        whole = body["coverage"]
+        self.assertEqual((whole["original"], whole["observed"], whole["omissions"]), (2, 2, []))
+        self.assertEqual(set(whole["usable"].values()), {2})
+        self.assertEqual([c["failed"] for c in body["checks"]], [0] * 5)
+
 
 Course = List[Any]
 

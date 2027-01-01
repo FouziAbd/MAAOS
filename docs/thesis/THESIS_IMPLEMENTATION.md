@@ -10655,3 +10655,55 @@ constructed pairs, save F-S16-1; 28 broken links stop both; 75 planted errors we
 wrote the relaxed case again with the sides of its parameter exchanged, the two would name the labels differently under the
 second reference document; the learner of T15 cannot make such a change. F-S16-2, the audit does not ask for a last look at the
 horizon nor for the numbering of events; the primary does.
+
+**S17, D4 on units 35 and 36 of the validation set of T15 (2027-01-02).** The pass ran once:
+`docs/thesis/results/t16a/d4_traces.json` (sha256 `7a1172ac...`, 100,628 bytes) is `2354ead`, the regenerations `97efc37` and
+`7107eb8` (byte-equal), the recomputation `7fd5f7d` (3,605 values, 0 mismatches). Both units observed and usable, no failed
+check, every link holds for both. One pin test; the suite pin moves to 4255.
+
+Validation data of T15, selected on in T15 and read again: post hoc, and it changes no verdict of T15. What follows happened in these two stored units, arm S1.
+It is no sample of the 25 units, no randomised comparison and no single mechanism. Both have the start
+`R1:Goto/outcome:agent=B`; unit 35 has stream 0 and unit 36 stream 1. Both have successful looks at 10, 20, 40, 80, 160, 320 and
+640 episodes, all on the schedule; no row is carried forward but row 0.
+
+| Episodes | Unit 35 | Unit 36 |
+|---|---|---|
+| 10 | Forced repair (F1): `Goto/outcome#1` gets the new parameter `learned_1`, arrived against refused | The same operations, the same document |
+| 20 | No change | No change |
+| 40 | Tested change: `narrow_case` of `Goto/outcome#1` with `agent = B`; 3 recorded rivals, tied | No change |
+| 80 | The forced repair is withdrawn. Family-equivalent from here to the horizon | Tested change: `split_case` of `Goto/outcome#1`, refused with certainty for `agent = B`; 1 recorded rival, tied |
+| 160 to 640 | No change | No change; not family-equivalent at the horizon |
+
+The first differences: structure of the head 40, recorded change 40, family status 80. The first recorded alternative is at 40 in
+unit 35 and at 80 in unit 36. What another choice would have led to is U, and so is the margin to rivals outside the ties and
+the class. Cited beside it as class H, from the notes of 2026-12-27, for which no committed script or result was found: 48.342
+against 48.316 for unit 36.
+
+Labels on the relaxed case (kept: refused; added: arrived), pooled over its uses; it has one use in every block. Contradicted
+records: 0 everywhere.
+
+| Unit, block | Reference document | Kept alone | Added alone |
+|---|---|---|---|
+| 35, up to the repair | both | 1 | 2 |
+| 35, after it to the recovery (80) | right after the repair | 51 | 48 |
+| 35, the same | head at the end of the block | n/a | n/a |
+| 36, up to the repair | both | 2 | 2 |
+| 36, after it to the horizon | right after the repair | 142 | 143 |
+| 36, the same | head at the end of the block | 0 | 143 |
+
+By the readings fixed at S15, before these data were read:
+
+- **K1**: contradicted for both units: at one use both labels occur under the document right after the repair; for unit 35 up
+  to its recovery.
+- **K2**: supported for both tested changes, since each has recorded rivals tied with it that qualify.
+- **K5**: contradicted for unit 36 under both reference documents. For unit 35: not enough evidence, because the two do not agree
+  (the first: contradicted, 51 and 48; the second: the parameter is gone and no record selects the case).
+
+Added after the data were read; post hoc; changes no state above. Under the head of unit 36 at the horizon the relaxed case
+selects 143 records after the repair, and all of them have the added label alone. Decision 2.2 words K1 with "the head" and
+"through the horizon". The block up to the repair has both labels at that use under either document (2 and 2). D4 gives no count
+of that block under the head at the horizon, so whether the condition of 2.2 holds under that head is U. Both counts stand here.
+D4 records nothing for K4 (D5a, outside the profile).
+
+Closing check of S17: every number agrees; two statements on K1 and K5 were corrected to what the fixed readings give and read
+again; none open. For the project owner's list: the competing models of K5, and any reading of K1 on the later block alone.
