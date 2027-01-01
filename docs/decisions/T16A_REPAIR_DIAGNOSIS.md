@@ -1106,6 +1106,19 @@ Confirmed by the project owner on 2027-01-01, before the protocol was committed,
 
 Nothing else of A2 changes, and neither the Scope nor a gate item does.
 
+### M2. The decisions of the second stop (project owner, 2027-01-01)
+
+Taken after D1 with its regenerations and its recomputation, on the forecast of the running record, and before any pass of
+D2, D3, D4 or D8.
+
+| Point | Decided | Option not taken |
+|---|---|---|
+| D8 (term C, steps 2 and 3) | Released for **readiness**: the two computations on constructed cases, then the limited check of the selected transactions under P5(b), recorded before any historical score. Historical scores under P6 only after that check has passed and the passes of D2, D3 and D4 are made. D8 stays outside the verdict | Deferral |
+| Reserve of the forecast | As large as the mandatory remainder | Half of it |
+| State of D4 when one of the two units has no forced repair of category F1 | The population is not empty, so D4 is `Delivered` if every other required field is. The summary says first that tier C has no case for that unit and that K1 and K5 cannot be judged there | `Not evaluable (no case)` |
+
+The profile stays Minimum. Neither the Scope nor a gate item changes.
+
 ## Verification of this record
 
 Nothing was executed and no result file was opened in preparing this record. Each statement

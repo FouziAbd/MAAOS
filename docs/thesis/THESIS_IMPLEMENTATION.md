@@ -10540,3 +10540,14 @@ Closing read F5: one blocking finding, a wrong count in the sentence on S0 of th
 open. Recorded, F-S10-1: the run record of the audit lists 38 files as input paths of which it only takes digests. The
 standing of the secondary arms and what exploration reached are due in the summary. **STOP 2 applies**: no further outcome
 pass before the project owner decides.
+
+**STOP 2 decided (project owner, 2027-01-01).** D8 is released for readiness work only, its scores after the readiness
+check and after D2, D3 and D4; the reserve is as large as the mandatory remainder; the state of D4 without a forced repair
+of category F1 is fixed. The text is amendment M2 of the decision record. The profile stays Minimum.
+
+Reading for L3, fixed before any outcome of T14 is read (open since M1). L3 is stated for each endpoint loss, from its
+breaking patch, by the two derived flags that the protocol defines: `one_label_conversion` or `tying_at_no_cost`. With one
+of them it is supported for that run, with neither it is contradicted for that run; how often each happens is the second
+statement. Step (1) of the selection of D3 asks another question and is wider (amendment M1: also `split_case` and
+`add_case`). So the run that D3 selects as the described case can have a breaking patch without either flag. Then both
+facts are reported side by side, and neither definition is changed.
