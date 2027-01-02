@@ -11278,3 +11278,24 @@ other outcome fields replaced, the S4 and S5 passes give the same bodies, record
 
 **Access deviation 2 (2027-01-02, reviewer).** During this read one text search named `docs/thesis/results/t16a/protocol.json`, a file outside
 decision 4, with its output discarded. Nothing was shown or used.
+
+**S4, the identity pass (2027-01-02).** Made once, from `885a84a`, on bytes only; `identity.json` and its records are `dc7143f`. Size and Git
+blob of the three inputs equal the protocol and what Git names at `2942a1c`; the sha256 of D1 equals its pin. The sha256 derived for
+the two T15 files are in `identity.json`, as derived fingerprints. The rehearsal of the 19 passes on constructed inputs was complete and committed
+before it (`885a84a`).
+
+**S5, the structure pass (2027-01-02).** Nine passes in the order of the protocol, each once, with exit code 0 and its own commit, `ef65aa8` to
+`ff6a88a`. The two routes agree for every key: 2,960 unit-arms, 24,247 deployments, 6,534 deployments with a change, the same lists of
+sequence, position and end. Every count of violations, form and identity and rules 1 to 8, is 0. So the three points that the ADR left
+open for the contents hold as far as S5 reads them: the listed fields stand in the listed forms, and D1's header has the one entry of `unit_arms` with the fingerprint of S4. The six
+regenerations are equal byte for byte. No truth value of a flag was used, and nothing by arm, start or look was reported.
+
+The clearance, one read of the report and of the 30 records, recomputed the totals and the equality of the two lists, checked the order of the
+commits and the digests, and released S6 with no blocking finding. Fixed before a flag is read:
+
+- *Two limits, beside those of the ADR.* The three authors are runs of one model with one specification. That element j of
+  `recovered_at_look` belongs to element j of `look_ends` is D1's own statement and is shared by both programs.
+- *The two access deviations* are no item of G-16A-Q1. They go to the project owner with the summary and are not counted under IQ1 to IQ8.
+- *IQ2* (the access tests pass at the commit of each pass) rests on the focused gate of `b678f2c` and of the tree of this entry, and on the three
+  programs, their tests and the protocol having the same blobs at every commit between. No gate ran between the passes of S4 and S5,
+  which were given one after another by a script that runs the registered command, stops at any exit code but 0, and commits.
