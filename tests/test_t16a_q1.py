@@ -1787,5 +1787,52 @@ class TheRegisteredCommands(unittest.TestCase):
                           for unit, arm, start, n, changes, cell_ in TheWholePopulation.known])
 
 
+class TheCommittedFiles(unittest.TestCase):
+    """The files of the nineteen passes, as they were committed. No pass runs here."""
+
+    #: The sha256 of each file that a pass writes.
+    PINS = {
+        "identity": "90e1cdde8b96b8418be9c72ac85807df4454067139e8d34e17090fc15babdda3",
+        "structure_primary": "ede66d3146bce7cc210e749911afa97122a8ccbfbadb85ae692650cd89fcd873",
+        "structure_audit": "323f77635f4c11294892a820a47fba40024694dc3938bed6a11c6952beadcc7b",
+        "structure_compare": "3085a5db8d092dfabf862cd0e40838b29a9dde406dcf5fd81583ae0f9855164d",
+        "outcome_primary": "5c2272453f061f20fbe4e95f423169e770d1c565642674ff40de34b46d65736a",
+        "outcome_audit": "9180fb665acf34229083e45ec458fae17b7a66492fcfa3dc996f86257a1d54e6",
+        "result_compare": "05560fca5204ff115e4452d0a15220f9b2959c1fbf730c84e258ae0450b8cbd4"}
+
+    def test_each_file_has_its_sha256(self) -> None:
+        self.assertEqual({name: sha((ROOT / x["writes"]).read_bytes())
+                          for name, x in PASSES.items() if x["writes"]}, self.PINS)
+
+    def test_each_pass_left_its_records(self) -> None:
+        r = Repository(ROOT)
+        self.assertEqual(len(PASSES), 19)
+        for name, x in PASSES.items():
+            with self.subTest(name):
+                run, used, done = (r.json(LOGS + x["records"][kind])
+                                   for kind in ("run", "resources", "completion"))
+                self.assertEqual({run["pass"], used["pass"], done["pass"]}, {name})
+                self.assertIs(type(run["exit_code"]), int)
+                self.assertEqual(run["exit_code"], 0)
+                self.assertEqual(
+                    sorted(done["files"], key=lambda f: str(f["path"])),
+                    [r.described(path) for path in sorted([
+                        LOGS + x["records"]["run"], LOGS + x["records"]["resources"],
+                        *filter(None, [x["writes"]])])])
+                self.assertEqual(run["regenerated"], {
+                    **r.described(x["regenerates"]), "equal": True} if x["regenerates"] else None)
+        self.assertEqual([p.name for kind in ("failure", "differs")
+                          for p in (ROOT / LOGS).rglob(f"*.{kind}.json")], [])
+
+    def test_the_comparisons_found_no_difference_and_every_row_is_there(self) -> None:
+        bodies = {name: json.loads((ROOT / PASSES[name]["writes"]).read_bytes())["body"]
+                  for name in self.PINS}
+        for name in ("structure_compare", "result_compare"):
+            self.assertIs(bodies[name]["equal"], True)
+            self.assertEqual(bodies[name]["differences"], [])
+        for name in ("structure_primary", "structure_audit", "outcome_primary", "outcome_audit"):
+            self.assertEqual(len(bodies[name]["rows"]), PROTOCOL["population"]["unit_arms"], name)
+
+
 if __name__ == "__main__":
     unittest.main()
