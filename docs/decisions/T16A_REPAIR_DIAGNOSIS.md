@@ -7,6 +7,10 @@
   released only by the steps of term C. Not authorised: the profile Core and every other add-on;
   a run of a learner, a solve, a deployment or a live request; a door pilot, a control or a
   registered test; a prospective comparison; the merge; the acceptance of the phase as delivered
+- **Merged (pull request #58, `aeb73ff`) and accepted as delivered at the profile Minimum, 2027-01-02
+  (project owner).** G-16A is met at that profile, as registered; D8 is accepted apart from the
+  verdict. The broader question stays open (2.12). The decision and what it covers are in the
+  running record, "Owner decisions (2027-01-02, acceptance of T16A at the profile Minimum)"
 - Phase: T16A, a planning part of T16 (`docs/thesis/DBN_LEARNING_ROADMAP.md`, "T16 and T17 before
   submission: five parts", adopted 2027-01-01)
 - Gate: G-16A, defined in decision 2.10
@@ -1082,6 +1086,9 @@ Made on 2027-01-01: Part A, A.1. Decided earlier and unchanged: O1 (the Core ord
 delivered). Open before the argument of 2.8 is reported as more than "proposed": O10, O2 and SQ4.
 Open and outside this record: O11 with SQ1 (2.12); O3 and O5 with SQ2; O4 for the order after
 T16A; O7; O12 to O15; O17; O20.
+
+Made on 2027-01-02: the acceptance of the phase as delivered and the merge (see Status). It settles
+none of the decisions listed here as open.
 
 ## Amendments
 
