@@ -10749,3 +10749,38 @@ Recorded:
   pass unseen (the sharing is that of decision 2.4); and one kind of author, a model of the same family, wrote both.
 - With `units[].start`, `starts{id}.stratum`, `bodies[].kind` or the text of the shared start document missing, the readiness check
   stops where the audit alone would give an indeterminate row. No mismatch can come from it.
+
+**SX3, D8: the readiness check on the stored files (2027-01-02).** It ran once under P5(b) from `3930daa`; its record is `6b65206`. For
+all 208 first losses that D1 gives under the S0 arms (191 under S0, 17 under S0-100): every link holds, every document and record
+referred to is found, the windows and the looks agree in number and end, no field is missing and nothing failed. The
+transaction at the look of the loss has one change event in 207 and two in 1. 16.9 s by its record, one process. By its registered content the check
+computes no contradicted count, trial, price, weight, order, class or family status. So no row of D8 can be indeterminate for a
+missing field, and the rules on gaps fixed at SX2 touch no result.
+
+Readings for the result of D8, fixed before any historical score is computed:
+
+- L2 (decision 2.2) is stated for each pair: the selected step of a first loss and its immediate predecessor. "Qualifies on POST":
+  L2 is contradicted for that pair. "Does not", by contradicted records or by weight: L2 is supported for that pair, in the sense of
+  decision 2.5 (A6) only. It is in line with L2 and does not isolate the reuse of data, because amount, support and contradicted counts
+  all change with the prefix.
+- L2 gets no state for an arm or for the phase. The counts of pairs stand under each arm with their denominator, and nothing is
+  said between the factors 19 and 100.
+- L1 gets no state from D8 either (reading R3): the records and the trials at the loss are shown.
+- The factors 1000 and 10000 are cells with no first loss. This does not show that a risk is absent at these factors.
+- Nothing follows about what a rule on fresh records would have taken, about losses that could have been prevented, or about the
+  performance, power or error bound of such a rule. The later records helped to select the step and are no independent holdout.
+- "Supported" and "contradicted" are literal for each pair, also where the later records hold no trial on the parameters of the step.
+  The amounts stand beside each pair in table T8.4. No line between few and many records is registered, and a later split by amount
+  would be post hoc and would change no state.
+- Two steps in one transaction allow one crossing only, since a second would need a return to equivalence between them. So every
+  transaction of D8 has one crossing at most, T8.3 has no case and `first_crossing_on_POST` is n/a for all 208. This is known before the
+  scores.
+- R1 of D1 holds for D8: the work is post hoc on data that T15 has reported, the counts of first losses included (191, 17, 0 and 0);
+  S0-100, S0-1000 and S0-10000 are secondary arms; what the exploration reached is stated with every conclusion. The privileged
+  inputs are the true states in the records and the true document, which gives the family flags and enters no score.
+
+Scientific checkpoint before the scores: go, no blocking finding. By commit order the protocol came before D1, the release before the
+work on D8, both computations before P5(b) was used and this check before any score. Recorded: the audit command of D8 has no check of
+the release and is held by its registered needs alone, so the sentence of SX1 that later text of the ADR closes every pass of D8 is
+true for the check, the pass and the regenerations and not for the audit. For the project owner's list: decision 2.2 says that each
+explanation ends in one state; here L2 has a state for each pair and none for an arm or the phase.
