@@ -315,11 +315,14 @@ profile Minimum)"). Its broader question stays open: whether a learner should st
 data or continue on fresh data after an accepted change (O11, SQ1). The acceptance does not close
 T16.
 
-One ADR is in force since 2027-01-02: `docs/decisions/T16A_Q1_FIRST_ADOPTION.md` (gate G-16A-Q1). It
+A second record was added on 2027-01-02: `docs/decisions/T16A_Q1_FIRST_ADOPTION.md` (gate G-16A-Q1). It
 adds beside T16A a post hoc census on the stored evidence of T15 final: in each of the four
 historical arms, the family status of the structure after the first adopted change against the
 horizon. It is a count on stored units. It does not answer the broader question, it makes no
-prospective comparison, and it closes neither T16A's question nor T16.
+prospective comparison, and it closes neither T16A's question nor T16. It was delivered with the
+gate met, merged (pull request #60) and accepted by the project owner on 2027-01-02
+(`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decisions (2027-01-02, acceptance of T16A-Q1)"). No
+ADR is in force until the project owner accepts the next one.
 
 Not decided with this amendment: a row for the five parts in the conflict table of section 5,
 which was put as a separate decision; and the freeze row of section 5, which is unchanged (17 to

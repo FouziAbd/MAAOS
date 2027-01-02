@@ -9,6 +9,9 @@
   prospective comparison or any work on it; a message to supervision; a change to a result, a
   gate, a threshold or a verdict of T14, T15 or T16A; the merge; the acceptance of the part as
   delivered
+- **Merged (pull request #60, `0d385c1`) and accepted as delivered, 2027-01-02 (project owner).**
+  G-16A-Q1 is met. The decision and what it covers are in the running record, "Owner decisions
+  (2027-01-02, acceptance of T16A-Q1)"
 - Phase: T16A-Q1, a post hoc census added beside T16A, which is a planning part of T16
   (`docs/thesis/DBN_LEARNING_ROADMAP.md`, "T16 and T17 before submission: five parts"). ADR
   `docs/decisions/T16A_REPAIR_DIAGNOSIS.md` stays as it is, with its verdict
