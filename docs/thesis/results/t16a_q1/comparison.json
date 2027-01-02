@@ -1,0 +1,62 @@
+{
+ "body": {
+  "compared": [
+   {
+    "path": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+    "sha256": "5c2272453f061f20fbe4e95f423169e770d1c565642674ff40de34b46d65736a"
+   },
+   {
+    "path": "docs/thesis/results/t16a_q1/q1_audit.json",
+    "sha256": "9180fb665acf34229083e45ec458fae17b7a66492fcfa3dc996f86257a1d54e6"
+   }
+  ],
+  "differences": [],
+  "equal": true,
+  "totals": {
+   "cells": {
+    "TQ1": 48,
+    "TQ2": 144,
+    "TQ3": 720,
+    "TQ4": 8,
+    "TQ5": 84
+   },
+   "rows": 2960,
+   "sentences": 4,
+   "t16": 10
+  },
+  "violations": {
+   "15": 0
+  }
+ },
+ "header": {
+  "commit": "e1a6a7567fb64f2585704f49cf3019fe8c1b567f",
+  "inputs": [
+   {
+    "blob": "4b2a439ce76238a87c5ff22654faccb83915f969",
+    "key": "d1",
+    "path": "docs/thesis/results/t16a/d1_final.json",
+    "sha256": "46815f58c198cd45fced2276ea1a1ab168e8e288e93d38bd5446d382754a067a",
+    "size": 3361230
+   },
+   {
+    "blob": "27e6915c3123b4f506dc4cb14cd5c28ccec4733e",
+    "key": "deployments",
+    "path": "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "sha256": "0f8d788d3e4cce3795aef1133ec50ed1939b2f4526a1f34edb318756bfcd6b72",
+    "size": 18981675
+   },
+   {
+    "blob": "96c2f11479a469b8fa099bba578c681c9527d2a2",
+    "key": "unit_arms",
+    "path": "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "sha256": "514b16f7035ba328713c390dfd25aed407560d2b8292f7621f75c81664f3e395",
+    "size": 59034116
+   }
+  ],
+  "protocol_sha256": "fc1a11a84436f1c939d89602694f938cfe6239a6c8c8ceb65f3fd7f1d4d684d5",
+  "schema_version": "maaos-t16a-q1-comparison-1",
+  "tools": {
+   "python": "3.12.3"
+  }
+ }
+}
