@@ -1,0 +1,20 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_audit.resources.json",
+   "sha256": "1f6fafde7946eda0ee310aba2fe8cc789ad500393c95d650b43848b7bf13e935",
+   "size": 150
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_audit.run.json",
+   "sha256": "65b07bba4cc11e9e548c6c8bbbc9b6131f41bf99fafc913f9d3699de6f7f4417",
+   "size": 791
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/structure_audit.json",
+   "sha256": "323f77635f4c11294892a820a47fba40024694dc3938bed6a11c6952beadcc7b",
+   "size": 522194
+  }
+ ],
+ "pass": "structure_audit"
+}
