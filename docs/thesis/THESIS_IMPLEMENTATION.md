@@ -11286,8 +11286,9 @@ before it (`885a84a`).
 
 **S5, the structure pass (2027-01-02).** Nine passes in the order of the protocol, each once, with exit code 0 and its own commit, `ef65aa8` to
 `ff6a88a`. The two routes agree for every key: 2,960 unit-arms, 24,247 deployments, 6,534 deployments with a change, the same lists of
-sequence, position and end. Every count of violations, form and identity and rules 1 to 8, is 0. So the three points that the ADR left
-open for the contents hold as far as S5 reads them: the listed fields stand in the listed forms, and D1's header has the one entry of `unit_arms` with the fingerprint of S4. The six
+sequence, position and end. Every count of violations, form and identity and rules 1 to 8, is 0. So two of the three points that the ADR left
+open for the contents hold as far as S5 reads them: the listed fields stand in the listed forms, and D1's header has the one entry of `unit_arms` with the fingerprint of S4. The
+third, the text of `over`, is not read at S5. (Corrected on 2027-01-02 by the audit of the numbers: the entry had said three.) The six
 regenerations are equal byte for byte. No truth value of a flag was used, and nothing by arm, start or look was reported.
 
 The clearance, one read of the report and of the 30 records, recomputed the totals and the equality of the two lists, checked the order of the
@@ -11352,7 +11353,8 @@ family-equivalent after some later look. Of the units of b, which were family-eq
 are 87 of 146 (S0), 4 of 30 (S0-100), 0 of 25 and 0 of 32.
 
 *The units lost at the horizon.* None of the 182 (S0) and none of the 13 (S0-100) had returned in between. Under S0-1000 and S0-10000 there is no such unit:
-the population is empty. From the cells it follows that the 182 are the 95 of l and 87 of b, and the 13 are 9 and 4 [D].
+the population is empty. From the cells it follows that the 182 are the 95 of l and 87 of the 146 of b, and the 13 are the 9 of l and
+4 of the 30 of b [D; a grouping made for this summary, unplanned].
 
 The counts for each arm and start are in table TQ3 of `docs/thesis/results/t16a_q1/q1_first_adoption.json`, with every other cell.
 
@@ -11377,9 +11379,9 @@ comparisons. Added by T16A: none. Added here: none; four balances, each inside o
 | Item | Measure | Evidence | Result |
 |---|---|---|---|
 | DQ1 | The rows and the tables TQ1 to TQ5 for all 2,960 unit-arms | `q1_first_adoption.json`: 2,960 rows; 48, 144, 720, 8 and 84 cells | delivered |
-| IQ1 | Identity | `identity.json` (`dc7143f`); every later pass checked size and sha256 of its own inputs against it, and both programs the entry of `unit_arms` in D1's header | holds |
-| IQ2 | Access tests at the commit of each pass | They passed at `b678f2c` and on the tree before S6; the programs, their tests and the protocol have the same blobs at every commit of a pass | holds |
-| IQ3 | Rules 1 to 14 | 0 violations; the eight published counts of each arm are equal; 84 checks of TQ5, all equal | holds |
+| IQ1 | Identity | `identity.json` (`dc7143f`); every later pass of the two programs checked size and sha256 of its own inputs against it, and the entry of `unit_arms` in D1's header; the comparison opens none of the three | holds |
+| IQ2 | Access tests at the commit of each pass | Run at `b678f2c` and on the tree before S6, and passed. For the commits of the single passes this is an inference, as fixed before S6: the programs, their tests and the protocol have the same blobs there | holds, by that reading |
+| IQ3 | Rules 1 to 14 | rules 1 to 8: 0 violations in `structure.json`; rules 9 to 14: the 84 checks of TQ5 are all equal, among them the eight published counts of each arm, and neither program stopped | holds |
 | IQ4 | Regenerations | 12, made by the original programs: equal byte for byte | holds |
 | IQ5 | Second computation | equal for every row and every table cell, by the comparison program | holds |
 | IQ6 | Records | run, resource and completion record of the 19 passes, one attempt each, opened and checked against the files they list; the rehearsal came first | holds |
@@ -11388,10 +11390,16 @@ comparisons. Added by T16A: none. Added here: none; four balances, each inside o
 
 ### Deviations and limits
 
-- **Two access deviations,** both text searches that touched files outside decision 4, one by the main session before S4 and one by a reviewer; neither showed a content, a count or
-  an outcome. They stand in the log and are no item of the gate. They go to the project owner.
+- **Two access deviations,** both text searches that touched files outside decision 4. The first, by the main session while S3a was checked, ran over all of
+  `docs/thesis/results/` before S4 and printed one file name, `protocol.json` of T16A, as holding a searched identifier. The second, by a reviewer, named that same file with its output
+  discarded. Neither showed a count or an outcome. They stand in the log and are no item of the gate. They go to the project owner.
+- *No gate before each pass.* The rehearsal and the 19 passes were committed by a script with no focused gate before each commit, where the ADR asks for one at the end of each subtask. The focused
+  gate ran before S4, between S5 and S6, and after S7.
+- *The first look.* In 737 of 740 units of each arm the first adopted change is the look at 10 of 640 episodes, so a + l is there the status after 10 episodes. Rule 9 had
+  flags to check in the other 3 units only; that the starts are outside the family rests on T15's START arm. No learner that stops was run.
 - *Independence.* The three authors are runs of one model with one specification. The second program was written without access to the first and by another link, but an error that such an
-  author makes twice would not be seen. The meaning of "family-equivalent", and that a flag belongs to the look at its position, are T15's and D1's and shared by both.
+  author makes twice would not be seen. The two programs share a dozen distinctive lines and two names that neither the ADR nor the protocol states. Copies of the primary lay in a scratch folder while the third author worked; its
+  tool record shows them unopened. The meaning of "family-equivalent", and that a flag belongs to the look at its position, are T15's and D1's and shared by both.
   T15's session wrote both the look number of an event and the sequence of a look.
 - One domain, one stratum, four arms, a census with unequal numbers of units a start. The arms S0-100, S0-1000 and S0-10000 were added to T15 after its validation and
   because of it, outside every gate.
