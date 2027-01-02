@@ -11253,3 +11253,28 @@ and files that no permission covers. It asked for file names only. It printed th
 as holding one of the identifiers, and no content, count or outcome. Nothing was taken from it. It was still a read outside
 decision 4, before S4. The tool records of the five agents used so far were checked for the same: none opened a stored result. Searches name their
 paths from here on.
+
+**S3b, the comparison program, and the access clearance (2027-01-02).** `tests/t16a_q1_compare.py` with
+`tests/test_t16a_q1_compare.py`, 46 tests; the suite pin moves to 4466. A third author wrote them in a worktree where neither program
+exists, with the seeded generator of the three inputs, the end-to-end run of the 19 passes and the command of the rehearsal. At the first
+integration, with no change, both programs returned the known cells and lists of the generator at 740 units an arm, all 19
+passes ended with exit code 0, and each of the 22 registered corruptions stopped at the pass and the rule that the protocol names.
+
+The closing read and the access clearance of the three programs found nothing blocking. 20,889 changes of one member in the structure files and 3,086
+in the results were each found, but for the commit in a header, the Python version in the header of a structure file and the copied
+header of D1, which the protocol does not compare. By an
+audit hook on the 19 passes, every file opened lies inside the registered list: after S4 the primary opens D1 and `deployments` only,
+the comparison no input, the second program nothing of another program but the two control records. With every flag turned and the
+other outcome fields replaced, the S4 and S5 passes give the same bodies, records, terminal lines and exit codes.
+
+- *Readings confirmed:* a difference of `input_note` is reported under the header; the report counts 8a to 8d whole and the failure record names the first;
+  a regeneration that differs is called `regeneration`; a program or control record that is no longer the one of the header's commit stops under `identity`;
+  two equal results that lack the registered form are refused; the copied header of D1 is expected with a commit of 40 and a digest of 64 hexadecimal characters.
+- *Recorded, not fixed:* the order of the work across programs is kept by the main session, which gives the commands in the order of the
+  protocol and none after a stop; a skipped rule 13 of the primary and a skipped first step of the second program would pass the
+  end-to-end class (the first is tested alone in the primary's module, the second in the second program's); one test of the memory limit
+  makes its two refusals only where no hard limit is set. Copies of the primary lay in a shared scratch folder while the third
+  author worked; its tool record shows that it neither listed nor opened them.
+
+**Access deviation 2 (2027-01-02, reviewer).** During this read one text search named `docs/thesis/results/t16a/protocol.json`, a file outside
+decision 4, with its output discarded. Nothing was shown or used.
