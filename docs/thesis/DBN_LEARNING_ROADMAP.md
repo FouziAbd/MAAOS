@@ -308,7 +308,12 @@ longer holds. The rows T16 and T17 above are unchanged.
    verified procedure or a result. Still due on paper: the table of what each controller sees.
 
 The first part has its accepted ADR: `docs/decisions/T16A_REPAIR_DIAGNOSIS.md` (2027-01-01, gate
-G-16A). It is the one ADR in force.
+G-16A). It was delivered at the profile Minimum, with the gate met at that profile, merged (pull
+request #58) and accepted by the project owner on 2027-01-02
+(`docs/thesis/THESIS_IMPLEMENTATION.md`, "Owner decisions (2027-01-02, acceptance of T16A at the
+profile Minimum)"). Its broader question stays open: whether a learner should stop, continue on all
+data or continue on fresh data after an accepted change (O11, SQ1). The acceptance does not close
+T16, and no ADR is in force until the project owner accepts the next one.
 
 Not decided with this amendment: a row for the five parts in the conflict table of section 5,
 which was put as a separate decision; and the freeze row of section 5, which is unchanged (17 to
