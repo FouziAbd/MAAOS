@@ -10728,3 +10728,24 @@ Recorded:
   (`RecordModel` here, `Model` in the audit). The summary must state this.
 - The release check can still be opened wrongly by a deferral written as prose inside M2, or later without the words D8 or A6.
 - The partition check finds a lost window but not a window put on the wrong side; that is the audit's to find.
+
+**SX2, D8: the independent recomputation, on constructed cases (2027-01-02).** `tests/t16a_audit.py` gets the audit of the pass
+`d8`; the suite pin moves to 4314. No stored file of T14 or T15 was opened and no pass was run.
+
+Paired read of the two computations. Without a missing field they agree on every value: 4,316 on 12 constructed losses that cover the
+listed cases, 58,810 on 208. Seven faults put into copies of the primary were all found, among them a wrong price base and a
+window on the wrong side of i. Four blocking findings, all only where a stored field is missing, were fixed and read again; none
+is open. Over the 49 fields of D8 dropped one at a time, 35 give equal results and 14 stop both sides.
+
+Recorded:
+
+- Fixed here, before the readiness check ran on any stored file, because the protocol leaves it open: with several gaps in one unit-arm
+  the class names the first absent field in the order of `stored_fields`, among those that the comparison needs. For the project
+  owner's list.
+- A breach of the separation rule: two searches of the audit's author for file names ran over barred files. Their output was file names
+  only. The main session checked every command and result of that session: no barred file was opened and no line of the first
+  computation was shown. The separation is judged to hold.
+- Limits to state with any result of D8: a fault of `compare_families` or of `written_elements` is shared by both computations and would
+  pass unseen (the sharing is that of decision 2.4); and one kind of author, a model of the same family, wrote both.
+- With `units[].start`, `starts{id}.stratum`, `bodies[].kind` or the text of the shared start document missing, the readiness check
+  stops where the audit alone would give an indeterminate row. No mismatch can come from it.

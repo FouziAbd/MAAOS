@@ -1,5 +1,5 @@
-"""T16A, cards S5b, S8, S12 and S16: the independent count of the structural preflight and the independent
-computation of D1 to D4, on constructed inputs and on results written by hand. No file of T14 or T15 is
+"""T16A, cards S5b, S8, S12, S16 and SX2: the independent count of the structural preflight and the
+independent computation of D1 to D4 and D8, on constructed inputs and on results written by hand. No file of T14 or T15 is
 opened."""
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import ast
 import contextlib
 import io
 import json
+import math
 import re
 import resource
 import subprocess
@@ -15,13 +16,13 @@ import tempfile
 import unittest
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from unittest import mock
 
 from pomdp import admissible, changes, deployment, hybrid, patch
 from shared.skill_ir import BetaPrior, Bernoulli, Deterministic, LiftedLiteral, Predicate, \
     PredicateName
-from tests import t13_eval, t14_runs, t15_eval
+from tests import t12_corpus, t13_eval, t14_runs, t15_eval, t15_integrity
 from tests import t16a_audit as A
 from tests.t13_runs import door_injections
 from tests.test_t13_score import one, toy
@@ -1789,6 +1790,806 @@ class TheTracesOfD4(unittest.TestCase):
                 self.assertEqual(record["values compared and mismatches"]["mismatches"], code)
 
 
+# ── D8 ──────────────────────────────────────────────────────────────────────────────────────
+#: The parameter of the signal; the signal made certain again; the effect that explains the records 6
+#: (after 'down') and 7 (after 'up'), which no state of the true document's course has.
+SOFT_J = Predicate(PredicateName("soft"), ("j",))
+
+
+def signal(distribution: Any) -> Any:
+    return patch.SetDistribution(SIGNAL, SIGNAL + "#0", distribution)
+
+
+UNIFORM = BetaPrior(Fraction(1), Fraction(1))
+SHOWN = signal(Bernoulli("learned_2", "hi", "lo"))
+FORGET = {label: (signal(Deterministic("lo")), patch.AddEffect("Press", label, False, SOFT_J))
+          for label in ("down", "up")}
+#: The five steps of unit 1 under S0-100. Steps 1, 3 and 5 leave the true family.
+FIVE = [(patch.AddParameter("learned_2", UNIFORM), SHOWN), FORGET["down"], (SHOWN,), FORGET["up"], SPLIT]
+#: The prior's parameter at all three kinds of use.
+THREE = (patch.SetDistribution(NODE, NODE + "#0", Bernoulli("h", "up", "down")),
+         patch.RemoveParameter("learned_1"), signal(Bernoulli("h", "lo", "hi")))
+#: 0 and 1 initial; then `Press(i)`: 2 down, 3 up, 4 up when soft, 5 up with `hi`, 6 and 7 from soft(j)
+#: to without it, 8 down when soft.
+WORDS = [["initial", [SOFT_I]], ["initial", []], pressed([], []), pressed([], [LIT_I]),
+         pressed([SOFT_I], [LIT_I, SOFT_I]), pressed([], [LIT_I], "hi"), pressed([["soft", ["j"]]], []),
+         pressed([["soft", ["j"]]], [LIT_I]), pressed([SOFT_I], [SOFT_I])]
+FINAL_TEXTS, FINAL_ROWS = "final/texts.jsonl.gz", "final/deployments.jsonl.gz"
+
+
+class Past(Looks):
+    """The looks of a unit under S0: every change is permanent at once, and has no details."""
+
+    def event(self, before: Sequence[changes.Event], step: Step) -> changes.Event:
+        if step[0] != "historical":
+            return super().event(before, step)
+        head = self.head(before)
+        return changes.Event(len(self.log) + len(before), "change", 0, 0, **changes.stated(
+            head, step[0], step[1], patch.apply(head.lineage, step[1])))
+
+    def then(self, end: int, window: List[List[int]], *patches: Any, failed: bool = False) -> "Past":
+        steps: List[Step] = []
+        for operations in patches:
+            steps += [("historical", operations), ("status", len(self.log) + len(steps), "permanent")]
+        self.look(end, window, *steps, failed=failed)
+        return self
+
+
+def pasts() -> Dict[Tuple[int, str], Past]:
+    """The four first losses: i = 10 in each, k = 20 or 80; what comes after k is not read."""
+    return {
+        (1, "S0"): Past().then(10, [[4, 1], [0, 2]], RELAX)
+        .then(20, [[4, 1], [2, 150], [1, 1]], SPLIT).then(640, [[5, 9]]),
+        (1, "S0-100"): Past().then(10, [[5, 2], [6, 2], [7, 3], [4, 4], [0, 1]], RELAX)
+        .then(30, [[4, 6], [2, 3]], SPLIT, failed=True)
+        .then(80, [[2, 7], [6, 1], [1, 1]], *FIVE).then(640, []),
+        (2, "S0"): Past().then(10, [[5, 5]], RELAX).then(20, [[3, 2]], (signal(Deterministic("hi")),))
+        .then(640, [[2, 1]]),
+        (2, "S0-100"): Past().then(10, [[0, 1], [5, 1]], RELAX)
+        .then(20, [[3, 2], [5, 1], [8, 1]], THREE).then(640, [])}
+
+
+def d8_files(change: Callable[[Json], Any] = lambda files: None,
+             losses: Optional[Dict[Tuple[int, str], Past]] = None) -> Json:
+    """`example()` with the units 1 and 2 of stratum E: these first losses, and the other unit-arms
+    with nothing that could be read."""
+    files, past = A.example(), losses or pasts()
+    true = Past().then(10, [], RELAX).head().document()
+    made = {k: A.chained(k[0], p.made, DARK, k[1]) for k, p in past.items()}
+    files["final/protocol.json"].update(
+        format=t15_eval.RAW_FORMAT, set="final", true=A.sealed(true), starts={
+            "a": {"stratum": "E", "document": A.sealed(DARK)}, "b": {"stratum": "B"}})
+    files[LOOKS] = [made[u, a][0] if (u, a) in made else {"unit": u, "arm": a, "looks": [
+        {"end": 10, "failed": None, "stage": None}, {"end": 640, "failed": None, "stage": None}]}
+        for u in (1, 2, 3) for a in ARMS]
+    files[FINAL_ROWS] = [d for u in (1, 2) for a in ("S0", "S0-100") if (u, a) in made
+                         for d in made[u, a][1]] + [{"unit": 1, "arm": "S0-1000"}]
+    texts = [{"digest": A.sealed(d), "text": d} for d in (DARK, true)] + [
+        t for m in made.values() for t in m[2]]
+    files[FINAL_TEXTS] = list({t["digest"]: t for t in texts}.values())
+    files["final/records.jsonl.gz"] = WORDS
+    files = json.loads(json.dumps(files))
+    change(files)
+    return files
+
+
+def d1_of_d8() -> Json:
+    """What is read of D1: the flags of the eight parent keys and S1."""
+    rows = []
+    for unit in (1, 2):
+        for arm in ARMS:
+            ends, flags, i, k = [10, 640], [False, False], "n/a", "n/a"
+            if arm == "S0-1000" and unit == 1:
+                flags, i = [True, True], 10
+            elif arm in ("S0", "S0-100"):
+                i, k = 10, 80 if (unit, arm) == (1, "S0-100") else 20
+                ends = [10, 30, 80, 640] if k == 80 else [10, 20, 640]
+                flags = [e < k for e in ends]
+            rows.append({"unit": unit, "arm": arm, "look_ends": ends, "recovered_at_look": flags, "i": i,
+                         "k": k, "at_risk": flags[0]})
+    return {"rows": {"unit-arm": rows}}
+
+
+LOST = [(1, "S0"), (1, "S0-100"), (2, "S0"), (2, "S0-100")]
+
+
+def ready(*gaps: Json) -> Json:
+    """The readiness record of a check that has passed."""
+    return {"what was checked": "x", "every failure with its key and kind": [], "the keys checked": [
+        {"key": list(k), "gaps": list(gaps), "failure with its kind": None} for k in LOST]}
+
+
+Q, BY_COUNT, BY_W = ("qualifies on POST", "does not, by contradicted records", "does not, by weight")
+#: By hand. Unit 1, S0: on POST the split gains 1/151 / 8 against 1/(151 * 152), which is 19 times as
+#: much and not more. Unit 2, S0: on POST `hi` contradicts two records that `lo` explains.
+#: A step: contradicted on ALL, price, and for the scored crossings contradicted, order and condition
+#: on POST; the three parts of a side are the trials (successes, failures) at each use, ALL then POST.
+PRIOR, FIRST_CASE, SECOND_CASE, SIGN = (
+    "hidden_prior:soft(i)", "Press/outcome[0]", "Press/outcome[1]", "Press/obs:signal[0]")
+Hand = Dict[str, Any]
+
+
+def trials_at(use: str, *n: int) -> Json:
+    return {use: {"ALL": [n[0], n[1]], "POST": [n[2], n[3]]}}
+
+
+_h = trials_at(PRIOR, 1, 1, 0, 1)
+_learned_1 = [trials_at(FIRST_CASE, *n) for n in (
+    (10, 10, 6, 10), (12, 10, 6, 10), (10, 13, 6, 11), (12, 13, 6, 11), (13, 13, 6, 11))] + [
+        trials_at(SECOND_CASE, 3, 13, 0, 11)]
+_learned_2: List[Any] = ["n/a", trials_at(SIGN, 2, 20, 0, 16), {}, trials_at(SIGN, 2, 23, 0, 17), {}, {}]
+HAND_8: Dict[Tuple[int, str], Hand] = {
+    (1, "S0"): {"records": [155, 152], "class": BY_W, "steps": [[[0, 0], [1, 8]]],
+                "crossings": {1: [[0, 0], 0, "weight"]}, "parameters": [{
+                    "h": [trials_at(PRIOR, 2, 1, 0, 1)] * 2,
+                    "learned_1": [trials_at(FIRST_CASE, 2, 150, 1, 150),
+                                  trials_at(SECOND_CASE, 0, 150, 0, 150)]}]},
+    (1, "S0-100"): {
+        "records": [30, 18], "class": Q, "first": BY_W, "all": [1, 3, 5],
+        "steps": [[[8, 6], [1, 1]], [[6, 5], [1, 24]], [[5, 3], [24, 24]], [[3, 2], [24, 576]],
+                  [[2, 2], [576, 4608]]],
+        "crossings": {1: [[1, 1], -1, "weight"], 5: [[0, 0], 1, "weight"]},
+        "parameters": [{"h": [_h, _h], "learned_1": _learned_1[n:n + 2], "learned_2": _learned_2[n:n + 2]}
+                       for n in range(5)]},
+    (2, "S0"): {"records": [7, 2], "class": BY_COUNT, "steps": [[[5, 2], [1, 1]]],
+                "crossings": {1: [[0, 2], -1, "contradicted records"]}, "parameters": [{
+                    "h": [trials_at(PRIOR, 0, 0, 0, 0)] * 2,
+                    "learned_1": [trials_at(FIRST_CASE, 2, 0, 2, 0), trials_at(FIRST_CASE, 5, 0, 0, 0)]}]},
+    (2, "S0-100"): {"records": [6, 4], "class": Q, "steps": [[[2, 0], [1, 1]]],
+                    "crossings": {1: [[1, 0], 1, "contradicted records"]}, "parameters": [{
+                        "h": [trials_at(PRIOR, 1, 0, 0, 0), {
+                            **trials_at(FIRST_CASE, 4, 1, 3, 1), **trials_at(SIGN, 3, 2, 3, 1),
+                            **trials_at(PRIOR, 1, 0, 0, 0)}],
+                        "learned_1": [trials_at(FIRST_CASE, 2, 1, 2, 1), "n/a"]}]}}
+#: Unit 1 under S0-100 with two crossings: after the first two steps the split, which on POST explains
+#: six for certain and leaves the 11 failures. It gains 18! / (6! 12!) = 18564 at the price 8.
+TWO = {**HAND_8[1, "S0-100"], "all": [1, 3],
+       "steps": [[[8, 6], [1, 1]], [[6, 5], [1, 24]], [[5, 5], [24, 192]]],
+       "crossings": {1: [[1, 1], -1, "weight"], 3: [[0, 0], 1, "weight"]},
+       "parameters": [{"h": [_h, _h], "learned_1": x, "learned_2": y} for x, y in zip(
+           (_learned_1[:2], _learned_1[1:3], [_learned_1[2], trials_at(SECOND_CASE, 0, 13, 0, 11)]),
+           (_learned_2[:2], _learned_2[1:3], [{}, {}]))]}
+NEEDS_8 = ["denominator", "selected_step", "reconciliation_all", "comparison_post", "amount_coverage",
+           "empty_factor", "coverage", "joins"]
+ARMS_8 = ARMS[1:]
+
+
+def d8_body(hands: Mapping[Tuple[int, str], Hand] = HAND_8) -> Json:
+    """The result that `d8_files()` deserves, from the numbers written by hand above."""
+    rows: Dict[str, List[Json]] = {n: [] for n in ("unit-arm", "factor", "step", "crossing", "parameter")}
+    for key in LOST:
+        hand, where = hands[key], {"unit": key[0], "arm": key[1]}
+        crossings = hand.get("all", [1])
+        rows["unit-arm"].append({
+            **where, "i_and_k": [10, 80 if key == (1, "S0-100") else 20], "number_of_steps":
+                len(hand["steps"]), "crossings": crossings, "selected_step": crossings[-1],
+            "more_than_one_crossing": "first" in hand, "class_on_POST": hand["class"],
+            "first_crossing_on_POST": hand.get("first", "n/a"), "records_in_ALL_and_POST": hand["records"],
+            "step_another_rule_would_have_taken": "U"})
+        for n, ((against, price), parameters) in enumerate(zip(hand["steps"], hand["parameters"]), 1):
+            rows["step"].append({**where, "step": n, "contradicted_before_and_after_on_ALL": against,
+                                 "order_on_ALL": 1, "price_before_and_after": price})
+            rows["parameter"] += [{**where, "step": n, "parameter": p,
+                                   "trials_at_each_use_in_ALL_and_POST": dict(zip(("before", "after"), x))}
+                                  for p, x in parameters.items()]
+        rows["crossing"] += [{**where, "step": n, "contradicted_before_and_after_on_POST": against,
+                              "order_on_POST": order, "condition_that_decided": condition}
+                             for n, (against, order, condition) in hand["crossings"].items()]
+    rows["factor"] = [{"arm": a, "first_losses": n, "units_at_risk": r, "empty_factor": e}
+                      for a, n, r, e in zip(ARMS_8, (2, 2, 0, 0), (2, 2, 1, 0), (
+                          "n/a", "n/a", "no first loss", "no first loss"))]
+    tables: Dict[str, List[Json]] = {f"T8.{n}": [] for n in range(1, 6)}
+    for arm, classes, steps, flagged in zip(
+            ARMS_8, ([0, 1, 1, 0, 2], [2, 0, 0, 0, 2], [0] * 5, [0] * 5),
+            (2, 1 + len(hands[1, "S0-100"]["steps"]), 0, 0), (0, 1, 0, 0)):
+        tables["T8.1"] += [{"arm": arm, "row": r, "column": "first losses", "value": v, "denominator":
+                            classes[4], "over": "every first loss of the factor"} for r, v in zip(
+                                (Q, BY_COUNT, BY_W, "indeterminate", "sum"), classes)]
+        tables["T8.2"] += [{"arm": arm, "row": "the applied steps of the transactions at k", "column": c,
+                            "over": "the applied steps", "value": steps, "denominator": steps}
+                           for c in ("steps", "qualify on ALL")]
+        tables["T8.3"] += [{"arm": arm, "row": f"first: {x}; last: {y}", "column": "first losses",
+                            "over": "the flagged transactions", "denominator": flagged,
+                            "value": int(flagged and (x, y) == (BY_W, Q))}
+                           for x in (Q, BY_COUNT, BY_W) for y in (Q, BY_COUNT, BY_W)]
+    for unit, arm in sorted(LOST, key=lambda k: ARMS.index(k[1])):
+        hand = hands[unit, arm]
+        values = list(zip(("records in ALL", "records in POST"), hand["records"]))
+        for p, pair in hand["parameters"][-1].items():
+            for side, x in zip(("before", "after"), pair):
+                if x in ("n/a", {}):
+                    values.append((f"{p}, {side}", x or "none"))
+                else:
+                    values += [(f"{p}, {side}, {use}, {s}, {w}", n) for use, found in x.items()
+                               for s in ("ALL", "POST") for w, n in zip(("successes", "failures"), found[s])]
+        tables["T8.4"] += [{"arm": arm, "unit": unit, "row": f"unit {unit}", "column": c, "value": v,
+                            "over": "every first loss of the factor"} for c, v in values]
+    counts = {"original": 4, "observed": 4, **{f"usable: {n}": 4 for n in NEEDS_8},
+              **{f"omissions: {r}": 0 for r in A.ORDER}}
+    tables["T8.5"] = [{"column": c, "over": "expected keys", "value": v, "denominator": 4}
+                      for c, v in counts.items()]
+    whole: Json = json.loads(json.dumps({
+        "rows": rows, "tables": tables, "coverage": {
+            "original": 4, "observed": 4, "usable": dict.fromkeys(NEEDS_8, 4), "omissions": []},
+        "checks": [{"check": c, "compared": n, "failed": 0} for c, n in zip(
+            REGISTERED["deliverables"]["D8"]["checks"], [
+                4, len(rows["step"]), 4, 4, len(rows["parameter"]), 0])]}))
+    return whole
+
+
+#: The stored fields of the gap tests with all that needs them, in the order of the protocol.
+WINDOWS = ("reconciliation_all", "comparison_post", "amount_coverage")
+GAPS: Dict[str, Tuple[str, ...]] = {
+    "looks": ("amount_coverage",), "looks[].stage": ("selected_step",), "evidence[][]": WINDOWS,
+    "bodies[].labels": ("selected_step",), "bodies[].details": ("selected_step",)}
+
+
+def d8_gap(level: str, named: Optional[str], omitted: Mapping[str, str]) -> Json:
+    """The result under a gap of all four first losses, by hand: in what selects the step ("step"), in
+    the windows ("windows") or in the amount alone ("amount"); the field that the class names; for each
+    requirement that has an omission, in order, the field that it names."""
+    whole = d8_body()
+    rows, tables = whole["rows"], whole["tables"]
+    word = f"indeterminate: G2, {named}"
+    if level == "step":
+        rows["unit-arm"] = [{**dict.fromkeys(r), "unit": r["unit"], "arm": r["arm"], "i_and_k": r["i_and_k"],
+                             "class_on_POST": word, "step_another_rule_would_have_taken": "U"}
+                            for r in rows["unit-arm"]]
+        rows["step"], rows["crossing"], rows["parameter"] = [], [], []
+    for r in rows["unit-arm"]:
+        r["records_in_ALL_and_POST"] = None
+    for r in rows["parameter"]:
+        r["trials_at_each_use_in_ALL_and_POST"] = None
+    if level == "windows":
+        for r in rows["step"]:
+            r.update(contradicted_before_and_after_on_ALL=None, order_on_ALL=None, price_before_and_after=None)
+        for r in rows["crossing"]:
+            r.update(contradicted_before_and_after_on_POST=None, order_on_POST=None,
+                     condition_that_decided=None)
+        for r, first in zip(rows["unit-arm"], ("n/a", word, "n/a", "n/a")):
+            r.update(class_on_POST=word, first_crossing_on_POST=first)
+    for c in whole["checks"]:
+        c["compared"] = 0
+    for n, compared in enumerate({"step": [4], "windows": [4, 0, 0, 4], "amount": [4, 8, 4, 4]}[level]):
+        whole["checks"][n]["compared"] = compared
+    with_loss = ("S0", "S0-100")
+    if level != "amount":
+        tables["T8.1"] = [
+            {"arm": a, "row": r, "column": "first losses", "over": "every first loss of the factor",
+             "value": 2 if a in with_loss and r in (word, "sum") else 0,
+             "denominator": 2 if a in with_loss else 0}
+            for a in ARMS_8 for r in (Q, BY_COUNT, BY_W, word if a in with_loss else "indeterminate", "sum")]
+        for c in tables["T8.2"]:
+            if c["arm"] in with_loss and (level == "step" or c["column"] == "qualify on ALL"):
+                c.update(value=None, **({"denominator": None} if level == "step" else {}))
+    if level == "step":
+        for c in tables["T8.3"]:
+            if c["arm"] in with_loss:
+                c.update(value=None, denominator=None)
+    if level == "windows":                                 # of the two classes of S0-100 none is known
+        of = {a: (Q, BY_COUNT, BY_W, *([word] if a == "S0-100" else [])) for a in ARMS_8}
+        tables["T8.3"] = [
+            {"arm": a, "row": f"first: {x}; last: {y}", "column": "first losses",
+             "over": "the flagged transactions", "value": int((x, y) == (word, word)),
+             "denominator": int(a == "S0-100")} for a in ARMS_8 for x in of[a] for y in of[a]]
+    tables["T8.4"] = [{"arm": a, "unit": u, "row": f"unit {u}", "column": c, "value": None,
+                       "over": "every first loss of the factor"}
+                      for a in with_loss for u in (1, 2) for c in ("records in ALL", "records in POST")]
+    coverage = whole["coverage"]
+    coverage["usable"].update(dict.fromkeys(omitted, 0))
+    coverage["omissions"] = [{"key": list(k), "requirement": need, "field": field, "reason": "G2"}
+                             for k in LOST for need, field in omitted.items()]
+    for c in tables["T8.5"]:
+        if c["column"] in {f"usable: {need}" for need in omitted}:
+            c["value"] = 0
+        elif c["column"] == "omissions: G2":
+            c["value"] = 4 * len(omitted)
+    return whole
+
+
+def without(files: Json, *fields: str) -> None:
+    """Takes these fields of GAPS away from every row."""
+    if "looks" in fields:
+        del files["final/protocol.json"]["looks"]
+    for row in files[LOOKS]:
+        if "evidence[][]" in fields:
+            row.pop("evidence", None)
+        for x in row["looks"] if "looks[].stage" in fields else ():
+            del x["stage"]
+    for row in files[FINAL_ROWS]:
+        for body in row.get("bodies", ()):
+            for name in ("labels", "details"):
+                if f"bodies[].{name}" in fields and isinstance(body, dict):
+                    del body[name]
+
+
+def drop(value: Any, path: str) -> None:
+    """Takes the key that a path of stored_fields ends with away from every object that has it."""
+    name, _, rest = path.partition(".")
+    inside = value.get(name.split("[")[0].split("{")[0]) if isinstance(value, dict) else None
+    if not rest:
+        if isinstance(value, dict):
+            value.pop(name.split("[")[0], None)
+        return
+    for x in inside if isinstance(inside, list) else inside.values() if "{" in name and inside else [inside]:
+        drop(x, rest)
+
+
+def named_gaps(*fields: str) -> List[Json]:
+    return [{"field": f, "gap": "G2", "requirements": list(GAPS[f])} for f in GAPS if f in fields]
+
+
+def d8(files: Optional[Json] = None, d1: Optional[Json] = None, readiness: Optional[Json] = None) -> Json:
+    given = files or d8_files()
+    return A.body_d8(SMALL, lambda key: given[key], d1 or d1_of_d8(), readiness or ready())
+
+
+class TheRescoringOfD8(unittest.TestCase):
+    mine: Json
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.mine = d8()
+
+    def wrong(self, change: Callable[[Json], Any], mine: Optional[Json] = None) -> List[Json]:
+        result = d8_body()
+        change(result)
+        return A.compare_result(SMALL, "D8", result, mine or self.mine)[1]
+
+    def test_the_numbers_written_by_hand_agree(self) -> None:
+        self.assertEqual(self.wrong(lambda b: None), [])
+
+    def test_every_planted_error_is_found(self) -> None:
+        changes_: List[Callable[[List[Json]], Any]] = [
+            lambda c: c[-1].update(value=99), lambda c: c[-1].update(column="x"), lambda c: c.pop(),
+            lambda c: c.append(c[0]), lambda c: c.reverse(), lambda c: c[0].update(value=False)]
+        for table in d8_body()["tables"]:
+            for n, change in enumerate(changes_):
+                with self.subTest(table, n=n):
+                    self.assertTrue(self.wrong(lambda b: change(b["tables"][table])))
+        for level, rows in d8_body()["rows"].items():
+            for field in rows[0]:
+                with self.subTest(level, field=field):
+                    self.assertTrue(self.wrong(lambda b: b["rows"][level][0].update({field: "other"})))
+                    self.assertTrue(self.wrong(lambda b: b["rows"][level][0].pop(field)))
+            for change in (lambda r: r.pop(0), lambda r: r.append({**r[0], "unit": 7, "arm": "x"}),
+                           lambda r: r.append(r[0]), lambda r: r.reverse()):
+                self.assertTrue(self.wrong(lambda b: change(b["rows"][level])))
+        for name in ("original", "observed"):
+            self.assertTrue(self.wrong(lambda b: b["coverage"].update({name: 3})))
+        for need in NEEDS_8:
+            self.assertTrue(self.wrong(lambda b: b["coverage"]["usable"].update({need: 3})))
+        for n in range(6):
+            self.assertTrue(self.wrong(lambda b: b["checks"][n].update(compared=9)))
+        # 1 and true are two values
+        self.assertTrue(self.wrong(lambda b: b["rows"]["step"][0].update(order_on_ALL=True)))
+        self.assertTrue(self.wrong(lambda b: b["rows"]["unit-arm"][0].update(more_than_one_crossing=0)))
+
+    def test_a_transaction_with_two_crossings(self) -> None:
+        past = pasts()
+        past[1, "S0-100"] = Past().then(10, [[5, 2], [6, 2], [7, 3], [4, 4], [0, 1]], RELAX) \
+            .then(30, [[4, 6], [2, 3]], SPLIT, failed=True) \
+            .then(80, [[2, 7], [6, 1], [1, 1]], *FIVE[:2], SPLIT).then(640, [])
+        hand = d8_body({**HAND_8, (1, "S0-100"): TWO})
+        self.assertEqual(A.compare_result(SMALL, "D8", hand, d8(d8_files(losses=past)))[1], [])
+
+    def gap(self, fields: Sequence[str], level: str, named: Optional[str], omitted: Mapping[str, str]) -> None:
+        """The result under these gaps of every key is the one by hand, and no other record of the
+        readiness check is taken."""
+        files, gaps = d8_files(lambda f: without(f, *fields)), named_gaps(*fields)
+        wrong = [gaps[1:], [{**gaps[0], "gap": "G3"}, *gaps[1:]], [{**gaps[0], "requirements": []}, *gaps[1:]],
+                 *([gaps[::-1]] if len(gaps) > 1 else [])]
+        for other in wrong:
+            with self.assertRaisesRegex(A.Refused, "names other gaps"):
+                d8(files, readiness=ready(*other))
+        mine, hand = d8(files, readiness=ready(*gaps)), d8_gap(level, named, omitted)
+        self.assertEqual(A.compare_result(SMALL, "D8", hand, mine)[1], [])
+        self.assertEqual(json.loads(json.dumps(mine)), hand)
+
+    def test_a_gap_in_what_selects_the_step(self) -> None:
+        self.gap(["looks[].stage"], "step", "looks[].stage", {"selected_step": "looks[].stage"})
+
+    def test_a_gap_in_the_windows(self) -> None:
+        self.gap(["evidence[][]"], "windows", "evidence[][]", dict.fromkeys(WINDOWS, "evidence[][]"))
+
+    def test_a_gap_in_the_amount_alone(self) -> None:
+        self.gap(["looks"], "amount", None, {"amount_coverage": "looks"})
+
+    def test_several_gaps(self) -> None:
+        """The class names the first field that the comparison needs, an omission the first that its
+        requirement needs."""
+        cases: List[Tuple[List[str], str, str, Dict[str, str]]] = [
+            (["evidence[][]", "looks"], "windows", "evidence[][]", {
+                "reconciliation_all": "evidence[][]", "comparison_post": "evidence[][]",
+                "amount_coverage": "looks"}),
+            (["looks[].stage", "bodies[].details"], "step", "looks[].stage", {
+                "selected_step": "looks[].stage"}),
+            (["bodies[].details", "bodies[].labels"], "step", "bodies[].labels", {
+                "selected_step": "bodies[].labels"}),
+            (["evidence[][]", "bodies[].details"], "step", "evidence[][]", {
+                "selected_step": "bodies[].details", **dict.fromkeys(WINDOWS, "evidence[][]")}),
+            (["looks", "looks[].stage"], "step", "looks[].stage", {
+                "selected_step": "looks[].stage", "amount_coverage": "looks"})]
+        for fields, level, named, omitted in cases:
+            with self.subTest(fields):
+                self.gap(fields, level, named, omitted)
+
+    def test_each_stored_field_absent_in_turn(self) -> None:
+        """From every row: a whole result under a gap, or the coverage alone where the key of a row or of
+        a join is gone, or where the record of a deployment is left without a key that its type has. From
+        one row of a first loss: the coverage alone."""
+        stored = [s for s in REGISTERED["stored_fields"] if s["deliverable"] == "D8"]
+        every_field = [(s["file"], f["field"], f["needed_for"]) for s in stored for f in s["fields"]]
+        line = "the whole line, an array without keys"
+        run = "final/protocol.json"
+        stops = {(LOOKS, "unit"): "row absent", (LOOKS, "arm"): "row absent", **dict.fromkeys((
+            (run, "units[].unit"), (FINAL_ROWS, "unit"), (FINAL_ROWS, "arm"), (FINAL_ROWS, "receipt.sequence"),
+            (FINAL_TEXTS, "digest"), ("final/records.jsonl.gz", line)), "join missing"), **dict.fromkeys((
+                (FINAL_ROWS, f"record.{n}") for n in ("document", "lineage", "status")), "wrong type")}
+        whole = set()
+        for file, field, needs in every_field:
+            def everywhere(files: Json) -> None:
+                if field == line:
+                    files[file] = []
+                for row in files[file] if isinstance(files[file], list) else [files[file]]:
+                    drop(row, field)
+            with self.subTest(file=file, field=field):
+                # With a field go those inside it, and with the name of its start what the start has.
+                gaps = [{"field": f, "gap": "G2", "requirements": n} for g, f, n in every_field
+                        if g == file and (f == field or f.startswith(field + ".")
+                        or field == "bodies[]" and f.startswith("bodies[].")
+                        or field == "units[].start" and f.startswith("starts{id}."))]
+                found = d8(d8_files(everywhere), readiness=ready(*gaps))
+                if (file, field) in stops:
+                    self.assertEqual((list(found), {o["reason"] for o in found["coverage"]["omissions"]}), (
+                        ["coverage"], {stops[file, field]}))
+                    continue
+                whole.add((file, field))
+                level = "amount" if needs == ["amount_coverage"] else "windows" if len(needs) == 3 else "step"
+                omitted = dict.fromkeys(sorted(needs, key=NEEDS_8.index), field)
+                if field == "units[].start":
+                    omitted = {"selected_step": "starts{id}.document", "joins": field}
+                hand = d8_gap(level, field, omitted)
+                self.assertEqual(json.loads(json.dumps(found)), hand)
+        self.assertEqual(len(whole) + len(stops), len(every_field))
+        self.assertIn((FINAL_TEXTS, "text"), whole)
+        # The start alone: every first loss refers to it, so the field is absent for every key.
+        found = d8(d8_files(lambda f: f[FINAL_TEXTS][0].pop("text")), readiness=ready(
+            {"field": "text", "gap": "G2", "requirements": ["selected_step"]}))
+        self.assertEqual(json.loads(json.dumps(found)), d8_gap("step", "text", {"selected_step": "text"}))
+        for file, field, _ in every_field:                 # the text 4 is of the first loss alone
+            if file in (LOOKS, FINAL_ROWS, FINAL_TEXTS):
+                position = {LOOKS: 1, FINAL_ROWS: 2, FINAL_TEXTS: 4}[file]
+                with self.subTest("one row", file=file, field=field):
+                    found = d8(d8_files(lambda f: drop(f[file][position], field)))
+                    self.assertEqual(list(found), ["coverage"])
+                    self.assertTrue({o["reason"] for o in found["coverage"]["omissions"]} <= {
+                        "row absent", "join missing", "field absent against the writer", "wrong type"})
+
+    def test_what_is_no_gap_gives_the_coverage_alone(self) -> None:
+        def text(files: Json) -> None:
+            files[FINAL_TEXTS] = files[FINAL_TEXTS][1:]
+
+        def stage(files: Json) -> None:
+            del files[LOOKS][1]["looks"][0]["stage"]
+        cases: List[Tuple[str, List[Any], Callable[[Json], Any]]] = [
+            ("row absent", [LOST[0]], lambda f: f[LOOKS].pop(1)),
+            ("row twice", [LOST[0]], lambda f: f[LOOKS].append(f[LOOKS][1])),
+            ("row twice", [LOST[0]], lambda f: f[FINAL_ROWS].append(f[FINAL_ROWS][0])),
+            ("join missing", LOST, text), ("join missing", [LOST[0]], lambda f: f[FINAL_ROWS].pop(1)),
+            ("join missing", LOST, lambda f: f["final/records.jsonl.gz"].__delitem__(slice(1, None))),
+            ("join missing", [LOST[0]], lambda f: f[LOOKS][1]["evidence"].pop()),
+            ("field absent against the writer", [LOST[0]], stage),
+            ("wrong type", [LOST[0]], lambda f: f[LOOKS][1]["looks"][0].update(stage=1))]
+        for reason, keys, change in cases:
+            with self.subTest(reason):
+                found = d8(d8_files(change))
+                self.assertEqual(list(found), ["coverage"])
+                self.assertEqual([(o["key"], o["reason"]) for o in found["coverage"]["omissions"]],
+                                 [(k, reason) for k in keys])
+
+    def test_the_readiness_record(self) -> None:
+        more, fewer, failed, kind = ready(), ready(), ready(), ready()
+        more["the keys checked"].append({**more["the keys checked"][0], "key": [1, "S0-1000"]})
+        fewer["the keys checked"].pop()
+        failed["every failure with its key and kind"] = [{"key": [1, "S0"], "kind": "x"}]
+        kind["the keys checked"][0]["failure with its kind"] = "x"
+        for why, record in (("other keys", more), ("other keys", fewer), ("names a failure", failed),
+                            ("names a failure", kind), ("other gaps", ready(
+                                {"field": "looks", "gap": "G2", "requirements": ["amount_coverage"]}))):
+            with self.subTest(why), self.assertRaisesRegex(A.Refused, why):
+                d8(readiness=record)
+
+    def test_an_applied_step_that_does_not_qualify_on_all_records(self) -> None:
+        """Without the record of the first window the split is tied at 19 on ALL as well."""
+        with self.assertRaisesRegex(A.Refused, r"unit 1, S0, step 1: .* not qualify on ALL$"):
+            d8(d8_files(lambda f: f[LOOKS][1]["evidence"][0].__setitem__(slice(None), [[0, 2]])))
+
+    def test_each_link_that_does_not_hold(self) -> None:
+        links = REGISTERED["definitions"]["D4"]["link"].split("; ")
+
+        def rows(f: Json) -> List[Json]:                   # 0 to 3 are of unit 1 under S0, 2 is that of k
+            found: List[Json] = f[FINAL_ROWS]
+            return found
+
+        def resealed(f: Json, change: Callable[[Json], Any]) -> None:
+            """An event of the last transaction changed, with every digest made right again."""
+            past = pasts()[1, "S0"].made[:2]
+            change(past[1])
+            row, made, _ = A.chained(1, past, DARK, "S0")
+            f[LOOKS][1] = row
+            f[FINAL_ROWS][:4] = made
+
+        def start(f: Json) -> None:
+            f["final/protocol.json"]["starts"]["a"]["document"] = f["final/protocol.json"]["true"]
+        cases: List[Tuple[str, Callable[[Json], Any]]] = [
+            (links[2], lambda f: f[FINAL_TEXTS][0]["text"]["problem"].update(name="x")),
+            (links[3], lambda f: rows(f)[2]["bodies"][0].update(look=9)),
+            (links[3], lambda f: rows(f)[2]["bodies"].reverse()),
+            (links[4], lambda f: rows(f)[1]["record"].update(status="other")),
+            (links[4], lambda f: rows(f)[1]["receipt"].update(deployment=A.mark("x"))),
+            (links[5], lambda f: rows(f)[2]["receipt"].update(root=A.mark("x"))),
+            (links[5], lambda f: rows(f)[1]["receipt"].update(previous_root=A.mark("x"))),
+            (links[6], start),
+            (links[0], lambda f: resealed(f, lambda k: k.update(document=DARK))),
+            *(("not that of the replay", lambda f, field=field, value=value: resealed(
+                f, lambda k: k["events"][0].update({field: value})))
+              for field, value in (("head", "x"), ("entry", "x"), ("id_map", {
+                  "kept": [], "created": [], "retired": [], "restored": []}))),
+            ("permanent at once", lambda f: resealed(f, lambda k: k["events"][1].update(
+                status="provisional"))),
+            ("do not fit", lambda f: f[LOOKS][1]["looks"][0].update(end=15)),
+            ("do not fit", lambda f: f[LOOKS][2]["looks"][1].update(sequence=3)),
+            ("the look k failed", lambda f: (f[LOOKS][1]["looks"][1].update(failed="x", stage="x"), [
+                x.update(sequence=2) for x in f[LOOKS][1]["looks"][1:]])),
+            ("the format, the set", lambda f: f["final/protocol.json"].update(set="validation")),
+            ("without a positive count", lambda f: f[LOOKS][1]["evidence"][0][0].__setitem__(1, 0))]
+        for why, change in cases:
+            with self.subTest(why[:50]), self.assertRaisesRegex(A.Refused, re.escape(why)):
+                d8(d8_files(change))
+
+    def test_d1_and_the_documents(self) -> None:
+        def flag(row: Json) -> None:                       # a recovery that the document does not give
+            row.update(look_ends=[10, 30, 80, 640], recovered_at_look=[True, False, False, False], k=30)
+        for why, change in (
+                ("parent keys", lambda rows: rows.pop()), ("parent keys", lambda rows: rows.reverse()),
+                ("other looks i and k", lambda rows: rows[1].update(k=640)),
+                ("other looks i and k", lambda rows: rows[1].update(at_risk=False)),
+                ("the look k failed", lambda rows: flag(rows[2]))):
+            with self.subTest(why):
+                d1 = d1_of_d8()
+                change(d1["rows"]["unit-arm"])
+                with self.assertRaisesRegex(A.Refused, why):
+                    d8(d1=d1)
+        past = pasts()
+        past[1, "S0"] = Past().then(10, [[4, 1]]).then(20, [[2, 9]], RELAX)
+        with self.assertRaisesRegex(A.Refused, "another family status"):
+            d8(d8_files(losses=past))
+
+    def test_what_comes_after_the_loss_is_not_read(self) -> None:
+        def change(files: Json) -> None:
+            files[LOOKS][1]["looks"][2].update(failed=7, sequence="x")
+            files[LOOKS][1]["evidence"][2] = "x"
+            files[FINAL_ROWS][3]["record"] = "x"
+        self.assertEqual(d8(d8_files(change)), self.mine)
+
+
+class TheArithmeticOfD8(unittest.TestCase):
+    def head(self, *patches: Any) -> Any:
+        past = Past().then(10, [], RELAX)
+        return past.then(20, [], *patches).head() if patches else past.head()
+
+    def test_the_reading_of_a_record_against_hand_answers(self) -> None:
+        """`tests.t15_integrity` on the document with three uses of the prior's parameter."""
+        self.assertEqual(t15_integrity.state_of([["lit", ["i"]], ["soft", ["j"]], ["still", []]]),
+                         frozenset({("lit", ("i",)), ("soft", ("j",)), ("still", ())}))
+        up, down, low, high = ("h", True), ("h", False), ("h", True), ("h", False)
+        model = t15_integrity.Model(self.head(THREE).document())
+        self.assertEqual([t15_integrity.trials(model, x) for x in WORDS], [
+            [("h", True)], [("h", False)], [down, low], [up, low], [up, low], [up, high], None, None,
+            [down, low]])
+        # labels that give one state; a wrong state; from the goal; no initial state
+        model = t15_integrity.Model(self.head().document())
+        self.assertEqual([t15_integrity.trials(model, x) for x in RECORDS[4:]], [[], None, None, None, None])
+
+    def test_the_uses_of_a_parameter(self) -> None:
+        """Opposite sides of one parameter, a record that gives no trial, one that is impossible."""
+        judge, entry = A.Judge([*WORDS, pressed([LIT_I], [LIT_I])]), self.head()
+        soft = LiftedLiteral(Predicate(PredicateName("soft"), ("x",)))
+        head = self.head((patch.SplitCase(NODE, NODE + "#0", soft, Bernoulli("learned_1", "down", "up")),))
+        found = judge.score(entry, head, {0: 2, 1: 1, 2: 3, 3: 5, 4: 7, 5: 11, 8: 13, 9: 17})
+        self.assertEqual(found.against, 11)
+        self.assertEqual(found.uses, {"h": {PRIOR: [2, 1]}, "learned_1": {
+            FIRST_CASE: [13, 7], SECOND_CASE: [5, 3]}})
+        # 2! 1! / 4! for the prior, 18! 10! / 29! for the other, and the price of one dependency
+        f = math.factorial
+        self.assertEqual(Fraction(*found.weight), Fraction(f(2) * f(18) * f(10), f(4) * f(29) * 8))
+        self.assertEqual(list(judge.read(head)[2]["learned_1"]), [FIRST_CASE, SECOND_CASE])
+        nothing = judge.score(entry, head, {})
+        self.assertEqual((nothing.against, Fraction(*nothing.weight)), (0, Fraction(1, 8)))
+
+    def test_a_prior_that_is_no_integer(self) -> None:
+        priors = {"p": (Fraction(1, 2), Fraction(2, 3))}
+        half, third, both = Fraction(1, 2), Fraction(2, 3), Fraction(7, 6)
+        self.assertEqual(Fraction(*A.likelihood(priors, {"p": [2, 1]})),
+                         half * (half + 1) * third / (both * (both + 1) * (both + 2)))
+
+    def test_the_order(self) -> None:
+        def scored(against: int, above: int, below: int) -> A.Scored:
+            return A.Scored(against, (above, below), {})
+        one = scored(3, 2, 7)
+        for other, factor, expected in (
+                (scored(3, 200, 7), 100, (0, "weight", BY_W)), (scored(3, 200, 7), 99, (1, "weight", Q)),
+                (scored(3, 2000, 71), 100, (-1, "weight", BY_W)),
+                (scored(2, 1, 10 ** 400), 10000, (1, "contradicted records", Q)),
+                (scored(4, 10 ** 400, 1), 19, (-1, "contradicted records", BY_COUNT))):
+            found = A.compared(one, other, factor)
+            self.assertEqual((found.order, found.decided, found.word()), expected)
+        for factor in (0, -19, 19.0, True, "19", None):
+            with self.assertRaisesRegex(A.Refused, "positive integer"):
+                A.compared(one, one, factor)
+        # Exactly 100 times: one success that is explained for nothing, and 798 failures, at the price 8.
+        judge, entry = A.Judge(WORDS), self.head()
+        pair = [judge.score(entry, h, {4: 1, 2: 798}) for h in (entry, self.head(SPLIT))]
+        self.assertEqual([A.compared(*pair, n).order for n in (99, 100, 101)], [1, 0, -1])
+
+    def test_the_price_is_the_product_of_the_counts(self) -> None:
+        """The delivered scorer's on no evidence, against a count made here from the written JSON."""
+        def elements(document: Json) -> Dict[Any, int]:
+            domain, out = document["domain"], {}
+            for s in domain["skills"]:
+                names = {**{c["name"]: c["type"] for c in domain.get("constants", [])},
+                         **dict(zip(s["parameters"], s["parameter_types"]))}
+
+                def literals(fluent: bool) -> int:
+                    return sum(math.prod(sum(t == want for t in names.values()) for want in p["param_types"])
+                               for p in domain["predicates"] if p.get("fluent", True) or not fluent)
+                equal = sum(c["type"] == t for t in s["parameter_types"]
+                            for c in domain.get("constants", []))
+                outcomes = s.get("outcomes") or [
+                    {"label": s["outcome_label"], "effects": s.get("effects", [])}]
+                for node, cases in [("", s.get("outcome_cases") or []),
+                                    *(s.get("observation_cases") or {}).items()]:
+                    for c in cases:
+                        for a in c["when"]:
+                            atom = a.get("equals") or a["literal"]
+                            out[s["name"], node, json.dumps(atom, sort_keys=True)] = literals(False) + equal
+                for o in outcomes:
+                    for e in o["effects"]:
+                        out[s["name"], o["label"], e["positive"], json.dumps(
+                            e["predicate"], sort_keys=True)] = 2 * len(outcomes) * literals(True)
+            return out
+
+        def expected(entry: Json, document: Json) -> int:
+            old = elements(entry)
+            return math.prod(n for k, n in elements(document).items() if k not in old)
+        judge, entry, heads = A.Judge([]), self.head(), [self.head(*FIVE[:n]) for n in range(6)]
+        self.assertEqual([judge.price(entry, h) for h in heads], [1, 1, 24, 24, 576, 4608])
+        self.assertEqual([expected(entry.document(), h.document()) for h in heads],
+                         [1, 1, 24, 24, 576, 4608])
+        self.assertEqual(judge.price(heads[5], entry), 1)  # what is taken away costs nothing
+        # The door domain: every start of T14 priced from the true document, and the other way round.
+        true = patch.open_lineage(t12_corpus.base_document("wedge"))
+        prices = set()
+        for x in door_injections("wedge"):
+            other = patch.open_lineage(x.document)
+            for a, b in ((true, other), (other, true)):
+                found = judge.price(a, b)
+                prices.add(found)
+                self.assertEqual(found, expected(a.document(), b.document()))
+        self.assertGreater(len(prices), 3)
+
+    def test_a_record_of_another_interface(self) -> None:
+        reading = A.Reading(self.head())
+        for record in WORDS:
+            A.check_words(reading, record)
+        for record in (
+                ["initial", [["wet", ["i"]]]], ["initial", [["soft", ["k"]]]], ["initial", [["soft", []]]],
+                ["step", [], "Press(k)", [], ["lo"]], ["step", [], "Pull(i)", [], ["lo"]],
+                ["step", [], "Press(i,j)", [], ["lo"]], ["step", [], "Press(i)", [["wet", ["i"]]], ["lo"]],
+                pressed([], [], "no"), ["step", [], "Press(i)", [], []], ["begin", []],
+                ["step", [], "Press(i)", [], ["lo", "lo"]]):
+            with self.subTest(record), self.assertRaisesRegex(A.Refused, "not one of the interface"):
+                A.check_words(reading, record)
+        with self.assertRaisesRegex(A.Refused, "not one of the interface"):
+            d8(d8_files(lambda f: f["final/records.jsonl.gz"][2].__setitem__(2, "Pull(i)")))
+
+
+class ThePassOfD8(unittest.TestCase):
+    def run_it(self, change: Callable[[Json], Any] = lambda b: None, files: Optional[Json] = None,
+               spoil: Callable[[Path], Any] = lambda root: None, body: Optional[Json] = None,
+               gaps: Sequence[Json] = (), unread: Sequence[str] = ()) -> Tuple[int, Path]:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root, scratch = Path(folder.name) / "tree", Path(folder.name) / "scratch"
+        root.mkdir()
+        scratch.mkdir()
+        body = body or d8_body()
+        change(body)
+        A.constructed(root, files or d8_files(), last="d8", unread=unread, bodies={
+            "d1": d1_of_d8(), "d8_readiness": ready(*gaps), "d8": body})
+        spoil(root)
+        return A.perform(root, "d8_audit", scratch), root
+
+    def record(self, root: Path, name: str) -> Json:
+        found: Json = json.loads((root / LOGS / name).read_bytes())
+        return found
+
+    def test_an_agreement(self) -> None:
+        code, root = self.run_it()
+        self.assertEqual(code, 0)
+        for kind, name in next(p for p in REGISTERED["passes"] if p["key"] == "d8_audit")["records"].items():
+            self.assertEqual(set(self.record(root, name)), set(REGISTERED["records"][kind]))
+        output = self.record(root, "d8_audit.output.json")
+        self.assertEqual(output["values compared and mismatches"]["mismatches"], 0)
+        self.assertEqual(output["the sentence of the limit"], REGISTERED["records"]["limit_sentence"])
+        header = json.loads((root / "docs/thesis/results/t16a/d8_rescore.json").read_bytes())["header"]
+        self.assertEqual([Path(x["path"]).name for x in header["inputs"]], [
+            "protocol.json", "texts.jsonl.gz", "records.jsonl.gz", "unit_arms.jsonl.gz",
+            "deployments.jsonl.gz", "d1_final.json"])
+
+    def test_the_header_has_the_inputs_that_had_to_be_read(self) -> None:
+        """Without the windows nothing names a record, and without the digests nothing a text."""
+        def unnamed(files: Json) -> None:
+            run = files["final/protocol.json"]
+            del run["true"], run["starts"]["a"]["document"]
+            for row in files[FINAL_ROWS]:
+                row.pop("record", None)
+        six = [{"field": f, "gap": "G2", "requirements": ["selected_step"]} for f in (
+            "starts{id}.document", "true", "record", "record.document", "record.lineage", "record.status")]
+        windows = dict.fromkeys(WINDOWS, "evidence[][]")
+        records, texts = "final/records.jsonl.gz", FINAL_TEXTS
+        cases: List[Tuple[Callable[[Json], Any], Sequence[Json], Json, str, str]] = [
+            (lambda f: without(f, "evidence[][]"), named_gaps("evidence[][]"),
+             d8_gap("windows", "evidence[][]", windows), records, texts),
+            (unnamed, six, d8_gap("step", "starts{id}.document", {"selected_step": "starts{id}.document"}),
+             texts, records),
+            (lambda f: None, (), d8_body(), "", records)]
+        for change, gaps, body, unread, other in cases:
+            for absent, code in (([unread], 0), ([], 1 if unread else 0), ([other], 1)):
+                with self.subTest(unread=unread, absent=absent):
+                    ended, root = self.run_it(files=d8_files(change), body=body, gaps=gaps, unread=absent)
+                    self.assertEqual(ended, code)
+                    if code:
+                        output = self.record(root, "failed-1.d8_audit.output.json")
+                        self.assertEqual([x["at"] for x in output[
+                            "its own coverage counts and the mismatches with the result file"]["mismatches"]],
+                            [["header: the inputs, in order, with their digests"]])
+
+    def test_a_mismatch_is_withheld(self) -> None:
+        def change(body: Json) -> None:
+            body["rows"]["unit-arm"][0]["class_on_POST"] = Q
+            body["tables"]["T8.1"][0]["value"] = 77
+        code, root = self.run_it(change)
+        self.assertEqual(code, 1)
+        self.assertFalse((root / LOGS / "d8_audit.completion.json").exists())
+        found = self.record(root, "failed-1.d8_audit.output.json")[
+            "its own coverage counts and the mismatches with the result file"]["mismatches"]
+        self.assertEqual([x["at"][-1] for x in found], ["class_on_POST", "value"])
+        self.assertEqual([(x["report"], x["count"]) for x in found], [("withheld", "withheld")] * 2)
+
+    def test_a_step_that_fails_leaves_no_output(self) -> None:
+        code, root = self.run_it(files=d8_files(
+            lambda f: f[LOOKS][1]["evidence"][0].__setitem__(slice(None), [[0, 2]])))
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(p.name for p in (root / LOGS).iterdir() if "audit" in p.name), [
+            "failed-1.d8_audit.resources.json", "failed-1.d8_audit.run.json"])
+        self.assertIn("does not qualify on ALL", json.dumps(self.record(root, "failed-1.d8_audit.run.json")))
+
+    def test_no_score_before_the_readiness_record(self) -> None:
+        def spoil(root: Path) -> None:
+            (root / LOGS / "d8_readiness.completion.json").unlink()
+            A.git(root, "-c", "user.name=x", "-c", "user.email=x", "-c", "commit.gpgsign=false", "commit",
+                  "-qam", "x")
+        with mock.patch.object(A, "records_preflight", return_value=[]), \
+                mock.patch.object(A, "body_d8") as body:
+            code, root = self.run_it(spoil=spoil)
+        body.assert_not_called()
+        self.assertEqual(code, 1)
+        self.assertIn("d8_readiness has no completion record",
+                      json.dumps(self.record(root, "failed-1.d8_audit.run.json")))
+
+
 class TheModule(unittest.TestCase):
     def test_it_imports_no_other_module_of_the_phase(self) -> None:
         names = []
@@ -1806,7 +2607,10 @@ class TheModule(unittest.TestCase):
             "tests.t13_runs.door_injections", "pomdp.patch", "pomdp.patch.LOAD_STAMP",
             "pomdp.patch.accept", "pomdp.patch.structure_digest", "pomdp.patch.SetDistribution",
             "pomdp.changes.Bench", "pomdp.changes.Event", "pomdp.ground.Grounding",
-            "pomdp.reference.ReferenceModel"})
+            "pomdp.reference.ReferenceModel", "pomdp.patch.apply", "pomdp.patch.open_lineage",
+            # release_D8.two_computations.audit
+            "tests.t15_integrity.Model", "tests.t15_integrity.trials", "pomdp.score.Scorer",
+            "pomdp.score.Evidence", "pomdp.score.start_model"})
 
     def test_it_loads_the_definition_layer_only_where_it_is_used(self) -> None:
         code = "import sys, tests.t16a_audit; print([m for m in sys.modules if m.startswith('pomdp')])"
@@ -1829,11 +2633,13 @@ class TheModule(unittest.TestCase):
         self.assertEqual((A.TESTED_CHANGE, *A.FORCED, A.RELAXED),
                          (admissible.TESTED, admissible.F1, admissible.F2, admissible.F1))
         self.assertEqual(A.NO_LOG, deployment.EMPTY_ROOT)
+        self.assertEqual((A.PERMANENT, A.FINAL_FORM), (changes.PERMANENT, (t15_eval.RAW_FORMAT, "final")))
         self.assertEqual(A.sealed(DARK), deployment.sha256(deployment.canonical(DARK)))
 
     def test_it_knows_every_registered_type(self) -> None:
         for name in OBSERVED:
             A.fields_of(REGISTERED, name)
+        self.assertTrue(A.fields_of(REGISTERED, "D8", "d8_readiness"))
 
 
 if __name__ == "__main__":

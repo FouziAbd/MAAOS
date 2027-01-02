@@ -237,7 +237,9 @@ class Document:
 
 # ── what the files hold of the first losses ─────────────────────────────────────────────────
 class Stored(NamedTuple):
-    """`losses`: the rows of D1 with an i and a k. `arms` and `chains` end at the look k."""
+    """`losses`: the rows of D1 with an i and a k. `arms` and `chains` end at the look k. `absent`:
+    every field of a unit-arm that is a defined gap, with the requirements that need it, in the
+    order of `stored_fields`."""
     parents: List[Json]
     losses: Dict[Key, Json]
     protocol: Json
@@ -248,11 +250,18 @@ class Stored(NamedTuple):
     coverage: Json
     digests: Dict[Key, Set[str]]
     numbers: Dict[Key, Set[int]]
+    absent: Dict[Key, List[Json]]
 
     def gaps(self, key: Key) -> Dict[str, Tuple[str, str]]:
-        """Requirement -> the gap and its field, or another reason and its field."""
+        """Requirement -> its one omission: the gap, or another reason, and the field."""
         return {o["requirement"]: (o["reason"], o["field"])
                 for o in self.coverage["omissions"] if tuple(o["key"]) == key}
+
+    def indeterminate(self, key: Key) -> str:
+        """The class of a unit-arm without a comparison on POST, by the first absent field that the
+        comparison needs."""
+        return next((f"{INDETERMINATE}: {x['gap']}, {x['field']}" for x in self.absent[key]
+                     if {"joins", "selected_step", "comparison_post"} & set(x["requirements"])), "")
 
 
 def _cut(row: Json, k: int) -> Json:
@@ -355,10 +364,15 @@ def stored(run: Run) -> Stored:
         if (type(windows) is list and a["in all"][0] != a["in all"][1]
                 or not chains[k] or I._integer(last) and not set(range(1, last + 1)) <= made):
             c.lost.add(k)
-    report = c.report()[0]
+    report, fields = c.report()
+    absent: Dict[Key, List[Json]] = {k: [
+        {"field": x["field"], "gap": x["gap"], "requirements": list(f["needed_for"])}
+        for n, (x, (_, f)) in enumerate(zip(fields, c.fields, strict=True))
+        if x["gap"] in I.GAPS and c.seen[k, n] & I._MISSING]
+        if c._of_the_row(k) is None else [] for k in losses}
     return Stored(parents, losses, protocol, arms, chains, texts, records,
                   {x: report[x] for x in ("original", "observed", "usable", "omissions")},
-                  digests, numbers)
+                  digests, numbers, absent)
 
 
 # ── the links of a transaction ──────────────────────────────────────────────────────────────
@@ -468,15 +482,12 @@ def checked(run: Run) -> Tuple[Stored, List[Json], Dict[Key, Walk]]:
                 raise
             except Exception as error:
                 failure = _why(error)
-        gaps = sorted({x for x in omitted.values() if x[0] in I.GAPS})
         entries.append(dict(zip(names, (
             list(key), links,
             [len(s.digests[key]), sum(d in s.texts for d in s.digests[key])],
             [len(s.numbers.get(key, ())), sum(n in s.records for n in s.numbers.get(key, ()))],
             steps, True if steps is not None and windows else False if failure == AGREE else None,
-            [{"field": field, "gap": gap, "requirements": [
-                r for r, x in omitted.items() if x == (gap, field)]} for gap, field in gaps],
-            failure), strict=True)))
+            s.absent[key], failure), strict=True)))
     return s, entries, walks
 
 
@@ -546,7 +557,7 @@ def one_loss(s: Stored, key: Key, walk: Optional[Walk], factor: int, family: Fam
     """The rows of a first loss by their level. What a gap takes away is null, and the row stays."""
     own, (unit, arm) = s.losses[key], key
     name: Json = {"unit": unit, "arm": arm}
-    gaps = {x: f"{INDETERMINATE}: {gap}, {field}" for x, (gap, field) in s.gaps(key).items()}
+    gaps = set(s.gaps(key))
     row: Json = {**name, "i_and_k": [own["i"], own["k"]], **dict.fromkeys((
         "number_of_steps", "crossings", "selected_step", "more_than_one_crossing",
         "class_on_POST", "first_crossing_on_POST", "records_in_ALL_and_POST")),
@@ -555,7 +566,7 @@ def one_loss(s: Stored, key: Key, walk: Optional[Walk], factor: int, family: Fam
     held: List[Held] = []
     counts: Dict[str, Window] = {}
     if walk is None:
-        row["class_on_POST"] = gaps.get("joins") or gaps["selected_step"]
+        row["class_on_POST"] = s.indeterminate(key)
         return rows, held
     amount = "amount_coverage" not in gaps
     if walk.windows:
@@ -627,7 +638,7 @@ def one_loss(s: Stored, key: Key, walk: Optional[Walk], factor: int, family: Fam
     for step in sorted({first, chosen}):
         made = {**name, "step": step, **dict.fromkeys((
             "contradicted_before_and_after_on_POST", "order_on_POST", "condition_that_decided"))}
-        classes[step] = gaps.get("comparison_post", "")
+        classes[step] = s.indeterminate(key)
         if "comparison_post" not in gaps:
             wrong, sign, decided = compared(step, POST)
             made.update({"contradicted_before_and_after_on_POST": wrong, "order_on_POST": sign,

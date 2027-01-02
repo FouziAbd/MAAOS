@@ -422,10 +422,13 @@ class ThePass(unittest.TestCase):
     # gaps
     def without(self, *fields: str) -> Any:
         files = copy.deepcopy(self.files)
-        for row in files[R.ARMS][1:]:
-            for field in fields:
-                for x in row["looks"] if field == "stage" else [row]:
-                    del x[field]
+        looks = [x for row in files[R.ARMS][1:] for x in row["looks"]]
+        bodies = [x for row in files[R.MADE][1:] for x in row["bodies"] if type(x) is dict]
+        places = {"stage": looks, "evidence": files[R.ARMS][1:], "looks": [files[R.PROTOCOL]],
+                  "details": bodies, "labels": bodies}
+        for field in fields:
+            for x in places[field]:
+                del x[field]
         return files
 
     def test_a_gap_that_the_readiness_record_names(self) -> None:
@@ -467,11 +470,50 @@ class ThePass(unittest.TestCase):
         self.assertEqual(self.cells("T8.3", "S0", made), {
             "of": 1, f"first: {name}; last: {name}": 1})
 
-        files = copy.deepcopy(self.files)        # the schedule is needed for the amount alone
-        del files[R.PROTOCOL]["looks"]
-        made = self.run_on(files)
+        made = self.run_on(self.without("looks"))    # the schedule: for the amount alone
         row, = self.rows("unit-arm", 0, made=made)
         self.assertEqual((row["class_on_POST"], row["records_in_ALL_and_POST"]), (WEIGHT, None))
+
+    def test_two_gaps_in_one_unit_arm(self) -> None:
+        """The record lists both fields in the order of `stored_fields`, with every requirement that
+        needs each. The class names the first of those that the comparison needs, and an omission
+        the first of those that its own requirement needs."""
+        windows = ["reconciliation_all", "comparison_post", "amount_coverage"]
+        step, amount = ["selected_step"], ["amount_coverage"]
+        stage, details, labels = "looks[].stage", "bodies[].details", "bodies[].labels"
+        evidence = "evidence[][]"
+        for fields, due, named, omitted in (
+                (("evidence", "looks"), [("looks", amount), (evidence, windows)], evidence,
+                 {"reconciliation_all": evidence, "comparison_post": evidence,
+                  "amount_coverage": "looks"}),
+                (("details", "stage"), [(stage, step), (details, step)], stage,
+                 {"selected_step": stage}),
+                (("details", "labels"), [(labels, step), (details, step)], labels,
+                 {"selected_step": labels}),
+                (("details", "evidence"), [(evidence, windows), (details, step)], evidence,
+                 {"selected_step": details, **dict.fromkeys(windows, evidence)})):
+            with self.subTest(fields):
+                files = self.without(*fields)
+                _, keys, failures = I.load()["records"]["check"]
+                found = self.readiness(files)
+                self.assertEqual(found[failures], [])
+                self.assertEqual([x["gaps"] for x in found[keys]], [[
+                    {"field": x, "gap": "G2", "requirements": needs} for x, needs in due]] * 4)
+                made, name = self.run_on(files), f"indeterminate: G2, {named}"
+                self.assertEqual({r["class_on_POST"] for r in made["rows"]["unit-arm"]}, {name})
+                self.assertEqual(self.cells("T8.1", "S0", made), {"of": 3, name: 3, "sum": 3})
+                self.assertEqual({o["requirement"]: o["field"] for o in
+                                  made["coverage"]["omissions"] if o["key"] == [2, "S0"]}, omitted)
+                row, = self.rows("unit-arm", 2, made=made)
+                whole = "selected_step" not in omitted       # the step is still selected
+                self.assertEqual(
+                    [row[x] for x in ("selected_step", "first_crossing_on_POST",
+                                      "records_in_ALL_and_POST")],
+                    [3, name, None] if whole else [None] * 3)
+                self.assertEqual(
+                    {c["row"]: c["value"] for c in made["tables"]["T8.3"]
+                     if c["arm"] == "S0" and c["value"]},
+                    {f"first: {name}; last: {name}": 1} if whole else {})
 
     # what is refused
     def test_a_score_before_the_readiness_record_or_on_another_one(self) -> None:
