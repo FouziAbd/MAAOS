@@ -1,0 +1,20 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/outcome_primary.resources.json",
+   "sha256": "b3333908c5ae672198a28168511d7a9c273dff8591e05d76a1904fa4b7272e3a",
+   "size": 149
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/outcome_primary.run.json",
+   "sha256": "38420f5c75bdf18f87c9c14094fe9ad3b1395348dffc5a1d923fa0ce6f9827ce",
+   "size": 785
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+   "sha256": "5c2272453f061f20fbe4e95f423169e770d1c565642674ff40de34b46d65736a",
+   "size": 1001220
+  }
+ ],
+ "pass": "outcome_primary"
+}

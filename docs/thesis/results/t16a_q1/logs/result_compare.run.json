@@ -1,0 +1,21 @@
+{
+ "command": "python -B tests/t16a_q1_compare.py result_compare",
+ "commit": "e1a6a7567fb64f2585704f49cf3019fe8c1b567f",
+ "end": "2027-01-02T13:56:39+00:00",
+ "exit_code": 0,
+ "inputs": [
+  {
+   "path": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+   "sha256": "5c2272453f061f20fbe4e95f423169e770d1c565642674ff40de34b46d65736a",
+   "size": 1001220
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/q1_audit.json",
+   "sha256": "9180fb665acf34229083e45ec458fae17b7a66492fcfa3dc996f86257a1d54e6",
+   "size": 1001219
+  }
+ ],
+ "pass": "result_compare",
+ "regenerated": null,
+ "start": "2027-01-02T13:56:39+00:00"
+}

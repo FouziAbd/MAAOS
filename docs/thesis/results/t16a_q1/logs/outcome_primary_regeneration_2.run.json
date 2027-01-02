@@ -1,0 +1,36 @@
+{
+ "command": "python -B tests/t16a_q1.py outcome_primary_regeneration_2",
+ "commit": "a2a2096f684caffa4469fc228e5a9af947079851",
+ "end": "2027-01-02T13:56:41+00:00",
+ "exit_code": 0,
+ "inputs": [
+  {
+   "path": "docs/thesis/results/t16a/d1_final.json",
+   "sha256": "46815f58c198cd45fced2276ea1a1ab168e8e288e93d38bd5446d382754a067a",
+   "size": 3361230
+  },
+  {
+   "path": "docs/thesis/results/t15/final/deployments.jsonl.gz",
+   "sha256": "0f8d788d3e4cce3795aef1133ec50ed1939b2f4526a1f34edb318756bfcd6b72",
+   "size": 18981675
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/structure_primary.json",
+   "sha256": "ede66d3146bce7cc210e749911afa97122a8ccbfbadb85ae692650cd89fcd873",
+   "size": 523182
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+   "sha256": "5c2272453f061f20fbe4e95f423169e770d1c565642674ff40de34b46d65736a",
+   "size": 1001220
+  }
+ ],
+ "pass": "outcome_primary_regeneration_2",
+ "regenerated": {
+  "equal": true,
+  "path": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+  "sha256": "5c2272453f061f20fbe4e95f423169e770d1c565642674ff40de34b46d65736a",
+  "size": 1001220
+ },
+ "start": "2027-01-02T13:56:40+00:00"
+}

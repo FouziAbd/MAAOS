@@ -1,0 +1,191 @@
+{
+ "complete": true,
+ "passes": [
+  {
+   "exit_code": 0,
+   "pass": "identity",
+   "records": [
+    "identity.run.json",
+    "identity.resources.json",
+    "identity.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_primary",
+   "records": [
+    "structure_primary.run.json",
+    "structure_primary.resources.json",
+    "structure_primary.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_audit",
+   "records": [
+    "structure_audit.run.json",
+    "structure_audit.resources.json",
+    "structure_audit.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_compare",
+   "records": [
+    "structure_compare.run.json",
+    "structure_compare.resources.json",
+    "structure_compare.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_primary_regeneration_1",
+   "records": [
+    "structure_primary_regeneration_1.run.json",
+    "structure_primary_regeneration_1.resources.json",
+    "structure_primary_regeneration_1.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_primary_regeneration_2",
+   "records": [
+    "structure_primary_regeneration_2.run.json",
+    "structure_primary_regeneration_2.resources.json",
+    "structure_primary_regeneration_2.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_audit_regeneration_1",
+   "records": [
+    "structure_audit_regeneration_1.run.json",
+    "structure_audit_regeneration_1.resources.json",
+    "structure_audit_regeneration_1.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_audit_regeneration_2",
+   "records": [
+    "structure_audit_regeneration_2.run.json",
+    "structure_audit_regeneration_2.resources.json",
+    "structure_audit_regeneration_2.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_compare_regeneration_1",
+   "records": [
+    "structure_compare_regeneration_1.run.json",
+    "structure_compare_regeneration_1.resources.json",
+    "structure_compare_regeneration_1.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "structure_compare_regeneration_2",
+   "records": [
+    "structure_compare_regeneration_2.run.json",
+    "structure_compare_regeneration_2.resources.json",
+    "structure_compare_regeneration_2.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "outcome_primary",
+   "records": [
+    "outcome_primary.run.json",
+    "outcome_primary.resources.json",
+    "outcome_primary.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "outcome_audit",
+   "records": [
+    "outcome_audit.run.json",
+    "outcome_audit.resources.json",
+    "outcome_audit.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "result_compare",
+   "records": [
+    "result_compare.run.json",
+    "result_compare.resources.json",
+    "result_compare.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "outcome_primary_regeneration_1",
+   "records": [
+    "outcome_primary_regeneration_1.run.json",
+    "outcome_primary_regeneration_1.resources.json",
+    "outcome_primary_regeneration_1.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "outcome_primary_regeneration_2",
+   "records": [
+    "outcome_primary_regeneration_2.run.json",
+    "outcome_primary_regeneration_2.resources.json",
+    "outcome_primary_regeneration_2.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "outcome_audit_regeneration_1",
+   "records": [
+    "outcome_audit_regeneration_1.run.json",
+    "outcome_audit_regeneration_1.resources.json",
+    "outcome_audit_regeneration_1.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "outcome_audit_regeneration_2",
+   "records": [
+    "outcome_audit_regeneration_2.run.json",
+    "outcome_audit_regeneration_2.resources.json",
+    "outcome_audit_regeneration_2.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "result_compare_regeneration_1",
+   "records": [
+    "result_compare_regeneration_1.run.json",
+    "result_compare_regeneration_1.resources.json",
+    "result_compare_regeneration_1.completion.json"
+   ]
+  },
+  {
+   "exit_code": 0,
+   "pass": "result_compare_regeneration_2",
+   "records": [
+    "result_compare_regeneration_2.run.json",
+    "result_compare_regeneration_2.resources.json",
+    "result_compare_regeneration_2.completion.json"
+   ]
+  }
+ ],
+ "programs": [
+  {
+   "blob": "79e4e3e63e0f010c33dc0b849fcb1c48644b95f9",
+   "path": "tests/t16a_q1.py"
+  },
+  {
+   "blob": "61b859689870565a9e48ea51c1605f3799cb9a9a",
+   "path": "tests/t16a_q1_audit.py"
+  },
+  {
+   "blob": "4e3e0ab08f2e15a56c5dd5e7768a59fcf2318dd3",
+   "path": "tests/t16a_q1_compare.py"
+  }
+ ],
+ "python": "3.12.3"
+}

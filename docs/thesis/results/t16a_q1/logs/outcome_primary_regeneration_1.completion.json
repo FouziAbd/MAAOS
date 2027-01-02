@@ -1,0 +1,15 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/outcome_primary_regeneration_1.resources.json",
+   "sha256": "d871a32214af853bcfa31cd2ad102b7ed48367e70e0f7e7bc39b13d6587f1acb",
+   "size": 163
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/outcome_primary_regeneration_1.run.json",
+   "sha256": "5e987845081fd11762b1b57e64076bcf266a8481ba910d09711da4288e193c05",
+   "size": 1168
+  }
+ ],
+ "pass": "outcome_primary_regeneration_1"
+}

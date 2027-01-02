@@ -1,0 +1,7 @@
+{
+ "address_space_limit_kib": 4000000,
+ "pass": "outcome_audit",
+ "peak_resident_kib": 123880,
+ "processor_seconds": 3.29,
+ "wall_seconds": 3.268
+}

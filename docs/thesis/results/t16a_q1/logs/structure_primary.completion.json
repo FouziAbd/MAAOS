@@ -1,0 +1,20 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_primary.resources.json",
+   "sha256": "239859c6f303a355130f53cab4d036be94cdb83995dcc073e542c3ae951158fa",
+   "size": 151
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_primary.run.json",
+   "sha256": "449cdd28dc45a8908d0f292ac0ec85ca5fd7242606bd70a16b4bd734e3b4751d",
+   "size": 616
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/structure_primary.json",
+   "sha256": "ede66d3146bce7cc210e749911afa97122a8ccbfbadb85ae692650cd89fcd873",
+   "size": 523182
+  }
+ ],
+ "pass": "structure_primary"
+}

@@ -396,6 +396,7 @@ not copied here (`.claude/rules/documentation.md`, "Thesis records").
 | T14 | not in the plan's table | ADR `docs/decisions/T14_HYBRID_PROPOSALS.md`: the LLM (`ModelHypothesisGenerator`) and the statistical learner feed typed T12 patches to one statistical selection, T13's order (`pomdp/hybrid.py`); arms S, L, LS, H and HT with the start model and the oracle; Wedge on fresh seeds and fresh generated models, null starts included; live LLM calls under the ADR's caps, no Julia, no runtime change | G-H (the ADR, section "Gate G-H") | **Done 2026-12-23 on branch `thesis/t14-hybrid-proposals`; gate G-H not met (item 8, the primary comparison, and item 11 missed); scientific results accepted by the owner 2026-12-23; corrections after the independent review made on the same branch; merged by the owner 2026-12-23 (pull request #54); the corrective pull request #55 of the independent audit merged 2026-12-24** |
 | T15 | not in the plan's table | ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`: closed-loop adaptive model learning in the real executive: a session above the loop collects evidence, tests structural changes with an anytime-valid rule (R-AV), repairs and confirms typed patches with rollback, and deploys a checked model and policy between episodes; arms START, P, S0, S1, S1h, L, H0, H1 and T; no runtime change | G-CN (items 1 to 3) and G-CP (items 4 and 6); items 5 and 7 to 12 judged one by one (the ADR, section "Gate") | **Design accepted by the owner 2026-12-24 with targeted corrections resolved in the ADR; S0 to S8 and offline development 9a done on branch `thesis/t15-closed-loop` (2026-12-25, section "T15, checkpoint"); corrected after four independent reviews, after one of `cff0813`, and after the fifth and a second independent reading of `191d215` (the last section of this record that names T15); a sixth independent review of `753685a` approved it for the validation; the owner accepted the implementation at that revision and authorised stage 9b, the validation alone (2026-12-26, ADR A.14); stage 9b is done, with one deviation from the protocol (2026-12-27, ADR A.15), and accepted; the amendments before stage 2 are approved and in the code (2026-12-27, ADR A.16 and the section "T15, the amendments after the validation and the preparation of stage 2"), and stage 2 is complete (2026-12-27, ADR A.17 and A.18 and the two sections of this record on stage 2): the original pass and both regenerations agree, 30 units a start are selected for item 4 subject to the freeze, the items 5, 6, 11a and 12 are not calibrated, so G-CP cannot be met as registered, and the registered protocol is kept unchanged; the memory and the order of work of the final run are changed and measured (2026-12-28, ADR A.19 and A.20 and the last two sections of this record): three workers with two units each, and one pass takes 21.8 hours by the corrected forecast; a development sample of 30 live requests is made (2026-12-28, ADR A.21), and the protocol is frozen and the final run authorised (2026-12-28, ADR A.22). The final run is made and both regenerations agree with it (2026-12-31, section "T15, S9e"): gate G-CN is met; gate G-CP is not evaluable, as known at the freeze; the primary item 4 and the items 7 to 10 are met; item 11b is missed; the items 5, 6, 11a and 12 are not evaluable. Accepted as delivered by the project owner on 2026-12-31, with these verdicts, all deviations and the gaps in the kept logs (section "Owner decisions (2026-12-31, acceptance of T15)", ADR A.23). The merge of pull request #56 is the owner's** |
 | T16A | not in the plan's table | ADR `docs/decisions/T16A_REPAIR_DIAGNOSIS.md`: a diagnosis of repair, stopping and continued revision on the stored evidence of T14 and T15: the T14 table and the trajectories of family equivalence, one lost repair traced, two S1 units traced side by side, and acquisition, exposure and loss in each arm of the final set; with them a protection argument stated as proposed, with its assumptions and its open exits. No learner is run, no episode is drawn and no result of T14 or T15 is changed. A planning part of T16 under the roadmap amendment of 2027-01-01 | gate G-16A at the profile Minimum, in the ADR (decision 2.10) | **design accepted by the project owner on 2027-01-01; the diagnostic work of the profile Minimum done on branch `thesis/t16a-repair-diagnosis` on 2027-01-02, gate G-16A met at that profile (section "Phase T16A — done"; the log is in the section before it, the access deviations and the decisions on the findings in the section after it); whether a learner should stop, continue on all data or continue on fresh data is not answered and stays open; merged by the project owner on 2027-01-02 (pull request #58, `aeb73ff`) and accepted as delivered at the profile Minimum on the same day (section "Owner decisions (2027-01-02, acceptance of T16A at the profile Minimum)")** |
+| T16A-Q1 | not in the plan's table | ADR `docs/decisions/T16A_Q1_FIRST_ADOPTION.md`: a post hoc census on the stored evidence of T15 final, stratum E, in the four historical arms: for each unit the family status of the structure after its first adopted change and at the horizon, in five cells that partition the 740 units of an arm, with a signed balance inside each arm. Counts with their denominators; no interval, no comparison between arms, no test. Two computations by different links, compared before any family flag is read. No learner is run, no episode is drawn and no result of T14, T15 or T16A is changed. Added beside T16A, whose record and verdict stay as they are | gate G-16A-Q1, in the ADR (decision 10) | **design accepted by the project owner on 2027-01-02, with the three read permissions of the ADR (section "Phase T16A-Q1 — design accepted, part opened"); branch `thesis/t16a-q1`; built and run on 2027-01-02: every item of the gate holds but IQ8, which the CI of the pull request decides; not accepted; section "Phase T16A-Q1 — summary of 2027-01-02"; acceptance and merge are the project owner's** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -11142,3 +11143,284 @@ further reading of the stored T14 and T15 files. Each needs its own decision of 
 one they keep, so two later rows with the same number are both left out and stop nothing. What could stop the pass is a malformed
 number, or one that repeats a number of the kept chain. The row stays as it was accepted and is to be read with this. Neither the
 deviation nor its acceptance changes, and no result does.
+
+## Phase T16A-Q1 — design accepted, part opened (2027-01-02; branch `thesis/t16a-q1`)
+
+The decisions, the Scope and the gate of the part are in its ADR, `docs/decisions/T16A_Q1_FIRST_ADOPTION.md`. This entry records
+the acceptance, what the opening commit did and how the work continues. Nothing of the part has been built or run, and no stored
+result of T14, T15 or T16A was opened for it.
+
+### Owner decisions (2027-01-02)
+
+- **The design is accepted.** The part T16A-Q1 is opened as its own record with its own gate, G-16A-Q1, beside the accepted ADR
+  T16A, which keeps its verdict. Options considered: an amendment of ADR T16A; to wait for supervision's answer on a prospective
+  comparison (SQ1); to defer the part. Basis: the stored evidence can settle one part of the open question of T16A exactly, the
+  sign of the balance between the horizon and the first adopted change inside each historical arm, and nothing else on record
+  does; the design had two rounds of independent review by a separate AI system, whose closing review recommended the
+  acceptance. The single decisions QD1 to QD7, with the options not taken, are in the ADR, "Decisions of the project owner", and
+  are not repeated here.
+- **The three read permissions are granted:** Q-P1, Q-P2 and Q-P3 of the ADR, decision 4, each for the fields and the steps of
+  its matrix and for nothing else. This is the first permission to read a stored file since the acceptance of T16A, and it
+  covers these three files only.
+- **Four clarifications of the closing review are part of the accepted text,** by the owner's instruction: they are listed in the
+  ADR under "Incorporated at acceptance".
+- **The row "Active research" of `CLAUDE.md`** names the part. No other instruction file changes.
+- **What follows from it:** the design approval allows the implementation of the part inside the Scope of the ADR. The session
+  that made the opening commit was instructed to make that commit and a handoff, and to stop. The subtasks S1 to S8 are made
+  by a separate session, which the owner starts.
+- **Not authorised:** any other reading of a stored T14, T15 or T16A file; a run of a learner, a solve, a deployment or a live
+  request; a prospective comparison or work on one; a message to supervision; a change to a result, a gate, a threshold or a
+  verdict of T14, T15 or T16A; the push of the branch before the part is complete; the merge; the acceptance of the part as
+  delivered.
+- **Open, as before:** O11 with SQ1, what would yield to a prospective comparison, the mechanisms of the 25 unrecovered cases,
+  and the order of work after this part.
+
+### What the opening commit did
+
+- The branch `thesis/t16a-q1`, cut from `origin/main` at `2942a1c`, whose tree is that of `b42de0a`.
+- The ADR, new.
+- `docs/thesis/DBN_LEARNING_ROADMAP.md`: one paragraph after the paragraph on T16A's ADR, in the section on the five parts.
+- `CLAUDE.md`, "Project status": the row "Active research" names T16A-Q1 and its ADR.
+- This record: the T16A-Q1 row of the phase table, and this entry.
+
+No code, no test and no result file was added or changed, so the suite-count pin does not move. For the ADR one query of Git
+tree metadata was made at the branch base: the names, sizes and blob identities of the three inputs. They are those the ADR
+names. No content was read.
+
+### How the work continues
+
+In the order of the ADR's table of subtasks, S1 to S8, one at a time, by a separate session: the protocol; the primary program;
+the second program and the comparison program, by three separate authors; the identity pass on bytes; the structure pass with
+the comparison of the two routes, before any family flag is used; the outcome pass; the second result, the comparison and the
+regenerations; then the summary, the audit of the numbers, the full gates and the pull request. Each subtask has one round of
+code and one closing read, and every stop of the ADR is a stop for the project owner. No subtask after S0 has started.
+
+### Verification of the opening commit
+
+Documents only, so the commit is not an integration checkpoint: `bash .claude/skills/thesis-gates/gates.sh --no-suite` ran on
+the tree of the commit, and the full offline suite was not run. The subtask has no logic and was read by the main session
+alone, with no agent.
+
+| Gate | Result | Detail |
+|---|---|---|
+| Offline suite | SKIPPED | not an integration checkpoint; pin as written: 4315 tests, deterministic and offline |
+| Guard tests (10 modules) | PASS | 243 tests; OK |
+| ruff (CI scope) | PASS | All checks passed |
+| mypy | PASS | no issues found in 104 source files |
+| V1 demo, default policy | PASS | byte-identical to `docs/refactor/baseline/demo_advisory_two_track.txt` |
+| V1 demo, symbolic_primary | PASS | byte-identical to `docs/refactor/baseline/demo_symbolic_primary.txt` |
+| validate-domain, the four registered domains | PASS | each: 28 PASS, 0 WARN, 0 FAIL, 2 SKIPPED |
+| Frozen paths | PASS | no change against `2942a1c`, the merge base with `origin/main`; 8 code and 8 evidence entries |
+
+### Log
+
+**S1, the protocol (2027-01-02).** `docs/thesis/results/t16a_q1/protocol.json`, written by the main session from the ADR, from source
+and from Git tree metadata. No stored file was opened. It fixes the population by rule, the three identities, the matrix of fields
+and steps, the rules 1 to 14 (and 15, the equality of the two results), the published counts, the row formats, table shells and
+sentence, the nineteen passes with their records, and the offline cases with 22 registered corruptions. Points that the ADR leaves
+to the protocol are listed in it under `readings`. One closing read found two blocking points and one recheck found them closed: the second
+program now opens no file of another program but the two control records, and rule 8 states again that the selected deployments
+cover every key. The recorded findings of both reads were taken into the text. From S4 on no program changes without a stop for the owner.
+
+**S2, the primary program (2027-01-02).** `tests/t16a_q1.py` with `tests/test_t16a_q1.py`, 61 tests; the suite pin moves to 4376. One
+author, one closing read. The read compared the program with an oracle of its own on 1,502 random populations of constructed
+histories and with 52 violations of single rules, and recorded what the reducers ask over 75,640 calls: no difference and no
+request outside the matrix. It found two blocking points, both fixed and read again: a test that depended on the clock, and a check of
+the copied D1 header that let some forms of a machine path through. Recorded, not fixed: `identity.json` is trusted by its form, as
+the protocol registers it; a member name that stands twice in a stored object is not refused (the writers of the inputs cannot
+produce one); a program listed twice in the rehearsal record is accepted. No stored file was opened.
+
+**S3a, the second program (2027-01-02).** `tests/t16a_q1_audit.py` with `tests/test_t16a_q1_audit.py`, 44 tests; the suite pin moves to
+4420. Written by a second author in a worktree cut from the S1 commit, where the primary's files do not exist. The closing read found
+nothing blocking. On constructed histories the program equals an oracle of the reviewer and the primary in every compared member, on
+60 small populations and twice at 740 units an arm; 102 violations were each refused under the registered rule; a constructed
+`unit_arms` of 1.5 GB decompressed ran in 9 s with a peak of 1.1 GB.
+
+- *Isolation.* The author's tool record shows no read or search of the primary, of its tests, of its outputs or of the main checkout.
+  The two programs nevertheless share some names and idioms (a dozen distinctive lines; a table of unit checks and a counting
+  function of the same names) that neither the ADR nor the protocol states. In the author's record they first stand in the
+  author's own first writing of the program, and in nothing it had read. The likely reason is that both authors are runs of one
+  model with one specification. This limits what the second computation can show: it was written without access to the first, and an error
+  that such an author makes twice would not be seen by it. The reducers, the rules of structure and the derivation of a change differ.
+- *Recorded, not fixed.* An end off the grid in both files passes rule 7, as registered, and stops the second program at S7 without a
+  rule's number; rule 2 of the primary stops it at S5. Four faults that the reviewer put into the program are not caught by its tests
+  (the order of rules 12 to 14, two start conditions, one row number in a failure place). The peak memory in the records can include that of a
+  starting process.
+
+**Access deviation 1 (2027-01-02, main session).** While the isolation of S3a was checked, one recursive text search for three
+identifiers was given the folder `docs`, so it read the files under `docs/thesis/results/`, among them the two T15 inputs as compressed bytes
+and files that no permission covers. It asked for file names only. It printed the name of one stored file, `protocol.json` of T16A,
+as holding one of the identifiers, and no content, count or outcome. Nothing was taken from it. It was still a read outside
+decision 4, before S4. The tool records of the five agents used so far were checked for the same: none opened a stored result. Searches name their
+paths from here on.
+
+**S3b, the comparison program, and the access clearance (2027-01-02).** `tests/t16a_q1_compare.py` with
+`tests/test_t16a_q1_compare.py`, 46 tests; the suite pin moves to 4466. A third author wrote them in a worktree where neither program
+exists, with the seeded generator of the three inputs, the end-to-end run of the 19 passes and the command of the rehearsal. At the first
+integration, with no change, both programs returned the known cells and lists of the generator at 740 units an arm, all 19
+passes ended with exit code 0, and each of the 22 registered corruptions stopped at the pass and the rule that the protocol names.
+
+The closing read and the access clearance of the three programs found nothing blocking. 20,889 changes of one member in the structure files and 3,086
+in the results were each found, but for the commit in a header, the Python version in the header of a structure file and the copied
+header of D1, which the protocol does not compare. By an
+audit hook on the 19 passes, every file opened lies inside the registered list: after S4 the primary opens D1 and `deployments` only,
+the comparison no input, the second program nothing of another program but the two control records. With every flag turned and the
+other outcome fields replaced, the S4 and S5 passes give the same bodies, records, terminal lines and exit codes.
+
+- *Readings confirmed:* a difference of `input_note` is reported under the header; the report counts 8a to 8d whole and the failure record names the first;
+  a regeneration that differs is called `regeneration`; a program or control record that is no longer the one of the header's commit stops under `identity`;
+  two equal results that lack the registered form are refused; the copied header of D1 is expected with a commit of 40 and a digest of 64 hexadecimal characters.
+- *Recorded, not fixed:* the order of the work across programs is kept by the main session, which gives the commands in the order of the
+  protocol and none after a stop; a skipped rule 13 of the primary and a skipped first step of the second program would pass the
+  end-to-end class (the first is tested alone in the primary's module, the second in the second program's); one test of the memory limit
+  makes its two refusals only where no hard limit is set. Copies of the primary lay in a shared scratch folder while the third
+  author worked; its tool record shows that it neither listed nor opened them.
+
+**Access deviation 2 (2027-01-02, reviewer).** During this read one text search named `docs/thesis/results/t16a/protocol.json`, a file outside
+decision 4, with its output discarded. Nothing was shown or used.
+
+**S4, the identity pass (2027-01-02).** Made once, from `885a84a`, on bytes only; `identity.json` and its records are `dc7143f`. Size and Git
+blob of the three inputs equal the protocol and what Git names at `2942a1c`; the sha256 of D1 equals its pin. The sha256 derived for
+the two T15 files are in `identity.json`, as derived fingerprints. The rehearsal of the 19 passes on constructed inputs was complete and committed
+before it (`885a84a`).
+
+**S5, the structure pass (2027-01-02).** Nine passes in the order of the protocol, each once, with exit code 0 and its own commit, `ef65aa8` to
+`ff6a88a`. The two routes agree for every key: 2,960 unit-arms, 24,247 deployments, 6,534 deployments with a change, the same lists of
+sequence, position and end. Every count of violations, form and identity and rules 1 to 8, is 0. So two of the three points that the ADR left
+open for the contents hold as far as S5 reads them: the listed fields stand in the listed forms, and D1's header has the one entry of `unit_arms` with the fingerprint of S4. The
+third, the text of `over`, is not read at S5. (Corrected on 2027-01-02 by the audit of the numbers: the entry had said three.) The six
+regenerations are equal byte for byte. No truth value of a flag was used, and nothing by arm, start or look was reported.
+
+The clearance, one read of the report and of the 30 records, recomputed the totals and the equality of the two lists, checked the order of the
+commits and the digests, and released S6 with no blocking finding. Fixed before a flag is read:
+
+- *Two limits, beside those of the ADR.* The three authors are runs of one model with one specification. That element j of
+  `recovered_at_look` belongs to element j of `look_ends` is D1's own statement and is shared by both programs.
+- *The two access deviations* are no item of G-16A-Q1. They go to the project owner with the summary and are not counted under IQ1 to IQ8.
+- *IQ2* (the access tests pass at the commit of each pass) rests on the focused gate of `b678f2c` and of the tree of this entry, and on the three
+  programs, their tests and the protocol having the same blobs at every commit between. No gate ran between the passes of S4 and S5,
+  which were given one after another by a script that runs the registered command, stops at any exit code but 0, and commits.
+
+**S6 and S7, the two results and their comparison (2027-01-02).** Nine passes, each once, with exit code 0 and its own commit: the primary's
+result `f282a70`, the second program's `e1a6a75`, the comparison `6d3931d`, the six regenerations `a2a2096` to `69cf7c5`. Each program first
+reproduced its own structure file byte for byte. The comparison finds the two results equal in 2,960 rows, 1,004 table cells, 10 cells of T1.6,
+four sentences and the compared members of the header: 0 differences. The regenerations are equal byte for byte. No result was looked at before the comparison was committed. The
+last open point of the ADR is settled: the text of `over` in the cells of T1.6 that were used is `740 units`.
+
+## Phase T16A-Q1 — summary of 2027-01-02 (branch `thesis/t16a-q1`)
+
+**Gate G-16A-Q1: rests on IQ8 alone.** DQ1 is delivered and IQ1 to IQ7 hold, IQ2 by an inference, as its row says. IQ8 asks that the standing gates pass once on the final tree. The
+local run of the suite was made in parts and had one failure, so IQ8 is judged on the registered single command, which the CI of the pull request runs on the final tree: if it passes the gate is met,
+if not it is not met. The result stands in the pull request. "Met" would say that the census is present and checked. It would not favour a policy, and it is not the acceptance of the part,
+which is the project owner's.
+
+**The first run of the suite had one failure.** It was made by the way the suite was started and not by the code; see IQ8 below.
+
+**Standing.** The data are T15's final set, stratum E, read again after its verdict: inspected data, post hoc. No verdict, gate or result of T14, T15 or
+T16A changes. The family flags come from T15's evaluator, which reads the true document, a privileged input, through the verified
+`d1_final.json` of T16A. The result is the family status of stored histories. It is none of structural recovery, equality of meaning or
+planning performance of a method, and no learning from observations.
+
+### What the stored units show
+
+Counts of units, 740 in each arm, in 30 starts with 10 to 30 units each. Each row is a statement inside one arm; no arm is compared with another.
+
+| Arm | No change (z) | After the first change and at the horizon (a) | After the first change, not at the horizon (l) | Not after the first change, at the horizon (g) | Neither (b) | After the first change (a + l) | At the horizon (a + g) | Balance g − l |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| S0 (factor 19) | 0 | 256 | 95 | 243 | 146 | 351 | 499 | +148 |
+| S0-100 | 0 | 355 | 9 | 346 | 30 | 364 | 701 | +337 |
+| S0-1000 | 0 | 365 | 0 | 350 | 25 | 365 | 715 | +350 |
+| S0-10000 | 0 | 365 | 0 | 343 | 32 | 365 | 708 | +343 |
+
+- In the stored units of T15 final, stratum E, arm S0, 351 of 740 had a family-equivalent structure after their first adopted change and 499 at the
+  horizon. 95 of the first group were not family-equivalent at the horizon. 243 units were not family-equivalent after their first adopted
+  change and were at the horizon. 0 made no change.
+- In the stored units of T15 final, stratum E, arm S0-100, 364 of 740 had a family-equivalent structure after their first adopted change and 701 at
+  the horizon. 9 of the first group were not family-equivalent at the horizon. 346 units were not family-equivalent after their first
+  adopted change and were at the horizon. 0 made no change.
+- In the stored units of T15 final, stratum E, arm S0-1000, 365 of 740 had a family-equivalent structure after their first adopted change and 715 at
+  the horizon. 0 of the first group were not family-equivalent at the horizon. 350 units were not family-equivalent after their first
+  adopted change and were at the horizon. 0 made no change.
+- In the stored units of T15 final, stratum E, arm S0-10000, 365 of 740 had a family-equivalent structure after their first adopted change and 708
+  at the horizon. 0 of the first group were not family-equivalent at the horizon. 343 units were not family-equivalent after their first
+  adopted change and were at the horizon. 0 made no change.
+
+*The balance.* Inside each of the four arms the structure was family-equivalent in more stored units at the horizon than after the first adopted
+change. The published aggregates had left the sign open for S0 and S0-100, and had left zero possible for the other two arms. Both kinds of case exist: units whose
+first change was family-equivalent and that lost it (95 under S0, 9 under S0-100), and, under every arm, units completed by a later change.
+
+*The first change.* Under every arm 737 of 740 units made their first adopted change at the look at 10 episodes. Of these the structure was
+family-equivalent right after it in 349 (S0), 361 (S0-100), 362 (S0-1000) and 362 (S0-10000). The other three changed first at 20 or 40 episodes under S0 and at 20 or 60 under
+each of the other arms. No first change came at the last look.
+
+*The units not recovered at their first change.* Of them (g + b), 330 of 389 under S0, 350 of 376 under S0-100, 350 of 375 under S0-1000 and 343 of 375 under S0-10000 were
+family-equivalent after some later look. Of the units of b, which were family-equivalent neither after the first change nor at the horizon, these
+are 87 of 146 (S0), 4 of 30 (S0-100), 0 of 25 and 0 of 32.
+
+*The units lost at the horizon.* None of the 182 (S0) and none of the 13 (S0-100) had returned in between. Under S0-1000 and S0-10000 there is no such unit:
+the population is empty. From the cells it follows that the 182 are the 95 of l and 87 of the 146 of b, and the 13 are the 9 of l and
+4 of the 30 of b [D; a grouping made for this summary, unplanned].
+
+The counts for each arm and start are in table TQ3 of `docs/thesis/results/t16a_q1/q1_first_adoption.json`, with every other cell.
+
+### What may and may not be concluded
+
+A learner that keeps its structure after the first look with an adopted change has, at the horizon, the family status that the stored run had after that look. For
+that status alone the table says what such a stop would have kept and what it would have missed in these stored units. It does not say:
+
+- that one policy is better than another, or anything of a difference between factors, of a rate of loss, or of new streams or other starts;
+- what return such a learner would have had, or what it would have collected;
+- why a unit was lost, or stayed lost;
+- anything of a learner that scores on later records only. The broader question of T16A, whether to stop, continue on all data or continue on fresh data, stays open.
+
+What the exploration reached: in T15, 180 of 640 episodes are exploration, uniform over what the derived gate offers, the same in every arm; the other episodes are
+planned with the deployed model. The counts hold for these records.
+
+*Hypotheses on the same data (rule 3).* T15 final: one primary, a Holm family of seven, three bound items, items 6 and 10, and nine secondary
+comparisons. Added by T16A: none. Added here: none; four balances, each inside one arm, with no test, no interval and no policy named better.
+
+### The gate
+
+| Item | Measure | Evidence | Result |
+|---|---|---|---|
+| DQ1 | The rows and the tables TQ1 to TQ5 for all 2,960 unit-arms | `q1_first_adoption.json`: 2,960 rows; 48, 144, 720, 8 and 84 cells | delivered |
+| IQ1 | Identity | `identity.json` (`dc7143f`); every later pass of the two programs checked size and sha256 of its own inputs against it, and the entry of `unit_arms` in D1's header; the comparison opens none of the three | holds |
+| IQ2 | Access tests at the commit of each pass | Run at `b678f2c` and on the tree before S6, and passed. For the commits of the single passes this is an inference, as fixed before S6: the programs, their tests and the protocol have the same blobs there | holds, by that reading |
+| IQ3 | Rules 1 to 14 | rules 1 to 8: 0 violations in `structure.json`; rules 9 to 14: the 84 checks of TQ5 are all equal, among them the eight published counts of each arm, and neither program stopped | holds |
+| IQ4 | Regenerations | 12, made by the original programs: equal byte for byte | holds |
+| IQ5 | Second computation | equal for every row and every table cell, by the comparison program | holds |
+| IQ6 | Records | run, resource and completion record of the 19 passes, one attempt each, opened and checked against the files they list; the rehearsal came first | holds |
+| IQ7 | Audit of the numbers on the final wording | about 140 numbers recomputed from the rows and the records with other code: one mismatch, in the log entry of S5 and not in this summary, corrected; the changed text read again, no mismatch | holds |
+| IQ8 | Standing gates on the final tree, no blocking finding open | on `46196ed`, in parts, below; no blocking finding of any read is open | open until the CI of the pull request |
+
+No stop under decision 6 occurred.
+
+**The standing gates, on `46196ed`.** The offline suite ran with every test module in a process of its own, two at a time, which is not the registered single command: 123 modules, 4,469
+tests, 80 skipped, 1,624 s. 122 modules passed. `tests.test_t15_order`, which this branch does not touch, failed in one case, a stop of a solver by the signal SIGHUP. The suite had been
+started with `nohup`, which makes every process below it ignore that signal. Under `nohup` the case failed in 3 of 3 further runs, without it it passed in 5 of 5, and the whole module then
+passed (39 tests, 6 skipped). Nothing was changed for it. The guard tests (243), ruff, mypy, both demos, the four domains and the frozen paths passed on the same commit. The
+registered single command of the suite runs in the CI of the pull request, whose result stands there.
+
+### Deviations and limits
+
+- **Two access deviations,** both text searches that touched files outside decision 4. The first, by the main session while S3a was checked, ran over all of
+  `docs/thesis/results/` before S4 and printed one file name, `protocol.json` of T16A, as holding a searched identifier. The second, by a reviewer, named that same file with its output
+  discarded. Neither showed a count or an outcome. They stand in the log and are no item of the gate. They go to the project owner.
+- *No gate before each pass.* The rehearsal and the 19 passes were committed with no focused gate before each commit, where the ADR asks for one at the end of each subtask. The focused
+  gate ran before S4, between S5 and S6, and after S7.
+- *The first look.* In 737 of 740 units of each arm the first adopted change is the look at 10 of 640 episodes, so a + l is there the status after 10 episodes. Rule 9 had
+  flags to check in the other 3 units only; that the starts are outside the family rests on T15's START arm. No learner that stops was run.
+- *Independence.* The three authors are runs of one model with one specification. The second program was written without access to the first and by another link, but an error that such an
+  author makes twice would not be seen. The two programs share a dozen distinctive lines and two names that neither the ADR nor the protocol states. Copies of the primary lay in a scratch folder while the third author worked; its
+  tool record shows them unopened. The meaning of "family-equivalent", and that a flag belongs to the look at its position, are T15's and D1's and shared by both.
+  T15's session wrote both the look number of an event and the sequence of a look.
+- One domain, one stratum, four arms, a census with unequal numbers of units a start. The arms S0-100, S0-1000 and S0-10000 were added to T15 after its validation and
+  because of it, outside every gate.
+- The first adopted change is a look and not a step: a look can take several steps. A learner that stops after its first step is another policy and is not read here.
+- The reviews were made by AI systems. Recorded findings that were not fixed stand in the log entries S2 to S5.
+- DEBT-T15-RUN-LOGS and DEBT-T15-NO-RESTRICTION are carried.
+
+### Commands
+
+Each pass: its registered command in `protocol.json`, under `ulimit -v 4000000`, one process. The 19 passes took 25.2 s of wall time together by their resource records, the
+longest 3.3 s; the largest resident memory was 137,288 KiB.

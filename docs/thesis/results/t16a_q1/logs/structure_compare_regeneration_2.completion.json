@@ -1,0 +1,15 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_compare_regeneration_2.resources.json",
+   "sha256": "4818c7784e9a0c77b8637b62c4624dfa65e646ebe8144c67a6158888fa17e2d5",
+   "size": 167
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_compare_regeneration_2.run.json",
+   "sha256": "d9092d6f62bebf23e96bf27c81767c12f2bb8e4e8d2d78195bddf1e5ec465215",
+   "size": 992
+  }
+ ],
+ "pass": "structure_compare_regeneration_2"
+}

@@ -1,0 +1,15 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_audit_regeneration_2.resources.json",
+   "sha256": "52c865b7cbf9f0c102e75b3ab0a2e54f79d42eea7322e44ee9965228205c950d",
+   "size": 164
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_audit_regeneration_2.run.json",
+   "sha256": "4fc713f7b0b9dc97d8827195860ed346407ae71bd97154c07084ce4279fd1b9b",
+   "size": 1168
+  }
+ ],
+ "pass": "structure_audit_regeneration_2"
+}

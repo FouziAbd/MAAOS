@@ -1,0 +1,31 @@
+{
+ "command": "python -B tests/t16a_q1_compare.py structure_compare_regeneration_2",
+ "commit": "d22e85ced30abe7d0fed3e3cdf734d4308636451",
+ "end": "2027-01-02T13:43:55+00:00",
+ "exit_code": 0,
+ "inputs": [
+  {
+   "path": "docs/thesis/results/t16a_q1/structure_primary.json",
+   "sha256": "ede66d3146bce7cc210e749911afa97122a8ccbfbadb85ae692650cd89fcd873",
+   "size": 523182
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/structure_audit.json",
+   "sha256": "323f77635f4c11294892a820a47fba40024694dc3938bed6a11c6952beadcc7b",
+   "size": 522194
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/structure.json",
+   "sha256": "3085a5db8d092dfabf862cd0e40838b29a9dde406dcf5fd81583ae0f9855164d",
+   "size": 2285
+  }
+ ],
+ "pass": "structure_compare_regeneration_2",
+ "regenerated": {
+  "equal": true,
+  "path": "docs/thesis/results/t16a_q1/structure.json",
+  "sha256": "3085a5db8d092dfabf862cd0e40838b29a9dde406dcf5fd81583ae0f9855164d",
+  "size": 2285
+ },
+ "start": "2027-01-02T13:43:55+00:00"
+}

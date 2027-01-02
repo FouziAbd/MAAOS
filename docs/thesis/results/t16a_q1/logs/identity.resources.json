@@ -1,0 +1,7 @@
+{
+ "address_space_limit_kib": 4000000,
+ "pass": "identity",
+ "peak_resident_kib": 137288,
+ "processor_seconds": 0.13,
+ "wall_seconds": 0.153
+}

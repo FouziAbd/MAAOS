@@ -1,0 +1,15 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_primary_regeneration_1.resources.json",
+   "sha256": "54f207e22944ffa2e1fb6f9e9eb461eafa82284d4414cf394c2df5a4053a275d",
+   "size": 166
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_primary_regeneration_1.run.json",
+   "sha256": "c3ad1dbbe4b262212868cd14b0711987b9fcf55b5af193d8681ea8de3c2cc35c",
+   "size": 997
+  }
+ ],
+ "pass": "structure_primary_regeneration_1"
+}
