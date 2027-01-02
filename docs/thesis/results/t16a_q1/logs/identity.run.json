@@ -1,0 +1,26 @@
+{
+ "command": "python -B tests/t16a_q1.py identity",
+ "commit": "885a84a7632b2d89bb6b182149e5fac38f4d2a30",
+ "end": "2027-01-02T13:43:37+00:00",
+ "exit_code": 0,
+ "inputs": [
+  {
+   "path": "docs/thesis/results/t16a/d1_final.json",
+   "sha256": "46815f58c198cd45fced2276ea1a1ab168e8e288e93d38bd5446d382754a067a",
+   "size": 3361230
+  },
+  {
+   "path": "docs/thesis/results/t15/final/deployments.jsonl.gz",
+   "sha256": "0f8d788d3e4cce3795aef1133ec50ed1939b2f4526a1f34edb318756bfcd6b72",
+   "size": 18981675
+  },
+  {
+   "path": "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+   "sha256": "514b16f7035ba328713c390dfd25aed407560d2b8292f7621f75c81664f3e395",
+   "size": 59034116
+  }
+ ],
+ "pass": "identity",
+ "regenerated": null,
+ "start": "2027-01-02T13:43:37+00:00"
+}
