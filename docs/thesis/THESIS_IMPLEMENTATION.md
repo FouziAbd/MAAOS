@@ -10784,3 +10784,56 @@ work on D8, both computations before P5(b) was used and this check before any sc
 the release and is held by its registered needs alone, so the sentence of SX1 that later text of the ADR closes every pass of D8 is
 true for the check, the pass and the regenerations and not for the audit. For the project owner's list: decision 2.2 says that each
 explanation ends in one state; here L2 has a state for each pair and none for an arm or the phase.
+
+**SX4, D8 on the final set of T15 (2027-01-02).** The pass ran once: `docs/thesis/results/t16a/d8_rescore.json` (sha256
+`f20ef9da...`, 2,211,071 bytes) is `903e5af`, the regenerations `87656b7` and `ef7d816` (byte-equal), the recomputation `d8c3ffd`
+(127,254 values, 0 mismatches). All 208 first losses are observed and usable, no omission, no failed check. Under ALL every one of
+the 209 applied steps beats its predecessor, as the search that applied them requires. One pin test; the suite pin moves to 4315.
+
+Final-evaluation data of T15, already reported there and read again: post hoc, and it changes no verdict of T15. D8 stands apart
+from the verdict of T16A. S0-100, S0-1000 and S0-10000 are secondary arms.
+
+| Arm | Units at risk | First losses | Qualifies on POST | Does not, by contradicted records | Does not, by weight | Indeterminate |
+|---|---|---|---|---|---|---|
+| S0 (19) | 673 | 191 | 128 | 0 | 63 | 0 |
+| S0-100 | 703 | 17 | 11 | 0 | 6 | 0 |
+| S0-1000 | 682 | 0 | no first loss | | | |
+| S0-10000 | 641 | 0 | no first loss | | | |
+
+Neither document of a selected step contradicts a record, in ALL or in POST, so the weight decides every pair.
+
+L2, by the reading fixed at SX3, pair by pair: under S0 contradicted for 128 pairs and supported for 63; under S0-100 contradicted for 11
+and supported for 6. "Supported" says that the recorded comparison needed the prefix through the first recovery to qualify. It does not
+isolate the reuse of data. Nothing is said between the two factors.
+
+Amounts, over the first losses of each arm (smallest, median, largest). This is a post hoc summary of T8.4 and not a registered
+table; no difference between classes or arms is computed and no state rests on it.
+
+| Arm, class | Records in ALL | Records in POST |
+|---|---|---|
+| S0, qualifies | 263, 8,619, 9,345 | 146, 8,280.5, 9,200 |
+| S0, does not | 178, 8,435, 9,215 | 111, 6,520, 8,768 |
+| S0-100, qualifies | 467, 1,303, 8,860 | 146, 1,253, 8,526 |
+| S0-100, does not | 222, 632.5, 4,534 | 151, 475, 4,126 |
+
+One pair is an exact tie on POST: unit 453 under S0. The step takes the parameter `pull_success` away. That it
+makes the outcome certain is inferred from the rows, which hold no operation. In POST that outcome has 18 successes and no failure, so with the uniform prior the weight grows by exactly 19, and equality fails. In
+ALL it has 33 successes, and the factor is 34.
+
+What the exploration reached: the records are those of the stored runs up to the look of each loss, under the exploration policy of
+T15. What another rule would have taken at these looks is U.
+
+Limits of this result:
+
+- Privileged inputs: the true states in the stored records, and the true document, which gives the family flags that select the step
+  and enters no score.
+- The two computations share `compare_families`, `written_elements`, the replay of `pomdp/changes.py` and the reading of a stored
+  state, the chain and the text table. A fault in `compare_families` or `written_elements` would pass unseen. A model of the same
+  family wrote both.
+- No first loss at the factors 1000 and 10000 does not show that a risk is absent there.
+- The later records helped to select the step. They are no independent holdout.
+- L1 gets no state; the trials at each loss stand in the rows.
+
+Closing check: every number agrees. From the stored trials and prices, with the uniform prior, the reviewer's own computation gives
+the same order for all 208 pairs on POST and all 209 steps on ALL. That prior is the one the domain's true model
+declares; that the stored documents keep it is assumed there. Two blocking findings on missing statements were fixed here.

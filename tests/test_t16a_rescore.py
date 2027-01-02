@@ -6,6 +6,7 @@ effects (2 outcomes, 2 signs, 6 literals)."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import resource
@@ -597,6 +598,22 @@ class ThePass(unittest.TestCase):
                 I.finished(I.load(), key, Path(folder), constructed=True)
                 if key == "d8":
                     self.assertEqual(I.opened(Path(folder) / I.HOLDS["D8"])["body"], self.made)
+
+
+
+class TheCommittedResult(unittest.TestCase):
+    """The result of D8 as it was committed: its bytes, its coverage and its checks."""
+
+    def test_the_rescoring(self) -> None:
+        raw = (I.ROOT / I.HOLDS["D8"]).read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "f20ef9da0bf82b9a8d9f0db335dc2c0d2f52817f71bec7188b424b80709c69fe")
+        body = json.loads(raw)["body"]
+        whole = body["coverage"]
+        self.assertEqual((whole["original"], whole["observed"], whole["omissions"]), (208, 208, []))
+        self.assertEqual(set(whole["usable"].values()), {208})
+        self.assertEqual([c["failed"] for c in body["checks"]], [0] * 6)
+        self.assertEqual({r["order_on_ALL"] for r in body["rows"]["step"]}, {1})
 
 
 if __name__ == "__main__":
