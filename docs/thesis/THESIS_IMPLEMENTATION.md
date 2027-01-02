@@ -11229,3 +11229,27 @@ request outside the matrix. It found two blocking points, both fixed and read ag
 the copied D1 header that let some forms of a machine path through. Recorded, not fixed: `identity.json` is trusted by its form, as
 the protocol registers it; a member name that stands twice in a stored object is not refused (the writers of the inputs cannot
 produce one); a program listed twice in the rehearsal record is accepted. No stored file was opened.
+
+**S3a, the second program (2027-01-02).** `tests/t16a_q1_audit.py` with `tests/test_t16a_q1_audit.py`, 44 tests; the suite pin moves to
+4420. Written by a second author in a worktree cut from the S1 commit, where the primary's files do not exist. The closing read found
+nothing blocking. On constructed histories the program equals an oracle of the reviewer and the primary in every compared member, on
+60 small populations and twice at 740 units an arm; 102 violations were each refused under the registered rule; a constructed
+`unit_arms` of 1.5 GB decompressed ran in 9 s with a peak of 1.1 GB.
+
+- *Isolation.* The author's tool record shows no read or search of the primary, of its tests, of its outputs or of the main checkout.
+  The two programs nevertheless share some names and idioms (a dozen distinctive lines; a table of unit checks and a counting
+  function of the same names) that neither the ADR nor the protocol states. In the author's record they first stand in the
+  author's own first writing of the program, and in nothing it had read. The likely reason is that both authors are runs of one
+  model with one specification. This limits what the second computation can show: it was written without access to the first, and an error
+  that such an author makes twice would not be seen by it. The reducers, the rules of structure and the derivation of a change differ.
+- *Recorded, not fixed.* An end off the grid in both files passes rule 7, as registered, and stops the second program at S7 without a
+  rule's number; rule 2 of the primary stops it at S5. Four faults that the reviewer put into the program are not caught by its tests
+  (the order of rules 12 to 14, two start conditions, one row number in a failure place). The peak memory in the records can include that of a
+  starting process.
+
+**Access deviation 1 (2027-01-02, main session).** While the isolation of S3a was checked, one recursive text search for three
+identifiers was given the folder `docs`, so it read the files under `docs/thesis/results/`, among them the two T15 inputs as compressed bytes
+and files that no permission covers. It asked for file names only. It printed the name of one stored file, `protocol.json` of T16A,
+as holding one of the identifiers, and no content, count or outcome. Nothing was taken from it. It was still a read outside
+decision 4, before S4. The tool records of the five agents used so far were checked for the same: none opened a stored result. Searches name their
+paths from here on.
