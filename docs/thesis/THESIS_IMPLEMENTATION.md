@@ -11213,3 +11213,11 @@ alone, with no agent.
 | Frozen paths | PASS | no change against `2942a1c`, the merge base with `origin/main`; 8 code and 8 evidence entries |
 
 ### Log
+
+**S1, the protocol (2027-01-02).** `docs/thesis/results/t16a_q1/protocol.json`, written by the main session from the ADR, from source
+and from Git tree metadata. No stored file was opened. It fixes the population by rule, the three identities, the matrix of fields
+and steps, the rules 1 to 14 (and 15, the equality of the two results), the published counts, the row formats, table shells and
+sentence, the nineteen passes with their records, and the offline cases with 22 registered corruptions. Points that the ADR leaves
+to the protocol are listed in it under `readings`. One closing read found two blocking points and one recheck found them closed: the second
+program now opens no file of another program but the two control records, and rule 8 states again that the selected deployments
+cover every key. The recorded findings of both reads were taken into the text. From S4 on no program changes without a stop for the owner.

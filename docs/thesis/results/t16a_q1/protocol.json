@@ -1,0 +1,1666 @@
+{
+ "schema_version": "maaos-t16a-q1-protocol-1",
+ "part": "T16A-Q1",
+ "authority": "docs/decisions/T16A_Q1_FIRST_ADOPTION.md, accepted 2027-01-02. Where this file and the record differ, the record holds and the work stops until this file is corrected.",
+ "set": "the final set of T15, read again after its verdict: inspected data, post hoc; no verdict of T15 or T16A changes",
+ "question": "In the stored units of T15 final, stratum E, under each of the four historical arms: in how many units was the structure family-equivalent after the first adopted change, and of these and of the others, how many were family-equivalent at the horizon?",
+ "population": {
+  "name": "Q",
+  "rows": "body.rows[\"unit-arm\"] of the D1 file",
+  "rule": "arm is one of arms and stratum is the stratum below",
+  "arms": [
+   "S0",
+   "S0-100",
+   "S0-1000",
+   "S0-10000"
+  ],
+  "stratum": "E",
+  "units_per_arm": 740,
+  "starts": 30,
+  "unit_arms": 2960,
+  "authority": "the D1 file alone; a row of a T15 file whose key (unit, arm) is not in Q is passed over after its routing keys, whatever its arm",
+  "canonical_order": "the arms in the order above, and inside an arm the unit ascending as an integer",
+  "list_of_keys": "none is written here; the keys are first made at S5"
+ },
+ "looks": {
+  "scheduled_ends": [
+   10,
+   20,
+   40,
+   80,
+   160,
+   320,
+   640
+  ],
+  "grid": [
+   10,
+   20,
+   30,
+   40,
+   60,
+   80,
+   120,
+   160,
+   240,
+   320,
+   480,
+   640
+  ],
+  "horizon": 640,
+  "source": "pomdp/session.py, SCHEDULED and GRID"
+ },
+ "inputs": {
+  "pinned_commit": "2942a1c9ef5fcbf4409b2738c99bf8a0f48bfd1d",
+  "files": [
+   {
+    "key": "d1",
+    "permission": "Q-P1",
+    "path": "docs/thesis/results/t16a/d1_final.json",
+    "blob": "4b2a439ce76238a87c5ff22654faccb83915f969",
+    "size": 3361230,
+    "sha256": "46815f58c198cd45fced2276ea1a1ab168e8e288e93d38bd5446d382754a067a",
+    "sha256_source": "tests/test_t16a_t15.py, TheCommittedResult"
+   },
+   {
+    "key": "deployments",
+    "permission": "Q-P2",
+    "path": "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "blob": "27e6915c3123b4f506dc4cb14cd5c28ccec4733e",
+    "size": 18981675,
+    "sha256": null,
+    "sha256_source": "derived at S4, in identity.json"
+   },
+   {
+    "key": "unit_arms",
+    "permission": "Q-P3",
+    "path": "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "blob": "96c2f11479a469b8fa099bba578c681c9527d2a2",
+    "size": 59034116,
+    "sha256": null,
+    "sha256_source": "derived at S4, in identity.json"
+   }
+  ],
+  "identity_pass": "opens the three files as byte streams and decodes nothing. For each file: the size and the Git blob (sha1 of \"blob <size>\\0\" and the bytes) equal this file, and equal what `git ls-tree -l <pinned_commit> -- <path>` names; the sha256 of d1 equals the one above; the sha256 of all three is computed and written",
+  "later_passes": "a program verifies size and sha256 of each input it is given against identity.json, from the bytes it then decodes, and refuses a file that differs. It opens no other input",
+  "header_cross_check": {
+   "where": "header.inputs of the D1 file",
+   "path": "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+   "rule": "exactly one entry has this path, to the letter, and its sha256 equals the one identity.json holds for unit_arms; missing, repeated or different stops the pass",
+   "by": "both programs, whenever they read the D1 file"
+  }
+ },
+ "input_forms": {
+  "d1": "one JSON object {\"header\", \"body\"}. header.inputs is a list of {\"path\", \"sha256\"}. body.rows[\"unit-arm\"] is a list of objects. body.tables[\"T1.6\"] is a list of cells; an arm and row has one cell for the units of the arm and one for its at-risk units. A row \"recovered after a return\" that is absent violates rule 14",
+  "deployments, unit_arms": "one gzip member; one JSON object a line, each line ended by a newline. The rows of a key need not be adjacent or in order",
+  "a row of deployments": "{\"unit\", \"arm\", \"receipt\": {\"sequence\", ...}, \"record\": {\"document\": a digest, ...}, \"bodies\": [...], ...}",
+  "a row of unit_arms": "{\"unit\", \"arm\", \"looks\": [{\"end\", \"failed\": null or a text, \"sequence\", ...}], ...}",
+  "source": "tests/t16a_inputs.py::_make, tests/t16a_t15.py::unit_arm, tables and _body, tests/t15_eval.py::unit_part and RawWriter.add"
+ },
+ "access": {
+  "notation": {
+   "#value": "the value may be used",
+   "#length": "the number of elements",
+   "#type": "the JSON type of the element alone, never its value",
+   "#form": "whether it is a text of 64 characters of 0-9a-f, and nothing else of it",
+   "#null": "whether it is null, and nothing else of it",
+   "#equal_to_the_one_before": "whether it equals that of the deployment of the same unit-arm with the sequence before it",
+   "[*]": "each element in order; to go over the list is part of it",
+   "way": "asking a container on the way to a listed field is part of the field; asking any other key, or going over the keys or values of an object, is not"
+  },
+  "kinds_of_row": {
+   "every row": "asked of every row, and enough to pass a row over",
+   "row of Q": "asked of a row whose key is in Q. In the D1 file `stratum` is asked first, of a row whose arm is one of the four, because it decides membership; the other fields follow if it is E"
+  },
+  "matrix": [
+   {
+    "reader": "identity pass",
+    "passes": [
+     "identity"
+    ],
+    "d1": "bytes",
+    "deployments": "bytes",
+    "unit_arms": "bytes"
+   },
+   {
+    "reader": "primary",
+    "step": "S5",
+    "passes": [
+     "structure_primary",
+     "structure_primary_regeneration_1",
+     "structure_primary_regeneration_2"
+    ],
+    "d1": {
+     "header": [
+      "schema_version#value",
+      "protocol_sha256#value",
+      "inputs#value",
+      "commit#value",
+      "tools#value"
+     ],
+     "every row": [
+      "arm#value"
+     ],
+     "row of Q": [
+      "unit#value",
+      "start#value",
+      "stratum#value",
+      "look_ends#length",
+      "look_ends[*]#value",
+      "recovered_at_look#length",
+      "recovered_at_look[*]#type"
+     ]
+    },
+    "deployments": {
+     "every row": [
+      "unit#value",
+      "arm#value"
+     ],
+     "row of Q": [
+      "receipt.sequence#value",
+      "bodies#length",
+      "bodies[*]#type",
+      "bodies[object].kind#value",
+      "bodies[object].look#value",
+      "bodies[last, a text]#form"
+     ]
+    },
+    "unit_arms": null
+   },
+   {
+    "reader": "second",
+    "step": "S5",
+    "passes": [
+     "structure_audit",
+     "structure_audit_regeneration_1",
+     "structure_audit_regeneration_2"
+    ],
+    "d1": {
+     "header": [
+      "inputs#value"
+     ],
+     "every row": [
+      "arm#value"
+     ],
+     "row of Q": [
+      "unit#value",
+      "start#value",
+      "stratum#value",
+      "look_ends#length",
+      "look_ends[*]#value"
+     ]
+    },
+    "deployments": {
+     "every row": [
+      "unit#value",
+      "arm#value"
+     ],
+     "row of Q": [
+      "receipt.sequence#value",
+      "record.document#form",
+      "record.document#equal_to_the_one_before"
+     ]
+    },
+    "unit_arms": {
+     "every row": [
+      "unit#value",
+      "arm#value"
+     ],
+     "row of Q": [
+      "looks#length",
+      "looks[*].end#value",
+      "looks[*].failed#null",
+      "looks[*].sequence#value"
+     ]
+    }
+   },
+   {
+    "reader": "primary",
+    "step": "S6",
+    "passes": [
+     "outcome_primary",
+     "outcome_primary_regeneration_1",
+     "outcome_primary_regeneration_2"
+    ],
+    "d1": {
+     "header": [
+      "schema_version#value",
+      "protocol_sha256#value",
+      "inputs#value",
+      "commit#value",
+      "tools#value"
+     ],
+     "every row": [
+      "arm#value"
+     ],
+     "row of Q": [
+      "unit#value",
+      "start#value",
+      "stratum#value",
+      "look_ends#length",
+      "look_ends[*]#value",
+      "recovered_at_look#length",
+      "recovered_at_look[*]#type",
+      "recovered_at_look[*]#value",
+      "i#value",
+      "returns#length",
+      "returns[*]#value",
+      "status_at_the_horizon#value"
+     ],
+     "T1.6": {
+      "every cell": [
+       "arm#value"
+      ],
+      "cell of one of the four arms": [
+       "row#value",
+       "column#value",
+       "over#value",
+       "value#value",
+       "denominator#value"
+      ]
+     }
+    },
+    "deployments": {
+     "every row": [
+      "unit#value",
+      "arm#value"
+     ],
+     "row of Q": [
+      "receipt.sequence#value",
+      "bodies#length",
+      "bodies[*]#type",
+      "bodies[object].kind#value",
+      "bodies[object].look#value",
+      "bodies[last, a text]#form"
+     ]
+    },
+    "unit_arms": null
+   },
+   {
+    "reader": "second",
+    "step": "S7",
+    "passes": [
+     "outcome_audit",
+     "outcome_audit_regeneration_1",
+     "outcome_audit_regeneration_2"
+    ],
+    "d1": {
+     "header": [
+      "inputs#value"
+     ],
+     "every row": [
+      "arm#value"
+     ],
+     "row of Q": [
+      "unit#value",
+      "start#value",
+      "stratum#value",
+      "look_ends#length",
+      "look_ends[*]#value",
+      "recovered_at_look#length",
+      "recovered_at_look[*]#type",
+      "recovered_at_look[*]#value",
+      "i#value",
+      "returns#length",
+      "returns[*]#value",
+      "status_at_the_horizon#value"
+     ],
+     "T1.6": {
+      "every cell": [
+       "arm#value"
+      ],
+      "cell of one of the four arms": [
+       "row#value",
+       "column#value",
+       "over#value",
+       "value#value",
+       "denominator#value"
+      ]
+     }
+    },
+    "deployments": {
+     "every row": [
+      "unit#value",
+      "arm#value"
+     ],
+     "row of Q": [
+      "receipt.sequence#value",
+      "record.document#form",
+      "record.document#equal_to_the_one_before"
+     ]
+    },
+    "unit_arms": {
+     "every row": [
+      "unit#value",
+      "arm#value"
+     ],
+     "row of Q": [
+      "looks#length",
+      "looks[*].end#value",
+      "looks[*].failed#null",
+      "looks[*].sequence#value"
+     ]
+    }
+   },
+   {
+    "reader": "comparison",
+    "passes": [
+     "structure_compare",
+     "structure_compare_regeneration_1",
+     "structure_compare_regeneration_2",
+     "result_compare",
+     "result_compare_regeneration_1",
+     "result_compare_regeneration_2"
+    ],
+    "d1": null,
+    "deployments": null,
+    "unit_arms": null
+   }
+  ],
+  "t16_place": "body.tables[\"T1.6\"] of the D1 file; not touched at S5",
+  "reduction": "each program has its own reducing function for each file. It copies the listed fields of its line into a new value; the decoded value is dropped before any other code runs, and no other code receives it",
+  "never_read": "every field that the matrix does not list, and every other stored file",
+  "evidence": {
+   "keys_asked": "the reducers of a program are given containers that record each key, index, length and iteration asked. On every call the set lies inside the list of the matrix for that reader, step and kind of row; over the cases together every listed field is asked at least once. The cases include rows outside Q, missing keys and every refusal",
+   "markers": "every field outside the list holds a marker value; no marker appears in an output, a record, a log or an error message",
+   "flags_turned": "at S5: with every value of recovered_at_look inverted, and i, returns, status_at_the_horizon and T1.6 replaced, the structure files are the same but for what follows from the bytes of the D1 file (its identity)",
+   "files": "which files each pass opens: those of control_records, of reads, what pass_rules.after names for its program, for the identity pass the rehearsal record and the three programs, and its own program and outputs; and no other file of the repository. What git opens is not counted",
+   "lists": "the tests read the lists from this file"
+  }
+ },
+ "rules": {
+  "counting": "A program first reduces what it needs, then evaluates the rules in the order given, each over all rows, and stops at the first rule with a violation, after counting that rule over all rows. A count is kept under the rule's number. Integers are integers and not booleans wherever a rule names one. The order of files and rules is that of rules.order",
+  "order": "the identity of every input; then for the D1 file the header cross-check, its form, and the rules on it alone (primary 1 and 2; second the population part of 6); then deployments, form and rules (primary 3, 4, 5; second the rest of 6); then unit_arms, form and 7 (second); then, in an outcome pass, structure_first, the form of the fields that only it reads, and 9 to 14",
+  "form": "before the rules of a file: a line that is no JSON object, a listed field that is missing, a container of another JSON type, or a routing key, start or stratum of another type (unit an integer and not a boolean; arm, start, stratum texts). Counted under \"form\". A scalar of the wrong type that a rule names is a violation of that rule. In an outcome pass of the second program a recovered_at_look of another length than look_ends, or with an element that is no boolean, is counted under form; so is, in both, an i, a return or a status of another type",
+  "identity": "size, blob, sha256 and header_cross_check. Counted under \"identity\"",
+  "1": {
+   "by": "primary, S5",
+   "text": "For each of the four arms the D1 file has exactly 740 rows with stratum E and no key twice; the set of units is the same in the four arms, each unit has one start in all four, and there are 30 starts"
+  },
+  "2": {
+   "by": "primary, S5",
+   "text": "look_ends is a list of integers that increase strictly and end at 640; it contains the seven scheduled ends and every element is on the grid. recovered_at_look is a list of the same length whose elements are booleans"
+  },
+  "3": {
+   "by": "primary, S5",
+   "text": "Every key of Q has deployments with sequences 1 to n, each once. The order of the rows in the file is no rule. No key of Q is absent. A row whose key is not in Q is passed over after its routing keys, whatever its arm"
+  },
+  "4": {
+   "by": "primary, S5",
+   "text": "Deployment 1 has an empty list of bodies. Every later one holds zero or more pairs, an object of kind change and then an object of kind status, then exactly one text of 64 hexadecimal characters, and nothing else. look is asked only of an object of kind change or status; an object of another kind, or without a kind, violates this rule"
+  },
+  "5": {
+   "by": "primary, S5",
+   "text": "The events of one deployment carry one look, an integer from 0 to the length of look_ends less one; among the deployments with a change it increases strictly with the sequence. The range is tested before the number is used as a position. n - 1 is at most the length of look_ends"
+  },
+  "6": {
+   "by": "second, S5",
+   "text": "Rules 1 and 3 by the second program's own code. record.document is a text of 64 hexadecimal characters"
+  },
+  "7": {
+   "by": "second, S5",
+   "text": "Every key of Q has exactly one row in unit_arms. The ends of looks are integers that increase strictly and equal look_ends of the D1 file. A running sequence starts at 1; a look that did not fail carries the running value plus one, a failed look the running value. The last value is n"
+  },
+  "8a": {
+   "by": "comparison, S5",
+   "text": "Keys: each file holds the same keys in the same canonical order, 2,960 of them, none twice, 740 distinct units and each of them under the four arms. Two equal lists of another length are refused"
+  },
+  "8b": {
+   "by": "comparison, S5",
+   "text": "Lists: for every key the two files give the same n and the same list of changes, element by element and in order, empty lists included"
+  },
+  "8c": {
+   "by": "comparison, S5",
+   "text": "Totals of the rows: the number of keys, the sum of the n and the number of deployments with a change, derived from the rows of each file, equal each other and equal the totals each file states"
+  },
+  "8d": {
+   "by": "comparison, S5",
+   "text": "Routing totals: the two state the same rows read, selected and passed over for d1 and deployments. For every file of each program read = selected + passed over. Selected rows of d1 and of unit_arms: 2,960 each, one a key. Selected rows of deployments: the sum of the n, and they cover the 2,960 keys, so every key has an n of 1 or more"
+  },
+  "structure_first": {
+   "by": "both, S6 and S7",
+   "text": "The program derives its structure again by the code of its S5 pass and reproduces its own committed structure file byte for byte, before a flag is used"
+  },
+  "9": {
+   "by": "both, S6 and S7",
+   "text": "Every flag before the look of the first change is false, and every flag of a unit without a change"
+  },
+  "10": {
+   "by": "both, S6 and S7",
+   "text": "Every look whose flag differs from the flag before it, the first being compared with false, is the look of a deployment with a change (second program: of a deployment whose document differs from that of the one before)"
+  },
+  "11": {
+   "by": "both, S6 and S7",
+   "text": "From the ordered flags, starting outside the family: the rebuilt first recovery equals i (an end, or \"n/a\" for none), the rebuilt list of ends of returns (every later change from false to true after the first recovery) equals returns, the rebuilt status equals status_at_the_horizon"
+  },
+  "12": {
+   "by": "both, S6 and S7",
+   "text": "The counts equal published_counts, exactly"
+  },
+  "13": {
+   "by": "both, S6 and S7",
+   "text": "z + a + l + g + b = 740; a + g = H; a + l + x = E; g - l = x - (E - H); every unit with i = 10 has its first change at position 0 and is in a or l"
+  },
+  "14": {
+   "by": "both, S6 and S7",
+   "text": "For each arm and every row of T1.6 of that arm exactly one cell has column \"units\" and denominator 740; it is the one used and its over is recorded as found. The rows \"returns: n\" of these cells sum to 740. The units with a return are the sum of the rows with n of 1 or more, each once; a positive n that does not occur contributes zero. The units lost at the horizon with a return, counted from the rows of D1, equal that sum less the row \"recovered after a return\""
+  },
+  "15": {
+   "by": "comparison, S7",
+   "text": "The two results are equal in every compared member (results.compared)"
+  }
+ },
+ "definitions": {
+  "position": "zero-based index in look_ends. Look number j is position j",
+  "change_primary": "a deployment with at least one body of kind change; its position is the look of its events, its end look_ends at that position",
+  "change_second": "a deployment from the second on whose record.document differs from that of the deployment before it; its position and end are those of the look of unit_arms that did not fail and has that sequence",
+  "first_change": "the change with the smallest sequence",
+  "f_j, f_last": "recovered_at_look at the position of the first change, and at the last look",
+  "cells": {
+   "z": "no deployment with a change",
+   "a": "f_j and f_last",
+   "l": "f_j and not f_last",
+   "g": "not f_j and f_last",
+   "b": "not f_j and not f_last"
+  },
+  "x": "the units of g and b with at least one true flag",
+  "E": "the units with at least one true flag",
+  "H": "the units with f_last true",
+  "status": {
+   "never recovered": "no true flag",
+   "recovered and never lost": "a true flag and no change from true to false",
+   "recovered after a return": "a change from true to false, and f_last true",
+   "lost and not returned": "a change from true to false, and f_last false"
+  },
+  "cells_are_assigned": "in the outcome passes only. At S5 an empty list of changes is structural evidence and nothing more"
+ },
+ "published_counts": {
+  "place": "docs/thesis/THESIS_IMPLEMENTATION.md, \"Phase T16A — done 2027-01-02\", \"What the evidence shows\", table of RQ3; and the log entry \"S9 and S10, D1 on the final set of T15 (2027-01-01)\"",
+  "derived": "printed there: first recovery at 10, never recovered, first losses, never lost, returned, lost. Derived from the printed ones: ever recovered = 740 less never recovered; recovered at the horizon = never lost plus returned. The record of this part states all eight (decision 6, rule 12)",
+  "order": [
+   "S0",
+   "S0-100",
+   "S0-1000",
+   "S0-10000"
+  ],
+  "counts": {
+   "first recovery at 10 episodes": [
+    349,
+    361,
+    362,
+    362
+   ],
+   "ever recovered": [
+    681,
+    714,
+    715,
+    708
+   ],
+   "units with a first loss": [
+    191,
+    17,
+    0,
+    0
+   ],
+   "recovered at the horizon": [
+    499,
+    701,
+    715,
+    708
+   ],
+   "recovered and never lost": [
+    490,
+    697,
+    715,
+    708
+   ],
+   "recovered after a return": [
+    9,
+    4,
+    0,
+    0
+   ],
+   "lost and not returned": [
+    182,
+    13,
+    0,
+    0
+   ],
+   "never recovered": [
+    59,
+    26,
+    25,
+    32
+   ]
+  }
+ },
+ "statistics": "Counts with exact denominators over the fixed stored population, and a signed balance g - l inside each arm. No interval, no ratio, no test, no difference between arms, and no sentence that compares arms. Comparisons added: none",
+ "results": {
+  "form": "UTF-8; json.dumps(value, sort_keys=True, indent=1, ensure_ascii=True) and one newline",
+  "file": {
+   "header": "see header",
+   "body": "see bodies"
+  },
+  "header": {
+   "schema_version": "the one of the file, below",
+   "protocol_sha256": "sha256 of the bytes of protocol.json",
+   "inputs": "the list of body.files of identity.json, whole: the three identities, also in a file whose program opened fewer",
+   "commit": "HEAD of the repository when the file was first made, 40 characters. A regeneration, and the structure reproduced by an outcome pass, writes the commit found in the header of the committed file it reproduces, after checking that its own program, protocol.json and (from S5 on) identity.json have at that commit the blobs they have now",
+   "tools": {
+    "python": "platform.python_version()"
+   }
+  },
+  "private": "no clock, machine path, user name or digest that depends on the run is in a compared file. Paths are repository-relative. A copied header that holds an absolute path is refused under \"identity\"",
+  "schema_versions": {
+   "identity.json": "maaos-t16a-q1-identity-1",
+   "structure_primary.json": "maaos-t16a-q1-structure-1",
+   "structure_audit.json": "maaos-t16a-q1-structure-1",
+   "structure.json": "maaos-t16a-q1-structure-comparison-1",
+   "q1_first_adoption.json": "maaos-t16a-q1-result-1",
+   "q1_audit.json": "maaos-t16a-q1-result-1",
+   "comparison.json": "maaos-t16a-q1-comparison-1"
+  },
+  "bodies": {
+   "identity.json": {
+    "label": "derived fingerprint",
+    "pinned_commit": "text",
+    "files": "one object for each input in the order of inputs.files: key, path, blob, size, sha256"
+   },
+   "structure_primary.json, structure_audit.json": {
+    "program": "\"primary\" or \"second\"",
+    "d1_header": "primary: the header of the D1 file, its five entries as found; second: the member is absent",
+    "routing": "{key of the input: {\"read\": int, \"selected\": int, \"passed_over\": int}} for the inputs the program reads; for d1 the rows are those of body.rows[\"unit-arm\"]",
+    "totals": {
+     "keys": "int",
+     "deployments": "the sum of the n",
+     "changes": "the number of deployments with a change"
+    },
+    "violations": "{rule: 0} for \"form\", \"identity\" and each S5 rule of the program",
+    "rows": "one for every key of Q in canonical order: {\"unit\": int, \"arm\": text, \"n\": int, \"changes\": [[sequence, position, end], ...] by increasing sequence}. The list may be empty"
+   },
+   "structure.json": {
+    "compared": "[{\"path\", \"sha256\"}] of the two structure files, the primary's first",
+    "totals": "the three totals over Q as a whole, derived from the rows",
+    "routing": "{\"primary\": as stated in its file, \"second\": as stated in its file}",
+    "violations": "{rule: count} for the rules 1 to 7 as each file states them, and for 8a, 8b, 8c, 8d as counted here; form and identity are given as {\"primary\": count, \"second\": count}",
+    "differences": "the first 100 in order: {\"rule\", \"place\": index of the key in canonical order or the name of a total, \"member\": \"n\", \"changes\", \"key\" or the total}; no value, no arm, no look",
+    "equal": "true when every count is 0",
+    "never": "nothing by arm, by start or by look, and no cell"
+   },
+   "q1_first_adoption.json, q1_audit.json": {
+    "program": "\"primary\" or \"second\"",
+    "input_note": "the sentence of results.privileged_input",
+    "rows": "one for every key of Q in canonical order: unit, arm, start, n, sequence, position, end (the three of the first change, or null), cell (z, a, l, g or b), in_x (boolean), first_change_is_last_look (boolean; false in z)",
+    "tables": "{\"TQ1\" to \"TQ5\": list of cells in the order of results.tables}",
+    "t16": "the cells of T1.6 used by rule 14: for each arm in order, \"recovered after a return\" and then \"returns: n\" by increasing n: {\"arm\", \"row\", \"over\", \"value\", \"denominator\"}",
+    "sentences": "four texts, one an arm, from results.sentence"
+   },
+   "comparison.json": {
+    "compared": "[{\"path\", \"sha256\"}] of the two results, the primary's first",
+    "totals": "{\"rows\": int, \"cells\": {table: int}, \"t16\": int, \"sentences\": int} compared",
+    "violations": "{\"15\": the number of rows, cells, t16 cells, sentences and header members that differ or stand in one file only}",
+    "differences": "the first 100 in order: {\"rule\": \"15\", \"where\": \"rows\", \"TQ1\" to \"TQ5\", \"t16\", \"sentences\" or \"header\", \"index\": int or the name of the header member, \"member\": the field}; no value",
+    "equal": "true when the count is 0"
+   }
+  },
+  "compared": "at S7: rows, the cells of TQ1 to TQ5, t16, sentences and input_note, element by element in order with equal lengths, types and keys (true and 1 differ); of the header: protocol_sha256, inputs and tools. program, schema_version (each checked against its registered value) and commit are not compared",
+  "privileged_input": "The family flags come from T15's evaluator, which reads the true document; they reach this part through the verified result d1_final.json of T16A. They are a privileged input, and the result is no learning from observations.",
+  "tables": {
+   "cell": "{\"row\": object, \"column\": text, \"value\": int, \"denominator\": int, \"population\": \"empty\" when the denominator is 0, else \"not empty\"}. TQ5 has its own form. In TQ1 to TQ4 the rows stand in their order and, for each row, its columns in their order. 740 stands for population.units_per_arm where a constructed protocol changes it",
+   "TQ1": {
+    "rows": "{\"arm\"}",
+    "columns": [
+     [
+      "z",
+      "units"
+     ],
+     [
+      "a",
+      "units"
+     ],
+     [
+      "l",
+      "units"
+     ],
+     [
+      "g",
+      "units"
+     ],
+     [
+      "b",
+      "units"
+     ],
+     [
+      "a + l",
+      "units"
+     ],
+     [
+      "a + g",
+      "units"
+     ],
+     [
+      "g - l",
+      "units"
+     ],
+     [
+      "x",
+      "g + b"
+     ],
+     [
+      "x in b",
+      "b"
+     ],
+     [
+      "first change at the last look, in a",
+      "a"
+     ],
+     [
+      "first change at the last look, in b",
+      "b"
+     ]
+    ],
+    "reads": "[column, its denominator]; units is 740. g - l is a signed count"
+   },
+   "TQ2": {
+    "rows": "{\"arm\", \"end\"}: for each arm the twelve ends of the grid, also those without a unit",
+    "columns": [
+     [
+      "units",
+      "740 - z"
+     ],
+     [
+      "a + l",
+      "the units of the row"
+     ],
+     [
+      "g + b",
+      "the units of the row"
+     ]
+    ]
+   },
+   "TQ3": {
+    "rows": "{\"arm\", \"start\"}: for each arm the 30 starts by the order of their text (code points)",
+    "columns": [
+     [
+      "units",
+      "740"
+     ],
+     [
+      "z",
+      "the units of the row"
+     ],
+     [
+      "a",
+      "the units of the row"
+     ],
+     [
+      "l",
+      "the units of the row"
+     ],
+     [
+      "g",
+      "the units of the row"
+     ],
+     [
+      "b",
+      "the units of the row"
+     ]
+    ]
+   },
+   "TQ4": {
+    "rows": "{\"arm\"}",
+    "columns": [
+     [
+      "with a return",
+      "the units lost at the horizon"
+     ],
+     [
+      "without a return",
+      "the units lost at the horizon"
+     ]
+    ],
+    "reads": "the units whose status is \"lost and not returned\"; with a return: at least one change from false to true after the first recovery"
+   },
+   "TQ5": {
+    "cell": "{\"row\": {\"arm\", \"rule\", \"check\"}, \"computed\": int, \"reference\": int, \"kind\": \"published\" or \"identity\", \"place\": published_counts.place or null, \"equal\": boolean}",
+    "rows": "for each arm in order, the checks in the order below",
+    "checks": [
+     [
+      "9",
+      "units with a true flag before the first change, or without a change",
+      "0",
+      "identity"
+     ],
+     [
+      "10",
+      "units with a flag that changes at a look without a change",
+      "0",
+      "identity"
+     ],
+     [
+      "11",
+      "units whose first recovery differs",
+      "0",
+      "identity"
+     ],
+     [
+      "11",
+      "units whose returns differ",
+      "0",
+      "identity"
+     ],
+     [
+      "11",
+      "units whose status differs",
+      "0",
+      "identity"
+     ],
+     [
+      "12",
+      "first recovery at 10 episodes",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "ever recovered",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "units with a first loss",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "recovered at the horizon",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "recovered and never lost",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "recovered after a return",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "lost and not returned",
+      "published",
+      "published"
+     ],
+     [
+      "12",
+      "never recovered",
+      "published",
+      "published"
+     ],
+     [
+      "13",
+      "z + a + l + g + b",
+      "740",
+      "identity"
+     ],
+     [
+      "13",
+      "a + g",
+      "H, counted from the flags",
+      "identity"
+     ],
+     [
+      "13",
+      "a + l + x",
+      "E, counted from the flags",
+      "identity"
+     ],
+     [
+      "13",
+      "g - l",
+      "x - (E - H)",
+      "identity"
+     ],
+     [
+      "13",
+      "units first recovered at 10 whose first change is not at position 0 or that are not in a or l",
+      "0",
+      "identity"
+     ],
+     [
+      "14",
+      "rows of T1.6 without exactly one cell of units over 740",
+      "0",
+      "identity"
+     ],
+     [
+      "14",
+      "sum of the rows returns: n",
+      "740",
+      "identity"
+     ],
+     [
+      "14",
+      "units lost at the horizon with a return",
+      "the rows returns: n with n of 1 or more, summed, less the row recovered after a return",
+      "identity"
+     ]
+    ],
+    "reads": "[rule, check, reference, kind]; rule and check are written as the texts listed. In a written result every equal is true, because a false one stops the pass"
+   }
+  },
+  "table_rules": "the cells of a row that the record names as a partition add up: TQ1 z to b to 740; TQ2 units to 740 - z; TQ3 by column to the row of TQ1. A table made later from this output is marked unplanned",
+  "sentence": "In the stored units of T15 final, stratum E, arm {arm}, {a + l} of 740 had a family-equivalent structure after their first adopted change and {a + g} at the horizon. {l} of the first group were not family-equivalent at the horizon. {g} units were not family-equivalent after their first adopted change and were at the horizon. {z} made no change."
+ },
+ "passes": [
+  {
+   "pass": "identity",
+   "step": "S4",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py identity",
+   "writes": "docs/thesis/results/t16a_q1/identity.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz"
+   ],
+   "after": [],
+   "records": {
+    "run": "identity.run.json",
+    "resources": "identity.resources.json",
+    "completion": "identity.completion.json"
+   }
+  },
+  {
+   "pass": "structure_primary",
+   "step": "S5",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py structure_primary",
+   "writes": "docs/thesis/results/t16a_q1/structure_primary.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz"
+   ],
+   "after": [
+    "identity"
+   ],
+   "records": {
+    "run": "structure_primary.run.json",
+    "resources": "structure_primary.resources.json",
+    "completion": "structure_primary.completion.json"
+   }
+  },
+  {
+   "pass": "structure_audit",
+   "step": "S5",
+   "program": "tests/t16a_q1_audit.py",
+   "command": "python -B tests/t16a_q1_audit.py structure_audit",
+   "writes": "docs/thesis/results/t16a_q1/structure_audit.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz"
+   ],
+   "after": [
+    "identity"
+   ],
+   "records": {
+    "run": "structure_audit.run.json",
+    "resources": "structure_audit.resources.json",
+    "completion": "structure_audit.completion.json"
+   }
+  },
+  {
+   "pass": "structure_compare",
+   "step": "S5",
+   "program": "tests/t16a_q1_compare.py",
+   "command": "python -B tests/t16a_q1_compare.py structure_compare",
+   "writes": "docs/thesis/results/t16a_q1/structure.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a_q1/structure_primary.json",
+    "docs/thesis/results/t16a_q1/structure_audit.json"
+   ],
+   "after": [
+    "identity",
+    "structure_primary",
+    "structure_audit"
+   ],
+   "records": {
+    "run": "structure_compare.run.json",
+    "resources": "structure_compare.resources.json",
+    "completion": "structure_compare.completion.json"
+   }
+  },
+  {
+   "pass": "structure_primary_regeneration_1",
+   "step": "S5",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py structure_primary_regeneration_1",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/structure_primary.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_primary.json"
+   ],
+   "after": [
+    "structure_primary"
+   ],
+   "records": {
+    "run": "structure_primary_regeneration_1.run.json",
+    "resources": "structure_primary_regeneration_1.resources.json",
+    "completion": "structure_primary_regeneration_1.completion.json"
+   }
+  },
+  {
+   "pass": "structure_primary_regeneration_2",
+   "step": "S5",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py structure_primary_regeneration_2",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/structure_primary.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_primary.json"
+   ],
+   "after": [
+    "structure_primary_regeneration_1"
+   ],
+   "records": {
+    "run": "structure_primary_regeneration_2.run.json",
+    "resources": "structure_primary_regeneration_2.resources.json",
+    "completion": "structure_primary_regeneration_2.completion.json"
+   }
+  },
+  {
+   "pass": "structure_audit_regeneration_1",
+   "step": "S5",
+   "program": "tests/t16a_q1_audit.py",
+   "command": "python -B tests/t16a_q1_audit.py structure_audit_regeneration_1",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/structure_audit.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_audit.json"
+   ],
+   "after": [
+    "structure_audit"
+   ],
+   "records": {
+    "run": "structure_audit_regeneration_1.run.json",
+    "resources": "structure_audit_regeneration_1.resources.json",
+    "completion": "structure_audit_regeneration_1.completion.json"
+   }
+  },
+  {
+   "pass": "structure_audit_regeneration_2",
+   "step": "S5",
+   "program": "tests/t16a_q1_audit.py",
+   "command": "python -B tests/t16a_q1_audit.py structure_audit_regeneration_2",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/structure_audit.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_audit.json"
+   ],
+   "after": [
+    "structure_audit_regeneration_1"
+   ],
+   "records": {
+    "run": "structure_audit_regeneration_2.run.json",
+    "resources": "structure_audit_regeneration_2.resources.json",
+    "completion": "structure_audit_regeneration_2.completion.json"
+   }
+  },
+  {
+   "pass": "structure_compare_regeneration_1",
+   "step": "S5",
+   "program": "tests/t16a_q1_compare.py",
+   "command": "python -B tests/t16a_q1_compare.py structure_compare_regeneration_1",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/structure.json",
+   "reads": [
+    "docs/thesis/results/t16a_q1/structure_primary.json",
+    "docs/thesis/results/t16a_q1/structure_audit.json",
+    "docs/thesis/results/t16a_q1/structure.json"
+   ],
+   "after": [
+    "structure_compare"
+   ],
+   "records": {
+    "run": "structure_compare_regeneration_1.run.json",
+    "resources": "structure_compare_regeneration_1.resources.json",
+    "completion": "structure_compare_regeneration_1.completion.json"
+   }
+  },
+  {
+   "pass": "structure_compare_regeneration_2",
+   "step": "S5",
+   "program": "tests/t16a_q1_compare.py",
+   "command": "python -B tests/t16a_q1_compare.py structure_compare_regeneration_2",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/structure.json",
+   "reads": [
+    "docs/thesis/results/t16a_q1/structure_primary.json",
+    "docs/thesis/results/t16a_q1/structure_audit.json",
+    "docs/thesis/results/t16a_q1/structure.json"
+   ],
+   "after": [
+    "structure_compare_regeneration_1"
+   ],
+   "records": {
+    "run": "structure_compare_regeneration_2.run.json",
+    "resources": "structure_compare_regeneration_2.resources.json",
+    "completion": "structure_compare_regeneration_2.completion.json"
+   }
+  },
+  {
+   "pass": "outcome_primary",
+   "step": "S6",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py outcome_primary",
+   "writes": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_primary.json"
+   ],
+   "after": [
+    "structure_primary_regeneration_2",
+    "structure_compare_regeneration_2"
+   ],
+   "records": {
+    "run": "outcome_primary.run.json",
+    "resources": "outcome_primary.resources.json",
+    "completion": "outcome_primary.completion.json"
+   }
+  },
+  {
+   "pass": "outcome_audit",
+   "step": "S7",
+   "program": "tests/t16a_q1_audit.py",
+   "command": "python -B tests/t16a_q1_audit.py outcome_audit",
+   "writes": "docs/thesis/results/t16a_q1/q1_audit.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_audit.json"
+   ],
+   "after": [
+    "structure_audit_regeneration_2"
+   ],
+   "records": {
+    "run": "outcome_audit.run.json",
+    "resources": "outcome_audit.resources.json",
+    "completion": "outcome_audit.completion.json"
+   }
+  },
+  {
+   "pass": "result_compare",
+   "step": "S7",
+   "program": "tests/t16a_q1_compare.py",
+   "command": "python -B tests/t16a_q1_compare.py result_compare",
+   "writes": "docs/thesis/results/t16a_q1/comparison.json",
+   "regenerates": null,
+   "reads": [
+    "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+    "docs/thesis/results/t16a_q1/q1_audit.json"
+   ],
+   "after": [
+    "outcome_primary",
+    "outcome_audit"
+   ],
+   "records": {
+    "run": "result_compare.run.json",
+    "resources": "result_compare.resources.json",
+    "completion": "result_compare.completion.json"
+   }
+  },
+  {
+   "pass": "outcome_primary_regeneration_1",
+   "step": "S7",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py outcome_primary_regeneration_1",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_primary.json",
+    "docs/thesis/results/t16a_q1/q1_first_adoption.json"
+   ],
+   "after": [
+    "outcome_primary"
+   ],
+   "records": {
+    "run": "outcome_primary_regeneration_1.run.json",
+    "resources": "outcome_primary_regeneration_1.resources.json",
+    "completion": "outcome_primary_regeneration_1.completion.json"
+   }
+  },
+  {
+   "pass": "outcome_primary_regeneration_2",
+   "step": "S7",
+   "program": "tests/t16a_q1.py",
+   "command": "python -B tests/t16a_q1.py outcome_primary_regeneration_2",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_primary.json",
+    "docs/thesis/results/t16a_q1/q1_first_adoption.json"
+   ],
+   "after": [
+    "outcome_primary_regeneration_1"
+   ],
+   "records": {
+    "run": "outcome_primary_regeneration_2.run.json",
+    "resources": "outcome_primary_regeneration_2.resources.json",
+    "completion": "outcome_primary_regeneration_2.completion.json"
+   }
+  },
+  {
+   "pass": "outcome_audit_regeneration_1",
+   "step": "S7",
+   "program": "tests/t16a_q1_audit.py",
+   "command": "python -B tests/t16a_q1_audit.py outcome_audit_regeneration_1",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/q1_audit.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_audit.json",
+    "docs/thesis/results/t16a_q1/q1_audit.json"
+   ],
+   "after": [
+    "outcome_audit"
+   ],
+   "records": {
+    "run": "outcome_audit_regeneration_1.run.json",
+    "resources": "outcome_audit_regeneration_1.resources.json",
+    "completion": "outcome_audit_regeneration_1.completion.json"
+   }
+  },
+  {
+   "pass": "outcome_audit_regeneration_2",
+   "step": "S7",
+   "program": "tests/t16a_q1_audit.py",
+   "command": "python -B tests/t16a_q1_audit.py outcome_audit_regeneration_2",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/q1_audit.json",
+   "reads": [
+    "docs/thesis/results/t16a/d1_final.json",
+    "docs/thesis/results/t15/final/deployments.jsonl.gz",
+    "docs/thesis/results/t15/final/unit_arms.jsonl.gz",
+    "docs/thesis/results/t16a_q1/structure_audit.json",
+    "docs/thesis/results/t16a_q1/q1_audit.json"
+   ],
+   "after": [
+    "outcome_audit_regeneration_1"
+   ],
+   "records": {
+    "run": "outcome_audit_regeneration_2.run.json",
+    "resources": "outcome_audit_regeneration_2.resources.json",
+    "completion": "outcome_audit_regeneration_2.completion.json"
+   }
+  },
+  {
+   "pass": "result_compare_regeneration_1",
+   "step": "S7",
+   "program": "tests/t16a_q1_compare.py",
+   "command": "python -B tests/t16a_q1_compare.py result_compare_regeneration_1",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/comparison.json",
+   "reads": [
+    "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+    "docs/thesis/results/t16a_q1/q1_audit.json",
+    "docs/thesis/results/t16a_q1/comparison.json"
+   ],
+   "after": [
+    "result_compare"
+   ],
+   "records": {
+    "run": "result_compare_regeneration_1.run.json",
+    "resources": "result_compare_regeneration_1.resources.json",
+    "completion": "result_compare_regeneration_1.completion.json"
+   }
+  },
+  {
+   "pass": "result_compare_regeneration_2",
+   "step": "S7",
+   "program": "tests/t16a_q1_compare.py",
+   "command": "python -B tests/t16a_q1_compare.py result_compare_regeneration_2",
+   "writes": null,
+   "regenerates": "docs/thesis/results/t16a_q1/comparison.json",
+   "reads": [
+    "docs/thesis/results/t16a_q1/q1_first_adoption.json",
+    "docs/thesis/results/t16a_q1/q1_audit.json",
+    "docs/thesis/results/t16a_q1/comparison.json"
+   ],
+   "after": [
+    "result_compare_regeneration_1"
+   ],
+   "records": {
+    "run": "result_compare_regeneration_2.run.json",
+    "resources": "result_compare_regeneration_2.resources.json",
+    "completion": "result_compare_regeneration_2.completion.json"
+   }
+  }
+ ],
+ "pass_rules": {
+  "root": "the repository is the parent of the folder that holds the program. A command is given from the root, under `ulimit -v 4000000`, with no option",
+  "control_records": [
+   "docs/thesis/results/t16a_q1/protocol.json",
+   "docs/thesis/results/t16a_q1/identity.json"
+  ],
+  "control_note": "every program may read them; the identity pass has no identity.json yet. They hold no outcome. The second program opens no other file that another program wrote: no completion record, no rehearsal record, no structure or outcome file. The comparison function receives the two reduced files and constants; the entry that starts it checks the control records",
+  "after": "the passes that the program itself checks before it starts. The pass identity is checked by every program through identity.json alone: present and of the registered form. Any other pass is checked by its completion record: present, and every file it lists present with its size and sha256. The second program checks its own passes and identity only; that the order of the work was kept across programs is the main session's to check, and the history of commits shows it",
+  "order": "the order of the list passes is the order of the work. Each output with its records is committed before the next pass. The three first-made structure files are committed before any regeneration; the read of the structure report closes S5 before outcome_primary",
+  "starts_only_if": [
+   "the address-space limit (soft) is set and at most resource_limits.address_space_kib",
+   "the working tree is clean, so that everything it reads is committed",
+   "no record of this pass and no file it writes exists",
+   "the passes of after are complete",
+   "the identity pass alone: logs/rehearsal.json is present and complete, names every pass with every record, and holds for each of the three programs the blob it has now (where records.rehearsal.required is true). If a program changes before S4, the rehearsal is repeated; from S4 on no program changes without a stop for the owner"
+  ],
+  "refused_start": "exit code 2, one line that names the condition, and nothing is written",
+  "stop": "a violation, a difference or any error after the start: exit code 1; the run and resource records are written, and logs/<pass>.failure.json: {\"pass\", \"rule\" (or \"error\"), \"count\", \"places\": the first 20 places}. No result file is written, but for the two comparisons, which write their report with equal false. No completion record is written",
+  "place": "the file's key and a zero-based row number, or the index of the key in canonical order, or the name of a check with its arm. Never a value of a stored file",
+  "error": "any other exception is told by its type and the place in this code; its text is not shown, because it can quote a value",
+  "done": "exit code 0. The terminal line names the pass and the exit code and no count"
+ },
+ "records": {
+  "folder": "docs/thesis/results/t16a_q1/logs/",
+  "run": "<pass>.run.json: {\"pass\", \"command\": the registered command, \"commit\": HEAD, \"inputs\": [{\"path\", \"size\", \"sha256\"}] of the inputs and reduced files it opened, \"start\", \"end\": UTC times, \"exit_code\": int, \"regenerated\": null or {\"path\", \"size\", \"sha256\", \"equal\": boolean}}. Written at the start with end and exit_code null, and again at the end",
+  "resources": "<pass>.resources.json: {\"pass\", \"wall_seconds\", \"processor_seconds\", \"peak_resident_kib\", \"address_space_limit_kib\"}",
+  "completion": "<pass>.completion.json, written last and only on exit code 0: {\"pass\", \"files\": [{\"path\", \"size\", \"sha256\"}]} of the run record, the resource record and the output file, by path. A regeneration leaves no output file, and its record lists the other two",
+  "regeneration": "the file is made in memory and compared with the committed one. Where they differ it is kept as logs/<pass>.differs.json, and the pass stops",
+  "privacy": "no absolute path, user name or host name in a record",
+  "failed_attempt": "its records are moved unchanged to logs/failed-<n>/ and committed. A pass runs again after a stop only by a decision of the owner",
+  "rehearsal": {
+   "required": true,
+   "file": "docs/thesis/results/t16a_q1/logs/rehearsal.json",
+   "command": "python -B tests/test_t16a_q1_compare.py rehearse",
+   "text": "made before S4 from the committed programs. Every pass runs by its registered command, in the order of passes, in a repository made for it outside this one, which holds the three programs, a protocol and constructed inputs; each output is committed there before the next pass. The record: {\"complete\": boolean, \"programs\": [{\"path\", \"blob\"}], \"python\", \"passes\": [{\"pass\", \"exit_code\", \"records\": [names found]}]}. complete is true when every pass left every named record and its output, with exit code 0",
+   "constructed_protocol": "the protocol of a constructed repository is this file with other values in inputs (commit, blobs, sizes, sha256) and published_counts.counts, and with records.rehearsal.required false. A case of a single rule may also change the numbers of population. Nothing else changes"
+  }
+ },
+ "resource_limits": {
+  "address_space_kib": 4000000,
+  "processes_at_most": 2,
+  "expected_minutes_per_pass_below": 5,
+  "note": "an expectation and no time limit. A pass that needs more memory stops for the owner"
+ },
+ "programs": {
+  "primary": "tests/t16a_q1.py",
+  "second": "tests/t16a_q1_audit.py",
+  "comparison": "tests/t16a_q1_compare.py",
+  "imports": "the standard library only; none imports another of the three or a t16a module",
+  "authors": "three. The author of the second program sees the record and this file, and neither the primary, its tests nor its outputs. The author of the comparison sees the formats of this file and neither program"
+ },
+ "offline_cases": {
+  "histories": {
+   "H1": "one unit in each of z, a, l, g, b",
+   "H2": "recovered, lost, returned and lost again",
+   "H3": "a failed first look: it carries sequence 1",
+   "H4": "a failed look before the first change",
+   "H5": "a failed look that had decided a change",
+   "H6": "a look off the schedule and on the grid",
+   "H7": "a successful look without a change before the first change",
+   "H8": "several steps in one look",
+   "H9": "a first change at the last look, in a and in b",
+   "H10": "a unit without a change",
+   "H11": "a row of another stratum under one of the four arm names, in the T15 files: passed over"
+  },
+  "refusals_primary": {
+   "1": [
+    "739 rows in an arm",
+    "741 rows in an arm",
+    "a key twice",
+    "a unit in three arms only",
+    "two starts for one unit",
+    "29 starts"
+   ],
+   "2": [
+    "an end off the grid",
+    "a missing scheduled end",
+    "ends that do not increase",
+    "a last end other than 640",
+    "a boolean as an end",
+    "flags of another length",
+    "a flag that is no boolean"
+   ],
+   "3": [
+    "a repeated sequence",
+    "a missing sequence",
+    "a boolean as a sequence",
+    "a key of Q without deployments"
+   ],
+   "4": [
+    "bodies at deployment 1",
+    "a withdrawal event",
+    "a status before its change",
+    "a change without its status",
+    "an object after the digest",
+    "two digests",
+    "no digest",
+    "a look record left as an object",
+    "a digest of another form"
+   ],
+   "5": [
+    "a negative look number",
+    "a look number out of range",
+    "a boolean as a look number",
+    "events of two looks in one deployment",
+    "look numbers that do not increase",
+    "more deployments than looks plus one"
+   ],
+   "surplus": "a deployment of a key outside Q is passed over and counted, and changes no selected row"
+  },
+  "refusals_second": {
+   "6": [
+    "each case of rules 1 and 3 above, by its own code",
+    "a document digest of another form"
+   ],
+   "7": [
+    "a failed look that advances the sequence",
+    "a successful look that does not",
+    "ends that differ from those of the D1 file",
+    "ends that do not increase",
+    "a boolean as an end or a sequence",
+    "a last sequence other than n",
+    "a key of Q without a row, and with two"
+   ]
+  },
+  "refusals_identity": [
+   "a size that differs",
+   "a blob that differs from the protocol",
+   "a blob that Git names otherwise at the pinned commit",
+   "a sha256 of d1 that differs",
+   "an input changed after S4",
+   "the entry of unit_arms in the header of the D1 file missing",
+   "twice",
+   "with another sha256",
+   "an absolute path in a header that would be copied into a compared file"
+  ],
+  "refusals_comparison": {
+   "8a": [
+    "the same key removed from both files: two equal lists of 2,959",
+    "a key twice",
+    "a unit under three arms",
+    "keys in another order"
+   ],
+   "8b": [
+    "a document that differs without a change event, and the reverse",
+    "the same sequence with another position",
+    "the same position with another end",
+    "another n",
+    "an empty list against a non-empty one"
+   ],
+   "8c": [
+    "a stated total that differs from the derived one"
+   ],
+   "8d": [
+    "routing totals that do not add up",
+    "that differ between the programs on a shared input",
+    "selected rows of d1 or unit_arms other than 2,960",
+    "selected rows of deployments other than the sum of the n"
+   ],
+   "15": [
+    "one row that differs",
+    "one table cell that differs",
+    "one t16 cell",
+    "one sentence",
+    "a row in one file only",
+    "true against 1"
+   ]
+  },
+  "refusals_outcome": {
+   "structure_first": [
+    "a committed structure file that the program does not reproduce"
+   ],
+   "9": [
+    "a recovery before the first change",
+    "a true flag in a unit without a change"
+   ],
+   "10": [
+    "a flag that changes at a look without a change, after the first change"
+   ],
+   "11": [
+    "another i",
+    "another list of returns",
+    "another status"
+   ],
+   "12": [
+    "a count that differs from the published one, for each of the eight"
+   ],
+   "13": [
+    "by a test of the rule's function on counts that break each identity, where no stored row can reach it"
+   ],
+   "14": [
+    "no cell of denominator 740 for a row",
+    "two such cells",
+    "rows returns: n that do not sum to 740",
+    "a row recovered after a return that differs"
+   ]
+  },
+  "attribution": "an unrelated row added to unit_arms leaves every selected row and both lists of changes as they were and changes only the routing totals of the second program",
+  "empty_population": "a cell with denominator 0 shows its count and \"population\": \"empty\"",
+  "starts": "each refused start of pass_rules.starts_only_if; each stop leaves its records",
+  "generated": {
+   "text": "a seeded generator of valid histories, with failed looks, looks off the schedule, looks without a change, several steps in a look and rows outside Q, writes the three inputs from a known cell for each unit, at the full population of this file (740 units an arm, 30 starts). Both programs return the known cells and lists, and the comparisons pass. Each corruption below, alone, is refused at the pass and the rule named. The generator derives published_counts from the uncorrupted histories and makes the identities after the corruption",
+   "seed": 20270102,
+   "corruptions": [
+    [
+     "C1",
+     "a row of Q removed from the D1 file",
+     {
+      "structure_primary": "1",
+      "structure_audit": "6"
+     }
+    ],
+    [
+     "C2",
+     "an end off the grid in look_ends",
+     {
+      "structure_primary": "2",
+      "structure_audit": "7"
+     }
+    ],
+    [
+     "C3",
+     "a deployment in the middle of a unit-arm removed",
+     {
+      "structure_primary": "3",
+      "structure_audit": "6"
+     }
+    ],
+    [
+     "C4",
+     "a sequence repeated",
+     {
+      "structure_primary": "3",
+      "structure_audit": "6"
+     }
+    ],
+    [
+     "C5",
+     "a change event turned into a withdrawal event",
+     {
+      "structure_primary": "4",
+      "structure_audit": "passes"
+     }
+    ],
+    [
+     "C6",
+     "a look number out of range",
+     {
+      "structure_primary": "5",
+      "structure_audit": "passes"
+     }
+    ],
+    [
+     "C7",
+     "the look number of every event of a unit-arm's only changed deployment one too high and in range",
+     {
+      "structure_primary": "passes",
+      "structure_audit": "passes",
+      "structure_compare": "8b"
+     }
+    ],
+    [
+     "C8",
+     "the document digest of one deployment after the first changed, where no change event stands",
+     {
+      "structure_primary": "passes",
+      "structure_audit": "passes",
+      "structure_compare": "8b"
+     }
+    ],
+    [
+     "C9",
+     "the events of a changed deployment removed, its document left",
+     {
+      "structure_primary": "passes",
+      "structure_audit": "passes",
+      "structure_compare": "8b"
+     }
+    ],
+    [
+     "C10",
+     "a failed look that advances the sequence",
+     {
+      "structure_primary": "passes",
+      "structure_audit": "7"
+     }
+    ],
+    [
+     "C11",
+     "an end of unit_arms other than that of the D1 file",
+     {
+      "structure_primary": "passes",
+      "structure_audit": "7"
+     }
+    ],
+    [
+     "C12",
+     "another sha256 for unit_arms in the header of the D1 file",
+     {
+      "structure_primary": "identity",
+      "structure_audit": "identity"
+     }
+    ],
+    [
+     "C13",
+     "a flag turned true before the first change",
+     {
+      "outcome_primary": "9",
+      "outcome_audit": "9"
+     }
+    ],
+    [
+     "C14",
+     "a flag turned after the first change at a look without a change",
+     {
+      "outcome_primary": "10",
+      "outcome_audit": "10"
+     }
+    ],
+    [
+     "C15",
+     "i changed",
+     {
+      "outcome_primary": "11",
+      "outcome_audit": "11"
+     }
+    ],
+    [
+     "C16",
+     "returns changed",
+     {
+      "outcome_primary": "11",
+      "outcome_audit": "11"
+     }
+    ],
+    [
+     "C17",
+     "status_at_the_horizon changed",
+     {
+      "outcome_primary": "11",
+      "outcome_audit": "11"
+     }
+    ],
+    [
+     "C18",
+     "a published count changed by one",
+     {
+      "outcome_primary": "12",
+      "outcome_audit": "12"
+     }
+    ],
+    [
+     "C19",
+     "the cell of denominator 740 of a row returns: n of T1.6 removed, its at-risk cell left",
+     {
+      "outcome_primary": "14",
+      "outcome_audit": "14"
+     }
+    ],
+    [
+     "C20",
+     "the value of a row returns: n changed by one",
+     {
+      "outcome_primary": "14",
+      "outcome_audit": "14"
+     }
+    ],
+    [
+     "C21",
+     "a byte of the D1 file changed after S4",
+     {
+      "structure_primary": "identity",
+      "structure_audit": "identity"
+     }
+    ],
+    [
+     "C22",
+     "one row of a committed q1_audit.json changed, its completion record made to fit",
+     {
+      "result_compare": "15"
+     }
+    ]
+   ],
+   "reads": "a corruption that reaches S6 or S7 passes S5, which reads no flag"
+  }
+ },
+ "readings": {
+  "note": "points the record leaves to the protocol, fixed here before a stored file is read",
+  "R1": "stratum is asked of a D1 row whose arm is one of the four before its membership is known, because it decides the membership",
+  "R2": "the denominator of \"x in b\" is b, that of x is g + b",
+  "R3": "TQ2 shows all twelve ends of the grid, so that its shape does not depend on the data",
+  "R4": "a structure file states its own violation counts, all 0 in a file that exists; structure.json repeats them beside its own",
+  "R5": "the two comparisons write their report also when it holds a difference, as the evidence of the stop",
+  "R6": "both programs make the header cross-check, because both decode the D1 file",
+  "R8": "the release of S6 after a passed comparison is checked in code by the primary alone, through the completion record of the last regeneration of structure.json; the second program may not open that record",
+  "R7": "rule 13 takes E and H from the flags; rule 12 ties both to the published counts"
+ }
+}
