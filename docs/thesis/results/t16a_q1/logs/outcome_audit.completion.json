@@ -1,0 +1,20 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/outcome_audit.resources.json",
+   "sha256": "995fa76143138ae0a19d9a8c6613bb4dd3fafb3983b567e781ca2622bcca1790",
+   "size": 148
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/outcome_audit.run.json",
+   "sha256": "ea6a78d025f21306027f9b8ea9e5ccf75a84c8530db59f688d94c86330779b3b",
+   "size": 958
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/q1_audit.json",
+   "sha256": "9180fb665acf34229083e45ec458fae17b7a66492fcfa3dc996f86257a1d54e6",
+   "size": 1001219
+  }
+ ],
+ "pass": "outcome_audit"
+}
