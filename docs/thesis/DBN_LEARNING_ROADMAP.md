@@ -261,6 +261,61 @@ thesis plan; the reviewer rates its research risk as the highest of the list.
 
 Carried from T15 by the owner's decision of 2026-12-31: the same requirement on the records of a run as for T16 above.
 
+### T16 and T17 before submission: five parts (project owner, 2027-01-01)
+
+Adopted by the project owner on 2027-01-01 (decision O16 of
+`docs/thesis/t16-t17/planning/T16-T17-RESEARCH-PLAN.md`, section 14). It amends this roadmap, so
+the statement of the planning edition's README that the five parts are not in the roadmap no
+longer holds. The rows T16 and T17 above are unchanged.
+
+1. **Direction.** For T16 and T17 before the thesis is submitted, the order of work is the Core
+   of `docs/thesis/t16-t17/planning/T16-T17-RESEARCH-PLAN.md`, sections 0 to 2, as an order of
+   priority. That plan is the planning baseline. It is no decision record and it authorises no
+   code, test, analysis or run.
+2. **Parts.** The work is planned in five parts: T16A (stopping, continued revision and the
+   protection of a correct structure), T16B (targeted expansion of the repair language), T16C
+   (selective use of a language model), T17A (learning and diagnosis from public observations)
+   and T17B (competing explanations and informative tests). A part is a unit of planning. It is
+   not a phase of this roadmap and has no gate unless an accepted ADR gives it one. T16A, T16C
+   and T17B are not named in the rows T16 and T17; they are recorded under those phases for the
+   order of work. Where a part takes a requirement from the supervisor's text, its record
+   classes it E, I, R or C.
+3. **Nothing is removed.** The objectives of T16 (the model restrictor and expander,
+   `add_outcome`, `add_state_variable`, a distribution over more than two labels, new
+   predicates, the migration of observations, and latent variables as the open point of
+   section 16) and of T17 (learning from observations only, parameters first and structure
+   after) stay objectives of this roadmap. A part that ends at the level "analysis",
+   "definition", "design" or "feasibility" does not close its phase, and what it leaves is
+   named in its summary as deferred.
+4. **No new authority.** This amendment authorises nothing. Code, a test, a result file, a
+   scripted analysis of stored data, and a run each need an ADR that the project owner has
+   accepted and whose Scope names them. Further work on paper needs its own decision of the
+   project owner that names the work, as the decision of 2026-12-28 did. One ADR is in force at
+   a time.
+5. **Dependencies.** T16A needs T13 to T15 as delivered and no IR extension. The door work of
+   T17A needs neither T16 nor an observation-only learner. The general observation-only fit
+   keeps its dependencies: T13's score and data protocol, and a noise model
+   (DEBT-T13-NO-NOISE-MODEL).
+6. **Records of a run.** DEBT-T15-RUN-LOGS and the lessons of 2026-12-31 hold for every part
+   that makes a run or writes a result file.
+7. **Questions.** The questions SQ1 to SQ10 of the plan, section 14.2, are added to section 6
+   by reference. Until SQ8 is answered the targeted expansion precedes the objectives of
+   item 3 and does not replace them.
+8. **Delivered on paper** (project owner, 2026-12-28): the definition of the edit Q with its
+   two endpoints and its pricing condition; the four levels of "public" and one observer-public
+   trigger as a design; the identifiability analysis and the exact test of the door model; the
+   protection arguments of paper 1. They are designs and analyses. None is an implementation, a
+   verified procedure or a result. Still due on paper: the table of what each controller sees.
+
+The first part has its accepted ADR: `docs/decisions/T16A_REPAIR_DIAGNOSIS.md` (2027-01-01, gate
+G-16A). It is the one ADR in force.
+
+Not decided with this amendment: a row for the five parts in the conflict table of section 5,
+which was put as a separate decision; and the freeze row of section 5, which is unchanged (17 to
+23 January 2027). For the planning of T16A the project owner uses 23 January as the working
+research cutoff (ADR T16A, Part A). A freeze on 31 January is a proposal and a question for the
+supervisor (SQ2).
+
 ### T18: temporal and asynchronous execution
 
 Sources: duration models and active-skill state (sec. 4.1, 5), event-driven transitions
@@ -335,6 +390,10 @@ T12 to T14 do not depend on the answers.
 6. **Success.** What result would count as DBN structure learning having worked: recovery of
    injected dependencies, held-out likelihood, or the return of the executive after a
    revision?
+
+Added by reference on 2027-01-01 (section 4, "T16 and T17 before submission: five parts",
+item 7): the questions SQ1 to SQ10 of `docs/thesis/t16-t17/planning/T16-T17-RESEARCH-PLAN.md`,
+section 14.2. They are put to the supervisor by the project owner.
 
 ## 7. Standing rules for every phase of this roadmap
 
