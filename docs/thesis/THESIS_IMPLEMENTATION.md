@@ -11221,3 +11221,11 @@ sentence, the nineteen passes with their records, and the offline cases with 22 
 to the protocol are listed in it under `readings`. One closing read found two blocking points and one recheck found them closed: the second
 program now opens no file of another program but the two control records, and rule 8 states again that the selected deployments
 cover every key. The recorded findings of both reads were taken into the text. From S4 on no program changes without a stop for the owner.
+
+**S2, the primary program (2027-01-02).** `tests/t16a_q1.py` with `tests/test_t16a_q1.py`, 61 tests; the suite pin moves to 4376. One
+author, one closing read. The read compared the program with an oracle of its own on 1,502 random populations of constructed
+histories and with 52 violations of single rules, and recorded what the reducers ask over 75,640 calls: no difference and no
+request outside the matrix. It found two blocking points, both fixed and read again: a test that depended on the clock, and a check of
+the copied D1 header that let some forms of a machine path through. Recorded, not fixed: `identity.json` is trusted by its form, as
+the protocol registers it; a member name that stands twice in a stored object is not refused (the writers of the inputs cannot
+produce one); a program listed twice in the rehearsal record is accepted. No stored file was opened.
