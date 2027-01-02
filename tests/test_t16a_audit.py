@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from unittest import mock
 
-from pomdp import admissible, changes, deployment, hybrid, patch
+from pomdp import admissible, changes, deployment, hybrid_r1, patch
 from shared.skill_ir import BetaPrior, Bernoulli, Deterministic, LiftedLiteral, Predicate, \
     PredicateName
 from tests import t12_corpus, t13_eval, t14_runs, t15_eval, t15_integrity
@@ -29,6 +29,8 @@ from tests.test_t13_score import one, toy
 
 Json = Dict[str, Any]
 KEY = "preflight_audit"
+ENDS = (hybrid_r1.INCOMPLETE, hybrid_r1.PATCH_LIMIT, hybrid_r1.NOTHING_BETTER, hybrid_r1.NO_REPAIR,
+        hybrid_r1.TESTS_QUIET, hybrid_r1.ROUNDS_USED)
 REGISTERED: Json = json.loads((A.ROOT / A.PROTOCOL).read_bytes())
 SMALL = A.small(REGISTERED)
 LOGS: str = REGISTERED["outputs"]["logs"]
@@ -1021,7 +1023,7 @@ def d2_body() -> Json:
                 ("gains", "losses", "endpoint losses, by the breaking patch"),
                 ("the gains", "the losses", "the endpoint losses"))]
         tables["T2.7"] += [cell(t["ends"].get(r, 0), 4, arm=arm, row=f"end: {r}", column="runs",
-                                over="200 runs") for r in hybrid.ENDS]
+                                over="200 runs") for r in ENDS]
         tables["T2.7"] += [cell(v, sum(t["proposers"].values()), arm=arm, row=f"proposers: {who}",
                                 column="applied patches", over="applied patches")
                            for who, v in t["proposers"].items()]
@@ -2619,10 +2621,11 @@ class TheModule(unittest.TestCase):
         self.assertEqual(done.stdout.strip(), "[]")
 
     def test_the_copied_names_are_those_of_the_source(self) -> None:
-        self.assertEqual(A.ENDS, hybrid.ENDS)
+        self.assertEqual(A.ENDS, ENDS)
         self.assertEqual(set(A.T14_ARMS), {t14_runs.S_ARM, *t14_runs.LLM_ARMS})
-        self.assertEqual(A.LIMITS, {"S": (hybrid.PATCHES, 0), "LS": (hybrid.ROUNDS, hybrid.ROUNDS),
-                                    "H": (hybrid.PATCHES, hybrid.ROUNDS)})
+        self.assertEqual(A.LIMITS, {"S": (hybrid_r1.PATCHES, 0),
+                                    "LS": (hybrid_r1.ROUNDS, hybrid_r1.ROUNDS),
+                                    "H": (hybrid_r1.PATCHES, hybrid_r1.ROUNDS)})
         self.assertEqual(REGISTERED["operation_kinds"]["closed_list"],
                          [c.NAME for c in patch.OPERATIONS])
 

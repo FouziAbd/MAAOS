@@ -10837,3 +10837,14 @@ Limits of this result:
 Closing check: every number agrees. From the stored trials and prices, with the uniform prior, the reviewer's own computation gives
 the same order for all 208 pairs on POST and all 209 steps on ALL. That prior is the one the domain's true model
 declares; that the stored documents keep it is assumed there. Two blocking findings on missing statements were fixed here.
+
+**S18, the full gates, first run (2027-01-02): failed.** On `5f4f5eb` the offline suite ran 4,315 tests in 2,634.6 s with one failure
+(80 skipped); every other row passed. The failure is `tests.test_t14_hybrid_r1`, `test_the_search`: a later phase goes through revision 1
+of T14's search, and `tests/t16a_t14.py` and `tests/test_t16a_audit.py` imported the frozen `pomdp/hybrid.py`. The cause is in the new
+code. It was there since S11 and S12, and no focused gate of this phase had named that guard, so it was not seen before.
+
+Corrected in these two files: both take the names from `pomdp/hybrid_r1.py`, which offers the six ends of a run but not their list, so the
+list is written from the six names. It is equal to `ENDS` of the frozen module, in content and order, and it was the only thing taken from there
+by the code of D2 and D3. No number of `d2_t14.json` or `d3_trace.json` depends on the change; the files and their records are not touched.
+The guard, its list and the delivered modules are unchanged. By decision 2.10 a failed I6 is "not met" until it is resolved, so the full
+gates run again on the corrected tree.

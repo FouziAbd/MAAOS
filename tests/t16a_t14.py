@@ -23,7 +23,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pomdp.candidates import written_elements
 from pomdp.generation import accept, canonical_key
-from pomdp.hybrid import ENDS
+from pomdp.hybrid_r1 import (
+    INCOMPLETE, NO_REPAIR, NOTHING_BETTER, PATCH_LIMIT, ROUNDS_USED, TESTS_QUIET)
 from pomdp.patch import (
     LOAD_STAMP, AddCase, AddParameter, Applied, Lineage, PatchStamp, SetDistribution, SplitCase,
     _step, _Work, apply, commit, open_lineage, operation_from_json)
@@ -36,6 +37,8 @@ from tests.t14_runs import LLM_ARMS, S_ARM, STAGES
 from tests.t16a_inputs import Failed, Json, Run, Work, require
 
 NA = "n/a"
+#: The ends of a T14 run, in the order of `ENDS` of the search; revision 1 offers the six names only.
+ENDS = (INCOMPLETE, PATCH_LIMIT, NOTHING_BETTER, NO_REPAIR, TESTS_QUIET, ROUNDS_USED)
 EQUIVALENT, OTHER, NO_PATCH = "equivalent", "not equivalent", "no applied patch"
 AT_END = {True: "equivalent at the end", False: "not equivalent at the end"}
 ONE_LABEL, TYING, NO_COST = "one_label_conversion", "parameter_tying", "tying_at_no_cost"
