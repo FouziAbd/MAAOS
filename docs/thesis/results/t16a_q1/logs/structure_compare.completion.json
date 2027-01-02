@@ -1,0 +1,20 @@
+{
+ "files": [
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_compare.resources.json",
+   "sha256": "3be66b01a3cb2b103f903d72479cc422d3b78ad87bccfa43454fb01e28ac65a7",
+   "size": 152
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/logs/structure_compare.run.json",
+   "sha256": "5d6ee221bd5e5b0cf36f5fffdc44989c26b08ab6827f3426927f1be45204361f",
+   "size": 631
+  },
+  {
+   "path": "docs/thesis/results/t16a_q1/structure.json",
+   "sha256": "3085a5db8d092dfabf862cd0e40838b29a9dde406dcf5fd81583ae0f9855164d",
+   "size": 2285
+  }
+ ],
+ "pass": "structure_compare"
+}
