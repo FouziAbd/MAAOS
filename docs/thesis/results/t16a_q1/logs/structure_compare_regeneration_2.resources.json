@@ -1,0 +1,7 @@
+{
+ "address_space_limit_kib": 4000000,
+ "pass": "structure_compare_regeneration_2",
+ "peak_resident_kib": 28960,
+ "processor_seconds": 0.054,
+ "wall_seconds": 0.054
+}
