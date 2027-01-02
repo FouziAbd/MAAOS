@@ -396,6 +396,7 @@ not copied here (`.claude/rules/documentation.md`, "Thesis records").
 | T14 | not in the plan's table | ADR `docs/decisions/T14_HYBRID_PROPOSALS.md`: the LLM (`ModelHypothesisGenerator`) and the statistical learner feed typed T12 patches to one statistical selection, T13's order (`pomdp/hybrid.py`); arms S, L, LS, H and HT with the start model and the oracle; Wedge on fresh seeds and fresh generated models, null starts included; live LLM calls under the ADR's caps, no Julia, no runtime change | G-H (the ADR, section "Gate G-H") | **Done 2026-12-23 on branch `thesis/t14-hybrid-proposals`; gate G-H not met (item 8, the primary comparison, and item 11 missed); scientific results accepted by the owner 2026-12-23; corrections after the independent review made on the same branch; merged by the owner 2026-12-23 (pull request #54); the corrective pull request #55 of the independent audit merged 2026-12-24** |
 | T15 | not in the plan's table | ADR `docs/decisions/T15_CLOSED_LOOP_ADAPTIVE_LEARNING.md`: closed-loop adaptive model learning in the real executive: a session above the loop collects evidence, tests structural changes with an anytime-valid rule (R-AV), repairs and confirms typed patches with rollback, and deploys a checked model and policy between episodes; arms START, P, S0, S1, S1h, L, H0, H1 and T; no runtime change | G-CN (items 1 to 3) and G-CP (items 4 and 6); items 5 and 7 to 12 judged one by one (the ADR, section "Gate") | **Design accepted by the owner 2026-12-24 with targeted corrections resolved in the ADR; S0 to S8 and offline development 9a done on branch `thesis/t15-closed-loop` (2026-12-25, section "T15, checkpoint"); corrected after four independent reviews, after one of `cff0813`, and after the fifth and a second independent reading of `191d215` (the last section of this record that names T15); a sixth independent review of `753685a` approved it for the validation; the owner accepted the implementation at that revision and authorised stage 9b, the validation alone (2026-12-26, ADR A.14); stage 9b is done, with one deviation from the protocol (2026-12-27, ADR A.15), and accepted; the amendments before stage 2 are approved and in the code (2026-12-27, ADR A.16 and the section "T15, the amendments after the validation and the preparation of stage 2"), and stage 2 is complete (2026-12-27, ADR A.17 and A.18 and the two sections of this record on stage 2): the original pass and both regenerations agree, 30 units a start are selected for item 4 subject to the freeze, the items 5, 6, 11a and 12 are not calibrated, so G-CP cannot be met as registered, and the registered protocol is kept unchanged; the memory and the order of work of the final run are changed and measured (2026-12-28, ADR A.19 and A.20 and the last two sections of this record): three workers with two units each, and one pass takes 21.8 hours by the corrected forecast; a development sample of 30 live requests is made (2026-12-28, ADR A.21), and the protocol is frozen and the final run authorised (2026-12-28, ADR A.22). The final run is made and both regenerations agree with it (2026-12-31, section "T15, S9e"): gate G-CN is met; gate G-CP is not evaluable, as known at the freeze; the primary item 4 and the items 7 to 10 are met; item 11b is missed; the items 5, 6, 11a and 12 are not evaluable. Accepted as delivered by the project owner on 2026-12-31, with these verdicts, all deviations and the gaps in the kept logs (section "Owner decisions (2026-12-31, acceptance of T15)", ADR A.23). The merge of pull request #56 is the owner's** |
 | T16A | not in the plan's table | ADR `docs/decisions/T16A_REPAIR_DIAGNOSIS.md`: a diagnosis of repair, stopping and continued revision on the stored evidence of T14 and T15: the T14 table and the trajectories of family equivalence, one lost repair traced, two S1 units traced side by side, and acquisition, exposure and loss in each arm of the final set; with them a protection argument stated as proposed, with its assumptions and its open exits. No learner is run, no episode is drawn and no result of T14 or T15 is changed. A planning part of T16 under the roadmap amendment of 2027-01-01 | gate G-16A at the profile Minimum, in the ADR (decision 2.10) | **design accepted by the project owner on 2027-01-01; the diagnostic work of the profile Minimum done on branch `thesis/t16a-repair-diagnosis` on 2027-01-02, gate G-16A met at that profile (section "Phase T16A — done"; the log is in the section before it, the access deviations and the decisions on the findings in the section after it); whether a learner should stop, continue on all data or continue on fresh data is not answered and stays open; merged by the project owner on 2027-01-02 (pull request #58, `aeb73ff`) and accepted as delivered at the profile Minimum on the same day (section "Owner decisions (2027-01-02, acceptance of T16A at the profile Minimum)")** |
+| T16A-Q1 | not in the plan's table | ADR `docs/decisions/T16A_Q1_FIRST_ADOPTION.md`: a post hoc census on the stored evidence of T15 final, stratum E, in the four historical arms: for each unit the family status of the structure after its first adopted change and at the horizon, in five cells that partition the 740 units of an arm, with a signed balance inside each arm. Counts with their denominators; no interval, no comparison between arms, no test. Two computations by different links, compared before any family flag is read. No learner is run, no episode is drawn and no result of T14, T15 or T16A is changed. Added beside T16A, whose record and verdict stay as they are | gate G-16A-Q1, in the ADR (decision 10) | **design accepted by the project owner on 2027-01-02, with the three read permissions of the ADR (section "Phase T16A-Q1 — design accepted, part opened"); branch `thesis/t16a-q1`; nothing built or run, and no stored result opened** |
 
 Phase order after T7 (owner, 2026-12-14): T8 the fitter, the tabular baseline and the learning
 curves; T9 generation; T10 repair and gate G2. Each gets its own plan and the owner's go. This is
@@ -11142,3 +11143,73 @@ further reading of the stored T14 and T15 files. Each needs its own decision of 
 one they keep, so two later rows with the same number are both left out and stop nothing. What could stop the pass is a malformed
 number, or one that repeats a number of the kept chain. The row stays as it was accepted and is to be read with this. Neither the
 deviation nor its acceptance changes, and no result does.
+
+## Phase T16A-Q1 — design accepted, part opened (2027-01-02; branch `thesis/t16a-q1`)
+
+The decisions, the Scope and the gate of the part are in its ADR, `docs/decisions/T16A_Q1_FIRST_ADOPTION.md`. This entry records
+the acceptance, what the opening commit did and how the work continues. Nothing of the part has been built or run, and no stored
+result of T14, T15 or T16A was opened for it.
+
+### Owner decisions (2027-01-02)
+
+- **The design is accepted.** The part T16A-Q1 is opened as its own record with its own gate, G-16A-Q1, beside the accepted ADR
+  T16A, which keeps its verdict. Options considered: an amendment of ADR T16A; to wait for supervision's answer on a prospective
+  comparison (SQ1); to defer the part. Basis: the stored evidence can settle one part of the open question of T16A exactly, the
+  sign of the balance between the horizon and the first adopted change inside each historical arm, and nothing else on record
+  does; the design had two rounds of independent review by a separate AI system, whose closing review recommended the
+  acceptance. The single decisions QD1 to QD7, with the options not taken, are in the ADR, "Decisions of the project owner", and
+  are not repeated here.
+- **The three read permissions are granted:** Q-P1, Q-P2 and Q-P3 of the ADR, decision 4, each for the fields and the steps of
+  its matrix and for nothing else. This is the first permission to read a stored file since the acceptance of T16A, and it
+  covers these three files only.
+- **Four clarifications of the closing review are part of the accepted text,** by the owner's instruction: they are listed in the
+  ADR under "Incorporated at acceptance".
+- **The row "Active research" of `CLAUDE.md`** names the part. No other instruction file changes.
+- **What follows from it:** the design approval allows the implementation of the part inside the Scope of the ADR. The session
+  that made the opening commit was instructed to make that commit and a handoff, and to stop. The subtasks S1 to S8 are made
+  by a separate session, which the owner starts.
+- **Not authorised:** any other reading of a stored T14, T15 or T16A file; a run of a learner, a solve, a deployment or a live
+  request; a prospective comparison or work on one; a message to supervision; a change to a result, a gate, a threshold or a
+  verdict of T14, T15 or T16A; the push of the branch before the part is complete; the merge; the acceptance of the part as
+  delivered.
+- **Open, as before:** O11 with SQ1, what would yield to a prospective comparison, the mechanisms of the 25 unrecovered cases,
+  and the order of work after this part.
+
+### What the opening commit did
+
+- The branch `thesis/t16a-q1`, cut from `origin/main` at `2942a1c`, whose tree is that of `b42de0a`.
+- The ADR, new.
+- `docs/thesis/DBN_LEARNING_ROADMAP.md`: one paragraph after the paragraph on T16A's ADR, in the section on the five parts.
+- `CLAUDE.md`, "Project status": the row "Active research" names T16A-Q1 and its ADR.
+- This record: the T16A-Q1 row of the phase table, and this entry.
+
+No code, no test and no result file was added or changed, so the suite-count pin does not move. For the ADR one query of Git
+tree metadata was made at the branch base: the names, sizes and blob identities of the three inputs. They are those the ADR
+names. No content was read.
+
+### How the work continues
+
+In the order of the ADR's table of subtasks, S1 to S8, one at a time, by a separate session: the protocol; the primary program;
+the second program and the comparison program, by three separate authors; the identity pass on bytes; the structure pass with
+the comparison of the two routes, before any family flag is used; the outcome pass; the second result, the comparison and the
+regenerations; then the summary, the audit of the numbers, the full gates and the pull request. Each subtask has one round of
+code and one closing read, and every stop of the ADR is a stop for the project owner. No subtask after S0 has started.
+
+### Verification of the opening commit
+
+Documents only, so the commit is not an integration checkpoint: `bash .claude/skills/thesis-gates/gates.sh --no-suite` ran on
+the tree of the commit, and the full offline suite was not run. The subtask has no logic and was read by the main session
+alone, with no agent.
+
+| Gate | Result | Detail |
+|---|---|---|
+| Offline suite | SKIPPED | not an integration checkpoint; pin as written: 4315 tests, deterministic and offline |
+| Guard tests (10 modules) | PASS | 243 tests; OK |
+| ruff (CI scope) | PASS | All checks passed |
+| mypy | PASS | no issues found in 104 source files |
+| V1 demo, default policy | PASS | byte-identical to `docs/refactor/baseline/demo_advisory_two_track.txt` |
+| V1 demo, symbolic_primary | PASS | byte-identical to `docs/refactor/baseline/demo_symbolic_primary.txt` |
+| validate-domain, the four registered domains | PASS | each: 28 PASS, 0 WARN, 0 FAIL, 2 SKIPPED |
+| Frozen paths | PASS | no change against `2942a1c`, the merge base with `origin/main`; 8 code and 8 evidence entries |
+
+### Log
